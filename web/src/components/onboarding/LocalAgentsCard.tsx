@@ -1,25 +1,31 @@
 /**
- * Home card that connects the coding agents installed on this machine to
- * NodeTool: Claude Code, Codex and Antigravity.
+ * Home card that sets up the coding agents installed on this machine, Claude
+ * Code, Codex and Antigravity, to work with NodeTool both ways:
  *
- * It appears when at least one of them is installed and not yet connected.
- * One click writes the NodeTool MCP entry into each agent's own config, the
- * same entry `nodetool mcp install` writes. The agent then reaches NodeTool
- * through `execute_code` and the `nodetool.*` object model. The card stays
- * after the write to say what to do next: restart the agent and ask it
- * something, with a prompt to copy.
+ * - Chat: each agent's provider runs it inside NodeTool. "Chat with …" picks
+ *   its model for the home composer. Codex first needs a ChatGPT sign-in,
+ *   which the row starts with the same flow as Settings → Providers.
+ * - Terminal: one click writes the NodeTool MCP entry into each agent's own
+ *   config, the entry `nodetool mcp install` writes. The agent then reaches
+ *   NodeTool through `execute_code` and the `nodetool.*` object model. After
+ *   the write the card says to restart the agent and offers a prompt to copy.
  *
- * Hidden on a hosted server, where the status procedure refuses, and for good
- * once the person closes it.
+ * It appears while an installed agent is not connected over MCP or its
+ * provider still needs a sign-in. Hidden on a hosted server, where the status
+ * procedure refuses, and for good once the person closes it.
  */
 
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useQueryClient } from "@tanstack/react-query";
 import TerminalOutlinedIcon from "@mui/icons-material/TerminalOutlined";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 
+import useGlobalChatStore from "../../stores/GlobalChatStore";
 import useOnboardingStore from "../../stores/OnboardingStore";
+import { useOAuthConnection } from "../../hooks/useOAuthConnection";
 import ErrorBanner from "../support/ErrorBanner";
+import { OAuthManualCompletionDialog } from "../oauth/OAuthManualCompletionDialog";
 import {
   BORDER_RADIUS,
   Caption,
@@ -33,7 +39,14 @@ import {
   PADDING,
   Text
 } from "../ui_primitives";
-import { useLocalAgents, type LocalAgent } from "./useLocalAgents";
+import {
+  LOCAL_AGENT_PROVIDERS,
+  languageModelsQueryKey,
+  useAgentChatModels,
+  useLocalAgents,
+  type AgentChatModels,
+  type LocalAgent
+} from "./useLocalAgents";
 
 /** "Claude Code and Codex", in the interface language. */
 const joinLabels = (agents: readonly LocalAgent[], language: string): string =>
@@ -41,11 +54,116 @@ const joinLabels = (agents: readonly LocalAgent[], language: string): string =>
     agents.map((agent) => agent.label)
   );
 
+/** Starts the ChatGPT sign-in the `codex` provider needs. */
+const CodexSignInButton: React.FC = () => {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const oauth = useOAuthConnection("openai", {
+    onConnected: () =>
+      void queryClient.invalidateQueries({
+        queryKey: languageModelsQueryKey(LOCAL_AGENT_PROVIDERS.codex)
+      })
+  });
+  return (
+    <>
+      <EditorButton
+        variant="outlined"
+        size="small"
+        disabled={oauth.isConnecting}
+        onClick={() => void oauth.connect()}
+      >
+        {oauth.isConnecting
+          ? t("localAgents.signingIn")
+          : t("localAgents.signInChatGpt")}
+      </EditorButton>
+      <OAuthManualCompletionDialog
+        prompt={oauth.manualPrompt}
+        label={oauth.label}
+        isSubmitting={oauth.isSubmittingManual}
+        onSubmit={oauth.submitManualCode}
+        onCancel={oauth.cancelManual}
+      />
+    </>
+  );
+};
+
+interface AgentRowProps {
+  agent: LocalAgent;
+  chat: AgentChatModels | undefined;
+}
+
+/** One agent: whether it reaches NodeTool, and how to chat with it here. */
+const AgentRow: React.FC<AgentRowProps> = ({ agent, chat }) => {
+  const { t } = useTranslation();
+  const selectedModel = useGlobalChatStore((s) => s.selectedModel);
+  const setSelectedModel = useGlobalChatStore((s) => s.setSelectedModel);
+  const provider = LOCAL_AGENT_PROVIDERS[agent.target];
+  const model = chat?.models[0];
+  const selected = selectedModel?.provider === provider;
+
+  let chatAction: React.ReactNode = null;
+  if (chat && !chat.isLoading) {
+    if (model && selected) {
+      chatAction = (
+        <Chip
+          compact
+          color="primary"
+          icon={<CheckCircleIcon />}
+          label={t("localAgents.chatSelected")}
+        />
+      );
+    } else if (model) {
+      chatAction = (
+        <EditorButton
+          variant="outlined"
+          size="small"
+          onClick={() => setSelectedModel(model)}
+        >
+          {t("localAgents.chatWith", { agent: agent.label })}
+        </EditorButton>
+      );
+    } else if (agent.target === "codex") {
+      chatAction = <CodexSignInButton />;
+    } else {
+      chatAction = (
+        <Caption color="secondary">
+          {t("localAgents.signInFirst", { agent: agent.label })}
+        </Caption>
+      );
+    }
+  }
+
+  return (
+    <FlexRow
+      component="li"
+      align="center"
+      gap={GAP.compact}
+      wrap
+      sx={{ listStyle: "none" }}
+    >
+      <Text weight={500} sx={{ minWidth: 0, flex: 1 }}>
+        {agent.label}
+      </Text>
+      {agent.connected && (
+        <Chip
+          compact
+          color="success"
+          icon={<CheckCircleIcon />}
+          label={t("localAgents.connected")}
+        />
+      )}
+      {chatAction}
+    </FlexRow>
+  );
+};
+
 const LocalAgentsCard: React.FC = () => {
   const { t, i18n } = useTranslation();
   const dismissed = useOnboardingStore((s) => s.localAgentsDismissed);
   const dismiss = useOnboardingStore((s) => s.dismissLocalAgents);
   const { agents, connect, connecting } = useLocalAgents();
+  const targets = useMemo(() => agents.map((agent) => agent.target), [agents]);
+  const chatModels = useAgentChatModels(targets);
   // The agents this card just connected. Keeps the next steps on screen after
   // the refreshed status reports every agent connected.
   const [justConnected, setJustConnected] = useState<LocalAgent[] | null>(null);
@@ -55,6 +173,10 @@ const LocalAgentsCard: React.FC = () => {
     () => agents.filter((agent) => !agent.connected),
     [agents]
   );
+  const needsSignIn = agents.some((agent) => {
+    const chat = chatModels[agent.target];
+    return chat !== undefined && !chat.isLoading && chat.models.length === 0;
+  });
 
   const handleConnect = useCallback(async () => {
     setError(null);
@@ -65,7 +187,10 @@ const LocalAgentsCard: React.FC = () => {
     }
   }, [connect, pending]);
 
-  if (dismissed || (justConnected === null && pending.length === 0)) {
+  if (
+    dismissed ||
+    (justConnected === null && pending.length === 0 && !needsSignIn)
+  ) {
     return null;
   }
 
@@ -87,73 +212,52 @@ const LocalAgentsCard: React.FC = () => {
       }}
     >
       <TerminalOutlinedIcon color="primary" aria-hidden />
-      <FlexColumn gap={GAP.compact} sx={{ flex: 1, minWidth: 0 }}>
-        {justConnected === null ? (
-          <>
-            <FlexColumn gap={GAP.micro}>
-              <Text component="h2" size="big" weight={500}>
-                {t("localAgents.heading", {
-                  agents: joinLabels(agents, i18n.language)
-                })}
-              </Text>
-              <Caption color="secondary">{t("localAgents.description")}</Caption>
-            </FlexColumn>
-            <FlexRow gap={GAP.compact} wrap>
-              {agents.map((agent) => (
-                <Chip
-                  key={agent.target}
-                  compact
-                  label={
-                    agent.connected
-                      ? t("localAgents.agentConnected", { agent: agent.label })
-                      : agent.label
-                  }
-                  color={agent.connected ? "success" : "default"}
-                  icon={agent.connected ? <CheckCircleIcon /> : undefined}
-                />
-              ))}
-            </FlexRow>
-            {error !== null && (
-              <ErrorBanner
-                compact
-                report={{
-                  source: "operation-failure",
-                  summary: t("localAgents.connectFailed"),
-                  errorText: error
-                }}
-                onRetry={() => void handleConnect()}
-              >
-                {t("localAgents.connectFailed")}
-              </ErrorBanner>
-            )}
-            <FlexRow gap={GAP.compact}>
-              <EditorButton
-                variant="contained"
-                disabled={connecting}
-                onClick={() => void handleConnect()}
-              >
-                {connecting
-                  ? t("localAgents.connecting")
-                  : t("localAgents.connect", {
-                      agents: joinLabels(pending, i18n.language)
-                    })}
-              </EditorButton>
-            </FlexRow>
-          </>
-        ) : (
-          <>
-            <FlexColumn gap={GAP.micro}>
-              <Text component="h2" size="big" weight={500}>
-                {t("localAgents.connectedHeading", {
-                  agents: joinLabels(justConnected, i18n.language)
-                })}
-              </Text>
-              <Caption color="secondary">
-                {t("localAgents.nextStep", {
-                  agents: joinLabels(justConnected, i18n.language)
-                })}
-              </Caption>
-            </FlexColumn>
+      <FlexColumn gap={GAP.comfortable} sx={{ flex: 1, minWidth: 0 }}>
+        <FlexColumn gap={GAP.micro}>
+          <Text component="h2" size="big" weight={500}>
+            {t("localAgents.heading", {
+              agents: joinLabels(agents, i18n.language)
+            })}
+          </Text>
+          <Caption color="secondary">{t("localAgents.description")}</Caption>
+        </FlexColumn>
+
+        <FlexColumn component="ul" gap={GAP.compact} sx={{ m: 0, p: 0 }}>
+          {agents.map((agent) => (
+            <AgentRow
+              key={agent.target}
+              agent={agent}
+              chat={chatModels[agent.target]}
+            />
+          ))}
+        </FlexColumn>
+
+        {error !== null && (
+          <ErrorBanner
+            compact
+            report={{
+              source: "operation-failure",
+              summary: t("localAgents.connectFailed"),
+              errorText: error
+            }}
+            onRetry={() => void handleConnect()}
+          >
+            {t("localAgents.connectFailed")}
+          </ErrorBanner>
+        )}
+
+        {justConnected !== null ? (
+          <FlexColumn gap={GAP.compact}>
+            <Text weight={500}>
+              {t("localAgents.connectedHeading", {
+                agents: joinLabels(justConnected, i18n.language)
+              })}
+            </Text>
+            <Caption color="secondary">
+              {t("localAgents.nextStep", {
+                agents: joinLabels(justConnected, i18n.language)
+              })}
+            </Caption>
             <FlexRow align="center" gap={GAP.compact}>
               <Text component="q" sx={{ flex: 1, minWidth: 0 }}>
                 {prompt}
@@ -165,7 +269,24 @@ const LocalAgentsCard: React.FC = () => {
                 {t("localAgents.done")}
               </EditorButton>
             </FlexRow>
-          </>
+          </FlexColumn>
+        ) : (
+          pending.length > 0 && (
+            <FlexColumn gap={GAP.compact} align="flex-start">
+              <EditorButton
+                variant="contained"
+                disabled={connecting}
+                onClick={() => void handleConnect()}
+              >
+                {connecting
+                  ? t("localAgents.connecting")
+                  : t("localAgents.connect", {
+                      agents: joinLabels(pending, i18n.language)
+                    })}
+              </EditorButton>
+              <Caption color="secondary">{t("localAgents.connectHint")}</Caption>
+            </FlexColumn>
+          )
         )}
       </FlexColumn>
       <CloseButton onClick={dismiss} tooltip={t("localAgents.dismiss")} />

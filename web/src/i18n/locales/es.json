@@ -20602,8 +20602,7 @@
   "localAgents": {
     "ariaLabel": "Tus agentes de código",
     "heading": "Usa {{agents}} con NodeTool",
-    "description": "Encontrado en este equipo. Conéctalo una vez y tu agente podrá crear workflows, generar contenido multimedia y editar tus proyectos en NodeTool desde su propia terminal.",
-    "agentConnected": "{{agent}} conectado",
+    "description": "Encontrado en este equipo. Chatea con ellos aquí en NodeTool y conéctalos para que puedan usar NodeTool desde su propia terminal.",
     "connect": "Conectar {{agents}}",
     "connecting": "Conectando…",
     "connectFailed": "No se pudo conectar. Comprueba que el archivo de configuración del agente se pueda escribir e inténtalo de nuevo.",
@@ -20612,7 +20611,14 @@
     "examplePrompt": "Usa NodeTool para listar mis workflows.",
     "copyPrompt": "Copiar prompt",
     "done": "Listo",
-    "dismiss": "Ocultar"
+    "dismiss": "Ocultar",
+    "connected": "Conectado",
+    "chatWith": "Chatear con {{agent}}",
+    "chatSelected": "Seleccionado para el chat",
+    "signInChatGpt": "Iniciar sesión con ChatGPT",
+    "signingIn": "Esperando el inicio de sesión…",
+    "signInFirst": "Inicia sesión en {{agent}} en este equipo para chatear con él aquí.",
+    "connectHint": "Les permite crear workflows, generar contenido multimedia y editar tus proyectos en NodeTool desde su propia terminal."
   },
   "timelineClipPanels": {
     "noClip": "Ningún clip seleccionado",

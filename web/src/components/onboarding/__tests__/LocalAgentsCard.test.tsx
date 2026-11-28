@@ -7,18 +7,45 @@ import mockTheme from "../../../__mocks__/themeMock";
 
 const mockStatus = jest.fn();
 const mockInstall = jest.fn();
+const mockModels = jest.fn();
+const mockOAuthConnect = jest.fn();
 
 jest.mock("../../../trpc/client", () => ({
   trpcClient: {
     mcpConfig: {
       status: { query: (...args: unknown[]) => mockStatus(...args) },
       install: { mutate: (...args: unknown[]) => mockInstall(...args) }
+    },
+    models: {
+      llmByProvider: { query: (...args: unknown[]) => mockModels(...args) }
     }
   }
 }));
 
+jest.mock("../../../hooks/useOAuthConnection", () => ({
+  useOAuthConnection: () => ({
+    label: "OpenAI",
+    isConnected: false,
+    isConnecting: false,
+    connect: mockOAuthConnect,
+    manualPrompt: null,
+    isSubmittingManual: false,
+    submitManualCode: jest.fn(),
+    cancelManual: jest.fn()
+  })
+}));
+
 import LocalAgentsCard from "../LocalAgentsCard";
 import useOnboardingStore from "../../../stores/OnboardingStore";
+import useGlobalChatStore from "../../../stores/GlobalChatStore";
+
+/** Every agent's provider serves one model, unless named in `signedOut`. */
+const modelsFor =
+  (signedOut: string[] = []) =>
+  async ({ provider }: { provider: string }) =>
+    signedOut.includes(provider)
+      ? []
+      : [{ type: "language_model", provider, id: `${provider}-model`, name: `${provider} model` }];
 
 interface TargetFixture {
   target: string;
@@ -55,6 +82,7 @@ describe("LocalAgentsCard", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     useOnboardingStore.setState({ localAgentsDismissed: false });
+    mockModels.mockImplementation(modelsFor());
   });
 
   it("offers to connect only the agents installed on this machine", async () => {
@@ -106,12 +134,42 @@ describe("LocalAgentsCard", () => {
     expect(mockInstall).toHaveBeenCalledWith({ targets: ["codex"] });
   });
 
+  it("picks an agent's model for chat in one click", async () => {
+    mockStatus.mockResolvedValue(
+      statusWith([target("claude", "Claude Code", true)])
+    );
+    renderCard();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Chat with Claude Code" })
+    );
+    expect(useGlobalChatStore.getState().selectedModel).toMatchObject({
+      provider: "claude_agent_sdk",
+      id: "claude_agent_sdk-model"
+    });
+    expect(await screen.findByText("Selected for chat")).toBeInTheDocument();
+  });
+
+  it("offers the ChatGPT sign-in while Codex serves no models, even when connected over MCP", async () => {
+    mockModels.mockImplementation(modelsFor(["codex"]));
+    mockStatus.mockResolvedValue(
+      statusWith([target("codex", "Codex", true, true)])
+    );
+    renderCard();
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Sign in with ChatGPT" })
+    );
+    expect(mockOAuthConnect).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /^Connect/ })).not.toBeInTheDocument();
+  });
+
   it("renders nothing when every installed agent is already connected", async () => {
     mockStatus.mockResolvedValue(
       statusWith([target("claude", "Claude Code", true, true)])
     );
     const { container } = renderCard();
-    await waitFor(() => expect(mockStatus).toHaveBeenCalled());
+    await waitFor(() => expect(mockModels).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
   });
 

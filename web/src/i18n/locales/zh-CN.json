@@ -20290,8 +20290,7 @@
   "localAgents": {
     "ariaLabel": "你的编程智能体",
     "heading": "在 NodeTool 中使用 {{agents}}",
-    "description": "已在这台电脑上找到。连接一次后，智能体就能在自己的终端里构建工作流、生成媒体并编辑你在 NodeTool 中的项目。",
-    "agentConnected": "{{agent}} 已连接",
+    "description": "已在这台电脑上找到。可以在 NodeTool 中直接与它们对话，也可以连接它们，让它们在自己的终端里使用 NodeTool。",
     "connect": "连接 {{agents}}",
     "connecting": "正在连接…",
     "connectFailed": "连接失败。请确认智能体的配置文件可写，然后重试。",
@@ -20300,7 +20299,14 @@
     "examplePrompt": "用 NodeTool 列出我的工作流。",
     "copyPrompt": "复制提示词",
     "done": "完成",
-    "dismiss": "隐藏"
+    "dismiss": "隐藏",
+    "connected": "已连接",
+    "chatWith": "与 {{agent}} 对话",
+    "chatSelected": "已选为对话模型",
+    "signInChatGpt": "使用 ChatGPT 登录",
+    "signingIn": "正在等待登录…",
+    "signInFirst": "请先在这台电脑上登录 {{agent}}，然后即可在这里与它对话。",
+    "connectHint": "让它们在自己的终端里构建工作流、生成媒体并编辑你在 NodeTool 中的项目。"
   },
   "timelineClipPanels": {
     "noClip": "未选择片段",

@@ -20290,8 +20290,7 @@
   "localAgents": {
     "ariaLabel": "내 코딩 에이전트",
     "heading": "NodeTool에서 {{agents}} 사용하기",
-    "description": "이 컴퓨터에서 찾았습니다. 한 번 연결하면 에이전트가 자체 터미널에서 워크플로를 만들고, 미디어를 생성하고, NodeTool 프로젝트를 편집할 수 있습니다.",
-    "agentConnected": "{{agent}} 연결됨",
+    "description": "이 컴퓨터에서 찾았습니다. NodeTool에서 바로 대화하고, 연결하면 에이전트가 자체 터미널에서 NodeTool을 사용할 수 있습니다.",
     "connect": "{{agents}} 연결",
     "connecting": "연결 중…",
     "connectFailed": "연결하지 못했습니다. 에이전트 설정 파일에 쓰기 권한이 있는지 확인한 뒤 다시 시도하세요.",
@@ -20300,7 +20299,14 @@
     "examplePrompt": "NodeTool로 내 워크플로 목록을 보여줘.",
     "copyPrompt": "프롬프트 복사",
     "done": "완료",
-    "dismiss": "숨기기"
+    "dismiss": "숨기기",
+    "connected": "연결됨",
+    "chatWith": "{{agent}}와(과) 대화",
+    "chatSelected": "대화 모델로 선택됨",
+    "signInChatGpt": "ChatGPT로 로그인",
+    "signingIn": "로그인 기다리는 중…",
+    "signInFirst": "여기서 대화하려면 이 컴퓨터에서 {{agent}}에 로그인하세요.",
+    "connectHint": "에이전트가 자체 터미널에서 워크플로를 만들고, 미디어를 생성하고, NodeTool 프로젝트를 편집할 수 있게 합니다."
   },
   "timelineClipPanels": {
     "noClip": "선택한 클립이 없습니다",
