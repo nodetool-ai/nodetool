@@ -127,6 +127,7 @@ export const EDIT_MODEL3D_SCHEMA: JsonSchema = {
             type: "string",
             enum: [
               "add_object",
+              "add_model",
               "delete_object",
               "set_transform",
               "set_visibility",
@@ -156,11 +157,19 @@ export const EDIT_MODEL3D_SCHEMA: JsonSchema = {
               "stands on y = 0 and faces +Z. A camera is a named view that " +
               "looks down its own -Z."
           },
+          model: {
+            type: "string",
+            description:
+              "add_model: the id or asset:// URI of a .glb/.gltf model from " +
+              "list_model3ds. It is copied into this scene as one object whose " +
+              "bottom center stands at position, with its meshes, textures " +
+              "and animations."
+          },
           name: {
             type: "string",
             description:
-              "add_object: an optional name (a unique default is assigned " +
-              "otherwise). rename_object: the new name."
+              "add_object, add_model: an optional name (a unique default is " +
+              "assigned otherwise). rename_object: the new name."
           },
           target: {
             ...TARGET_PROPERTY,
@@ -171,8 +180,8 @@ export const EDIT_MODEL3D_SCHEMA: JsonSchema = {
           position: {
             ...VEC3_PROPERTY,
             description:
-              "set_transform, set_camera: [x, y, z] position. add_object: " +
-              "where the new object goes."
+              "set_transform, set_camera: [x, y, z] position. add_object, " +
+              "add_model: where the new object goes."
           },
           rotation: {
             ...VEC3_PROPERTY,
@@ -204,7 +213,8 @@ export const EDIT_MODEL3D_SCHEMA: JsonSchema = {
           height: {
             type: "number",
             description:
-              "Figures: standing height in meters, 0.3 to 3. Defaults to the body's own."
+              "Figures: standing height in meters, 0.3 to 3. Defaults to the body's own. " +
+              "add_model: scale the model to this height in meters. Defaults to its own size."
           },
           entityId: {
             type: ["string", "null"],
@@ -246,7 +256,7 @@ export const editModel3dSpec: CapabilitySpec = {
   name: "edit_model3d",
   description:
     "Edit a 3D model's scene headlessly: add and delete primitives, " +
-    "lights, blockout figures and cameras, set transforms (rotation in " +
+    "lights, blockout figures, cameras and other library models, set transforms (rotation in " +
     "degrees), rename, show and hide, recolor a mesh's material, pose a " +
     "figure, aim a camera, and set the selected object. Operations run " +
     "in order against the stored glTF and the result is saved back to the " +

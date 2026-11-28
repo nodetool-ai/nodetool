@@ -5520,7 +5520,19 @@
             "dutch": "Dutch Angle"
           },
           "cameraDrag": "Kamera in der Vorschau ziehen",
-          "cameraDragHelp": "Ziehe in der Vorschau, um zu kreisen, mit Umschalt zum Seitwärtsfahren, scrolle für eine Dolly-Fahrt und halte beim Scrollen Strg, um das Objektiv zu ändern."
+          "cameraDragHelp": "Ziehe in der Vorschau, um zu kreisen, mit Umschalt zum Seitwärtsfahren, scrolle für eine Dolly-Fahrt und halte beim Scrollen Strg, um das Objektiv zu ändern.",
+          "addModel": "Modell hinzufügen",
+          "addModelHelp": "Ein 3D-Modell aus der Bibliothek zum Set dieses Clips hinzufügen. Es steht dort auf dem Boden, wohin die Kamera schaut.",
+          "addModelTitle": "Modell zum Set hinzufügen",
+          "addModelDescription": "Das Modell wird mit Materialien und Animationen als ein Objekt in das Set kopiert. Jeder Clip, der dieses Set filmt, zeigt es.",
+          "addModelSearch": "3D-Modelle suchen",
+          "addModelNone": "Noch keine 3D-Modelle",
+          "addModelNoMatch": "Keine passenden 3D-Modelle",
+          "addModelUploadHint": "Lade eine .glb- oder .gltf-Datei hoch oder füge zuerst eine zur Bibliothek hinzu.",
+          "uploadModel": "Modell hochladen",
+          "addingModel": "Modell wird hinzugefügt…",
+          "addModelFailed": "Modell konnte nicht hinzugefügt werden: {{reason}}",
+          "modelAdded": "{{name}} zum Set hinzugefügt"
         },
         "reframe": {
           "title": "Intelligenter Bildausschnitt",

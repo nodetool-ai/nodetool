@@ -5520,7 +5520,19 @@
             "dutch": "Skråstilt bilde"
           },
           "cameraDrag": "Dra kameraet i forhåndsvisningen",
-          "cameraDragHelp": "I forhåndsvisningen drar du for å gå i bane, legger til Shift for å trucke, ruller for å dolly og legger til Ctrl mens du ruller for å bytte objektiv."
+          "cameraDragHelp": "I forhåndsvisningen drar du for å gå i bane, legger til Shift for å trucke, ruller for å dolly og legger til Ctrl mens du ruller for å bytte objektiv.",
+          "addModel": "Legg til modell",
+          "addModelHelp": "Legg til en 3D-modell fra biblioteket i settet til dette klippet. Den står på bakken der kameraet ser.",
+          "addModelTitle": "Legg til en modell i settet",
+          "addModelDescription": "Modellen kopieres inn i settet som ett objekt, med materialer og animasjoner. Alle klipp som filmer dette settet, viser den.",
+          "addModelSearch": "Søk i 3D-modeller",
+          "addModelNone": "Ingen 3D-modeller ennå",
+          "addModelNoMatch": "Ingen 3D-modeller samsvarer",
+          "addModelUploadHint": "Last opp en .glb- eller .gltf-fil, eller legg den til i biblioteket først.",
+          "uploadModel": "Last opp modell",
+          "addingModel": "Legger til modell…",
+          "addModelFailed": "Kunne ikke legge til modellen: {{reason}}",
+          "modelAdded": "La til {{name}} i settet"
         },
         "reframe": {
           "title": "Smart reframe",

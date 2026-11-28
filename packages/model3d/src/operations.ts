@@ -9,6 +9,7 @@
 
 import { base64Encode, type Model3DFile } from "./gltf.js";
 import {
+  addModel,
   addObject,
   deleteObject,
   Model3DOperationError,
@@ -36,6 +37,19 @@ export type Model3DOperation =
       position?: Vec3;
     } & FigureOptions &
       CameraOptions)
+  | {
+      op: "add_model";
+      /**
+       * The model to add, as the host names it (an asset id or URI). The host
+       * loads it and passes it to {@link applyOperation} in `models`.
+       */
+      model: string;
+      name?: string;
+      /** Where the model's bottom center stands. */
+      position?: Vec3;
+      /** Scale the model to this height in meters. */
+      height?: number;
+    }
   | ({ op: "set_figure"; target: string } & FigureOptions)
   | ({ op: "set_camera"; target: string; position?: Vec3 } & CameraOptions)
   | { op: "delete_object"; target: string }
@@ -53,6 +67,7 @@ export type Model3DOperation =
 
 export const MODEL3D_OPERATIONS = [
   "add_object",
+  "add_model",
   "delete_object",
   "set_transform",
   "set_visibility",
@@ -258,6 +273,34 @@ export function parseOperation(raw: unknown): Model3DOperation {
       }
       return parsed;
     }
+    case "add_model": {
+      const model = raw["model"];
+      if (typeof model !== "string" || model.trim() === "") {
+        throw new Model3DOperationError(
+          "add_model.model must name a .glb or .gltf model asset (an id or asset:// URI)."
+        );
+      }
+      const name = raw["name"];
+      if (name !== undefined && name !== null && typeof name !== "string") {
+        throw new Model3DOperationError("add_model.name must be a string.");
+      }
+      const parsed: Extract<Model3DOperation, { op: "add_model" }> = {
+        op: "add_model",
+        model: model.trim()
+      };
+      if (typeof name === "string" && name.trim() !== "") {
+        parsed.name = name;
+      }
+      const position = optionalVec3(raw, "position", op);
+      if (position) {
+        parsed.position = position;
+      }
+      const height = optionalNumber(raw, "height", op);
+      if (height !== undefined) {
+        parsed.height = height;
+      }
+      return parsed;
+    }
     case "delete_object":
       return { op: "delete_object", target: requireTarget(raw, op) };
     case "set_transform": {
@@ -351,13 +394,36 @@ export interface OperationResult {
   object: Model3DSceneObject | null;
 }
 
+/** What an operation may need beyond the document itself. */
+export interface OperationContext {
+  /** Models `add_model` names, parsed, keyed by its `model` string. */
+  models?: ReadonlyMap<string, Model3DFile>;
+}
+
 /** Apply one operation, mutating the document. Throws {@link Model3DOperationError}. */
 export function applyOperation(
   file: Model3DFile,
-  operation: Model3DOperation
+  operation: Model3DOperation,
+  context: OperationContext = {}
 ): OperationResult {
   const { json } = file;
   switch (operation.op) {
+    case "add_model": {
+      const source = context.models?.get(operation.model);
+      if (!source) {
+        throw new Model3DOperationError(
+          `add_model: model "${operation.model}" was not loaded. This surface cannot add a model from the library.`
+        );
+      }
+      return {
+        op: operation.op,
+        object: addModel(file, source, operation.name, {
+          base64Encode,
+          position: operation.position,
+          height: operation.height
+        })
+      };
+    }
     case "add_object": {
       const { op, kind, name, position, ...rest } = operation;
       return {
@@ -421,7 +487,8 @@ export function applyOperation(
 /** Apply operations in order. The first failure stops the script and throws. */
 export function applyOperations(
   file: Model3DFile,
-  operations: readonly Model3DOperation[]
+  operations: readonly Model3DOperation[],
+  context: OperationContext = {}
 ): OperationResult[] {
-  return operations.map((operation) => applyOperation(file, operation));
+  return operations.map((operation) => applyOperation(file, operation, context));
 }

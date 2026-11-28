@@ -5597,7 +5597,19 @@
             "dutch": "Plano holandés"
           },
           "cameraDrag": "Arrastrar la cámara en la vista previa",
-          "cameraDragHelp": "En la vista previa, arrastra para orbitar, añade Mayús para un travelling lateral, desplaza para el dolly y añade Ctrl al desplazar para cambiar la lente."
+          "cameraDragHelp": "En la vista previa, arrastra para orbitar, añade Mayús para un travelling lateral, desplaza para el dolly y añade Ctrl al desplazar para cambiar la lente.",
+          "addModel": "Añadir modelo",
+          "addModelHelp": "Añade un modelo 3D de tu biblioteca al set de este clip. Se coloca en el suelo donde mira la cámara.",
+          "addModelTitle": "Añadir un modelo al set",
+          "addModelDescription": "El modelo se copia en el set como un objeto, con sus materiales y animaciones. Todos los clips que filman este set lo muestran.",
+          "addModelSearch": "Buscar modelos 3D",
+          "addModelNone": "Aún no hay modelos 3D",
+          "addModelNoMatch": "Ningún modelo 3D coincide",
+          "addModelUploadHint": "Sube un archivo .glb o .gltf, o añade uno primero a la biblioteca.",
+          "uploadModel": "Subir modelo",
+          "addingModel": "Añadiendo modelo…",
+          "addModelFailed": "No se pudo añadir el modelo: {{reason}}",
+          "modelAdded": "{{name}} añadido al set"
         },
         "reframe": {
           "title": "Replanteo inteligente",

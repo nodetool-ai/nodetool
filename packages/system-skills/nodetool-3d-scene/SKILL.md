@@ -52,6 +52,7 @@ workflow.
 | Op | Fields |
 |---|---|
 | `add_object` | `kind`: `box`, `sphere`, `plane`, `cylinder`, `torus`, `directionalLight`, `pointLight`, `figure`, `camera`. Optional `name`, `position`. A figure also takes `body`, `pose`, `height`, `color`, `entityId`, `label`. A camera also takes `fovDeg`, `lookAt`, `aspectRatio`, `znear`, `zfar` |
+| `add_model` | `model`: a `.glb`/`.gltf` id or `asset://` URI from `list_model3ds`. Optional `name`, `position` (where its bottom center stands), `height` in meters. The model is copied in as one object with its meshes, textures and animations. A `.gltf` whose buffers or images are separate files is refused |
 | `delete_object` | `target` |
 | `set_transform` | `position`, `rotation` (Euler **degrees**), `scale`, each `[x, y, z]` |
 | `set_visibility` | `visible` |
@@ -125,7 +126,8 @@ default 40. `set_camera` moves, re-aims or relenses it. A `model3d` clip in
 ```
 
 In the open editor the same verbs are `ui_3d_add_object` with the same fields,
-`ui_3d_set_figure` and `ui_3d_set_camera`.
+`ui_3d_set_figure` and `ui_3d_set_camera`. `add_model` has no `ui_3d_*` twin:
+the editor's Import menu adds a model there.
 
 ## No viewport headlessly
 

@@ -43,6 +43,7 @@ keyframe, take and dependency-hash code.
 | Routing a take by the model's declared tasks | `packages/timeline/src/model3dBlockout.ts` |
 | Shot link helpers (`blockoutClipForShot`, `blockoutCandidatesForClip`) | `packages/timeline/src/shotLink.ts` |
 | Web: free camera fields, move menu, reference section, shot panel action | `web/src/components/timeline/Inspector/`, `web/src/components/timeline/shot/` |
+| Library models in a set: the `add_model` operation copies a `.glb` or self-contained `.gltf` into the set as one object, and the inspector's "Add model" picks or uploads one | `packages/model3d/src/merge.ts`, `addModel` in `packages/model3d/src/scene.ts`, `web/src/components/timeline/Inspector/AddModelToSetDialog.tsx` |
 | Agent skill | `packages/system-skills/blockout-3d/SKILL.md` |
 | Gate coverage | `timeline-model3d` harness in `packages/cli-harness/src/harness/registry.ts` |
 
@@ -75,6 +76,27 @@ mode.
 `render_pass_not_applied` degradation, and a baked 3D clip is drawn live so the
 pass applies to it. `times_ms` returns one frame per timecode and `sheet`
 returns one contact sheet, which covers a per-shot review.
+
+## Library models in a set
+
+A clip films one glTF asset, so a library model joins a shot by being copied
+into the set, not by a second clip. `add_model` appends the model's buffers,
+accessors, materials, textures, meshes, skins, cameras, lights, nodes and
+animations with their indices moved past the set's own. A `.glb` set takes the
+bytes into its binary chunk; a `.gltf` set gets one data-URI buffer per source
+buffer. The model's scene roots hang under a pivot node that puts its bottom
+center at the new object's origin, so the object stands on the ground at
+`position` and turns about its middle. `height` scales it to that many meters.
+Ids the model carried are dropped, so they cannot shadow the set's objects.
+
+`edit_model3d` loads each named model through the same ownership check as
+`model_id` and hands the parsed files to the operation. The inspector's "Add
+model" runs the same operation in the browser on a model picked from the
+library or uploaded in the dialog, puts it on the ground under the free
+camera's target at the playhead (the origin for an orbit or scene camera), and
+saves the set under its own id. A reference rendered before reads as stale by
+the asset's revision (D6). Other formats (FBX, OBJ, USD) go in through the
+model editor's Import menu, which converts them in three.js.
 
 ## Decisions
 

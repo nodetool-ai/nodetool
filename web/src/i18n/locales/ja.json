@@ -5520,7 +5520,19 @@
             "dutch": "ダッチアングル"
           },
           "cameraDrag": "プレビューでカメラをドラッグ",
-          "cameraDragHelp": "プレビューでドラッグするとオービット、Shift を加えるとトラック、スクロールでドリー、スクロール中に Ctrl を加えるとレンズを変更します。"
+          "cameraDragHelp": "プレビューでドラッグするとオービット、Shift を加えるとトラック、スクロールでドリー、スクロール中に Ctrl を加えるとレンズを変更します。",
+          "addModel": "モデルを追加",
+          "addModelHelp": "ライブラリの3Dモデルをこのクリップのセットに追加します。カメラが向いている地面に置かれます。",
+          "addModelTitle": "セットにモデルを追加",
+          "addModelDescription": "モデルはマテリアルとアニメーションごと1つのオブジェクトとしてセットにコピーされます。このセットを撮るすべてのクリップに表示されます。",
+          "addModelSearch": "3Dモデルを検索",
+          "addModelNone": "3Dモデルはまだありません",
+          "addModelNoMatch": "一致する3Dモデルはありません",
+          "addModelUploadHint": ".glb または .gltf ファイルをアップロードするか、先にライブラリへ追加してください。",
+          "uploadModel": "モデルをアップロード",
+          "addingModel": "モデルを追加中…",
+          "addModelFailed": "モデルを追加できませんでした: {{reason}}",
+          "modelAdded": "{{name}} をセットに追加しました"
         },
         "reframe": {
           "title": "スマートリフレーム",

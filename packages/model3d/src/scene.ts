@@ -32,6 +32,7 @@ import {
   type FigurePart,
   type FigurePose
 } from "./figure.js";
+import { mergeGltf, Model3DMergeError } from "./merge.js";
 import {
   emptyGltf,
   type GltfAnimationChannel,
@@ -1012,6 +1013,96 @@ export function addObject(
     nodes.push(node);
   }
 
+  activeScene(json).nodes?.push(index);
+  ensureObjectIds(json);
+  setSelectedId(json, idOf(json, index));
+  return serializeObject(json, node, index, parentIndices(json));
+}
+
+export interface AddModelOptions {
+  /** Where the bottom center of the model stands. Defaults to the origin. */
+  position?: Vec3;
+  /** Scale the model so it is this tall, in meters. Defaults to its own size. */
+  height?: number;
+  base64Encode: (bytes: Uint8Array) => string;
+}
+
+/**
+ * Add another glTF document to the active scene as one object.
+ *
+ * The source's meshes, materials, textures, skins and animations come along.
+ * Its scene roots hang under a pivot node that puts the model's bottom center
+ * at the object's origin, so the object stands on the ground at `position` and
+ * turns about its own middle. Ids the source carried are dropped, so they
+ * cannot collide with ids already in the set.
+ */
+export function addModel(
+  file: Model3DFile,
+  source: Model3DFile,
+  name: string | undefined,
+  options: AddModelOptions
+): Model3DSceneObject {
+  const position = options.position ?? [0, 0, 0];
+  if (position.some((n) => !Number.isFinite(n))) {
+    throw new Model3DOperationError(
+      `position must be three finite numbers; got [${position.join(", ")}].`
+    );
+  }
+  const bounds = sceneBounds(source.json);
+  let scale = 1;
+  if (options.height !== undefined) {
+    if (!(Number.isFinite(options.height) && options.height > 0)) {
+      throw new Model3DOperationError(`height must be a number above 0; got ${options.height}.`);
+    }
+    if (!bounds || bounds.size[1] <= 0) {
+      throw new Model3DOperationError(
+        "height needs a model with height, and this one has no mesh with extent on the Y axis."
+      );
+    }
+    scale = options.height / bounds.size[1];
+  }
+
+  const { json } = file;
+  ensureObjectIds(json);
+  const firstNew = readNodes(json).length;
+  let merged;
+  try {
+    merged = mergeGltf(file, source, options.base64Encode);
+  } catch (error) {
+    if (error instanceof Model3DMergeError) {
+      throw new Model3DOperationError(error.message);
+    }
+    throw error;
+  }
+  const nodes = nodesOf(json);
+  for (const node of nodes.slice(firstNew)) {
+    if (isRecord(node.extras)) {
+      delete node.extras[ID_KEY];
+    }
+  }
+
+  const sceneName = source.json.scenes?.[source.json.scene ?? 0]?.name;
+  const baseName =
+    name?.trim() || (typeof sceneName === "string" ? sceneName.trim() : "") || "Model";
+  const objectName = uniqueName(json, baseName);
+  const pivot: GltfNode = {
+    name: `${objectName} Pivot`,
+    translation: bounds
+      ? [round6(-bounds.center[0]), round6(-bounds.min[1]), round6(-bounds.center[2])]
+      : [0, 0, 0],
+    children: merged.roots
+  };
+  nodes.push(pivot);
+  const node: GltfNode = {
+    name: objectName,
+    translation: [...position],
+    rotation: [0, 0, 0, 1],
+    scale: [round6(scale), round6(scale), round6(scale)],
+    children: [nodes.length - 1]
+  };
+  extrasOf(node)[ID_KEY] = freshObjectId();
+  nodes.push(node);
+  const index = nodes.length - 1;
   activeScene(json).nodes?.push(index);
   ensureObjectIds(json);
   setSelectedId(json, idOf(json, index));

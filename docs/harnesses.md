@@ -1441,8 +1441,8 @@ An agent builds and fixes a 3D model without an editor open:
 one holding an empty glTF scene (optionally applying operations in the same
 call), **`get_model3d`** lists every object with its transform, visibility and
 material color plus the scene's world-space bounds, **`edit_model3d`** runs the
-`ui_3d_*` verbs — add and delete primitives, lights, blockout figures and
-cameras, set transforms, rename, show and hide, recolor, pose a figure, aim a
+`ui_3d_*` verbs — add and delete primitives, lights, blockout figures,
+cameras and other library models, set transforms, rename, show and hide, recolor, pose a figure, aim a
 camera, select — against the stored document and saves it back
 over the same asset, **`validate_model3d`** checks a document statically,
 and **`render_model3d`** renders one through headless Blender and stores the

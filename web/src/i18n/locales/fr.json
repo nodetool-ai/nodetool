@@ -5597,7 +5597,19 @@
             "dutch": "Plan débullé"
           },
           "cameraDrag": "Déplacer la caméra dans l'aperçu",
-          "cameraDragHelp": "Dans l'aperçu, faites glisser pour orbiter, ajoutez Maj pour un travelling latéral, faites défiler pour un dolly et ajoutez Ctrl en défilant pour changer d'objectif."
+          "cameraDragHelp": "Dans l'aperçu, faites glisser pour orbiter, ajoutez Maj pour un travelling latéral, faites défiler pour un dolly et ajoutez Ctrl en défilant pour changer d'objectif.",
+          "addModel": "Ajouter un modèle",
+          "addModelHelp": "Ajoute un modèle 3D de ta bibliothèque au décor de ce clip. Il est posé au sol là où regarde la caméra.",
+          "addModelTitle": "Ajouter un modèle au décor",
+          "addModelDescription": "Le modèle est copié dans le décor en un seul objet, avec ses matériaux et ses animations. Chaque clip qui filme ce décor l'affiche.",
+          "addModelSearch": "Rechercher des modèles 3D",
+          "addModelNone": "Aucun modèle 3D pour l'instant",
+          "addModelNoMatch": "Aucun modèle 3D ne correspond",
+          "addModelUploadHint": "Importe un fichier .glb ou .gltf, ou ajoute-le d'abord à la bibliothèque.",
+          "uploadModel": "Importer un modèle",
+          "addingModel": "Ajout du modèle…",
+          "addModelFailed": "Impossible d'ajouter le modèle : {{reason}}",
+          "modelAdded": "{{name}} ajouté au décor"
         },
         "reframe": {
           "title": "Recadrage intelligent",

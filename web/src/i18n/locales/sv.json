@@ -5520,7 +5520,19 @@
             "dutch": "Lutad bild"
           },
           "cameraDrag": "Dra kameran i förhandsvisningen",
-          "cameraDragHelp": "I förhandsvisningen drar du för att kretsa, lägger till Skift för att åka i sidled, scrollar för dolly och lägger till Ctrl medan du scrollar för att byta objektiv."
+          "cameraDragHelp": "I förhandsvisningen drar du för att kretsa, lägger till Skift för att åka i sidled, scrollar för dolly och lägger till Ctrl medan du scrollar för att byta objektiv.",
+          "addModel": "Lägg till modell",
+          "addModelHelp": "Lägg till en 3D-modell från biblioteket i det här klippets set. Den står på marken där kameran tittar.",
+          "addModelTitle": "Lägg till en modell i setet",
+          "addModelDescription": "Modellen kopieras in i setet som ett objekt, med material och animationer. Alla klipp som filmar setet visar den.",
+          "addModelSearch": "Sök 3D-modeller",
+          "addModelNone": "Inga 3D-modeller än",
+          "addModelNoMatch": "Inga 3D-modeller matchar",
+          "addModelUploadHint": "Ladda upp en .glb- eller .gltf-fil, eller lägg till den i biblioteket först.",
+          "uploadModel": "Ladda upp modell",
+          "addingModel": "Lägger till modell…",
+          "addModelFailed": "Det gick inte att lägga till modellen: {{reason}}",
+          "modelAdded": "{{name}} har lagts till i setet"
         },
         "reframe": {
           "title": "Smart omramning",
