@@ -7,7 +7,7 @@ import JsonLd from "../../components/JsonLd";
 import { SmartDownloadButton } from "../SmartDownloadButton";
 import { breadcrumbSchema } from "@/lib/jsonld";
 
-const TITLE = "3D blockout for AI video: direct the camera first";
+const TITLE = "3D Blockout for AI Video: Direct the Camera First | NodeTool";
 const DESCRIPTION =
   "Stage a shot as a grey 3D set, film it with a free camera on the timeline, and send the render to a video model as the camera reference.";
 
