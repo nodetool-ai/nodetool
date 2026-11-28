@@ -163,7 +163,7 @@ describe("desktop release recovery", { timeout: 30_000 }, () => {
       expect(step.run).toContain("node .release-tools/scripts/smoke-backend-bundle.mjs ");
     }
     const isaCheck = steps.find(step => step.name === "Check the Linux x64 CPU baseline");
-    expect(isaCheck.if).toBe("matrix.os == 'ubuntu-latest'");
+    expect(isaCheck.if).toBe("matrix.os == 'ubuntu-24.04'");
     expect(isaCheck.run).toBe(
       "node .release-tools/scripts/check-linux-isa-baseline.mjs electron/dist/linux-unpacked/resources"
     );
@@ -175,9 +175,15 @@ describe("desktop release recovery", { timeout: 30_000 }, () => {
   });
 
   it("pins the x86-64 baseline before any Linux native build", () => {
+    // Ubuntu 26.04 (ubuntu-latest) links an x86-64-v3 ISA note from Scrt1.o
+    // into every executable, so the Linux leg names an older image.
+    const linuxOs = workflow.jobs["release-build"].strategy.matrix.include
+      .map(entry => entry.os)
+      .filter(os => os.startsWith("ubuntu"));
+    expect(linuxOs).toEqual(["ubuntu-24.04"]);
     const steps = workflow.jobs["release-build"].steps;
     const pin = steps.find(step => step.name === "Pin the x86-64 baseline for native builds (Linux)");
-    expect(pin.if).toBe("matrix.os == 'ubuntu-latest'");
+    expect(pin.if).toBe("matrix.os == 'ubuntu-24.04'");
     expect(pin.run).toContain('echo "CFLAGS=-march=x86-64 -mtune=generic" >> "$GITHUB_ENV"');
     expect(pin.run).toContain('echo "CXXFLAGS=-march=x86-64 -mtune=generic" >> "$GITHUB_ENV"');
     const pinIndex = steps.indexOf(pin);
