@@ -927,6 +927,18 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     note: "The browser fetches only ./assets/<binding SHA-256>.<allowed media extension>, rejects redirects, and verifies the response digest before supplying bytes or Blob URLs to player consumers. No server socket opens."
   },
   {
+    file: "packages/cli-timeline/src/preview/page.ts",
+    owner: "nodetool timeline preview page",
+    inputSource: "fixed",
+    schemes: ["relative"],
+    authScope: "the page's own cookies",
+    redirects: "runtime-follows",
+    dnsRebinding: "n/a",
+    policy: "browser",
+    guardedBy: [],
+    note: "The page script the preview server serves fetches only its own /api/source endpoint. No server socket opens."
+  },
+  {
     file: "packages/game-renderer/src/standalone-player.ts",
     owner: "standalone game player assets",
     inputSource: "fixed",
