@@ -2,7 +2,7 @@ import sys
 import unittest
 
 sys.dont_write_bytecode = True
-from check_perf import check_connections, coarse_connections, check, loads, ratchet, result_from, update_budget
+from check_perf import check_edit_counters, check_visible_parity, check_connections, coarse_connections, check, loads, ratchet, result_from, update_budget
 from unittest.mock import patch
 import json
 import subprocess
@@ -11,6 +11,51 @@ from pathlib import Path
 
 
 class BudgetTest(unittest.TestCase):
+    def test_each_edit_requires_row_budget(self):
+        actual = {'operations': [{'operation': 2, 'jsonParses': 0, 'listenersCalled': 1, 'dataChangedRows': 2}]}
+        with self.assertRaises(ValueError):
+            check_edit_counters(actual, {'2': {'jsonParses': 0, 'listenersCalled': 1}})
+
+    def test_per_edit_counters_reject_extra_work(self):
+        ceilings = {'0': {'jsonParses': 1, 'listenersCalled': 12, 'dataChangedRows': 1}}
+        exact = {'operations': [{'operation': 0, 'jsonParses': 1, 'listenersCalled': 12, 'dataChangedRows': 1}]}
+        check_edit_counters(exact, ceilings)
+        for field in ('jsonParses', 'listenersCalled', 'dataChangedRows'):
+            stale = {'operations': [dict(exact['operations'][0])]}
+            stale['operations'][0][field] += 1
+            with self.assertRaises(ValueError):
+                check_edit_counters(stale, ceilings)
+        with self.assertRaises(ValueError):
+            check_edit_counters({'operations': []}, ceilings)
+        budget = {'scenarios': {}, 'editCounters': {'edit': ceilings}}
+        ratchet(budget, budget)
+        raised = {'scenarios': {}, 'editCounters': {'edit': {'0': {'jsonParses': 2, 'listenersCalled': 12}}}}
+        with self.assertRaises(ValueError):
+            ratchet(raised, budget)
+
+    def test_visible_parity_requires_independent_refresh(self):
+        stale = {'frames': 1, 'visibleStates': ['same stale pixels']}
+        with self.assertRaises(ValueError):
+            check_visible_parity(stale, stale)
+
+    def test_visible_parity_rejects_a_stale_frame(self):
+        exact = {'frames': 2, 'visibleStates': ['first', 'second'], 'refreshOracle': 'full-invalidation'}
+        check_visible_parity(exact, exact)
+        with self.assertRaises(ValueError):
+            check_visible_parity(exact, {'visibleStates': ['first', 'stale'], 'refreshOracle': 'full-invalidation'})
+        with self.assertRaises(ValueError):
+            check_visible_parity({'frames': 0}, {})
+
+    def test_new_listener_counter_needs_explicit_adoption(self):
+        base = {'scenarios': {'edit': {'jsonParses': 1}}}
+        current = {'scenarios': {'edit': {'jsonParses': 1, 'listenersCalled': 12}}}
+        with self.assertRaises(ValueError):
+            ratchet(current, base)
+        ratchet(current, base, allow_new=True)
+        current['scenarios']['edit']['jsonParses'] = 2
+        with self.assertRaises(ValueError):
+            ratchet(current, base, allow_new=True)
+
     def test_note_drag_cannot_rebuild_retained_geometry(self):
         ceiling = {'noteLayerRebuildsDuringDrag': 0}
         check({'noteLayerRebuildsDuringDrag': 0}, ceiling)
@@ -40,6 +85,20 @@ class BudgetTest(unittest.TestCase):
                 '\nQString ignored("connect(m, &TimelineModel::clipsChanged, this, f);");')
             self.assertEqual(coarse_connections(root),
                              {'src/model.cpp': {'timelineChanged': 1, 'clipsChanged': 2}})
+
+    def test_qml_coarse_handlers_are_ratchet_checked(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'src').mkdir()
+            (root / 'src/model.cpp').write_text('// typed listeners only')
+            (root / 'qml').mkdir()
+            source = root / 'qml/View.qml'
+            source.write_text('Connections { function onClipsChanged() {} }')
+            self.assertEqual(coarse_connections(root), {'qml/View.qml': {'clipsChanged': 1}})
+            with self.assertRaises(ValueError):
+                check_connections(root, {})
+            source.write_text('Connections { function onChanged(delta) {} }')
+            self.assertEqual(check_connections(root, {}), {})
 
     def test_connection_baseline_cannot_raise_prior_limits(self):
         with tempfile.TemporaryDirectory() as directory:

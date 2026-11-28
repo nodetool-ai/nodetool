@@ -169,8 +169,20 @@ ParseResult parseTimeline(const QJsonObject& root, const QString& baseDir) {
         tl.tracks.push_back(std::move(track));
     }
 
+    QJsonArray normalizedClips;
     for (const QJsonValue& cv : root.value(u"clips").toArray()) {
-        const QJsonObject c = cv.toObject();
+        QJsonObject c = cv.toObject();
+        const auto sourceType = c.value(u"sourceType").toString();
+        if (sourceType != u"imported" && sourceType != u"generated") {
+            c.insert("sourceType", c.contains("workflowId") ? "generated" : "imported");
+        }
+        const auto status = c.value(u"status").toString();
+        if (status != u"draft" && status != u"queued" && status != u"generating" && status != u"generated" &&
+            status != u"stale" && status != u"failed" && status != u"locked" && status != u"missing") {
+            c.insert("status", c.value(u"sourceType") == "imported" || c.value(u"mediaType") == "midi" ||
+                c.contains("currentAssetId") ? "generated" : "draft");
+        }
+        if (!c.value(u"versions").isArray()) { c.insert("versions", QJsonArray{}); }
         Clip clip;
         clip.id = c.value(u"id").toString().toStdString();
         clip.trackId = c.value(u"trackId").toString().toStdString();
@@ -297,11 +309,13 @@ ParseResult parseTimeline(const QJsonObject& root, const QString& baseDir) {
                 }
             }
         }
+        normalizedClips.append(c);
         tl.clips.push_back(std::move(clip));
     }
 
     tl.scene = scene::parseSequenceScene(root);
     tl.raw = root;
+    tl.raw.insert("clips", normalizedClips);
     tl.indexClips();
     result.timeline = std::move(tl);
     return result;

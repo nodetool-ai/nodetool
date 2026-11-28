@@ -7,6 +7,7 @@
 #include "measure/OffscreenRhi.h"
 #include "preview/hw/HwWindow.h"
 #include <QAbstractItemModel>
+#include <QAbstractAnimation>
 #include <QSignalSpy>
 #include <QStandardItemModel>
 #include "midi/PianoRollController.h"
@@ -27,6 +28,7 @@
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -36,6 +38,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMouseEvent>
+#include <QMetaMethod>
 #include <QNativeGestureEvent>
 #include <QPointingDevice>
 #include <QQmlComponent>
@@ -70,6 +73,66 @@
 #include <string>
 #include <tuple>
 #include <vector>
+
+// UI thread only. Visual comparisons advance animations by frames rather than
+// wall time, so a slower diagnostic pass cannot change an animation boundary.
+class FrameAnimationDriver final : public QAnimationDriver {
+public:
+    FrameAnimationDriver() { install(); }
+    FrameAnimationDriver(const FrameAnimationDriver&) = delete;
+    FrameAnimationDriver& operator=(const FrameAnimationDriver&) = delete;
+    FrameAnimationDriver(FrameAnimationDriver&&) = delete;
+    FrameAnimationDriver& operator=(FrameAnimationDriver&&) = delete;
+    ~FrameAnimationDriver() override { uninstall(); }
+    qint64 elapsed() const override { return m_elapsed; }
+    void advance() override { m_elapsed += 16; advanceAnimation(); }
+private:
+    qint64 m_elapsed = 0;
+};
+
+// UI thread only. Counts active subscriptions dispatched by model notifications,
+// including C++ lambdas, queued deliveries and QML Connections. Cascaded signals
+// on other objects are outside this counter. The monitor excludes itself.
+class MeasuredTimelineModel final : public TimelineModel {
+public:
+    MeasuredTimelineModel() {
+        watch(&TimelineModel::changed);
+        watch(&TimelineModel::timelineChanged);
+        watch(&TimelineModel::clipsChanged);
+        watch(&TimelineModel::markersChanged);
+        watch(&TimelineModel::sourceChanged);
+        watch(&TimelineModel::previewChanged);
+        watch(&TimelineModel::timelineIdChanged);
+        watch(&TimelineModel::projectIdChanged);
+        watch(&TimelineModel::sourcePathChanged);
+        watch(&TimelineModel::nameChanged);
+        watch(&TimelineModel::fpsChanged);
+        watch(&TimelineModel::dropFrameChanged);
+        watch(&TimelineModel::durationMsChanged);
+        watch(&TimelineModel::canvasWidthChanged);
+        watch(&TimelineModel::canvasHeightChanged);
+        watch(&TimelineModel::contentEndMsChanged);
+        watch(&TimelineModel::clipCountChanged);
+        watch(&TimelineModel::beforeCommand);
+    }
+    template<class Signal, class Callback>
+    void countSignal(Signal signal, QObject& context, Callback callback) {
+        const auto signature = QByteArray("2") + QMetaMethod::fromSignal(signal).methodSignature();
+        ++m_counterReceivers[signature];
+        connect(this, signal, &context, std::move(callback));
+        connect(&context, &QObject::destroyed, this, [this, signature] { --m_counterReceivers[signature]; });
+    }
+    qint64 listenersCalled = 0;
+private:
+    QHash<QByteArray, int> m_counterReceivers;
+    template<class Signal> void watch(Signal signal) {
+        const auto signature = QByteArray("2") + QMetaMethod::fromSignal(signal).methodSignature();
+        const QPointer<MeasuredTimelineModel> self(this);
+        connect(this, signal, this, [self, signature] {
+            if (self) { self->listenersCalled += self->receivers(signature.constData()) - 1 - self->m_counterReceivers.value(signature); }
+        });
+    }
+};
 
 // UI thread only. A real gadget setter proves that field writes reach C++.
 class ValueWriteProbe : public QObject {
@@ -182,7 +245,23 @@ public:
 
 // Run without constructing the editor or showing any window.
 int measurementChecks() {
-    TimelineModel model;
+    MeasuredTimelineModel model;
+    QObject listenerContext;
+    int delivered = 0;
+    const auto firstListener = QObject::connect(&model, &TimelineModel::nameChanged, &listenerContext, [&] { ++delivered; });
+    QObject::connect(&model, &TimelineModel::nameChanged, &listenerContext, [&] { ++delivered; });
+    emit model.nameChanged();
+    if (model.listenersCalled != 2 || delivered != 2) { return 49; }
+    QObject::disconnect(firstListener);
+    emit model.nameChanged();
+    if (model.listenersCalled != 3 || delivered != 3) { return 50; }
+    int measurements = 0, consumers = 0;
+    model.countSignal(&TimelineModel::sourceChanged, listenerContext, [&] { ++measurements; });
+    const auto consumer = QObject::connect(&model, &TimelineModel::sourceChanged, &listenerContext, [&] { ++consumers; });
+    const auto fanoutBefore = model.listenersCalled;
+    emit model.sourceChanged();
+    if (measurements != 1 || consumers != 1 || model.listenersCalled - fanoutBefore != 1) { return 54; }
+    QObject::disconnect(consumer);
     bool evaluated = false;
     model.crossing("disabled", [&] { evaluated = true; return QJsonValue{}; });
     if (evaluated) { return 20; }
@@ -223,6 +302,22 @@ int measurementChecks() {
     }
     if (creations.delegates != 1) { return 25; }
     QQmlEngine engine;
+    QQmlComponent subscription(&engine);
+    subscription.setData(R"(import QtQml
+        QtObject {
+            id: root
+            required property var model
+            property int deliveries: 0
+            property Connections observer: Connections {
+                target: root.model
+                function onNameChanged() { root.deliveries++ }
+            }
+        })", QUrl());
+    std::unique_ptr<QObject> qmlListener(subscription.createWithInitialProperties({{"model", QVariant::fromValue<TimelineModel*>(&model)}}));
+    if (!qmlListener) { return 52; }
+    const auto listenersBefore = model.listenersCalled;
+    emit model.nameChanged();
+    if (model.listenersCalled - listenersBefore != 2 || qmlListener->property("deliveries").toInt() != 1) { return 53; }
     QQmlComponent menu(&engine);
     menu.setData("import QtQuick.Controls.Basic; MenuItem {}", QUrl());
     std::unique_ptr<QObject> item(menu.create());
@@ -446,6 +541,8 @@ int main(int argc, char* argv[]) try {
     parser.addOption({QStringLiteral("warmup"), QStringLiteral("Warmup frames"), QStringLiteral("n"), QStringLiteral("15")});
     parser.addOption({QStringLiteral("width"), QStringLiteral("Viewport width"), QStringLiteral("px"), QStringLiteral("1920")});
     parser.addOption({QStringLiteral("height"), QStringLiteral("Viewport height"), QStringLiteral("px"), QStringLiteral("1080")});
+    parser.addOption({QStringLiteral("capture-state"), QStringLiteral("Hash each rendered frame for coarse-notification parity")});
+    parser.addOption({QStringLiteral("refresh-oracle"), QStringLiteral("Force full typed invalidation before each reference capture")});
     parser.addOption({QStringLiteral("selfcheck"), QStringLiteral("Test observer lifetimes and counting boundaries")});
     parser.addOption({QStringLiteral("agent"), QStringLiteral("Use registered assistant edits")});
     parser.addOption({QStringLiteral("profile"), QStringLiteral("Enable in-process QQmlProfiler + QV4::Profiler")});
@@ -458,13 +555,14 @@ int main(int argc, char* argv[]) try {
     const int warmup = parser.value(QStringLiteral("warmup")).toInt();
     const bool enableProfile = parser.isSet(QStringLiteral("profile"));
     const QString profOutPath = parser.value(QStringLiteral("prof-out"));
+    auto animations = parser.isSet("capture-state") ? std::make_unique<FrameAnimationDriver>() : nullptr;
     const QSize viewSize(parser.value(QStringLiteral("width")).toInt(), parser.value(QStringLiteral("height")).toInt());
 
     StressStats stress;
     const auto parsed = nt::parseTimeline(buildStressDocument(stress));
     if (!parsed.timeline || stress.tracks != 64 || stress.clips != 2000 || stress.midiNotes != 20000 || stress.markers != 500) { return 2; }
 
-    TimelineModel model;
+    MeasuredTimelineModel model;
     model.setTimeline(*parsed.timeline);
 
     std::int64_t virtualNowNs = 1'000'000'000LL;
@@ -635,9 +733,11 @@ int main(int argc, char* argv[]) try {
         }
     } else { window.show(); } // Offscreen QPA only.
 
+    QImage visibleFrame;
     auto renderScene = [&]() {
+        if (animations) { animations->advance(); }
         if (gpu) { rhiTarget->render(); }
-        else { (void)window.grabWindow(); }
+        else { visibleFrame = window.grabWindow(); }
     };
     auto renderFrame = [&]() {
         QCoreApplication::processEvents();
@@ -792,7 +892,7 @@ int main(int argc, char* argv[]) try {
     valueWriteBacks.observe(*root);
     valueWriteBacks.observe(model);
     QJsonObject phases, crossingSites;
-    QJsonObject counters{{"jsonParses", 0}, {"crossings", 0}, {"payloadBytes", 0},
+    QJsonObject counters{{"jsonParses", 0}, {"listenersCalled", 0}, {"crossings", 0}, {"payloadBytes", 0},
         {"localSerializations", 0}, {"saveHashes", 0}, {"timelineSignals", 0}, {"clipSignals", 0}, {"markerSignals", 0}, {"sourceSignals", 0}, {"dataChangedRows", 0}};
     struct PhaseFrame { QString name; double start; double children = 0; };
     std::vector<PhaseFrame> phaseStack;
@@ -835,8 +935,8 @@ int main(int argc, char* argv[]) try {
     model.setMeasurementObserver(observer);
     QObject::connect(&autosave, &nt::server::AutosaveController::contentHashed, &counterContext,
         [&] { counters["saveHashes"] = counters["saveHashes"].toInteger() + 1; });
-    QObject::connect(&model, &TimelineModel::timelineChanged, &counterContext, [&] { counters["timelineSignals"] = counters["timelineSignals"].toInteger() + 1; });
-    QObject::connect(&model, &TimelineModel::clipsChanged, &counterContext, [&] { counters["clipSignals"] = counters["clipSignals"].toInteger() + 1; });
+    model.countSignal(&TimelineModel::timelineChanged, counterContext, [&] { counters["timelineSignals"] = counters["timelineSignals"].toInteger() + 1; });
+    model.countSignal(&TimelineModel::clipsChanged, counterContext, [&] { counters["clipSignals"] = counters["clipSignals"].toInteger() + 1; });
     qint64 reboundClipRows = 0;
     qint64 reboundTrackRows = 0;
     QJsonObject dataChangedRowsByModel;
@@ -869,8 +969,8 @@ int main(int argc, char* argv[]) try {
     rowModelObservations.observe(model);
     rowModelObservations.observe(window);
     rowModelObservations.observe(engine);
-    QObject::connect(&model, &TimelineModel::markersChanged, &counterContext, [&] { counters["markerSignals"] = counters["markerSignals"].toInteger() + 1; });
-    QObject::connect(&model, &TimelineModel::sourceChanged, &counterContext, [&] { counters["sourceSignals"] = counters["sourceSignals"].toInteger() + 1; });
+    model.countSignal(&TimelineModel::markersChanged, counterContext, [&] { counters["markerSignals"] = counters["markerSignals"].toInteger() + 1; });
+    model.countSignal(&TimelineModel::sourceChanged, counterContext, [&] { counters["sourceSignals"] = counters["sourceSignals"].toInteger() + 1; });
     const auto beforeDocument = model.documentJson();
     const auto beforeSnapshot = model.snapshot();
 
@@ -914,14 +1014,23 @@ int main(int argc, char* argv[]) try {
     if (scenario == "note_drag" && !noteLayer) { return 10; }
     const int noteBuildsBefore = noteLayer ? noteLayer->contentBuildCount() : 0;
     int workloadError = 0;
-    QJsonArray operations;
+    QJsonArray operations, visibleStates;
+    std::vector<QImage> diagnosticFrames;
     const double clockStartMs = clock.time();
     int zoomInFrames = 0;
     int zoomOutFrames = 0;
+    if (scenario == "model_change" || scenario == "note_patch") {
+        sendMouse(QPointF(viewSize.width() / 2.0, viewSize.height() / 3.0), Qt::NoButton, Qt::NoButton, QEvent::MouseMove);
+        QCoreApplication::processEvents();
+    }
+    model.listenersCalled = 0;
     const double tWall0 = nowMs();
 
     for (int fIdx = 0; fIdx < frames; ++fIdx) {
         const auto priorPhases = phases;
+        const auto priorRows = counters["dataChangedRows"].toInteger();
+        const auto priorParses = counters["jsonParses"].toInteger();
+        const auto priorListeners = model.listenersCalled;
         const double f0 = nowMs();
         const double priorClockMs = clock.time();
         const double priorScale = view->msPerPx();
@@ -988,11 +1097,28 @@ int main(int argc, char* argv[]) try {
             const double dy = ((fIdx % 16) - 8) * 1.5;
             sendMouse(dragStart + QPointF(dx, dy), Qt::LeftButton, Qt::NoButton, QEvent::MouseMove);
         }
+        if (parser.isSet("refresh-oracle")) {
+            ChangeSet refresh;
+            refresh.fullReplacement = true;
+            emit model.changed(refresh);
+        }
         const double actionEnd = nowMs();
         QCoreApplication::processEvents();
         const double f1 = nowMs();
         renderScene();
         const double f2 = nowMs();
+        if (parser.isSet("capture-state")) {
+            // Drain deferred bindings before comparing the settled presentation.
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            QCoreApplication::processEvents();
+            renderScene();
+            const auto image = (gpu ? rhiTarget->capture() : visibleFrame).convertToFormat(QImage::Format_RGBA8888);
+            if (image.isNull()) { return 51; }
+            const auto frameDirectory = qEnvironmentVariable("NT_TIMELINE_PERF_FRAMES");
+            if (!frameDirectory.isEmpty()) { diagnosticFrames.push_back(image); }
+            visibleStates.append(QString::fromLatin1(QCryptographicHash::hash(
+                QByteArrayView(reinterpret_cast<const char*>(image.constBits()), image.sizeInBytes()), QCryptographicHash::Sha256).toHex()));
+        }
         if (scenario == "playback" && clock.time() <= priorClockMs) {
             std::fprintf(stderr, "error: playback clock did not advance at frame %d\n", fIdx);
             return 11;
@@ -1018,7 +1144,10 @@ int main(int argc, char* argv[]) try {
             }
             operations.append(QJsonObject{{"operation", fIdx % 5}, {"wallMs", f2 - f0},
                 {"actionMs", actionEnd - f0}, {"deferredEventsMs", f1 - actionEnd},
-                {"captureMs", f2 - f1}, {"phasesMs", delta}});
+                {"captureMs", f2 - f1}, {"phasesMs", delta},
+                {"dataChangedRows", counters["dataChangedRows"].toInteger() - priorRows},
+                {"jsonParses", counters["jsonParses"].toInteger() - priorParses},
+                {"listenersCalled", model.listenersCalled - priorListeners}});
         }
     }
 
@@ -1080,7 +1209,15 @@ int main(int argc, char* argv[]) try {
         }
     }
 
+    counters["listenersCalled"] = model.listenersCalled;
     const std::uint64_t memAfter = mallocBytesInUse();
+    if (!diagnosticFrames.empty()) {
+        const auto directory = qEnvironmentVariable("NT_TIMELINE_PERF_FRAMES");
+        QDir().mkpath(directory);
+        for (size_t i = 0; i < diagnosticFrames.size(); ++i) {
+            diagnosticFrames[i].save(QDir(directory).filePath(QString::number(i) + ".png"));
+        }
+    }
 
     const int liveNotesDuringDrag = liveNoteCount;
 
@@ -1091,7 +1228,8 @@ int main(int argc, char* argv[]) try {
     }
     QJsonObject out{
         {"stress", QJsonObject{{"tracks", stress.tracks}, {"clips", stress.clips}, {"notes", stress.midiNotes}, {"markers", stress.markers}}},
-        {"gpu", gpu}, {"releaseMs", releaseMs}, {"operations", operations},
+        {"gpu", gpu}, {"releaseMs", releaseMs}, {"operations", operations}, {"visibleStates", visibleStates},
+        {"refreshOracle", parser.isSet("refresh-oracle") ? "full-invalidation" : "none"},
         {"renderCpuMs", renderCpuMs.load()}, {"syncMs", syncMs.load()},
         {"guiAndReadbackMs", tWall1 - tWall0 - renderCpuMs.load() - syncMs.load()}, {"phasesExclusiveMs", phases}, {"counters", counters}, {"crossingSites", crossingSites},
         {QStringLiteral("scenario"), scenario},

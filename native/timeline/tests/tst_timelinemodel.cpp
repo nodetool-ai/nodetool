@@ -27,7 +27,8 @@ QJsonObject document() {
         tracks.append(QJsonObject{{"id", track}, {"name", track}, {"type", "video"}, {"index", t}});
         for (int c = 0; c < 3; ++c) {
             clips.append(QJsonObject{{"id", QStringLiteral("clip-%1-%2").arg(t).arg(c)}, {"trackId", track},
-                                     {"mediaType", "video"}, {"startMs", c * 1000}, {"durationMs", 1000},
+                                     {"mediaType", "video"}, {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}},
+                                     {"startMs", c * 1000}, {"durationMs", 1000},
                                      {"currentAssetId", QStringLiteral("asset-%1-%2").arg(t).arg(c)}});
         }
     }
@@ -46,6 +47,85 @@ void load(TimelineModel& model) {
 class TestTimelineModel : public QObject {
     Q_OBJECT
 private slots:
+    void savedClipsHaveRequiredFields_data() {
+        QTest::addColumn<QString>("status");
+        QTest::newRow("legacy-missing") << QString();
+        QTest::newRow("legacy-ready") << QStringLiteral("ready");
+        QTest::newRow("preserve-queued") << QStringLiteral("queued");
+    }
+    void savedClipsHaveRequiredFields() {
+        QFETCH(QString, status);
+        auto raw = document();
+        auto clips = raw.value("clips").toArray();
+        auto clip = clips.first().toObject();
+        clip.insert("mediaType", "midi");
+        clip.remove("sourceType");
+        clip.remove("status");
+        clip.remove("versions");
+        if (!status.isEmpty()) { clip.insert("status", status); }
+        clips[0] = clip;
+        raw.insert("clips", clips);
+        auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        const auto verify = [&] {
+            const auto saved = QJsonDocument::fromJson(model.documentJson()).object();
+            for (const auto& value : saved.value("clips").toArray()) {
+                const auto c = value.toObject();
+                QVERIFY(c.value("sourceType") == "imported" || c.value("sourceType") == "generated");
+                QVERIFY(QStringList({"draft", "queued", "generating", "generated", "stale", "failed", "locked", "missing"})
+                            .contains(c.value("status").toString()));
+                QVERIFY(c.value("versions").isArray());
+            }
+            const auto first = saved.value("clips").toArray().first().toObject();
+            QCOMPARE(first.value("status").toString(), status == "queued" ? status : QStringLiteral("generated"));
+        };
+        verify();
+        clip.insert("name", "Edited legacy clip");
+        clips[0] = clip;
+        QVERIFY(model.replaceClips(clips));
+        verify();
+    }
+    void createdMidiClipHasRequiredFields() {
+        auto raw = document();
+        auto tracks = raw.value("tracks").toArray();
+        tracks.append(QJsonObject{{"id", "midi"}, {"type", "midi"}, {"name", "MIDI"}});
+        raw.insert("tracks", tracks);
+        auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        QVERIFY(model.applyEdit("music.createMidiClip", {{"trackId", "midi"}, {"startMs", 0}, {"durationMs", 1000}}));
+        const auto clip = QJsonDocument::fromJson(model.documentJson()).object().value("clips").toArray().last().toObject();
+        QCOMPARE(clip.value("sourceType").toString(), QStringLiteral("generated"));
+        QCOMPARE(clip.value("status").toString(), QStringLiteral("generated"));
+        QVERIFY(clip.value("versions").isArray());
+    }
+    void settlementValidationParsesAreMeasured() {
+        TimelineModel model;
+        load(model);
+        const auto token = model.applyEdit("Rename", {}, [](QJsonObject raw, const QJsonObject&) {
+            raw.insert("name", "Renamed");
+            return raw;
+        });
+        QVERIFY(token);
+        struct Parses final : TimelineModel::MeasurementObserver {
+            mutable int count = 0;
+            void phase(const char* name, bool begin) const noexcept override {
+                if (begin && QByteArrayView(name) == "parse") { ++count; }
+            }
+            void crossing(const char*, const QJsonValue&) const noexcept override {}
+        };
+        const auto parses = std::make_shared<Parses>();
+        QVERIFY(model.setMeasurementObserver(parses));
+        QVERIFY(model.settleCommand(token, model.timeline().raw));
+        QCOMPARE(parses->count, 2);
+        model.undoStack()->undo();
+        parses->count = 0;
+        QVERIFY(model.settleCommand(token, model.timeline().raw));
+        QCOMPARE(parses->count, 2);
+    }
     void manifestKeepsCameraProperties() {
         QFile file(QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath()).filePath("../resources/chat/tool-manifest.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
@@ -390,6 +470,29 @@ private slots:
         }
     }
 
+    void sourceObserversRunAfterChangeConsumers() {
+        TimelineModel model;
+        load(model);
+        QStringList order;
+        bool nested = false;
+        QObject context;
+        connect(&model, &TimelineModel::changed, &context, [&order](const ChangeSet& changes) {
+            order.append(changes.clipChanged("clip-0-0") ? "outer" : "inner");
+        });
+        connect(&model, &TimelineModel::sourceChanged, &context, [&] {
+            order.append("source");
+            if (nested) { return; }
+            nested = true;
+            auto clip = model.findClip("clip-1-0")->raw;
+            clip["startMs"] = 200;
+            QVERIFY(model.patchClips({clip}));
+        });
+        QVERIFY(model.moveClip("clip-0-0", 100));
+        QCOMPARE(order, QStringList({"outer", "source", "inner", "source"}));
+        QCOMPARE(model.findClip("clip-0-0")->startMs, 100.0);
+        QCOMPARE(model.findClip("clip-1-0")->startMs, 200.0);
+    }
+
     void scalarReentryNotifiesChangesInMutationOrder() {
         TimelineModel model;
         load(model);
@@ -718,6 +821,92 @@ private slots:
         QVERIFY(!controller.editable());
     }
 
+    void debugCoarseNotificationsMatchReloadedState() {
+        TimelineModel exact, debug, reloaded;
+        load(exact); load(debug);
+        debug.setDebugCoarseNotifications(true);
+        QObject context;
+        connect(&debug, &TimelineModel::clipsChanged, &context, [&] {
+            auto parsed = nt::parseTimeline(debug.timeline().raw);
+            QVERIFY(parsed.timeline);
+            reloaded.setTimeline(std::move(*parsed.timeline));
+        });
+        QSignalSpy exactCoarse(&exact, &TimelineModel::timelineChanged);
+        QSignalSpy debugCoarse(&debug, &TimelineModel::timelineChanged);
+        QSignalSpy exactChanges(&exact, &TimelineModel::changed);
+        QSignalSpy debugChanges(&debug, &TimelineModel::changed);
+        PianoRollController actual, reference;
+        actual.setTimeline(&exact); reference.setTimeline(&reloaded);
+        actual.setClipId("clip-0-0"); reference.setClipId("clip-0-0");
+        const auto compare = [&] {
+            QCOMPARE(exact.documentJson(), reloaded.documentJson());
+            QCOMPARE(actual.valid(), reference.valid());
+            QCOMPARE(actual.editable(), reference.editable());
+            QCOMPARE(actual.startMs(), reference.startMs());
+            QCOMPARE(actual.durationMs(), reference.durationMs());
+            QCOMPARE(actual.notes(), reference.notes());
+            QCOMPARE(exact.tracks()->rowCount(), reloaded.tracks()->rowCount());
+            for (int row = 0; row < exact.tracks()->rowCount(); ++row) {
+                for (int role : exact.tracks()->roleNames().keys()) {
+                    QCOMPARE(exact.tracks()->data(exact.tracks()->index(row), role),
+                             reloaded.tracks()->data(reloaded.tracks()->index(row), role));
+                }
+            }
+            QCOMPARE(exactChanges.size(), debugChanges.size());
+            QCOMPARE(exactCoarse.size(), 0);
+            QCOMPARE(debugCoarse.size(), debugChanges.size());
+        };
+        QVERIFY(exact.moveClip("clip-0-0", 100));
+        QVERIFY(debug.moveClip("clip-0-0", 100));
+        compare();
+        const auto renameTrack = [](QJsonObject raw, const QJsonObject&) {
+            auto tracks = raw.value("tracks").toArray();
+            auto track = tracks[0].toObject();
+            track["name"] = "Renamed";
+            tracks[0] = track;
+            raw["tracks"] = tracks;
+            return raw;
+        };
+        QVERIFY(exact.applyEdit("Rename", {}, renameTrack));
+        QVERIFY(debug.applyEdit("Rename", {}, renameTrack));
+        compare();
+        const QJsonArray markers{QJsonObject{{"id", "marker"}, {"timeMs", 100}, {"label", "Cue"}}};
+        QVERIFY(exact.replaceMarkers(markers)); QVERIFY(debug.replaceMarkers(markers));
+        compare();
+        exact.undoStack()->undo(); debug.undoStack()->undo(); compare();
+        exact.undoStack()->redo(); debug.undoStack()->redo(); compare();
+        debug.setDebugCoarseNotifications(false);
+        debugCoarse.clear();
+        QVERIFY(debug.moveClip("clip-0-0", 200));
+        QCOMPARE(debugCoarse.size(), 0);
+    }
+
+    void movingMidiClipDoesNotInvalidateNoteEditors() {
+        auto raw = document();
+        auto clips = raw.value("clips").toArray();
+        auto clip = clips[0].toObject();
+        clip.insert("mediaType", "midi");
+        clip.insert("notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 60}, {"startTick", 0}, {"durationTick", 120}, {"velocity", 90}}});
+        clips[0] = clip;
+        raw.insert("clips", clips);
+        auto parsed = nt::parseTimeline(raw);
+        if (!parsed.timeline) { QFAIL("MIDI fixture must parse"); }
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        PianoRollController controller;
+        controller.setTimeline(&model);
+        controller.setClipId("clip-0-0");
+        QSignalSpy metadata(&controller, &PianoRollController::clipChanged);
+        QSignalSpy notes(&controller, &PianoRollController::notesChanged);
+        QVERIFY(model.moveClip("clip-0-0", 100));
+        QCOMPARE(controller.startMs(), 100.0);
+        QCOMPARE(metadata.count(), 0);
+        QCOMPARE(notes.count(), 0);
+        model.undoStack()->undo();
+        QCOMPARE(controller.startMs(), 0.0);
+        QCOMPARE(metadata.count(), 0);
+    }
+
     // F7: muting a track updates one row; no reset, no clip re-parse, no takes change.
     void trackEditUpdatesOnlyItsRow() {
         TimelineModel model;
@@ -726,7 +915,7 @@ private slots:
         const QJsonObject before = model.snapshot()->clips.front().raw;
         QSignalSpy reset(model.tracks(), &QAbstractItemModel::modelReset);
         QSignalSpy rows(model.tracks(), &QAbstractItemModel::dataChanged);
-        QSignalSpy clips(&model, &TimelineModel::clipsChanged);
+        QSignalSpy clips(&model, &TimelineModel::changed);
         auto raw = model.timeline().raw;
         auto tracks = raw.value("tracks").toArray();
         auto track = tracks.at(1).toObject();
@@ -784,7 +973,7 @@ private slots:
         const auto takes = model.takesRevision();
         nt::Clip media = *model.findClip(QStringLiteral("clip-1-2"));
         media.mediaPath = "/resolved/clip.mp4";
-        QSignalSpy clips(&model, &TimelineModel::clipsChanged);
+        QSignalSpy clips(&model, &TimelineModel::changed);
         model.registerMedia(media);
         QCOMPARE(clips.count(), 1);
         QCOMPARE(model.takesRevision(), takes);
@@ -869,7 +1058,7 @@ private slots:
         TimelineModel model;
         TimelineSource& source = model;
         QSignalSpy sourceChanged(&source, &TimelineSource::sourceChanged);
-        QSignalSpy timelineChanged(&model, &TimelineModel::timelineChanged);
+        QSignalSpy timelineChanged(&model, &TimelineModel::changed);
         QSignalSpy previewChanged(&model, &TimelineModel::previewChanged);
         load(model);
         QCOMPARE(sourceChanged.count(), 1);

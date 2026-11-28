@@ -6,7 +6,9 @@ void FollowPathControls::setTimeline(TimelineModel* timeline) {
     if (m_timeline == timeline) { return; }
     if (m_timeline) { disconnect(m_timeline, nullptr, this, nullptr); }
     m_timeline = timeline;
-    if (m_timeline) { connect(m_timeline, &TimelineModel::clipsChanged, this, &FollowPathControls::changed); }
+    if (m_timeline) { connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+        if (changes.clipFieldsChanged({"name", "mediaType", "shapeStyle"})) { emit changed(); }
+    }); }
     emit changed();
 }
 QVariantList FollowPathControls::options() const {

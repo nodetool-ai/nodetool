@@ -394,7 +394,8 @@ QJsonObject createMidiClip(QJsonObject raw, const QJsonObject& payload) {
                      {"outPointMs", durationMs},
                      {"mediaType", "midi"},
                      {"sourceType", "generated"},
-                     {"status", "ready"},
+                     {"status", "generated"},
+                     {"versions", QJsonArray{}},
                      {"locked", false},
                      {"notes", QJsonArray{}}};
     auto nextClips = clips;

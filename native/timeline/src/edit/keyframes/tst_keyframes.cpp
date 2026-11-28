@@ -330,7 +330,7 @@ class TestKeyframes : public QObject {
         QCOMPARE(model.undoStack()->count(), 1);
         model.undoStack()->undo();
         QCOMPARE(model.documentJson(), before);
-        QSignalSpy changes(&model, &TimelineModel::clipsChanged);
+        QSignalSpy changes(&model, &TimelineModel::changed);
         const auto snapshot = model.snapshot();
         clock.seek(1000);
         QCOMPARE(changes.count(), 0);
@@ -341,7 +341,7 @@ class TestKeyframes : public QObject {
         TimelineModel model;
         model.setTimeline(fixture());
         const auto old = model.snapshot();
-        QSignalSpy changes(&model, &TimelineModel::clipsChanged);
+        QSignalSpy changes(&model, &TimelineModel::changed);
         QVERIFY(model.applyEdit(
             "keyframes.input",
             {{"clipId", "c"}, {"action", "input"}, {"row", "position"}, {"input", 0}, {"value", 73}, {"atMs", 0}}));

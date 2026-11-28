@@ -1425,14 +1425,18 @@ for line in sys.stdin:
             }
             const double expected=duringNote*std::pow(10.,-12./20.)*.875;
             QVERIFY2(std::abs(rmsInterleaved(pcm,14000,34000)-expected)<expected*.03,"VST prepare must retain live gain and wet targets");
-            std::array<float,1024> block{}; block.fill(1.f);
+            std::array<float, nt::audio::kMixBlockFrames * 2> block{}; block.fill(1.f);
             effect->process(block,{48000,2000,1000./48000});
             float previous=block.back();
-            double time=2000+512*1000./48000;
+            double time=2000+nt::audio::kMixBlockFrames*1000./48000;
             for (double wet:{1.,.25}) {
-                QVERIFY(effect->setParameter("wet",wet)); block.fill(1.f);
-                effect->process(block,{48000,time,1000./48000}); time+=512*1000./48000;
-                for (std::size_t i=0;i<block.size();i+=2) { QVERIFY(std::abs(block[i]-previous)<.002f); previous=block[i]; }
+                QVERIFY(effect->setParameter("wet",wet));
+                // The five millisecond ramp spans more than one render quantum.
+                for (int frames=0; frames<240; frames+=nt::audio::kMixBlockFrames) {
+                    block.fill(1.f);
+                    effect->process(block,{48000,time,1000./48000}); time+=nt::audio::kMixBlockFrames*1000./48000;
+                    for (std::size_t i=0;i<block.size();i+=2) { QVERIFY(std::abs(block[i]-previous)<.002f); previous=block[i]; }
+                }
                 QVERIFY(std::abs(block.back()-(1.-wet*.5))<1e-4);
             }
         }

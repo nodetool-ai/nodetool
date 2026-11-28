@@ -9,6 +9,7 @@
 #include "wiring/WiringFixture.h"
 #include "TestHttpServer.h"
 #include "music/MusicPlan.h"
+#include "music/MusicSequenceState.h"
 #include "edit/ClipGestureController.h"
 #include "model/TimelineJson.h"
 #include "music/MusicBounce.h"
@@ -146,6 +147,21 @@ class TestMusicUi : public WiringFixture {
         return panel ? named(panel, name) : nullptr;
     }
 private slots:
+    void tempoUnlocksAfterLastAudioDeletion() {
+        TimelineModel timeline;
+        auto document = musicDocument(false);
+        document.insert("clips", QJsonArray{audioClip("a1", "a", 0, 1000)});
+        auto parsed = nt::parseTimeline(document);
+        QVERIFY(parsed.timeline);
+        timeline.setTimeline(std::move(*parsed.timeline));
+        MusicSequenceState state;
+        state.setTimeline(&timeline);
+        QVERIFY(state.tempoLocked());
+        QVERIFY(timeline.commitEdit("Delete audio", timeline.clipsJson(), QJsonArray{}));
+        QVERIFY(!state.tempoLocked());
+        timeline.undoStack()->undo();
+        QVERIFY(state.tempoLocked());
+    }
     void narrowClipQueries() {
         TimelineModel model;
         auto parsed = nt::parseTimeline(musicDocument(false));
@@ -969,9 +985,8 @@ private slots:
         auto* plain = item("clip-a1");
         auto* effected = item("clip-b1");
         QVERIFY(plain && effected);
-        QVERIFY(named(plain, "clipFxBadge"));
-        QVERIFY(!named(plain, "clipFxBadge")->isVisible());
-        QVERIFY(named(effected, "clipFxBadge")->isVisible());
+        QVERIFY(!plain->property("hasEffects").toBool());
+        QVERIFY(effected->property("hasEffects").toBool());
     }
 
     void musicLoopMenuTogglesTheLoopAsOneUndo() {

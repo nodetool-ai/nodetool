@@ -50,7 +50,7 @@ Rectangle {
     onVisibleChanged: refreshSelection()
     Connections {
         target: root.timelineModel
-        function onTimelineChanged() { root.refreshSelection() }
+        function onChanged(changes) { if (changes.affectsClips(root.selectionIds) || changes.tracksChanged) root.refreshSelection() }
     }
     readonly property string audioReason: computeDisabledReason("audio")
     readonly property string videoReason: computeDisabledReason("video")

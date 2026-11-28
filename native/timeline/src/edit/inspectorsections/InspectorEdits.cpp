@@ -9,9 +9,13 @@ void InspectorEdits::setModel(TimelineModel* model) {
     m_model = model;
     if (model) {
         connect(model, &TimelineModel::beforeCommand, this, &InspectorEdits::cancelGesture);
-        // The model emits timelineChanged after every clipsChanged, so one connection hears both.
-        connect(model, &TimelineModel::timelineChanged, this, &InspectorEdits::documentChanged);
-        connect(model, &TimelineModel::clipsChanged, this, [this] { if (m_active) { refresh(); } });
+        connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty() || changes.documentFields.contains("mediaTracks") || changes.documentFields.contains("tempo") || changes.documentFields.contains("fps") || changes.documentFields.contains("width") || changes.documentFields.contains("height")) { emit documentChanged(); }
+        });
+        connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (!m_active) { return; }
+            if (changes.fullReplacement || changes.clipsStructural || changes.clipFieldsChanged({"parentId", "mediaType", "name"})) { refresh(); }
+        });
         connect(model, &TimelineModel::documentReplaced, this, [this] {
             m_cancelled = m_gesture;
             m_gesture = false;

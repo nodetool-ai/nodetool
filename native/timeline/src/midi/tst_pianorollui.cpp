@@ -22,6 +22,7 @@
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQmlExpression>
+#include <QQmlProperty>
 #include <QQmlContext>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -1547,6 +1548,49 @@ Item {
         source.replace(".import \"PianoRollNotes.js\" as Notes","var Notes=this;");
         QVERIFY(!js->evaluate(source).isError());
         QCOMPARE(callJs(*js,"positionText","null,959.9999999999999,959.9999999999999,960,4").toString(),QStringLiteral("  1 1 1 1"));
+    }
+
+    void emptyClipSummaryFollowsDuration() {
+        auto* controller = item("panel")->findChild<PianoRollController*>();
+        QVERIFY(controller);
+        QSignalSpy summary(controller, controller->metaObject()->property(
+            controller->metaObject()->indexOfProperty("noteSummary")).notifySignal());
+        QCOMPARE(controller->noteSummary().value("to").toDouble(), 3840.0);
+        auto after = model.clipsJson();
+        auto clip = after[0].toObject();
+        clip.insert("durationMs", 4000);
+        after[0] = clip;
+        QVERIFY(model.commitEdit("Extend MIDI", model.clipsJson(), after));
+        QCOMPARE(controller->noteSummary().value("to").toDouble(), 7680.0);
+        QCOMPARE(summary.count(), 1);
+        QVERIFY(QMetaObject::invokeMethod(item("panel"), "zoomToFit"));
+        const auto extendedZoom = item("panel")->property("pxPerTick").toDouble();
+        model.undoStack()->undo();
+        QVERIFY(QMetaObject::invokeMethod(item("panel"), "zoomToFit"));
+        QVERIFY(item("panel")->property("pxPerTick").toDouble() > extendedZoom);
+    }
+
+    void stepPhaseFollowsHalfBeatMove() {
+        openStepEditor();
+        auto* panel = item("stepPanel");
+        QVERIFY(panel);
+        QCOMPARE(panel->property("phase").toDouble(), 0.0);
+        QVERIFY(model.moveClip("c", 250));
+        QTRY_COMPARE(panel->property("phase").toDouble(), -480.0);
+        model.undoStack()->undo();
+        QTRY_COMPARE(panel->property("phase").toDouble(), 0.0);
+    }
+
+    // F3: a panel shorter than its ruler gave the lane list a negative height, and so a negative cache buffer.
+    void stepEditorShorterThanItsRulerKeepsAValidCacheBuffer() {
+        openStepEditor();
+        QTest::failOnWarning(QRegularExpression(QStringLiteral(".*negative cache buffer.*")));
+        auto* panel = item("stepPanel");
+        QVERIFY(panel);
+        QQmlProperty(panel, "anchors.fill").write(QVariant::fromValue<QQuickItem*>(nullptr));
+        panel->setHeight(0);
+        QCoreApplication::processEvents();
+        QCOMPARE(panel->height(), 0.0);
     }
 
     void stepEditorCreatesNotesAsOneGesture() {

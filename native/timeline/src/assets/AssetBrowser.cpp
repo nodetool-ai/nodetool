@@ -81,7 +81,8 @@ void AssetBrowser::setTimeline(TimelineModel* model) {
     resetDocumentState();
     if (model) {
         connect(model, &TimelineModel::documentReplaced, this, &AssetBrowser::resetDocumentState);
-        connect(model, &TimelineModel::clipsChanged, this, [this] {
+        connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (!(changes.clipFieldsChanged({"mediaPath", "audioPath", "originalMediaPath", "generatedMattePath", "currentAssetId", "versions", "linkedAudioClipId", "linkedVideoClipId", "linkGroupId", "mediaType", "status"}))) { return; }
             scheduleProtectDocumentMedia();
             reconcileLinkedAudio();
         });

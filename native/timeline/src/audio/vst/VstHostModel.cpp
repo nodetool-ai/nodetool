@@ -101,7 +101,9 @@ void VstHostModel::followTimeline(TimelineModel* timeline) {
     m_hasDocument = false;
     if (!timeline) { return; }
     synchronizeDocument();
-    m_documentConnection = connect(timeline, &TimelineModel::timelineChanged, this, &VstHostModel::synchronizeDocument);
+    m_documentConnection = connect(timeline, &TimelineModel::changed, this, [self = QPointer<VstHostModel>(this)](const ChangeSet& changes) {
+        if (self && (changes.fullReplacement || !changes.tracks.isEmpty() || changes.documentFields.contains("master"))) { self->synchronizeDocument(); }
+    });
 }
 
 void VstHostModel::noteEditorState(const QString& instance, const QString& state) {

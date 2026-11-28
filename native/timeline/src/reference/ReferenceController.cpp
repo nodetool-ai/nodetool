@@ -96,9 +96,8 @@ void ReferenceController::observeModel() {
     clear();
     if (m_observed) {
         m_generation = m_observed->documentGeneration();
-        connect(m_observed, &TimelineModel::timelineChanged, this, &ReferenceController::documentChanged);
+        connect(m_observed, &TimelineModel::changed, this, &ReferenceController::documentChanged);
         connect(m_observed, &TimelineModel::previewChanged, this, &ReferenceController::documentChanged);
-        connect(m_observed, &TimelineModel::clipsChanged, this, &ReferenceController::documentChanged);
     }
     emit takesChanged();
 }

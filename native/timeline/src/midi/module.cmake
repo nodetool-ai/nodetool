@@ -76,26 +76,26 @@ function(nt_midi_tests)
     nt_qt_test(tst_midinotes SOURCES src/midi/tst_midinotes.cpp LIBS timeline_core Qt6::Test)
     nt_qt_test(tst_patternops SOURCES src/midi/tst_patternops.cpp LIBS timeline_core Qt6::Test)
     nt_qt_test(tst_drumsampler SOURCES src/midi/tst_drumsampler.cpp
-        LIBS nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
+        LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
     set_tests_properties(tst_drumsampler PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_wavetablesynth SOURCES src/midi/tst_wavetablesynth.cpp
-        LIBS nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
+        LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
     set_tests_properties(tst_wavetablesynth PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_basssynth SOURCES src/midi/tst_basssynth.cpp
-        LIBS nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
+        LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
     set_tests_properties(tst_basssynth PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_multisamplesampler SOURCES src/midi/tst_multisamplesampler.cpp
         src/midi/SamplerHelper.h src/midi/SamplerHelper.cpp
-        LIBS nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Qml Qt6::Test)
+        LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Qml Qt6::Test)
     set_tests_properties(tst_multisamplesampler PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_modalsynth SOURCES src/midi/tst_modalsynth.cpp
-        LIBS nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
+        LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
     set_tests_properties(tst_modalsynth PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_instrumentdemo SOURCES src/midi/tst_instrumentdemo.cpp
         LIBS nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test)
     set_tests_properties(tst_instrumentdemo PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     nt_qt_test(tst_patternexpand SOURCES src/midi/tst_patternexpand.cpp
-        LIBS nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test
+        LIBS nodetool_audio_io_test_support nodetool_timeline_playback_registrar timeline_core timeline_audio Qt6::Test
         DEFINES NT_PATTERN_ORACLE_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/src/midi/fixtures/step-pattern-oracle.json")
     set_tests_properties(tst_patternexpand PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     qt_add_executable(tst_pianorollui src/midi/tst_pianorollui.cpp ${NT_app})

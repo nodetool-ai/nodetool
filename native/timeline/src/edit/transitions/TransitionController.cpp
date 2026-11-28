@@ -11,8 +11,9 @@ void TransitionController::setModel(TimelineModel* model) {
     m_model = model;
     if (model) {
         connect(model, &TimelineModel::beforeCommand, this, &TransitionController::cancelGesture);
-        // The model emits timelineChanged after every clipsChanged, so one connection hears both.
-        connect(model, &TimelineModel::timelineChanged, this, &TransitionController::documentChanged);
+        connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty() || changes.documentFields.contains("mediaTracks") || changes.documentFields.contains("tempo") || changes.documentFields.contains("fps") || changes.documentFields.contains("width") || changes.documentFields.contains("height")) { emit documentChanged(); }
+        });
         connect(model, &TimelineModel::documentReplaced, this, [this] { m_before = {}; });
     }
     emit modelChanged(); emit documentChanged();

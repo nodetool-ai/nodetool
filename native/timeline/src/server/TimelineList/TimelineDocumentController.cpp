@@ -116,7 +116,7 @@ void TimelineDocumentController::setTimeline(TimelineModel* timeline) {
     }
     m_timeline = timeline;
     if (timeline) {
-        connect(timeline, &TimelineModel::timelineChanged, this, &TimelineDocumentController::syncPreferredProject);
+        connect(timeline, &TimelineModel::projectIdChanged, this, &TimelineDocumentController::syncPreferredProject);
     }
     syncPreferredProject();
     emit timelineChanged();

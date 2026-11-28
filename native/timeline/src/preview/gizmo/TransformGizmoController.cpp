@@ -78,7 +78,9 @@ void TransformGizmoController::setTimeline(TimelineModel* value) {
     m_probing.clear();
     if (value) {
         connect(value, &TimelineModel::beforeCommand, this, &TransformGizmoController::cancel);
-        connect(value, &TimelineModel::clipsChanged, this, [this]() {
+        connect(value, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (!changes.fullReplacement && changes.clips.isEmpty() && changes.tracks.isEmpty() &&
+                !changes.documentFields.contains("width") && !changes.documentFields.contains("height")) { return; }
             // Another edit owns the document now. Never restore a stale gesture over it.
             if (m_drag && !m_writing && !dragIntact()) { m_drag.reset(); clearPointerFeedback(); }
             if (!m_writing) {

@@ -21,9 +21,16 @@
 
 class AutomationRecorder;
 
+// Registers the UI-thread value without adding QML dependencies to timeline_core.
+struct ChangeSetForeign {
+    Q_GADGET
+    QML_FOREIGN(ChangeSet)
+    QML_VALUE_TYPE(changeSet)
+};
+
 // The document the editor shows. It owns the timeline; QML only observes it.
-// As a TimelineSource it forwards timelineChanged and previewChanged to
-// sourceChanged.
+// As a TimelineSource it emits sourceChanged after settled notifications and
+// forwards previewChanged for transient snapshots.
 // Thread affinity: UI thread only.
 class TimelineModel : public TimelineSource {
     Q_OBJECT
@@ -197,6 +204,8 @@ public:
     // Borrowed indices into timeline(), built once per document snapshot on the UI thread.
     const std::vector<size_t>& trackClipIndices(const QString& trackId) const;
     bool trackClipIndexChanged(const QString& trackId) const;
+    // Diagnostic mode emits legacy notifications in addition to exact changes.
+    void setDebugCoarseNotifications(bool enabled) { m_debugCoarseNotifications = enabled; }
     quint64 notificationClipVisits() const { return m_notificationClipVisits; }
     quint64 trackIndexVisits() const { return m_trackIndexVisits; }
     quint64 clipQueryVisits() const { return m_clipQueryVisits; }
@@ -266,21 +275,24 @@ signals:
     void contentEndMsChanged();
     void clipCountChanged();
     void changed(const ChangeSet& changes);
+    // Compatibility notifications: full replacement, or diagnostic mode only.
     void timelineChanged();
     void commandSettled();
-    // The clips changed: an edit, or a new document (then the tracks reset too).
+    // Compatibility notification for a full replacement (or diagnostic mode).
     void clipsChanged();
     // A new document replaced the old one (emitted before clipsChanged).
     void documentReplaced();
     void markersChanged();
     void readOnlyChanged();
     // A transient snapshot for the preview (previewClips). The preview and
-    // the audio follow it. timelineChanged and clipsChanged come later.
+    // the audio follow it. The settled ChangeSet comes later.
     void previewChanged();
     void effectMatteChanged();
 
 private:
     void notifyChanges();
+    void notifyCompatibility(const ChangeSet& changes);
+    bool m_debugCoarseNotifications = qEnvironmentVariableIntValue("NT_TIMELINE_DEBUG_COARSE") == 1;
     // Notification comparisons retain the previous immutable snapshot across edits.
     std::shared_ptr<const nt::Timeline> m_notifiedSnapshot;
     quint64 m_notifiedGeneration = 0;

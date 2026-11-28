@@ -329,6 +329,19 @@ private slots:
         QTRY_COMPARE(clip("m").value("currentAssetId").toString(), QString("asset-src"));
         QCOMPARE(clip("m").value("durationMs").toDouble(), 20000.0);
     }
+    void movingNeighborUpdatesReadyPlan() {
+        openMusic(true);
+        openDialogReady();
+        typeTarget("29");
+        QVERIFY(item("remixApply")->property("enabled").toBool());
+        QVERIFY(model.moveClip("n", 26000));
+        QCOMPARE(controller()->gapMs(), 25000.0);
+        QTRY_VERIFY(!item("remixApply")->property("enabled").toBool());
+        QTest::mouseClick(view.get(), Qt::LeftButton, Qt::NoModifier, center(item("remixFitGap")));
+        QTRY_COMPARE(controller()->targetMs(), 25000.0);
+        QTRY_VERIFY(item("remixApply")->property("enabled").toBool());
+    }
+
     void aResultThatWouldOverlapTheNextClipIsRefused() {
         openMusic(true);
         openDialogReady();

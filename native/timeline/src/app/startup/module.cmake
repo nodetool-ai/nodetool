@@ -13,7 +13,7 @@ function(nt_startup_hook_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
     set_target_properties(tst_startuphooks PROPERTIES MACOSX_BUNDLE FALSE)
-    target_link_libraries(tst_startuphooks PRIVATE timeline_core Qt6::Gui Qt6::Qml Qt6::Test)
+    target_link_libraries(tst_startuphooks PRIVATE timeline_audio timeline_core Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME tst_startuphooks COMMAND tst_startuphooks)
     set_tests_properties(tst_startuphooks PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()

@@ -455,7 +455,7 @@ private slots:
         auto timeline = model(sequence(tracks, clips));
         nt::audio::AudioEngine engine;
         engine.setTimeline(timeline->snapshot());
-        connect(timeline.get(), &TimelineModel::clipsChanged, this, [&] { engine.setTimelineAsync(timeline->snapshot()); });
+        connect(timeline.get(), &TimelineModel::changed, this, [&] { engine.setTimelineAsync(timeline->snapshot()); });
         nt::audio::AudioEngine::Options options;
         options.backend = nt::audio::AudioEngine::Backend::Null;
         options.sampleRate = 48000;

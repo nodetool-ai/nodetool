@@ -1,5 +1,7 @@
 # A4 part one
 
+The continuation is recorded in [A4 part two](a4-part2-results.md).
+
 JSON edit functions, registered names and payloads are unchanged. `TimelineModel`
 emits one `changed(ChangeSet)` signal for an edit, undo or redo.
 The value contains clip, track and marker IDs with changed document field names,

@@ -75,7 +75,9 @@ void TrimMode::rebind() {
         setPoints({}, true);
         m_timeline = m_gestures.timeline();
         if (m_timeline) {
-            connect(m_timeline, &TimelineModel::clipsChanged, this, &TrimMode::onClipsChanged);
+            connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+                if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty()) { onClipsChanged(); }
+            });
             connect(m_timeline, &TimelineModel::documentReplaced, this, [this] {
                 endDynamic();
                 m_drag.reset();

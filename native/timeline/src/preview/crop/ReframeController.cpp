@@ -18,8 +18,7 @@ void ReframeController::setModel(TimelineModel* model) {
     m_model = model;
     if (model) {
         connect(model, &TimelineModel::beforeCommand, this, &ReframeController::cancelGesture);
-        // The model emits timelineChanged after every clipsChanged, so one connection hears both.
-        connect(model, &TimelineModel::timelineChanged, this, [this] { if (!m_writing) { refresh(); } });
+        connect(model, &TimelineModel::changed, this, [this] { if (!m_writing) { refresh(); } });
         connect(model, &TimelineModel::previewChanged, this, [this] { if (!m_writing && !m_gesture) { refresh(); } });
         connect(model, &TimelineModel::documentReplaced, this, [this] { m_before = {}; m_gesture = false; });
     }

@@ -49,7 +49,9 @@ void TakeGrid::setGestures(ClipGestureController* gestures) {
     if (m_gestures && m_switcher) {
         m_switcher->gridOpened();
         connect(m_gestures, &ClipGestureController::selectionChanged, this, &TakeGrid::refresh);
-        connect(gestures->timeline(), &TimelineModel::clipsChanged, this, &TakeGrid::clipsMoved);
+        connect(gestures->timeline(), &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (changes.hasClips()) { clipsMoved(); }
+        });
         connect(m_switcher, &TakeSwitcher::mediaResolved, this, [this] { scheduleFrames(); });
         if (auto* clock = gestures->clock()) {
             connect(clock, &PlaybackClock::timeChanged, this, &TakeGrid::timeMoved);

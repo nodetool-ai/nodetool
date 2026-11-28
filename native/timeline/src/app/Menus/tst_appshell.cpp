@@ -331,7 +331,7 @@ Item {
         QObject saveProbe;
         saveProbe.setProperty("count", 0);
         const QPointer<QObject> saveGuard(&saveProbe);
-        QVERIFY(registerShellMenuItem({"Help", "test.key1Save", "Test save shortcut", "Ctrl+S", {}, {}, 0, {}, {},
+        QVERIFY(registerShellMenuItem({"Help", "test.key1Save", "Test save shortcut", "Ctrl+Shift+S", {}, {}, 0, {}, {},
             [saveGuard](const QVariantMap&) {
                 if (!saveGuard) { return false; }
                 saveGuard->setProperty("count", saveGuard->property("count").toInt() + 1);
@@ -339,7 +339,7 @@ Item {
             }}));
         const auto removeSave = qScopeGuard([] { unregisterShellMenuItem("test.key1Save"); });
         button->forceActiveFocus(Qt::TabFocusReason);
-        QTest::keyClick(&view, Qt::Key_S, Qt::ControlModifier);
+        QTest::keyClick(&view, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
         QCOMPARE(saveProbe.property("count").toInt(), 1);
         QTest::keyClick(&view, Qt::Key_S, Qt::MetaModifier);
         QCOMPARE(saveProbe.property("count").toInt(), 1);
@@ -376,7 +376,7 @@ Item {
         QTest::keyClick(&view, Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(model.clipsJson(), clips);
         QVERIFY(!clock.playing());
-        QTest::keyClick(&view, Qt::Key_S, Qt::ControlModifier);
+        QTest::keyClick(&view, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
         QCOMPARE(saveProbe.property("count").toInt(), 2);
         text->forceActiveFocus();
         QTest::keyClick(&view, Qt::Key_A, Qt::ControlModifier);
@@ -387,13 +387,13 @@ Item {
         QTRY_VERIFY(popup->property("visible").toBool());
         QTest::keyClick(&view, Qt::Key_Space);
         QVERIFY(!clock.playing());
-        QTest::keyClick(&view, Qt::Key_S, Qt::ControlModifier);
+        QTest::keyClick(&view, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
         QCOMPARE(saveProbe.property("count").toInt(), 2);
         QTest::keyClick(&view, Qt::Key_Escape);
         QTRY_VERIFY(!popup->property("visible").toBool());
         QMetaObject::invokeMethod(menu, "open");
         QTRY_VERIFY(menu->property("visible").toBool());
-        QTest::keyClick(&view, Qt::Key_S, Qt::ControlModifier);
+        QTest::keyClick(&view, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
         QCOMPARE(saveProbe.property("count").toInt(), 2);
         QTest::keyClick(&view, Qt::Key_Space);
         QVERIFY(!clock.playing());
@@ -1521,7 +1521,7 @@ Ui.TextField { property string draft: "Clip"; width: 200; value: draft; onValueC
         for (const auto& item : menu("File").items) {
             file << (item.separator ? QString("---") : item.label);
         }
-        QCOMPARE(file.mid(3), QStringList({"---", "Export Thing…", "---", "Project Settings…", "---", "Publish to Cloud…", "Synchronize…", "---",
+        QCOMPARE(file.mid(3), QStringList({"---", "Save", "---", "Export Thing…", "---", "Project Settings…", "---", "Publish to Cloud…", "Synchronize…", "---",
             "Sign In to NodeTool Cloud…", "Sign In to Another Server…", "Switch Cloud Server…", "Share…", "---", "Settings…", "Quit"}));
         const auto inClip = [](const Menu& clipMenu) -> const ShellMenuItem& {
             return *std::find_if(clipMenu.items.begin(), clipMenu.items.end(), [](const ShellMenuItem& item) { return item.action == "nudgeLeft"; });

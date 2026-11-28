@@ -213,7 +213,8 @@ void GenerationController::setTimeline(TimelineModel* timeline) {
     m_target = nt::server::serverSaveTarget();
     if (m_timeline) {
         m_generation = m_timeline->documentGeneration();
-        connect(m_timeline, &TimelineModel::clipsChanged, this, [this] {
+        connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (!(changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty())) { return; }
             emit changed();
             emit workflowInputsChanged();
             syncWorkflowCost();

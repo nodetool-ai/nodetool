@@ -287,7 +287,8 @@ void MusicJobs::setTimeline(TimelineModel* timeline) {
             if (activeCount() > 0) open();
         });
         // A deleted or restored clip changes whether a Regenerate result can be placed.
-        connect(m_timeline, &TimelineModel::clipsChanged, this, [this] {
+        connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (!(changes.fullReplacement || changes.clipsStructural)) { return; }
             if (std::any_of(m_jobs.begin(), m_jobs.end(), [](const Job& job) { return job.operation == u"repaint" && !job.takes.isEmpty(); })) {
                 publish();
             }

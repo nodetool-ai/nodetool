@@ -259,9 +259,9 @@ void ClipGestureController::setTimeline(TimelineModel* m) {
             m_probing.clear();
             ++m_probeGeneration;
         });
-        // One connection serves each edit: clipsChanged and timelineChanged come together.
         // A clip the document lost leaves the selection.
-        connect(m_timeline, &TimelineModel::clipsChanged, this, [this]() {
+        connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (!(changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty())) { return; }
             probeSources(false);
             m_hoverPlanId.clear();
             clearToolHover();

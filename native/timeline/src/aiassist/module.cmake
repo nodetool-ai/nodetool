@@ -8,7 +8,7 @@ function(nt_aiassist_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
-    target_link_libraries(tst_aiassist PRIVATE timeline_core Qt6::Gui Qt6::Qml Qt6::Test)
+    target_link_libraries(tst_aiassist PRIVATE timeline_audio timeline_core Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME tst_aiassist COMMAND tst_aiassist)
 endfunction()
 nt_tests(nt_aiassist_tests)
@@ -30,7 +30,7 @@ function(nt_assistantsession_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
-    target_link_libraries(tst_assistantsession PRIVATE timeline_core timeline_server Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
+    target_link_libraries(tst_assistantsession PRIVATE timeline_audio timeline_core timeline_server Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
     add_test(NAME tst_assistantsession COMMAND tst_assistantsession)
     set_tests_properties(tst_assistantsession PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
@@ -46,7 +46,7 @@ function(nt_transcriptrequest_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
-    target_link_libraries(tst_transcriptrequest PRIVATE timeline_core timeline_server Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
+    target_link_libraries(tst_transcriptrequest PRIVATE timeline_audio timeline_core timeline_server Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
     add_test(NAME tst_transcriptrequest COMMAND tst_transcriptrequest)
     set_tests_properties(tst_transcriptrequest PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
@@ -60,7 +60,7 @@ function(nt_assistcontroller_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
-    target_link_libraries(tst_assistcontroller PRIVATE timeline_core timeline_server Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
+    target_link_libraries(tst_assistcontroller PRIVATE timeline_audio timeline_core timeline_server Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
     add_test(NAME tst_assistcontroller COMMAND tst_assistcontroller)
     set_tests_properties(tst_assistcontroller PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
@@ -83,7 +83,7 @@ function(nt_scriptvoicingcontroller_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
-    target_link_libraries(tst_scriptvoicingcontroller PRIVATE timeline_core timeline_server Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
+    target_link_libraries(tst_scriptvoicingcontroller PRIVATE timeline_audio timeline_core timeline_server Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
     add_test(NAME tst_scriptvoicingcontroller COMMAND tst_scriptvoicingcontroller)
     set_tests_properties(tst_scriptvoicingcontroller PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
@@ -125,7 +125,7 @@ function(nt_transcriptbeats_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
-    target_link_libraries(tst_beatvoicing PRIVATE timeline_core timeline_server Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
+    target_link_libraries(tst_beatvoicing PRIVATE timeline_audio timeline_core timeline_server Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
     add_test(NAME tst_beatvoicing COMMAND tst_beatvoicing)
     set_tests_properties(tst_beatvoicing PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()
@@ -154,7 +154,7 @@ function(nt_shotworkflow_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
-    target_link_libraries(tst_shotworkflow PRIVATE timeline_core timeline_server Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
+    target_link_libraries(tst_shotworkflow PRIVATE timeline_audio timeline_core timeline_server Qt6::WebSockets Qt6::Qml Qt6::Gui Qt6::Test)
     add_test(NAME tst_shotworkflow COMMAND tst_shotworkflow)
     set_tests_properties(tst_shotworkflow PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     qt_add_executable(nt_shotplan_oracle src/aiassist/ShotPlanOracle.cpp)
@@ -173,7 +173,7 @@ function(nt_scriptpanel_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
-    target_link_libraries(tst_productionreview PRIVATE timeline_core timeline_server Qt6::Gui Qt6::Qml Qt6::Test)
+    target_link_libraries(tst_productionreview PRIVATE timeline_audio timeline_core timeline_server Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME tst_productionreview COMMAND tst_productionreview)
     set_tests_properties(tst_productionreview PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endfunction()

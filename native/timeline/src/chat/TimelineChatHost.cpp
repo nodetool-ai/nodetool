@@ -40,7 +40,7 @@ QVariantMap tool(const QString& name, const QString& description, QVariantMap pr
 }
 TimelineChatHost::TimelineChatHost(TimelineModel& model, PlaybackClock& clock, QObject* parent)
     : QObject(parent), m_model(model), m_clock(clock) {
-    connect(&model, &TimelineModel::timelineChanged, this, &TimelineChatHost::contextChanged);
+    connect(&model, &TimelineModel::changed, this, &TimelineChatHost::contextChanged);
     connect(&model, &TimelineModel::markersChanged, this, &TimelineChatHost::contextChanged);
     connect(&model, &TimelineModel::documentReplaced, this, [this] { setSelection({}); });
 }

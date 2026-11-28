@@ -55,21 +55,21 @@ class PianoRollController : public QObject {
     // Legacy list access remains for the step editor and the frozen Canvas oracle.
     Q_PROPERTY(QVariantList notes READ notes NOTIFY notesChanged)
     Q_PROPERTY(int noteRevision READ noteRevision NOTIFY notesChanged)
-    Q_PROPERTY(QVariantMap noteSummary READ noteSummary NOTIFY notesChanged)
+    Q_PROPERTY(QVariantMap noteSummary READ noteSummary NOTIFY noteSummaryChanged)
     Q_PROPERTY(bool toolActive READ toolActive NOTIFY toolChanged)
     Q_PROPERTY(bool noteDragActive READ noteDragActive NOTIFY noteDragChanged)
     // The controller lanes of the clip (cc, pitch bend, pressure), as stored.
     Q_PROPERTY(QVariantList controllers READ controllers NOTIFY controllersChanged)
-    Q_PROPERTY(double startMs READ startMs NOTIFY clipChanged)
-    Q_PROPERTY(double inPointMs READ inPointMs NOTIFY clipChanged)
-    Q_PROPERTY(double durationMs READ durationMs NOTIFY clipChanged)
-    Q_PROPERTY(double bpm READ bpm NOTIFY clipChanged)
-    Q_PROPERTY(double offsetMs READ offsetMs NOTIFY clipChanged)
-    Q_PROPERTY(double beatsPerBar READ beatsPerBar NOTIFY clipChanged)
-    Q_PROPERTY(double beatUnit READ beatUnit NOTIFY clipChanged)
+    Q_PROPERTY(double startMs READ startMs NOTIFY positionChanged)
+    Q_PROPERTY(double inPointMs READ inPointMs NOTIFY windowChanged)
+    Q_PROPERTY(double durationMs READ durationMs NOTIFY windowChanged)
+    Q_PROPERTY(double bpm READ bpm NOTIFY tempoChanged)
+    Q_PROPERTY(double offsetMs READ offsetMs NOTIFY tempoChanged)
+    Q_PROPERTY(double beatsPerBar READ beatsPerBar NOTIFY tempoChanged)
+    Q_PROPERTY(double beatUnit READ beatUnit NOTIFY tempoChanged)
     // The clip window, in content ticks.
-    Q_PROPERTY(double windowFromTick READ windowFromTick NOTIFY clipChanged)
-    Q_PROPERTY(double windowToTick READ windowToTick NOTIFY clipChanged)
+    Q_PROPERTY(double windowFromTick READ windowFromTick NOTIFY windowChanged)
+    Q_PROPERTY(double windowToTick READ windowToTick NOTIFY windowChanged)
     Q_PROPERTY(int maxNotes READ maxNotes CONSTANT)
 
   public:
@@ -154,7 +154,11 @@ class PianoRollController : public QObject {
     void timelineChanged();
     void clipIdChanged();
     void clipChanged();
+    void positionChanged();
+    void windowChanged();
+    void tempoChanged();
     void notesChanged();
+    void noteSummaryChanged();
     void notesReset();
     void notesPatched(const QStringList& ids);
     void noteDragChanged();

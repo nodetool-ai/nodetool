@@ -30,7 +30,7 @@ void ProductionReview::setTimeline(TimelineModel* model) {
     ++m_serial; m_timeline = model; m_summary = {}; m_token.clear(); m_inputToken.clear(); m_approvedToken.clear(); m_error.clear();
     if (model) {
         connect(model, &TimelineModel::documentReplaced, this, [this] { ++m_serial; m_summary = {}; m_token.clear(); m_inputToken.clear(); m_approvedToken.clear(); resetProtection(); emit changed(); });
-        connect(model, &TimelineModel::timelineChanged, this, [this] { if (!m_approvedToken.isEmpty()) { m_approvedToken.clear(); emit changed(); } });
+        connect(model, &TimelineModel::changed, this, [this] { if (!m_approvedToken.isEmpty()) { m_approvedToken.clear(); emit changed(); } });
     }
     resetProtection(); emit changed();
 }

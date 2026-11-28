@@ -68,7 +68,9 @@ void MusicPanelModel::setTimeline(TimelineModel* timeline) {
     }
     m_timeline = timeline;
     if (timeline) {
-        connect(timeline, &TimelineModel::timelineChanged, this, &MusicPanelModel::refresh);
+        connect(timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty() || changes.documentFields.contains("tempo")) { refresh(); }
+        });
     }
     emit inputsChanged();
     refresh();

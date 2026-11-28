@@ -44,7 +44,7 @@ function(nt_keyed_render_tests)
         src/export/OffscreenFrames.h src/export/OffscreenFrames.cpp)
     set_target_properties(tst_keyedrender PROPERTIES MACOSX_BUNDLE FALSE)
     target_compile_options(tst_keyedrender PRIVATE ${NT_WARNINGS})
-    target_link_libraries(tst_keyedrender PRIVATE nodetool_timeline_playback_registrar nodetool_timeline_player timeline_core timeline_decode
+    target_link_libraries(tst_keyedrender PRIVATE timeline_audio nodetool_timeline_playback_registrar nodetool_timeline_player timeline_core timeline_decode
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test ${NT_APP_PLATFORM_LIBS})
     add_test(NAME tst_keyedrender COMMAND tst_keyedrender)
     set_tests_properties(tst_keyedrender PROPERTIES LABELS render)

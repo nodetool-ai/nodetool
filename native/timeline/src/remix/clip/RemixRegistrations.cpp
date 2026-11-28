@@ -15,11 +15,8 @@ namespace {
 using nt::remix::activeRemix;
 
 QJsonObject clipById(TimelineModel* model, const QString& id) {
-    if (!model) { return {}; }
-    for (const auto& value : model->clipsJson()) {
-        if (value.toObject().value("id").toString() == id) { return value.toObject(); }
-    }
-    return {};
+    const auto* clip = model ? model->findClip(id) : nullptr;
+    return clip ? clip->raw : QJsonObject{};
 }
 // The clip an action works on: the one under the pointer, else the first selected audio clip.
 QString target(TimelineModel* model, const QStringList& selection, const QVariantMap& context) {
@@ -45,6 +42,9 @@ TimelineModel* modelOf(const QVariantMap& context) {
 // The clip an item is about: the one the clip menu carries, else the target the menu bar's
 // context (gestures and timeline) selects.
 QJsonObject clipOf(const QVariantMap& context) {
+    // Menu contexts contain presentation fields. Take metadata stays in the model.
+    const auto current = clipById(modelOf(context), targetOf(context));
+    if (!current.isEmpty()) { return current; }
     if (context.contains("clip")) {
         const auto clip = QJsonObject::fromVariantMap(context.value("clip").toMap());
         if (!clip.isEmpty()) { return clip; }

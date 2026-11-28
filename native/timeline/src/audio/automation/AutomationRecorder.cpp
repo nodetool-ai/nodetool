@@ -40,7 +40,9 @@ void AutomationRecorder::setTimeline(TimelineModel* next) {
     if (timeline_) { disconnect(timeline_,nullptr,this,nullptr); }
     timeline_ = next;
     if (timeline_) {
-        connect(timeline_,&TimelineModel::timelineChanged,this,&AutomationRecorder::reconcile,Qt::QueuedConnection);
+        connect(timeline_, &TimelineModel::changed, this, [self = QPointer<AutomationRecorder>(this)](const ChangeSet& changes) {
+            if (self && (changes.fullReplacement || !changes.tracks.isEmpty() || changes.documentFields.contains("master"))) { self->reconcile(); }
+        }, Qt::QueuedConnection);
         const QPointer<AutomationRecorder> self(this);
         connect(timeline_,&TimelineModel::documentReplaced,this,[self] { if (self) { self->finishAll(self->previousTime_,false); } });
     }

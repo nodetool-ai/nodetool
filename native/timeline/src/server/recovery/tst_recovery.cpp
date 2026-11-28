@@ -23,7 +23,8 @@ QJsonObject document(int startMs) {
     return {{"id", "seq"}, {"name", "Loaded name"}, {"fps", 30}, {"width", 1920}, {"height", 1080},
             {"updatedAt", "u0"}, {"tracks", QJsonArray{QJsonObject{{"id", "v1"}, {"type", "video"}}}},
             {"clips", QJsonArray{QJsonObject{{"id", "a"}, {"trackId", "v1"}, {"mediaType", "video"},
-                                           {"startMs", startMs}, {"durationMs", 1000}}}},
+                                           {"startMs", startMs}, {"durationMs", 1000}, {"sourceType", "imported"},
+                                           {"status", "generated"}, {"versions", QJsonArray{}}}}},
             {"markers", QJsonArray{}}, {"unknownLoaded", true}};
 }
 
@@ -187,8 +188,10 @@ private slots:
         auto* banners = root->findChild<QObject*>("bannersUnderTest");
         QVERIFY(banners);
         banners->setProperty("autosave", QVariant::fromValue(&save));
-        auto* restore = banners->findChild<QQuickItem*>("restoreEarlierCopyButton");
-        auto* discard = banners->findChild<QQuickItem*>("discardEarlierCopyButton");
+        auto* earlierBanner = banners->findChild<QQuickItem*>("earlierCopyBanner");
+        QVERIFY(earlierBanner);
+        auto* restore = earlierBanner->findChild<QQuickItem*>("restoreEarlierCopyButton");
+        auto* discard = earlierBanner->findChild<QQuickItem*>("discardEarlierCopyButton");
         QVERIFY2(restore, "SaveBanners must offer Restore");
         QVERIFY2(discard, "SaveBanners must offer Discard");
         QVERIFY(restore->isVisible());

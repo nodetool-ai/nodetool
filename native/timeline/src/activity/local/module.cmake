@@ -9,7 +9,7 @@ function(nt_localactivity_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
-    target_link_libraries(tst_localactivity PRIVATE timeline_server timeline_decode Qt6::Gui Qt6::Qml Qt6::Test)
+    target_link_libraries(tst_localactivity PRIVATE timeline_audio timeline_server timeline_decode Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME tst_localactivity COMMAND tst_localactivity)
 endfunction()
 nt_tests(nt_localactivity_tests)

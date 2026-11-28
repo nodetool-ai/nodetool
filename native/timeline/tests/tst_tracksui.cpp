@@ -3156,7 +3156,7 @@ private slots:
         const QByteArray original = model->documentJson();
         const QPoint press = clipPoint("c-0-2", 30);
         QSignalSpy preview(model, &TimelineModel::previewChanged);
-        QSignalSpy clips(model, &TimelineModel::clipsChanged);
+        QSignalSpy clips(model, &TimelineModel::changed);
         QSignalSpy timeline(model, &TimelineModel::timelineChanged);
         QTest::mousePress(view.get(), Qt::LeftButton, Qt::AltModifier, press);
         // The clip leaves the playhead at this step: the preview must lose it.

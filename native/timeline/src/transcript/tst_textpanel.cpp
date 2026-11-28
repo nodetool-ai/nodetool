@@ -314,7 +314,7 @@ private slots:
         QSignalSpy paragraphsData(s->paragraphs(), &QAbstractItemModel::dataChanged);
         QSignalSpy paragraphsReset(s->paragraphs(), &QAbstractItemModel::modelReset);
         QSignalSpy cuesData(s->cues(), &QAbstractItemModel::dataChanged);
-        QSignalSpy clipsChanged(&model, &TimelineModel::clipsChanged);
+        QSignalSpy clipsChanged(&model, &TimelineModel::changed);
         auto* mark = item("transcriptCurrentWord");
         QVERIFY(mark);
         QVERIFY(!mark->isVisible());

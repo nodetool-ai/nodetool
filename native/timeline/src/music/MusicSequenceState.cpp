@@ -20,7 +20,10 @@ void MusicSequenceState::setTimeline(TimelineModel* timeline) {
     }
     m_timeline = timeline;
     if (timeline) {
-        connect(timeline, &TimelineModel::timelineChanged, this, &MusicSequenceState::refresh);
+        connect(timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (changes.clipFieldsChanged({"mediaType"}) || changes.documentFields.contains("tempo") || changes.documentFields.contains("music") ||
+                changes.hasTracks()) { refresh(); }
+        });
         connect(timeline, &TimelineModel::documentReplaced, this, [this] {
             refresh();
             ++m_openedDocuments;

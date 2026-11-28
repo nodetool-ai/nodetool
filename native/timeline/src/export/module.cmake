@@ -118,7 +118,7 @@ function(nt_export_snapshot_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.cpp)
-    target_link_libraries(tst_exportsnapshot PRIVATE timeline_core timeline_decode timeline_server
+    target_link_libraries(tst_exportsnapshot PRIVATE timeline_audio timeline_core timeline_decode timeline_server
         Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME tst_exportsnapshot COMMAND tst_exportsnapshot)
 endfunction()
@@ -137,7 +137,7 @@ function(nt_export_queue_tests)
     target_compile_definitions(tst_exportqueue PRIVATE
         NT_EXPORT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
         NT_EXPORT_BINARY="$<TARGET_FILE:nodetool-timeline>")
-    target_link_libraries(tst_exportqueue PRIVATE timeline_core timeline_decode timeline_server
+    target_link_libraries(tst_exportqueue PRIVATE timeline_audio timeline_core timeline_decode timeline_server
         Qt6::Gui Qt6::Qml Qt6::Test)
     add_dependencies(tst_exportqueue nodetool-timeline)
     add_test(NAME tst_exportqueue COMMAND tst_exportqueue)
@@ -155,7 +155,7 @@ function(nt_frameexport_tests)
         src/audio/automation/AutomationRecorder.h
         src/audio/automation/AutomationRecorder.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
-    target_link_libraries(tst_frameexport PRIVATE nodetool_timeline_player timeline_core timeline_decode timeline_server
+    target_link_libraries(tst_frameexport PRIVATE timeline_audio nodetool_timeline_player timeline_core timeline_decode timeline_server
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test ${NT_APP_PLATFORM_LIBS})
     target_compile_definitions(tst_frameexport PRIVATE NT_EXPORT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
         NT_EXPORT_BINARY="$<TARGET_FILE:nodetool-timeline>")

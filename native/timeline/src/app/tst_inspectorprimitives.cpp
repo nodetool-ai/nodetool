@@ -287,7 +287,7 @@ InspectorPillInput { width: 200; value: "10"; scrub: ({step:1,min:0,max:1000}) }
         const auto before = model.documentJson();
         const auto generation = model.documentGeneration();
         QSignalSpy resets(model.tracks(), &QAbstractItemModel::modelReset);
-        QSignalSpy clips(&model, &TimelineModel::clipsChanged);
+        QSignalSpy clips(&model, &TimelineModel::changed);
         QSignalSpy markers(&model, &TimelineModel::markersChanged);
         QVERIFY(model.applyEdit("moveClip", {{"clipId", "c"}, {"deltaMs", 100}}));
         QCOMPARE(model.clipsJson()[0].toObject().value("startMs").toDouble(), 100.0);
@@ -298,7 +298,7 @@ InspectorPillInput { width: 200; value: "10"; scrub: ({step:1,min:0,max:1000}) }
         QVERIFY(model.applyEdit("addMarker", {{"id", "m"}, {"timeMs", 32.5}, {"label", "Marker"}}));
         QCOMPARE(model.markersJson()[0].toObject().value("timeMs").toDouble(), 33.0);
         QCOMPARE(markers.count(), 1);
-        QCOMPARE(clips.count(), 2);
+        QCOMPARE(clips.count(), 3);
         QCOMPARE(resets.count(), 0);
         QVERIFY(model.applyEdit("deleteMarker", {{"id", "m"}}));
         QVERIFY(model.markersJson().isEmpty());

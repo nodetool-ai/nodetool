@@ -288,7 +288,7 @@ void ShotWorkflow::persist(const QJsonObject& board, const QJsonObject& localEdi
         acceptance = std::make_shared<AcceptanceGuard>();
         const std::weak_ptr<AcceptanceGuard> weak = acceptance;
         const QPointer<TimelineModel> model = m_timeline;
-        acceptance->changed = connect(model, &TimelineModel::timelineChanged, this, [weak, model, payload, expectedAcceptance] {
+        acceptance->changed = connect(model, &TimelineModel::changed, this, [weak, model, payload, expectedAcceptance] {
             if (const auto state = weak.lock(); state && (!model || acceptanceSnapshot(model->timeline().raw, payload) != expectedAcceptance)) {
                 state->current.store(false);
             }

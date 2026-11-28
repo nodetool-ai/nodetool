@@ -307,6 +307,9 @@ void NoteLayerItem::setController(PianoRollController* controller) {
     if (controller) {
         connect(controller, &PianoRollController::notesChanged, this, &NoteLayerItem::invalidateNotes);
         connect(controller, &PianoRollController::clipChanged, this, &NoteLayerItem::invalidateClip);
+        connect(controller, &PianoRollController::positionChanged, this, &NoteLayerItem::invalidateClip);
+        connect(controller, &PianoRollController::windowChanged, this, &NoteLayerItem::invalidateClip);
+        connect(controller, &PianoRollController::tempoChanged, this, &NoteLayerItem::invalidateClip);
         connect(controller, &PianoRollController::toolChanged, this, &NoteLayerItem::repaintNotes);
         connect(controller, &PianoRollController::noteDragChanged, this, &NoteLayerItem::invalidateOverlay);
         connect(controller, &QObject::destroyed, this, [this] { m_controller = nullptr; invalidateNotes(); invalidateClip(); requestPaint(); });

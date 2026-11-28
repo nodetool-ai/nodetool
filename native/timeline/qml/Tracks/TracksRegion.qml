@@ -230,7 +230,8 @@ Rectangle {
     Connections {
         target: region.timeline
         function onDocumentReplaced() { region.closeSharedMenus() }
-        function onClipsChanged() {
+        function onChanged(changes) {
+            if (!changes.fullReplacement && !changes.clipsStructural) return
             if (region.clipMenu && region.clipMenu.visible && region.clipMenu.context.clipId && !clipGestures.hasClip(region.clipMenu.context.clipId)) {
                 region.clipMenu.close()
                 region.clipMenu.context = ({})

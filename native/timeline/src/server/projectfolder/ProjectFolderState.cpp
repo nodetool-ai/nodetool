@@ -103,7 +103,9 @@ void ProjectFolderState::setTimeline(TimelineModel* timeline) {
     if (m_timeline) { disconnect(m_timeline, nullptr, this, nullptr); }
     m_timeline = timeline;
     if (timeline) {
-        connect(timeline, &TimelineModel::timelineChanged, this, &ProjectFolderState::documentChanged);
+        connect(timeline, &TimelineModel::sourcePathChanged, this, &ProjectFolderState::documentChanged);
+        connect(timeline, &TimelineModel::timelineIdChanged, this, &ProjectFolderState::documentChanged);
+        connect(timeline, &TimelineModel::projectIdChanged, this, &ProjectFolderState::documentChanged);
     }
     emit timelineChanged();
     applyLock();

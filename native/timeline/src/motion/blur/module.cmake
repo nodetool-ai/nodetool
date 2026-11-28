@@ -14,7 +14,7 @@ function(nt_blur_pool_tests)
         src/model/TrackListModel.h src/model/TrackListModel.cpp
         src/export/OffscreenFrames.h src/export/OffscreenFrames.cpp)
     set_target_properties(tst_blurpool PROPERTIES MACOSX_BUNDLE FALSE)
-    target_link_libraries(tst_blurpool PRIVATE nodetool_timeline_player timeline_core timeline_decode
+    target_link_libraries(tst_blurpool PRIVATE nodetool_timeline_player timeline_core timeline_audio timeline_decode
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test ${NT_APP_PLATFORM_LIBS})
     qt_add_shaders(tst_blurpool "blurpool_second_shaders" PREFIX "/s4" BASE src/preview/compose
         FILES src/preview/compose/testhook.vert src/preview/compose/luma.frag)

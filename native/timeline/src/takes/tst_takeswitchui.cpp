@@ -97,6 +97,19 @@ private slots:
         clock.setNowSource({});
         view.reset();
     }
+    void parkedEmptyGridFindsNewTakes() {
+        mount({});
+        monitor()->setDisplayMode("takes");
+        QTRY_VERIFY(grid());
+        QVERIFY(grid()->clipId().isEmpty());
+        auto after = model.clipsJson();
+        auto shot = after[0].toObject();
+        shot.insert("versions", fourTakes());
+        after[0] = shot;
+        QVERIFY(model.commitEdit("Add takes", model.clipsJson(), after));
+        QTRY_COMPARE(grid()->clipId(), QString("shot"));
+    }
+
     void aNumberSwitchesTheSelectedClip() {
         mount();
         gestures()->setSelection({"shot"});
@@ -441,8 +454,8 @@ private slots:
             QTRY_VERIFY(!switcher()->mediaPath(asset, false).isEmpty());
         }
         QCoreApplication::processEvents();
-        QSignalSpy clips(&model, &TimelineModel::clipsChanged);
-        QSignalSpy timeline(&model, &TimelineModel::timelineChanged);
+        QSignalSpy clips(&model, &TimelineModel::changed);
+        QSignalSpy timeline(&model, &TimelineModel::changed);
         QSignalSpy gridChanges(grid(), &TakeGrid::changed);
         startPlaying();
         for (int t = 2000; t < 3000; t += 100) { playTo(t); }

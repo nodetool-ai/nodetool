@@ -228,7 +228,7 @@ private slots:
         TimelineModel model; model.setTimeline(*parsed.timeline);
         AssistController controller(m_testCache.root()); controller.setModel(&model);
         QSignalSpy changed(&controller, &AssistController::changed);
-        QSignalSpy edits(&model, &TimelineModel::timelineChanged);
+        QSignalSpy edits(&model, &TimelineModel::changed);
         QJsonObject next = clip; next.insert("durationMs", 200);
         QVERIFY(model.replaceClips(QJsonArray{next}));
         // The model emits clipsChanged and timelineChanged for one edit. One listener serves both.

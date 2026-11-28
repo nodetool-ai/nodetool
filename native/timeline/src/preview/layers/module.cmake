@@ -6,7 +6,7 @@ function(nt_layer_hook_tests)
         src/audio/automation/AutomationRecorder.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
     set_target_properties(tst_layerhooks PROPERTIES MACOSX_BUNDLE FALSE)
-    target_link_libraries(tst_layerhooks PRIVATE nodetool_timeline_player timeline_core timeline_decode
+    target_link_libraries(tst_layerhooks PRIVATE timeline_audio nodetool_timeline_player timeline_core timeline_decode
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::Test ${NT_APP_PLATFORM_LIBS})
     target_compile_definitions(tst_layerhooks PRIVATE NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
     qt_add_shaders(tst_layerhooks "s2_invert_shaders" PREFIX "/s2" BASE src/preview/layers

@@ -29,7 +29,7 @@ Instantiator {
     }
     readonly property Connections documentState: Connections {
         target: entries.active && entries.gestures ? entries.gestures.timeline : null
-        function onTimelineChanged() { ++entries.stateRevision }
+        function onChanged() { ++entries.stateRevision }
         function onReadOnlyChanged() { ++entries.stateRevision }
     }
     active: false

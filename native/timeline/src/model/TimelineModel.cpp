@@ -164,7 +164,6 @@ TimelineModel::TimelineModel(QObject* parent)
     connect(m_undo, &QUndoStack::indexChanged, this, [this] {
         if (!pushingCommand()) { clearMixerOverrides(); }
     });
-    connect(this, &TimelineModel::timelineChanged, this, &TimelineSource::sourceChanged);
     connect(this, &TimelineModel::previewChanged, this, &TimelineSource::sourceChanged);
 }
 
@@ -245,9 +244,8 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
     {
         const Measurement measurement(*this, "signal_fanout");
         notifyChanges();
-        emit clipsChanged();
-        emit timelineChanged();
         emit markersChanged();
+        emit sourceChanged();
     }
 }
 
@@ -360,8 +358,7 @@ void TimelineModel::settleTransient() {
     {
         const Measurement measurement(*this, "signal_fanout");
         notifyChanges();
-        emit clipsChanged();
-        emit timelineChanged();
+        emit sourceChanged();
     }
 }
 
@@ -448,6 +445,14 @@ void TimelineModel::notifyChanges() {
     if (changes.fullReplacement || changes.documentFields.contains("height")) { emit canvasHeightChanged(); }
     if (clipCountChangedValue) { emit clipCountChanged(); }
     if (contentEndChangedValue) { emit contentEndMsChanged(); }
+    notifyCompatibility(changes);
+}
+
+void TimelineModel::notifyCompatibility(const ChangeSet& changes) {
+    if (changes.fullReplacement || m_debugCoarseNotifications) {
+        emit clipsChanged();
+        emit timelineChanged();
+    }
 }
 
 bool TimelineModel::patch(const QJsonArray& changed, bool transient) {
@@ -515,6 +520,7 @@ bool TimelineModel::applyClips(const QJsonArray& clips, const std::vector<int>& 
             }
         }
     }
+    auto normalizedClips = clips;
     QSet<QString> changedIds;
     QSet<QString> changedTracks;
     bool takesChanged = !sameIds;
@@ -534,10 +540,12 @@ bool TimelineModel::applyClips(const QJsonArray& clips, const std::vector<int>& 
         changedIds.insert(QString::fromStdString(next.id));
         if (const nt::Clip* prev = old.findClip(next.id)) changedTracks.insert(QString::fromStdString(prev->trackId));
         changedTracks.insert(QString::fromStdString(next.trackId));
+        normalizedClips[static_cast<qsizetype>(i)] = next.raw;
         nextClips.push_back(std::move(next));
     }
     // Every other field (the sequence's and the tracks') stays as loaded.
     nt::Timeline full = copyWithoutClips(old);
+    raw.insert("clips", normalizedClips);
     full.raw = std::move(raw);
     full.clips = std::move(nextClips);
     full.revision = nt::nextTimelineRevision();
@@ -593,8 +601,7 @@ bool TimelineModel::applyClips(const QJsonArray& clips, const std::vector<int>& 
     {
         const Measurement measurement(*this, "signal_fanout");
         notifyChanges();
-        emit clipsChanged();
-        emit timelineChanged();
+        emit sourceChanged();
     }
     return true;
 }
@@ -838,6 +845,7 @@ quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload
                         // scalar document property changes in a note-only patch.
                         owner->m_notifiedSnapshot = owner->m_timeline;
                         emit owner->changed(changes);
+                        if (owner) { owner->notifyCompatibility(changes); }
                     } else { owner->notifyChanges(); }
                 }
                 if (!owner) { return; }
@@ -1024,9 +1032,8 @@ bool TimelineModel::replaceDocument(const QJsonObject& incoming) {
     {
         const Measurement measurement(*this, "signal_fanout");
         notifyChanges();
-        emit clipsChanged();
-        emit timelineChanged();
         if (markersChangedValue) { emit markersChanged(); }
+        emit sourceChanged();
     }
     return true;
 }
@@ -1071,8 +1078,7 @@ void TimelineModel::registerMedia(const nt::Clip& media) {
     {
         const Measurement measurement(*this, "signal_fanout");
         notifyChanges();
-        emit clipsChanged();
-        emit timelineChanged();
+        emit sourceChanged();
     }
 }
 
@@ -1112,8 +1118,7 @@ void TimelineModel::registerMatteMedia(const QString& assetId, const std::string
     {
         const Measurement measurement(*this, "signal_fanout");
         notifyChanges();
-        emit clipsChanged();
-        emit timelineChanged();
+        emit sourceChanged();
     }
 }
 
@@ -1138,8 +1143,9 @@ bool TimelineModel::settleCommand(quint64 token, const QJsonObject& document) {
         const auto* command = dynamic_cast<const DocumentCommand*>(m_undo->command(i));
         if (!command || command->token() != token) { continue; }
         if (i + 1 != m_undo->count()) { return false; }
-        if (!nt::parseTimeline(document).timeline) {
-            return false;
+        {
+            const Measurement measurement(*this, "parse");
+            if (!nt::parseTimeline(document).timeline) { return false; }
         }
         QJsonObject settled = document;
         const bool current = m_undo->index() == i + 1;
@@ -1151,8 +1157,9 @@ bool TimelineModel::settleCommand(quint64 token, const QJsonObject& document) {
             const auto restored = m_timeline->raw;
             if (before != restored) { settled = nt::motion::rebaseDocumentDelta(restored, before, settled); }
         }
-        if (!nt::parseTimeline(settled).timeline) {
-            return false;
+        {
+            const Measurement measurement(*this, "parse");
+            if (!nt::parseTimeline(settled).timeline) { return false; }
         }
         // QUndoStack exposes commands as const, but owns the mutable command.
         const_cast<DocumentCommand*>(command)->settle(settled);

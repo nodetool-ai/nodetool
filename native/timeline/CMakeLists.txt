@@ -262,6 +262,7 @@ if(NOT TARGET nodetool_script)
 endif()
 # The timeline's Core-only code, shared by the app, timeline-ops and the tests.
 add_library(timeline_core STATIC ${NT_core})
+qt_extract_metatypes(timeline_core)
 target_include_directories(timeline_core PUBLIC src)
 target_link_libraries(timeline_core PUBLIC nodetool_timeline_scene Qt6::Core nodetool_script_authoring)
 target_compile_options(timeline_core PRIVATE ${NT_WARNINGS})

@@ -16,7 +16,7 @@ Item {
     property int targetRevision: 0
     Connections {
         target: overlay.timelineModel
-        function onTimelineChanged() { ++overlay.targetRevision }
+        function onChanged(changes) { if (changes.clipsChanged || changes.tracksChanged) ++overlay.targetRevision }
     }
     Component.onCompleted: Qt.callLater(() => {
         const editor = Context.editorFor(overlay)

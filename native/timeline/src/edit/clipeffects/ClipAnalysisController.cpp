@@ -157,7 +157,9 @@ void ClipAnalysisController::setModel(TimelineModel* model) {
     cancel(); if (m_model) { disconnect(m_model,nullptr,this,nullptr); }
     m_model=model;
     if (model) {
-        connect(model,&TimelineModel::clipsChanged,this,&ClipAnalysisController::refresh);
+        connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (changes.clipChanged(m_clipId)) { refresh(); }
+        });
         connect(model,&TimelineModel::previewChanged,this,&ClipAnalysisController::refresh);
         connect(model,&QObject::destroyed,this,&ClipAnalysisController::cancel);
     }

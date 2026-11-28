@@ -6,7 +6,7 @@ function(nt_motion_control_tests)
         src/model/TrackListModel.cpp
         src/edit/keyframes/ClipInspectorController.cpp src/edit/keyframes/KeyframeEdits.cpp)
     target_compile_options(tst_followpathcontrols PRIVATE ${NT_WARNINGS})
-    target_link_libraries(tst_followpathcontrols PRIVATE nodetool_timeline_player timeline_core Qt6::Gui Qt6::Qml Qt6::Test)
+    target_link_libraries(tst_followpathcontrols PRIVATE timeline_audio nodetool_timeline_player timeline_core Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME tst_followpathcontrols COMMAND tst_followpathcontrols)
 endfunction()
 nt_tests(nt_motion_control_tests)

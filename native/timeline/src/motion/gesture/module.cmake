@@ -14,7 +14,7 @@ function(nt_preview_model_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.cpp src/app/startup/LocalDocumentSaver.cpp)
     target_compile_options(tst_previewmodel PRIVATE ${NT_WARNINGS})
-    target_link_libraries(tst_previewmodel PRIVATE timeline_core Qt6::Gui Qt6::Qml Qt6::Test)
+    target_link_libraries(tst_previewmodel PRIVATE timeline_audio timeline_core Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME tst_previewmodel COMMAND tst_previewmodel)
 endfunction()
 nt_tests(nt_preview_model_tests)

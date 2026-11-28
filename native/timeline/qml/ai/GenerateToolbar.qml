@@ -66,7 +66,8 @@ Item {
     }
     Connections {
         target: generation.previewTimeline
-        function onTimelineChanged() {
+        function onChanged(changes) {
+            if (!changes.affectsClips([root.previewClipId])) return
             if (root.previewTakeId !== "") root.previewUrl = generation.previewUrl(root.previewClipId, root.previewTakeId)
         }
     }

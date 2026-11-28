@@ -21,7 +21,7 @@ function(nt_assets_tests)
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
         ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
         src/model/TrackListModel.h src/model/TrackListModel.cpp)
-    target_link_libraries(tst_assets PRIVATE timeline_core Qt6::Gui Qt6::Qml Qt6::Test)
+    target_link_libraries(tst_assets PRIVATE timeline_audio timeline_core Qt6::Gui Qt6::Qml Qt6::Test)
     add_test(NAME tst_assets COMMAND tst_assets)
     set_tests_properties(tst_assets PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     qt_add_executable(nt_assets_import src/assets/AssetImportCli.cpp)

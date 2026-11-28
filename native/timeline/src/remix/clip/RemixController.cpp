@@ -55,7 +55,8 @@ void RemixController::setTimeline(TimelineModel* model) {
     m_timeline = model;
     if (model) {
         connect(model, &TimelineModel::documentReplaced, this, &RemixController::close);
-        connect(model, &TimelineModel::clipsChanged, this, [this] {
+        connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (!changes.hasClips() && !changes.hasTracks() && changes.documentFields.isEmpty()) { return; }
             if (m_state != QLatin1String("closed")) { emit changed(); }
         });
     }

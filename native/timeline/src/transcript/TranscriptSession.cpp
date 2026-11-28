@@ -54,7 +54,9 @@ void TranscriptSession::setTimeline(TimelineModel* timeline) {
     if (m_timeline) { disconnect(m_timeline, nullptr, this, nullptr); }
     m_timeline = timeline;
     if (timeline) {
-        connect(timeline, &TimelineModel::clipsChanged, this, &TranscriptSession::scheduleRefresh);
+        connect(timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty()) { scheduleRefresh(); }
+        });
     }
     m_dirty = true;
     flush();

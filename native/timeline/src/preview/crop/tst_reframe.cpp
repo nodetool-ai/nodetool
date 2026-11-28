@@ -210,7 +210,7 @@ class TestReframe : public QObject {
         const auto displayed = qmlMap(overlay->property("displayed"));
         QVERIFY(std::abs(displayed["x"].toDouble() - expected["x"].toDouble()) < .01);
         QVERIFY(std::abs(displayed["y"].toDouble() - expected["y"].toDouble()) < .01);
-        QSignalSpy changes(&model, &TimelineModel::clipsChanged);
+        QSignalSpy changes(&model, &TimelineModel::changed);
         clock.seek(400);
         QCOMPARE(changes.count(), 0);
         gestures->setSelection({});
@@ -290,7 +290,7 @@ class TestReframe : public QObject {
         QVERIFY(add);
         QVERIFY(!add->isEnabled());
         QVERIFY(object->setProperty("focusX", .8));
-        QSignalSpy changes(&model, &TimelineModel::clipsChanged);
+        QSignalSpy changes(&model, &TimelineModel::changed);
         clock.seek(300);
         QCOMPARE(changes.count(), 0);
         QVERIFY(add->isEnabled());
@@ -499,8 +499,8 @@ class TestReframe : public QObject {
         QVERIFY(!controller.hasReframe({}));
         QVERIFY(!controller.hasReframe({"c"}));
         QVERIFY(!controller.hasReframe({"c", "other"}));
-        QSignalSpy clipsChanged(&model, &TimelineModel::clipsChanged);
-        QSignalSpy timelineChanged(&model, &TimelineModel::timelineChanged);
+        QSignalSpy clipsChanged(&model, &TimelineModel::changed);
+        QSignalSpy timelineChanged(&model, &TimelineModel::changed);
         QSignalSpy previewChanged(&model, &TimelineModel::previewChanged);
         QSignalSpy docChanged(&controller, &ReframeController::documentChanged);
 

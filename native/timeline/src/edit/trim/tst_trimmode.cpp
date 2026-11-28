@@ -727,7 +727,7 @@ private slots:
         const int entries = history()->index();
         QSignalSpy monitorSpy(trim(), &TrimMode::monitorChanged);
         QSignalSpy pointsSpy(trim(), &TrimMode::pointsChanged);
-        QSignalSpy clipsSpy(&model, &TimelineModel::clipsChanged);
+        QSignalSpy clipsSpy(&model, &TimelineModel::changed);
         press(Qt::Key_Space);
         QVERIFY(trim()->looping());
         QVERIFY(clock.playing());

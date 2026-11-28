@@ -723,8 +723,8 @@ void TestClipEffects::cancellationLocksAndPlayhead() {
         QCOMPARE(e.model.documentJson(),locked); QCOMPARE(e.model.undoStack()->count(),0);
         e.patch({{"locked",false}});
         const auto unedited = e.model.documentJson();
-        QSignalSpy clips(&e.model,&TimelineModel::clipsChanged);
-        QSignalSpy timeline(&e.model,&TimelineModel::timelineChanged);
+        QSignalSpy clips(&e.model,&TimelineModel::changed);
+        QSignalSpy timeline(&e.model,&TimelineModel::changed);
         for (int i = 0; i < 100; ++i) { e.clock.seek(i*10); }
         QCOMPARE(clips.count(),0); QCOMPARE(timeline.count(),0); QCOMPARE(e.model.documentJson(),unedited);
     }

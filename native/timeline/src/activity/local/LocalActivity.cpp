@@ -13,7 +13,10 @@ void LocalActivity::setTimeline(TimelineModel* timeline) {
     if (m_timeline) {
         m_scopeInputs = scopeInputs();
         m_scope = nt::activity::localScope(m_timeline->timeline().raw);
-        connect(m_timeline, &TimelineModel::timelineChanged, this, &LocalActivity::syncScope);
+        connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (changes.fullReplacement || changes.documentFields.contains("id") || changes.documentFields.contains("projectId") ||
+                changes.documentFields.contains("project_id")) { syncScope(); }
+        });
     }
     emit changed();
 }

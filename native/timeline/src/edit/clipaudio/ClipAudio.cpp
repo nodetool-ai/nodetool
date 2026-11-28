@@ -116,7 +116,9 @@ void ClipAudio::setTimeline(TimelineModel* timeline) {
     m_timeline = timeline;
     m_beforeClip = {};
     if (timeline) {
-        connect(timeline, &TimelineModel::clipsChanged, this, &ClipAudio::changed);
+        connect(timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty()) { emit changed(); }
+        });
         connect(timeline, &QObject::destroyed, this, &ClipAudio::changed);
         connect(timeline, &TimelineModel::documentReplaced, this, [this] { m_beforeClip = {}; emit changed(); });
     }

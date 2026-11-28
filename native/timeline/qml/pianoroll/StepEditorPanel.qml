@@ -52,7 +52,12 @@ Rectangle {
     readonly property real rowHeight: Ui.Metrics.standard * rowZoom
     readonly property real nameWidth: Ui.Metrics.xxxl * 5
     readonly property real rulerHeight: Ui.Metrics.compact
-    readonly property real phase: controller.valid ? Math.round(controller.timelineMsToTick(controller.offsetMs)) : 0
+    readonly property real phase: {
+        const start = controller.startMs
+        const inPoint = controller.inPointMs
+        const bpm = controller.bpm
+        return controller.valid ? Math.round(controller.timelineMsToTick(controller.offsetMs)) : 0
+    }
     property var laneList: []
     property string selectedLaneKey: ""
     property var selectedIds: []
@@ -312,6 +317,12 @@ Rectangle {
             if (!root.writing) { root.cancelGesture(); }
             root.rebuildLanes();
         }
+        onWindowChanged: {
+            if (!root.writing) root.cancelGesture()
+            if (root.scrollTick < windowFromTick) root.scrollTick = windowFromTick
+            root.rebuildLanes()
+        }
+        onTempoChanged: root.rebuildLanes()
         onClipChanged: {
             if (!root.writing) {
                 root.cancelGesture();
@@ -689,7 +700,7 @@ Rectangle {
             id: rows
             y: ruler.height
             width: parent.width
-            height: parent.height - y
+            height: Math.max(0, parent.height - y)
             model: laneRows
             clip: true
             reuseItems: true

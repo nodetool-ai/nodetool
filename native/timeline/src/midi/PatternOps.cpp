@@ -2230,6 +2230,7 @@ static StepPatternOpOutcome runStepPatternOpImpl(const QJsonObject& document, co
             {QStringLiteral("sourceType"), QStringLiteral("imported")},
             {QStringLiteral("status"), QStringLiteral("generated")},
             {QStringLiteral("locked"), false},
+            {QStringLiteral("versions"), QJsonArray{}},
             {QStringLiteral("pattern"), loaded},
         };
         clips.append(newClip);
@@ -2562,6 +2563,7 @@ static StepPatternOpOutcome runStepPatternOpImpl(const QJsonObject& document, co
             {QStringLiteral("inPointMs"), 0.0}, {QStringLiteral("outPointMs"), durationMs},
             {QStringLiteral("mediaType"), QStringLiteral("midi")}, {QStringLiteral("sourceType"), QStringLiteral("imported")},
             {QStringLiteral("status"), QStringLiteral("generated")}, {QStringLiteral("locked"), false},
+            {QStringLiteral("versions"), QJsonArray{}},
             {QStringLiteral("pattern"), pattern}};
         clips.append(clip);
         doc.insert(QStringLiteral("clips"), clips);

@@ -9,7 +9,9 @@ MatteResolver::MatteResolver(TimelineModel& model, nt::server::MediaSource sourc
     : QObject(&model), m_model(&model), m_source(std::move(source)),
       m_protection(std::make_shared<nt::assets::MediaProtection>(std::move(cache))) {
     connect(&model, &TimelineModel::documentReplaced, this, [this] { reset(); });
-    connect(&model, &TimelineModel::clipsChanged, this, [this] { scan(false); });
+    connect(&model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+        if (changes.clipFieldsChanged({"generatedMatte", "generatedMattePath", "mediaPath", "audioPath", "currentAssetId"})) { scan(false); }
+    });
     reset();
     scan(true);
 }

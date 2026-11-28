@@ -14,6 +14,7 @@ def coarse_connections(root):
     inspected = [p for p in files if p.suffix in {'.cpp', '.h'} and not p.name.startswith('tst_')]
     if not inspected:
         raise ValueError('Connection audit inspected no sources')
+    inspected += sorted((root / 'qml').rglob('*.qml'))
     result = {}
     for path in inspected:
         # Mask literals and comments without treating URL slashes as comments.
@@ -29,6 +30,9 @@ def coarse_connections(root):
             signal = direct[1] if direct else legacy[1] if legacy else aliases.get(argument.strip())
             if signal:
                 signals.append(signal)
+        if path.suffix == '.qml':
+            signals += re.findall(r'\b(?:function\s+)?on(TimelineChanged|ClipsChanged)\s*(?:\(|:)', text)
+            signals = [signal[0].lower() + signal[1:] for signal in signals]
         if signals:
             result[path.relative_to(root).as_posix()] = {name: signals.count(name) for name in set(signals)}
     return result
@@ -75,10 +79,34 @@ def ratchet(budget, base, allow_new=False):
     if not previous <= current or (current != previous and not allow_new):
         raise ValueError('Budget scenario schema changed')
     for scenario, ceilings in base['scenarios'].items():
-        # New counters start at zero. Existing counters retain their ceilings.
+        # New counters require explicit adoption. Existing counters retain their ceilings.
         current = budget['scenarios'][scenario]
         added = current.keys() - ceilings.keys()
-        check(current, dict(ceilings, **{name: 0 for name in added}))
+        check(current, dict(ceilings, **{name: current[name] if allow_new else 0 for name in added}))
+    old_edits = base.get('editCounters', {})
+    new_edits = budget.get('editCounters', {})
+    if not old_edits.keys() <= new_edits.keys():
+        raise ValueError('Per-edit budget scenarios removed')
+    for scenario, operations in new_edits.items():
+        previous = old_edits.get(scenario, {})
+        if not previous.keys() <= operations.keys():
+            raise ValueError('Per-edit budget operations removed')
+        for operation, limits in operations.items():
+            prior = previous.get(operation, {})
+            if not prior.keys() <= limits.keys():
+                raise ValueError('Per-edit counters removed')
+            check(limits, dict(prior, **{key: limits[key] if allow_new else 0 for key in limits.keys() - prior.keys()}))
+
+
+def check_edit_counters(actual, ceilings):
+    operations = actual.get('operations', [])
+    if not operations:
+        raise ValueError('Per-edit audit inspected no operations')
+    for operation in operations:
+        limits = ceilings[str(operation['operation'])]
+        if 'dataChangedRows' not in limits:
+            raise ValueError('Per-edit budget must include dataChangedRows')
+        check({key: operation[key] for key in limits}, limits)
 
 
 def result_from(stdout):
@@ -94,6 +122,14 @@ def result_from(stdout):
     if actual.get('scenario') == 'zoom' and (motion.get('zoomInFrames', 0) <= 0 or motion.get('zoomOutFrames', 0) <= 0):
         raise ValueError('Zoom must change scale in both directions')
     return actual
+
+
+def check_visible_parity(exact, coarse):
+    frames = exact.get('visibleStates', [])
+    if coarse.get('refreshOracle') != 'full-invalidation':
+        raise ValueError('Parity reference must force independent refreshes')
+    if not frames or len(frames) != exact['frames'] or frames != coarse.get('visibleStates'):
+        raise ValueError('Exact and coarse notifications produced different rendered frames')
 
 
 def update_budget(path, scenario, counters, base, allow_new=False):
@@ -134,7 +170,7 @@ def main():
     parser.add_argument('--update', action='store_true', help='Lower this scenario to measured counters without raising a ceiling')
     parser.add_argument('--record', action='store_true', help='Print counters without enforcing ceilings')
     parser.add_argument('--base-budget', type=Path, help='Use an explicit reviewed baseline instead of the checkout budget')
-    parser.add_argument('--allow-new-budget', action='store_true', help='Explicit initial adoption of a new budget file or scenario')
+    parser.add_argument('--allow-new-budget', action='store_true', help='Explicit initial adoption of a budget file, scenario or counter')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     connections_path = Path(__file__).with_name('coarse-connections.json')
@@ -155,22 +191,34 @@ def main():
     else:
         env['QT_QUICK_BACKEND'] = 'software'
 
-    def run(profile):
+    verify_coarse = args.scenario in ('model_change', 'note_patch')
+
+    def run(profile, coarse=False, capture=False):
         command = [args.binary, '--scenario', args.scenario, '--frames', str(frames), '--warmup', '12',
-                   '--prof-out', str(args.output if profile else args.output.with_suffix('.timing.json'))]
+                   '--prof-out', str(args.output.with_suffix('.coarse.json') if coarse else args.output.with_suffix('.presentation.json') if capture else args.output if profile else args.output.with_suffix('.timing.json'))]
+        if capture:
+            command.append('--capture-state')
+            if coarse:
+                command.append('--refresh-oracle')
         if profile:
             command.append('--profile')
         if args.agent:
             command.append('--agent')
-        result = subprocess.run(command, env=env, text=True, capture_output=True, timeout=170)
+        result = subprocess.run(command, env=dict(env, NT_TIMELINE_DEBUG_COARSE='1' if coarse else '0'), text=True, capture_output=True, timeout=170)
         if result.returncode:
             raise RuntimeError(f'Harness failed ({result.returncode})\n{result.stdout}\n{result.stderr[-5000:]}')
         return result_from(result.stdout)
 
     actual = run(False)
+    if verify_coarse:
+        presentation = run(False, capture=True)
+        compatibility = run(False, coarse=True, capture=True)
+        check_visible_parity(presentation, compatibility)
     scenario = ('agent_note_patch' if args.scenario == 'note_patch' else 'agent') if args.agent else args.scenario
     if args.update or not args.record:
         check(actual['counters'], budget['scenarios'][scenario])
+    if not args.record and scenario in budget.get('editCounters', {}):
+        check_edit_counters(actual, budget['editCounters'][scenario])
     profile = run(True)
     actual['profileSummary'] = profile.get('profileSummary', {})
     if args.update:

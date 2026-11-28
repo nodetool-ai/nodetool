@@ -99,6 +99,12 @@ void PianoRollController::reload() {
     auto metadata = raw;
     previousMetadata.remove("notes"); previousMetadata.remove("controllers");
     metadata.remove("notes"); metadata.remove("controllers");
+    for (const auto* field : {"startMs", "inPointMs", "durationMs"}) {
+        previousMetadata.remove(QLatin1String(field)); metadata.remove(QLatin1String(field));
+    }
+    const double oldStart = m_startMs, oldFrom = windowFromTick(), oldTo = windowToTick();
+    const double oldInPoint = m_inPointMs, oldDuration = m_durationMs;
+    const double oldBpm = m_bpm, oldOffset = m_offsetMs, oldBeats = m_beatsPerBar, oldUnit = m_beatUnit;
     const bool metadataDiffer = previousMetadata != metadata ||
         inputs.value("track") != m_reloadInputs.value("track") || inputs.value("tempo") != m_reloadInputs.value("tempo");
     m_reloadInputs = inputs;
@@ -161,7 +167,14 @@ void PianoRollController::reload() {
     m_offsetMs = std::isfinite(tempo.offsetMs) ? tempo.offsetMs : 0;
     m_beatsPerBar = std::isfinite(tempo.beatsPerBar) && tempo.beatsPerBar > 0 ? tempo.beatsPerBar : 4;
     m_beatUnit = std::isfinite(tempo.beatUnit) && tempo.beatUnit > 0 ? tempo.beatUnit : 4;
-    if (notesDiffer || metadataDiffer) { m_noteSummary = computeNoteSummary(); }
+    const bool windowDiffer = windowFromTick() != oldFrom || windowToTick() != oldTo;
+    if (notesDiffer || metadataDiffer || (m_noteData.isEmpty() && windowDiffer)) {
+        const auto summary = computeNoteSummary();
+        if (summary != m_noteSummary) {
+            m_noteSummary = summary;
+            emit noteSummaryChanged();
+        }
+    }
     if (notesDiffer) {
         m_noteOnsets.clear();
         for (const auto& note : typedNotes()) { m_noteOnsets.insert({note.pitch, note.startTick}); }
@@ -175,6 +188,9 @@ void PianoRollController::reload() {
     if (controllersDiffer) {
         emit controllersChanged();
     }
+    if (m_startMs != oldStart) { emit positionChanged(); }
+    if (m_bpm != oldBpm || m_offsetMs != oldOffset || m_beatsPerBar != oldBeats || m_beatUnit != oldUnit) { emit tempoChanged(); }
+    if (m_inPointMs != oldInPoint || m_durationMs != oldDuration || windowFromTick() != oldFrom || windowToTick() != oldTo) { emit windowChanged(); }
     if (metadataDiffer) { emit clipChanged(); }
 }
 

@@ -84,6 +84,28 @@ void near(QPointF a, QPointF b) { QVERIFY2(QLineF(a, b).length() < 0.001, qPrint
 class TestGizmo : public QObject {
     Q_OBJECT
 private slots:
+    void canvasResizeMovesOffsetHandles() {
+        TimelineModel model;
+        auto c = clip();
+        c.insert("transform", QJsonObject{{"position", QJsonObject{{"x", 20}, {"y", 0}}}});
+        load(model, c);
+        PlaybackClock clock;
+        TransformGizmoController controller;
+        bind(controller, model, clock);
+        QVERIFY(controller.available());
+        const auto before = controller.clipCorners();
+        QVERIFY(model.applyEdit("Resize canvas", {}, [](QJsonObject raw, const QJsonObject&) {
+            raw.insert("width", 100);
+            raw.insert("height", 50);
+            return raw;
+        }));
+        TransformGizmoController fresh;
+        bind(fresh, model, clock);
+        QVERIFY(fresh.available());
+        QVERIFY(before != fresh.clipCorners());
+        QCOMPARE(controller.clipCorners(), fresh.clipCorners());
+    }
+
     void pointerCancellation_data() {
         QTest::addColumn<bool>("loseGrab");
         QTest::newRow("escape") << false;
@@ -655,7 +677,7 @@ TransformGizmoController { width: 200; height: 100; selection: ["picture"] })", 
         QVERIFY(image.save(path));
         c.insert("mediaPath", path);
         load(model, c);
-        QSignalSpy changes(&model, &TimelineModel::clipsChanged);
+        QSignalSpy changes(&model, &TimelineModel::changed);
         QTRY_VERIFY(controller.available());
         QCOMPARE(changes.count(), 0);
         const double width = QLineF(controller.box().corners[0], controller.box().corners[1]).length();
@@ -749,7 +771,7 @@ TransformGizmoController { width: 200; height: 100; selection: ["picture"] })", 
         bind(controller, model, clock);
         QVERIFY(controller.available());
         const auto revision = model.timeline().revision;
-        QSignalSpy modelChanges(&model, &TimelineModel::clipsChanged);
+        QSignalSpy modelChanges(&model, &TimelineModel::changed);
         clock.seek(50);
         QVERIFY(!controller.available());
         clock.seek(1100);
@@ -791,8 +813,8 @@ TransformGizmoController { width: 200; height: 100; selection: ["picture"] })", 
         QVERIFY(controller.available());
         QVERIFY(peer.available());
 
-        QSignalSpy clipsChanged(&model, &TimelineModel::clipsChanged);
-        QSignalSpy timelineChanged(&model, &TimelineModel::timelineChanged);
+        QSignalSpy clipsChanged(&model, &TimelineModel::changed);
+        QSignalSpy timelineChanged(&model, &TimelineModel::changed);
         QSignalSpy previewChanged(&model, &TimelineModel::previewChanged);
         QSignalSpy geometryChanged(&controller, &TransformGizmoController::geometryChanged);
         QSignalSpy peerGeometry(&peer, &TransformGizmoController::geometryChanged);

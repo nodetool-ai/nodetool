@@ -226,6 +226,7 @@ Rectangle {
         onNotesPatched: ids => { root.cancelNotePreview(); root.pruneSelection() }
         onToolChanged: root.toolRevision += 1
         onControllersChanged: root.pruneSelection()
+        onWindowChanged: { root.cancelNotePreview(); root.pruneSelection(); root.frameIfNeeded() }
         onClipChanged: {
             root.cancelNotePreview()
             root.pruneSelection()
@@ -277,7 +278,12 @@ Rectangle {
     readonly property real beatTicks: controller.valid ? controller.gridStepTicks("beat") : 960
     readonly property real smartTicks: Notes.smartSnapTicks(pxPerTick, beatTicks, controller.beatsPerBar)
     readonly property real gridStepTicks: !controller.valid ? 960 : snapValue === "smart" ? smartTicks : controller.gridStepTicks(snapValue)
-    readonly property real gridPhaseTick: controller.valid ? controller.timelineMsToTick(controller.offsetMs) : 0
+    readonly property real gridPhaseTick: {
+        const start = controller.startMs
+        const inPoint = controller.inPointMs
+        const bpm = controller.bpm
+        return controller.valid ? controller.timelineMsToTick(controller.offsetMs) : 0
+    }
     property var clipboard: []
     // The pointer over the grid, and the notes a drag is moving. Both feed the position display.
     property real hoverTick: 0
@@ -456,7 +462,12 @@ Rectangle {
     // Cmd on macOS and Ctrl elsewhere are Qt's control modifier: the press uses the second tool.
     function secondHeld(mouse) { return (mouse.modifiers & Qt.ControlModifier) !== 0 }
     function scaled(pitch) { return snapToScale && scaleActive ? Notes.snapPitchToScale(pitch, scaleRoot, scaleIv) : pitch }
-    function playheadTick() { return clock ? Math.round(controller.timelineMsToTick(clock.time)) : 0 }
+    function playheadTick() {
+        const start = controller.startMs
+        const inPoint = controller.inPointMs
+        const bpm = controller.bpm
+        return clock ? Math.round(controller.timelineMsToTick(clock.time)) : 0
+    }
     function pickNote(x, y, geo) {
         const hit = grid.hitNote(x, y)
         const note = hit === 0 ? null : controller.noteAtRow(Math.floor((hit - 1) / 2))

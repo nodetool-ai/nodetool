@@ -16,11 +16,8 @@ void TimelineSession::Loader::run() {
 TimelineSession::TimelineSession(TimelineModel& model, PlaybackClock& clock, AssetCacheRoot cache, bool cloudTimeline,
                                  QObject* parent)
     : QObject(parent), m_model(model), m_clock(clock), m_cache(std::move(cache)), m_cloudTimeline(cloudTimeline) {
-    // One coarse connection serves the title and the Save availability.
-    connect(&m_model, &TimelineModel::timelineChanged, this, [this] {
-        updateWindowTitle();
-        emit canSaveChanged();
-    });
+    connect(&m_model, &TimelineModel::nameChanged, this, &TimelineSession::updateWindowTitle);
+    connect(&m_model, &TimelineModel::documentReplaced, this, &TimelineSession::canSaveChanged);
     connect(&m_model, &TimelineModel::readOnlyChanged, this, &TimelineSession::canSaveChanged);
     connect(this, &TimelineSession::switchingChanged, this, &TimelineSession::canSaveChanged);
     connect(this, &TimelineSession::autosaveChanged, this, &TimelineSession::canSaveChanged);
@@ -87,7 +84,7 @@ void TimelineSession::installAutosave(const SaveTarget& target, const QString& b
     connect(&m_model, &TimelineModel::commandSettled, m_autosave.get(), &AutosaveController::documentChanged);
     connect(m_autosave.get(), &AutosaveController::projectChanged, &m_model, &TimelineModel::setProjectId);
     // The Library's project check can also move the document (AssetBrowser::receive).
-    connect(&m_model, &TimelineModel::timelineChanged, m_autosave.get(), &AutosaveController::syncOpenProject);
+    connect(&m_model, &TimelineModel::projectIdChanged, m_autosave.get(), &AutosaveController::syncOpenProject);
     emit autosaveChanged();
 }
 

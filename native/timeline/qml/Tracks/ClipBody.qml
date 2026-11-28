@@ -178,7 +178,7 @@ Item {
                 spanEndMs: span.endMs ?? NaN
                 Connections {
                     target: body.timeline
-                    function onClipsChanged() { groupBracket.span = body.gestures.groupSpan(groupBracket.clipId) }
+                    function onChanged(changes: changeSet): void { if (changes.clipsChanged) groupBracket.span = body.gestures.groupSpan(groupBracket.clipId) }
                 }
             }
         }
