@@ -888,3 +888,42 @@ polling on the prepare thread, resize, surface loss, adaptive render scale and
 device-lost handling. The WP01 spike has no committed measurements to compare
 the gate against, so that exit check is open. Frame timing on a real display
 is not measured.
+
+## WP18 state across plan swaps
+
+`AudioStateStore` and `AudioStateBlock` in
+[audio.h](include/nodetool/realtime/audio.h) link a node's DSP state into the
+next plan when its state key is equal. `SinkContinuity` in
+[continuity.h](include/nodetool/realtime/continuity.h) runs the sink offset
+ramp of section 11.3 when a swap changed the sink's `subgraphHash`. The store
+belongs to the prepare thread and the continuity table to the audio render
+thread. A block is destroyed on the prepare thread, with the last plan or the
+store entry that names it.
+
+`realtime-swap-state` and `realtime-live` pass with GCC Release, ASan/UBSan and
+TSan. They check:
+
+- The swap state test of section 15. An edit off the audio path (a new
+  oscillator into a tap) gives the same output bytes as a run without the
+  edit. An edit on the path (a gain after the delay, with a new
+  `subgraphHash`) starts from the slope-predicted sample, no sample-to-sample
+  change exceeds the wave's slope plus the ramp's decay, and the output equals
+  the new plan's own output after 256 frames.
+- A changed structural param or graph node starts from cleared state, and the
+  block of a removed node is collected.
+- An event after a swap applies at its stream frame.
+- On the null device, under 400 swaps faster than the audio thread takes them:
+  the oscillator's state follows every swap, the store holds one block, no ramp
+  runs for an unchanged `subgraphHash`, one ramp runs for a changed one, and a
+  plan with 17 device sinks is rejected.
+
+Inverted checks: always creating a block, ramping on every swap, predicting
+from the last sample only, ignoring `continueAt`, skipping collection and
+ending the ramp after one quantum each fail `realtime-swap-state`.
+
+Not covered: the hand-over of stateful control operations between the render
+and audio domains, and the follow rule for retained render outputs and
+feedback pairs. The live session has no render thread yet (WP14), so neither
+has a running plan to follow. The audio control executor still starts each
+plan with fresh state.
+

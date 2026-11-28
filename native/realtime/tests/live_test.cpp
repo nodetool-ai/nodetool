@@ -1,6 +1,7 @@
 // WP12 live session core checks: the handoffs and retire queues of section
 // 11.4 under load, slot values shared by two domains, and a session on the
 // null device with plan swaps, a rejected plan, underruns and a device change.
+#include "nodetool/realtime/continuity.h"
 #include "nodetool/realtime/live.h"
 #include "nodetool/realtime/live_session.h"
 #include "audio/SanitizerBuild.h"
@@ -147,7 +148,7 @@ void slotValueSharedByTwoDomains() {
 }
 
 std::string tonePlan(std::uint64_t revision, double gain, double frequency = 440, const char* sync = "audio",
-                     unsigned gainSlot = 1) {
+                     unsigned gainSlot = 1, const char* subgraphHash = "00000001") {
     nlohmann::json plan = {
         {"schemaVersion", 1}, {"revision", revision},
         {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 64}, {"height", 64}, {"seed", 1}}},
@@ -161,7 +162,7 @@ std::string tonePlan(std::uint64_t revision, double gain, double frequency = 440
             {"buffers", nlohmann::json::array({{{"id", 0}, {"channels", "stereo"}}})},
             {"nodes", nlohmann::json::array({{{"node", "tone"}, {"kernel", "oscillator"}, {"stateVersion", 1},
                 {"in", nlohmann::json::array()}, {"out", {0}}, {"params", {0, gainSlot}}}})},
-            {"sinks", nlohmann::json::array({{{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "00000001"}}})}}}};
+            {"sinks", nlohmann::json::array({{{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", subgraphHash}}})}}}};
     return plan.dump();
 }
 
@@ -232,6 +233,24 @@ void sessionOnNullDevice() {
         require(stats.publishedPlans == 399, "every valid plan is published");
         require(stats.planSwaps + stats.unconsumedPlans == stats.publishedPlans, "each published plan is taken or replaced unconsumed");
         require(stats.deferredTakes == 0, "the retire queue never lacked room");
+        // Section 11.3: every swap linked the tone's state, the store holds
+        // one block, and an unchanged subgraphHash never ran a ramp.
+        require(stats.linkedStates == 1 && stats.stateBlocks == 1, "the oscillator's state follows it across swaps");
+        require(stats.sinkRamps == 0, "an unchanged subgraphHash runs no ramp");
+        session->update(tonePlan(401, 0.3, 621, "audio", 1, "00000002"));
+        require(session->waitForRevision(401, 2s), "the edited plan runs");
+        require(session->stats().sinkRamps == 1, "a changed subgraphHash runs one ramp");
+        auto crowded = nlohmann::json::parse(tonePlan(402, 0.3));
+        for (unsigned i = 1; i <= SinkContinuity::kCapacity; ++i) {
+            crowded["audio"]["sinks"].push_back({{"node", "out" + std::to_string(i)}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "00000001"}});
+        }
+        session->update(crowded.dump());
+        const auto limitDeadline = std::chrono::steady_clock::now() + 2s;
+        while (session->stats().rejectedPlans < 3 && std::chrono::steady_clock::now() < limitDeadline) { std::this_thread::sleep_for(1ms); }
+        const auto limited = session->lastRejection();
+        require(limited && limited->reason == "sink_limit" && limited->node == "out16", "too many device sinks are rejected");
+        stats = session->stats();
+        require(stats.planRevision == 401, "the rejected plan leaves the edited plan running");
 
         // Device change: the ring is flushed and the clock gets a new generation.
         const auto generation = stats.clockGeneration;
