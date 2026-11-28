@@ -33,8 +33,10 @@ npm run build:vst-host            # build and stage electron/vst-host/NodeToolVs
 npm run build:vst-host -- --test  # also build and run vst_host_test
 ```
 
-The script fetches JUCE at a pinned tag on first configure. To build offline,
-configure by hand with `-DJUCE_DIR=/path/to/JUCE`. `vst_host_test` loads a sine
+The script fetches JUCE `8.0.17-security` through the
+[shared helper](../cmake/Juce.cmake) on first configure. To build offline,
+configure with `-DFETCHCONTENT_SOURCE_DIR_JUCE=/path/to/JUCE` at that revision.
+`vst_host_test` loads a sine
 instrument that the same build produces (`test/tone/`), renders it, and
 round-trips its state, so it needs no third-party plug-in.
 
