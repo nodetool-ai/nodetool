@@ -1064,45 +1064,48 @@ export function addModel(
 
   const { json } = file;
   ensureObjectIds(json);
-  const firstNew = readNodes(json).length;
-  let merged;
-  try {
-    merged = mergeGltf(file, source, options.base64Encode);
-  } catch (error) {
-    if (error instanceof Model3DMergeError) {
-      throw new Model3DOperationError(error.message);
-    }
-    throw error;
-  }
-  const nodes = nodesOf(json);
-  for (const node of nodes.slice(firstNew)) {
-    if (isRecord(node.extras)) {
-      delete node.extras[ID_KEY];
-    }
-  }
-
+  // The object and its pivot go in before the model's own nodes, and the
+  // name is picked against the set alone, so a model whose root carries the
+  // same name neither pushes the object to "Name 2" nor answers to it first.
   const sceneName = source.json.scenes?.[source.json.scene ?? 0]?.name;
   const baseName =
     name?.trim() || (typeof sceneName === "string" ? sceneName.trim() : "") || "Model";
   const objectName = uniqueName(json, baseName);
-  const pivot: GltfNode = {
-    name: `${objectName} Pivot`,
-    translation: bounds
-      ? [round6(-bounds.center[0]), round6(-bounds.min[1]), round6(-bounds.center[2])]
-      : [0, 0, 0],
-    children: merged.roots
-  };
-  nodes.push(pivot);
+  const nodes = nodesOf(json);
+  const index = nodes.length;
   const node: GltfNode = {
     name: objectName,
     translation: [...position],
     rotation: [0, 0, 0, 1],
     scale: [round6(scale), round6(scale), round6(scale)],
-    children: [nodes.length - 1]
+    children: [index + 1]
   };
   extrasOf(node)[ID_KEY] = freshObjectId();
-  nodes.push(node);
-  const index = nodes.length - 1;
+  const pivot: GltfNode = {
+    name: `${objectName} Pivot`,
+    translation: bounds
+      ? [round6(-bounds.center[0]), round6(-bounds.min[1]), round6(-bounds.center[2])]
+      : [0, 0, 0]
+  };
+  nodes.push(node, pivot);
+
+  let merged;
+  try {
+    merged = mergeGltf(file, source, options.base64Encode);
+  } catch (error) {
+    nodes.splice(index, 2);
+    if (error instanceof Model3DMergeError) {
+      throw new Model3DOperationError(error.message);
+    }
+    throw error;
+  }
+  pivot.children = merged.roots;
+  for (const imported of nodes.slice(index + 2)) {
+    if (isRecord(imported.extras)) {
+      delete imported.extras[ID_KEY];
+    }
+  }
+
   activeScene(json).nodes?.push(index);
   ensureObjectIds(json);
   setSelectedId(json, idOf(json, index));

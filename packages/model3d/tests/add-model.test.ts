@@ -174,6 +174,22 @@ describe("add_model", () => {
     expect(objects.find((o) => o.uuid === ground.uuid)?.name).toBe("Ground");
   });
 
+  it("keeps the model's name when its own root node carries it", () => {
+    const set = groundSet();
+    const source = triangleGlb();
+    source.json.nodes![0].name = "Triangle";
+    const { object } = applyOperation(
+      set,
+      { op: "add_model", model: "tri" },
+      { models: new Map([["tri", source]]) }
+    );
+    expect(object?.name).toBe("Triangle");
+    // A name lookup finds the object, not the model's inner node.
+    expect(applyOperation(set, { op: "select_object", target: "Triangle" }).object?.uuid).toBe(
+      object?.uuid
+    );
+  });
+
   it("names a second copy uniquely and selects the new object", () => {
     const set = groundSet();
     const models = new Map([["tri", triangleGlb()]]);
