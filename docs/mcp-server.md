@@ -54,7 +54,7 @@ Each client gets an entry that starts `nodetool-mcp serve` over stdio:
 }
 ```
 
-The command is `nodetool-mcp` when the CLI is on `PATH`, and `npx -y @nodetool-ai/cli-mcp serve` when it is not. Add `--npx` to always use `npx`.
+The command is `nodetool-mcp` when a global install puts it on `PATH`, and `npx -y @nodetool-ai/cli-mcp serve` when it does not. `install` run through `npx` writes the `npx` command, because the copy `npx` puts on `PATH` is gone once `npx` exits. Add `--npx` to always use `npx`.
 
 | Client | File | Scope |
 |---|---|---|
@@ -108,6 +108,8 @@ nodetool secrets store OPENAI_API_KEY
 
 Keys you add in the desktop app's settings go to the same store. When a key is not in the store, the server reads the environment variable with the same name. To pass one through Claude Code, add `-e FAL_API_KEY=...` to `claude mcp add`.
 
+On a server without the desktop app or the `nodetool` CLI, put the keys in `~/.nodetool/.env`, one `NAME=value` per line. `nodetool-mcp serve` reads that file at startup, as the `nodetool` CLI does, and a variable already in the environment wins. Restrict the file with `chmod 600 ~/.nodetool/.env`. A machine without a system keychain also needs `SECRETS_MASTER_KEY` there before the secret store can be used.
+
 Tools that need no provider work without keys: node search, workflow validation, assets, and the local file tools.
 
 ## With and without Studio
@@ -145,7 +147,7 @@ The renderer and the app-only tools behind the screen are described in the [MCP 
 | `npm error could not determine executable to run` | Use `npx -y @nodetool-ai/cli-mcp install`. This package supplies one executable, which npm selects automatically. |
 | The first start times out | Run `nodetool-mcp install` again. It fills the `npx` cache before the harness starts the server. |
 | `nodetool-mcp serve` fails, but `npx` works | The MCP executable is missing from `PATH` or is an older install. Use `--npx`, or update the global `@nodetool-ai/cli-mcp` package. |
-| A generation fails with a missing key | Store the key with `nodetool secrets store <NAME>`. |
+| A generation fails with a missing key | Store the key with `nodetool secrets store <NAME>`, or add `<NAME>=…` to `~/.nodetool/.env`. |
 
 ## Codex in a managed environment
 

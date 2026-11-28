@@ -97,13 +97,17 @@ export function isOnPath(name: string, env = process.env): boolean {
 }
 
 /**
- * True when the independently installed MCP executable is on PATH.
+ * True when the independently installed MCP executable is on PATH. A copy in
+ * npm's `_npx` cache does not count: `npx` puts it on PATH only while that
+ * `npx` process runs, so a client config naming it fails once `npx` exits.
  */
 export function hasNodetoolCli(env = process.env): boolean {
   const found = findOnPath(CLI_COMMAND, env);
   if (!found) return false;
   try {
-    const head = readFileSync(realpathSync(found), "utf8").slice(0, 512);
+    const target = realpathSync(found);
+    if (target.split(/[\\/]/).includes("_npx")) return false;
+    const head = readFileSync(target, "utf8").slice(0, 512);
     return process.platform === "win32"
       ? head.includes("nodetool.js")
       : /^#!.*\bnode\b/.test(head);
