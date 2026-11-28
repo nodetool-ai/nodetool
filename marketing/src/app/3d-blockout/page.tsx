@@ -99,7 +99,7 @@ export default function BlockoutPage() {
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/blockout-chase-render-poster.webp" alt="A white coupe throws sparks on a wet street at night" width={1280} height={720} loading="lazy" decoding="async" className="hidden h-auto w-full motion-reduce:block" />
             <video controls muted playsInline preload="none" poster="/blockout-chase-render-poster.webp" aria-label="The rendered 30-second car chase" className="block h-auto w-full motion-reduce:hidden">
-              <source src="/blockout-chase-render.mp4" type="video/mp4" />
+              <source src="https://media.nodetool.ai/showcase/3d-blockout/blockout-chase-render.mp4" type="video/mp4" />
             </video>
           </div>
 
@@ -111,8 +111,8 @@ export default function BlockoutPage() {
             <div className="min-w-0">
               <div className="overflow-hidden rounded-xl border border-slate-700">
                 <video controls muted playsInline preload="none" poster="/blockout-chase-compare-poster.webp" width={960} height={1080} aria-label="The grey blockout above the rendered car chase" className="block h-auto w-full">
-                  <source src="/blockout-chase-compare.webm" type='video/webm; codecs="vp9"' />
-                  <source src="/blockout-chase-compare.mp4" type="video/mp4" />
+                  <source src="https://media.nodetool.ai/showcase/3d-blockout/blockout-chase-compare.webm" type='video/webm; codecs="vp9"' />
+                  <source src="https://media.nodetool.ai/showcase/3d-blockout/blockout-chase-compare.mp4" type="video/mp4" />
                 </video>
               </div>
               <ul className="mt-6 grid gap-4 sm:grid-cols-3">
