@@ -23,6 +23,44 @@ static nt::Timeline fixture() {
 class TestKeyframes : public QObject {
     Q_OBJECT
   private slots:
+    void a9TypedRowsStayStableAndMatchLegacyReads() {
+        TimelineModel model;
+        model.setTimeline(fixture());
+        PlaybackClock clock;
+        clock.setDurationMs(2000);
+        ClipInspectorController controller;
+        controller.setTimeline(&model);
+        controller.setClipId("c");
+        controller.setClock(&clock);
+        QCOMPARE(controller.metaObject()->indexOfMethod("rowLive(QString)"), -1);
+        QCOMPARE(controller.metaObject()->indexOfMethod("rowDocument(QString)"), -1);
+        QCOMPARE(controller.metaObject()->indexOfMethod("rowState(QString)"), -1);
+        auto* row = controller.row("position");
+        QSignalSpy document(row, &EffectControlRowState::documentChanged);
+        for (int frame = 0; frame < 120; ++frame) {
+            clock.seek(frame * 10);
+            QCOMPARE(controller.row("position"), row);
+            const auto legacy = controller.rowLive("position");
+            const auto values = legacy.value("values").toList();
+            QCOMPARE(row->values().size(), values.size());
+            for (int i = 0; i < values.size(); ++i) { QCOMPARE(row->values()[i], values[i].toDouble()); }
+            QCOMPARE(row->here(), legacy.value("here").toBool());
+            QCOMPARE(row->hasPrev(), legacy.value("hasPrev").toBool());
+            QCOMPARE(row->hasNext(), legacy.value("hasNext").toBool());
+        }
+        QCOMPARE(document.count(), 0);
+        QVERIFY(controller.write({{"action", "stopwatch"}, {"row", "position"}}));
+        QCOMPARE(controller.row("position"), row);
+        QCOMPARE(row->keyframed(), controller.rowDocument("position").value("keyframed").toBool());
+        QVERIFY(!row->times().isEmpty());
+        model.undoStack()->undo();
+        QVERIFY(!row->keyframed());
+        model.undoStack()->redo();
+        QVERIFY(row->keyframed());
+        controller.setClipId("missing");
+        QVERIFY(row->times().isEmpty());
+        QVERIFY(!row->keyframed());
+    }
     void deletedClipInvalidatesInspector() {
         TimelineModel model; model.setTimeline(fixture());
         ClipInspectorController controller; controller.setTimeline(&model); controller.setClipId("c");
@@ -105,6 +143,7 @@ class TestKeyframes : public QObject {
         controller.rowLive("position");
         controller.rowDocument("position");
         controller.rowGraphKeys("position");
+        auto* typedRow = controller.row("position");
         controller.setActive(false);
         auto raw = model.timeline().raw;
         auto clips = raw.value("clips").toArray();
@@ -116,6 +155,8 @@ class TestKeyframes : public QObject {
         raw.insert("clips", clips);
         QVERIFY(model.settleDocument(raw));
         clock.seek(1500);
+        QCOMPARE(typedRow->values()[0], 25.0);
+        QCOMPARE(typedRow->times().size(), 2);
         QCOMPARE(controller.rowLive("position").value("values").toList()[0].toDouble(), 25.0);
         QCOMPARE(controller.rowDocument("position").value("times").toList().size(), 2);
         QCOMPARE(controller.rowGraphKeys("position").value("keys").toList().size(), 2);
@@ -143,14 +184,18 @@ class TestKeyframes : public QObject {
         controller.setTimeline(&model);
         controller.setClipId("c");
         controller.setClock(&clock);
+        auto* typedRow = controller.row("position");
+        QSignalSpy documentUpdates(typedRow, &EffectControlRowState::documentChanged);
         for (int i = 0; i < 120; ++i) {
             clock.seek(i * 10);
             const auto live = controller.rowLive("position");
             const double expected = nt::keyframes::inputValue(clip, "position", 0, i * 10);
+            QVERIFY(std::abs(typedRow->values()[0] - expected) < 1e-8);
             QVERIFY(std::abs(live.value("values").toList()[0].toDouble() - expected) < 1e-8);
             controller.rowDocument("position");
             controller.rowGraphKeys("position");
         }
+        QCOMPARE(documentUpdates.count(), 0);
         QCOMPARE(controller.preparedRowCount(), 1);
         QCOMPARE(controller.graphBuildCount(), 1);
         clip.insert("name", "Changed");

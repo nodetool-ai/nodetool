@@ -1,3 +1,4 @@
+#include "edit/keyframes/ClipInspectorController.h"
 #include "measure/StressDocument.h"
 #include "DockLayoutStore.h"
 #include "measure/ObjectCreations.h"
@@ -428,13 +429,14 @@ int measurementChecks() {
     hashDocument.insert("width", originalHashDocument.value("width").toInt() + 1);
     if (!autosave.dirty()) { return 40; }
     hashDocument = originalHashDocument;
-    if (autosave.dirty() || hashes.count() != 2) { return 41; }
+    if (autosave.dirty() || hashes.count() != 0) { return 41; }
     int serializations = 0;
     observer->onPhase = [&](const char* phase, bool begin) {
         if (begin && QString::fromLatin1(phase) == "local_serialize") { ++serializations; }
     };
     model.setMeasurementObserver(observer);
     nt::app::LocalDocumentSaver localSaver(model, saveDir.filePath("local.json"), 100000);
+    QSignalSpy serialized(&localSaver, &nt::app::LocalDocumentSaver::serialized);
     model.addMarker(123, "test");
     const auto committedDocument = model.timeline().raw;
     const int serializationsDuringEdit = serializations;
@@ -443,7 +445,7 @@ int measurementChecks() {
     QFile localFile(saveDir.filePath("local.json"));
     const bool savedCommitted = localFile.open(QIODevice::ReadOnly)
         && QJsonDocument::fromJson(localFile.readAll()).object() == committedDocument;
-    if (serializationsDuringEdit != 0 || !flushed || !savedCommitted || serializations != 1) {
+    if (serializationsDuringEdit != 0 || !flushed || !savedCommitted || serializations != 0 || serialized.size() != 1 || serialized[0][0].toBool()) {
         std::fprintf(stderr, "F7 local serializations during edit: %d, expected 0\n", serializationsDuringEdit);
         ++regressionFailures;
     }
@@ -544,6 +546,7 @@ int main(int argc, char* argv[]) try {
     parser.addOption({QStringLiteral("capture-state"), QStringLiteral("Hash each rendered frame for coarse-notification parity")});
     parser.addOption({QStringLiteral("refresh-oracle"), QStringLiteral("Force full typed invalidation before each reference capture")});
     parser.addOption({QStringLiteral("selfcheck"), QStringLiteral("Test observer lifetimes and counting boundaries")});
+    parser.addOption({QStringLiteral("history"), QStringLiteral("Undo and redo each note patch")});
     parser.addOption({QStringLiteral("agent"), QStringLiteral("Use registered assistant edits")});
     parser.addOption({QStringLiteral("profile"), QStringLiteral("Enable in-process QQmlProfiler + QV4::Profiler")});
     parser.addOption({QStringLiteral("prof-out"), QStringLiteral("Write detailed profiler JSON to path"), QStringLiteral("path")});
@@ -894,6 +897,8 @@ int main(int argc, char* argv[]) try {
     QJsonObject phases, crossingSites;
     QJsonObject counters{{"jsonParses", 0}, {"listenersCalled", 0}, {"crossings", 0}, {"payloadBytes", 0},
         {"localSerializations", 0}, {"saveHashes", 0}, {"timelineSignals", 0}, {"clipSignals", 0}, {"markerSignals", 0}, {"sourceSignals", 0}, {"dataChangedRows", 0}};
+    int playbackCrossingsThisFrame = 0;
+    if (scenario == "playback") { counters["crossingCallsPerPlaybackFrame"] = 0; }
     struct PhaseFrame { QString name; double start; double children = 0; };
     std::vector<PhaseFrame> phaseStack;
     QObject counterContext;
@@ -922,7 +927,16 @@ int main(int argc, char* argv[]) try {
         }
     };
     observer->onCrossing = [&](const char* site, const QJsonValue& value) noexcept {
+        if (scenario == "playback") {
+            ++playbackCrossingsThisFrame;
+            counters["crossingCallsPerPlaybackFrame"] = std::max(counters["crossingCallsPerPlaybackFrame"].toInt(), playbackCrossingsThisFrame);
+        }
         const auto key = QString::fromLatin1(site);
+        if (key == "EffectControlRowState.lookup") {
+            // A QObject borrow is a call, but does not marshal JSON payload bytes.
+            crossingSites[key] = crossingSites[key].toInteger() + 1;
+            return;
+        }
         auto cached = payloadSizes.find(key);
         if (cached == payloadSizes.end() || cached->first != value) {
             cached = payloadSizes.insert(key, {value, QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact).size() - 2});
@@ -933,6 +947,8 @@ int main(int argc, char* argv[]) try {
         crossingSites[key] = crossingSites[key].toInteger() + 1;
     };
     model.setMeasurementObserver(observer);
+    QObject::connect(&localSaver, &nt::app::LocalDocumentSaver::serialized, &counterContext,
+        [&](bool onGuiThread) { if (onGuiThread) { counters["localSerializations"] = counters["localSerializations"].toInteger() + 1; } });
     QObject::connect(&autosave, &nt::server::AutosaveController::contentHashed, &counterContext,
         [&] { counters["saveHashes"] = counters["saveHashes"].toInteger() + 1; });
     model.countSignal(&TimelineModel::timelineChanged, counterContext, [&] { counters["timelineSignals"] = counters["timelineSignals"].toInteger() + 1; });
@@ -941,8 +957,10 @@ int main(int argc, char* argv[]) try {
     qint64 reboundTrackRows = 0;
     QJsonObject dataChangedRowsByModel;
     QSet<QAbstractItemModel*> observedRowModels;
+    QSet<EffectControlRowState*> observedEffectControlRowStates;
     ObjectCreations rowModelObservations;
     rowModelObservations.onObject = [&](QObject& object) {
+        if (auto* row = qobject_cast<EffectControlRowState*>(&object)) { observedEffectControlRowStates.insert(row); }
         auto* rows = qobject_cast<QAbstractItemModel*>(&object);
         if (!rows || observedRowModels.contains(rows)) { return; }
         observedRowModels.insert(rows);
@@ -971,6 +989,10 @@ int main(int argc, char* argv[]) try {
     rowModelObservations.observe(engine);
     model.countSignal(&TimelineModel::markersChanged, counterContext, [&] { counters["markerSignals"] = counters["markerSignals"].toInteger() + 1; });
     model.countSignal(&TimelineModel::sourceChanged, counterContext, [&] { counters["sourceSignals"] = counters["sourceSignals"].toInteger() + 1; });
+    if (scenario == "playback" && observedEffectControlRowStates.isEmpty()) {
+        std::fprintf(stderr, "A9: playback inspected no typed effect-control rows\n");
+        return 52;
+    }
     const auto beforeDocument = model.documentJson();
     const auto beforeSnapshot = model.snapshot();
 
@@ -1015,6 +1037,7 @@ int main(int argc, char* argv[]) try {
     const int noteBuildsBefore = noteLayer ? noteLayer->contentBuildCount() : 0;
     int workloadError = 0;
     QJsonArray operations, visibleStates;
+    std::vector<double> undoMs, redoMs;
     std::vector<QImage> diagnosticFrames;
     const double clockStartMs = clock.time();
     int zoomInFrames = 0;
@@ -1027,6 +1050,7 @@ int main(int argc, char* argv[]) try {
     const double tWall0 = nowMs();
 
     for (int fIdx = 0; fIdx < frames; ++fIdx) {
+        playbackCrossingsThisFrame = 0;
         const auto priorPhases = phases;
         const auto priorRows = counters["dataChangedRows"].toInteger();
         const auto priorParses = counters["jsonParses"].toInteger();
@@ -1047,6 +1071,16 @@ int main(int argc, char* argv[]) try {
             default: workloadError = 3; break;
             }
             if (!patchNotes(name, payload)) { workloadError = 3; }
+            if (parser.isSet("history")) {
+                const auto beforeUndo = model.timeline().raw;
+                double start = nowMs();
+                model.undoStack()->undo();
+                undoMs.push_back(nowMs() - start);
+                start = nowMs();
+                model.undoStack()->redo();
+                redoMs.push_back(nowMs() - start);
+                if (model.timeline().raw != beforeUndo) { workloadError = 3; }
+            }
         } else if (scenario == QLatin1String("model_change")) {
             switch (fIdx % 5) {
             case 0: if (!move(QStringLiteral("clip-v-0-0"), 100.0 + fIdx * 50.0)) { workloadError = 3; } break;
@@ -1176,6 +1210,9 @@ int main(int argc, char* argv[]) try {
     // Include deferred persistence in the work budget, including flush failures.
     if (!localSaver.flush()) { return 11; }
     const double tWall1 = nowMs();
+    // Diagnostics encode retained entities outside the measured work interval.
+    counters["bytesKeptPerUndoStep"] = model.undoRetainedEntityBytes();
+    counters["snapshotClipsKeptPerUndoStep"] = model.undoRetainedSnapshotClips();
     model.clearMeasurementObserver();
     const bool changed = model.documentJson() != beforeDocument;
 
@@ -1228,6 +1265,7 @@ int main(int argc, char* argv[]) try {
     }
     QJsonObject out{
         {"stress", QJsonObject{{"tracks", stress.tracks}, {"clips", stress.clips}, {"notes", stress.midiNotes}, {"markers", stress.markers}}},
+        {"undoMs", statsOf(undoMs)}, {"redoMs", statsOf(redoMs)},
         {"gpu", gpu}, {"releaseMs", releaseMs}, {"operations", operations}, {"visibleStates", visibleStates},
         {"refreshOracle", parser.isSet("refresh-oracle") ? "full-invalidation" : "none"},
         {"renderCpuMs", renderCpuMs.load()}, {"syncMs", syncMs.load()},

@@ -160,8 +160,8 @@ QJsonObject rawDoc(int value) {
 QJsonObject syncDoc(int a, int b, const QString& revision) {
     return {{"id", "seq"}, {"name", "Sync"}, {"fps", 30}, {"width", 1920}, {"height", 1080},
         {"updatedAt", revision}, {"tracks", QJsonArray{QJsonObject{{"id", "t"}, {"type", "video"}}}},
-        {"clips", QJsonArray{QJsonObject{{"id", "a"}, {"trackId", "t"}, {"mediaType", "shape"}, {"startMs", a}, {"durationMs", 1000}},
-                              QJsonObject{{"id", "b"}, {"trackId", "t"}, {"mediaType", "shape"}, {"startMs", b}, {"durationMs", 1000}}}}};
+        {"clips", QJsonArray{QJsonObject{{"id", "a"}, {"trackId", "t"}, {"mediaType", "shape"}, {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}}, {"startMs", a}, {"durationMs", 1000}},
+                              QJsonObject{{"id", "b"}, {"trackId", "t"}, {"mediaType", "shape"}, {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}}, {"startMs", b}, {"durationMs", 1000}}}}};
 }
 
 }  // namespace
@@ -254,6 +254,36 @@ class TestAutosave : public QObject {
     }
 
 private slots:
+    void a8ContentIdentityDoesNotSerializeEdits() {
+        QTemporaryDir dir;
+        AssetCacheRoot cache(dir.path());
+        QUndoStack undo;
+        QJsonObject raw{{"id", "seq"}, {"fps", 30}, {"width", 100}, {"height", 100},
+            {"clips", QJsonArray{}}, {"extension", QJsonObject{{"keep", true}}}};
+        const auto loaded = raw;
+        AutosaveController saver(cache, {}, &undo, [&] { return raw; }, "base");
+        saver.setExternalSync(false);
+        saver.setAutosave(false);
+        QSignalSpy hashes(&saver, &AutosaveController::contentHashed);
+        QVERIFY(!saver.dirty());
+        for (const auto* field : {"fps", "width", "height", "extension", "clips"}) {
+            raw.insert(QLatin1String(field), QJsonValue::Null);
+            saver.documentChanged();
+            QVERIFY(saver.dirty());
+            raw = loaded;
+            saver.documentChanged();
+            QVERIFY(!saver.dirty());
+        }
+        raw.insert("projectId", "another-project");
+        raw.insert("name", "server row only");
+        QVERIFY(!saver.dirty());
+        raw.insert("unknown", QJsonValue::Null);
+        QVERIFY(saver.dirty());
+        raw.remove("unknown");
+        QVERIFY(!saver.dirty());
+        QCOMPARE(hashes.size(), 0);
+    }
+
     void init() {
         QVERIFY(m_dir.isValid());
         QFile blocker(m_dir.filePath("blocked"));

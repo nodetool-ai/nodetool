@@ -320,8 +320,7 @@ Item {
                     const range = Modes.range(row, mode)
                     const selected = selectedKeys
                     const preview = previews
-                    ctx.font = Ui.Typography.canvasFont(Ui.Typography.MonoCaption)
-                    ctx.textBaseline = "bottom"
+                    let textFontReady = false
                     // A single forward pass carries tie state, including a tie
                     // starting before the visible page. No backwards scan per cell.
                     const ties = paint.ties
@@ -346,7 +345,7 @@ Item {
                         // Rectangle borders lie inside their bounds.
                         box(ctx, x + border / 2, y + border / 2, w - border, h - border, Ui.Metrics.micro,
                             fill, border, isSelected ? Ui.Theme.borderFocus : Qt.alpha(color, on ? 0.9 : 0.28))
-                        const f = p && p.value !== undefined ? (p.value - range.min) / Math.max(1e-9, range.max - range.min) : Modes.fraction(row, i, mode)
+                        const f = !bars ? 0 : p && p.value !== undefined ? (p.value - range.min) / Math.max(1e-9, range.max - range.min) : Modes.fraction(row, i, mode)
                         const clamped = Math.max(0, Math.min(1, f))
                         if (bars) {
                             const bh = Math.max(Ui.Metrics.micro, (h - Ui.Metrics.border * 2) * clamped)
@@ -369,6 +368,11 @@ Item {
                                 y + (h - (rows * 2 - 1) * size) / 2 + Math.floor(r / 4) * size * 2, size, size, size, Qt.alpha(Ui.Theme.surfaceCanvas, 0.8), 0, color)
                         }
                         if (showValues || (p && p.value !== undefined)) {
+                            if (!textFontReady) {
+                                ctx.font = Ui.Typography.canvasFont(Ui.Typography.MonoCaption)
+                                ctx.textBaseline = "bottom"
+                                textFontReady = true
+                            }
                             const text = p && p.value !== undefined ? Modes.textFor(row, mode, p.value, data) : Modes.text(row, i, mode)
                             if (ctx.measureText(text).width <= w - Ui.Metrics.xs) {
                                 ctx.fillStyle = !on ? Ui.Theme.textSecondary : !bars || clamped > 0.4 ? Ui.Theme.surfaceCanvas : Ui.Theme.textPrimary

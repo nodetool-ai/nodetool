@@ -12,6 +12,45 @@
 class TestStartupHooks : public QObject {
     Q_OBJECT
 private slots:
+    void a8WorkerKeepsNewestCommittedSnapshot() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("timeline.json");
+        TimelineModel model;
+        auto parsed = nt::parseTimeline(QJsonObject{{"fps", 30}, {"width", 100}, {"height", 100},
+            {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}});
+        QVERIFY(parsed.timeline);
+        model.setTimeline(*parsed.timeline);
+        nt::app::LocalDocumentSaver saver(model, path, 0);
+        QSignalSpy serializations(&saver, &nt::app::LocalDocumentSaver::serialized);
+        model.addMarker(1, "first");
+        // Dispatch the debounce, then commit while that immutable snapshot is
+        // owned by the worker. Flush must wait and write the newer checkpoint.
+        QCoreApplication::processEvents();
+        model.addMarker(2, "second");
+        const auto committed = model.timeline().raw;
+        model.replaceMarkers(QJsonArray{});
+        QVERIFY(saver.flush());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(file.readAll()).object(), committed);
+        QVERIFY(!serializations.isEmpty());
+        for (const auto& event : serializations) { QVERIFY(!event[0].toBool()); }
+    }
+    void a8FailedWorkerSaveCanRetry() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("missing/timeline.json");
+        TimelineModel model;
+        nt::app::LocalDocumentSaver saver(model, path, 60000);
+        model.addMarker(1, "retry");
+        QVERIFY(!saver.flush());
+        QVERIFY(!saver.lastError().isEmpty());
+        QVERIFY(QDir(dir.path()).mkdir("missing"));
+        QVERIFY(saver.flush());
+        QVERIFY(saver.lastError().isEmpty());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(file.readAll()).object(), model.timeline().raw);
+    }
     void localFileFollowsEdits() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -109,7 +148,13 @@ private slots:
         }
         const auto savedDocument = saved.value("document").toObject();
         QCOMPARE(savedDocument.value("tracks"), document.value("tracks"));
-        QCOMPARE(savedDocument.value("clips"), document.value("clips"));
+        // Legacy clips gain required fields when loaded, before either saver
+        // sees the document. Saving must preserve that normalized clip.
+        auto normalizedClip = document.value("clips").toArray().first().toObject();
+        normalizedClip.insert("sourceType", "imported");
+        normalizedClip.insert("status", "generated");
+        normalizedClip.insert("versions", QJsonArray{});
+        QCOMPARE(savedDocument.value("clips"), QJsonValue(QJsonArray{normalizedClip}));
         QCOMPARE(savedDocument.value("unknown"), document.value("unknown"));
         QCOMPARE(savedDocument.value("markers").toArray().size(), 1);
         for (const char* key : {"id", "name", "fps", "width", "height", "durationMs"}) {

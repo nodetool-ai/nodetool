@@ -400,7 +400,7 @@ private slots:
         const auto before = model.clipsJson(); auto edited = before;
         if (addLinkedClip) {
             edited.append(QJsonObject{{"id", "newly-linked"}, {"trackId", "video"}, {"mediaType", "video"}, {"startMs", 5000}, {"durationMs", 1000},
-                {"currentAssetId", "other-footage"}, {"storyboardBoardId", "board"}, {"storyboardShotId", "shot"}});
+                {"currentAssetId", "other-footage"}, {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}}, {"storyboardBoardId", "board"}, {"storyboardShotId", "shot"}});
         } else {
             auto clip = edited.at(0).toObject(); clip.insert("currentAssetId", "manual-footage"); edited[0] = clip;
         }

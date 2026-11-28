@@ -272,6 +272,9 @@ private slots:
         for (const auto& value : raw["clips"].toArray()) {
             auto item = value.toObject();
             item["mediaType"] = "shape";
+            item["sourceType"] = "imported";
+            item["status"] = "generated";
+            item["versions"] = QJsonArray{};
             mediaClips.append(item);
         }
         raw["clips"] = mediaClips;

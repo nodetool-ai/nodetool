@@ -6,6 +6,8 @@
 #include <QFile>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QThread>
+#include <exception>
 
 namespace nt::app {
 LocalDocumentSaver::LocalDocumentSaver(TimelineModel& model, QString path, int debounceMs, QObject* parent)
@@ -19,7 +21,7 @@ LocalDocumentSaver::LocalDocumentSaver(TimelineModel& model, QString path, int d
     const auto schedule = [this] {
         if (!m_active) { return; }
         if (!m_model) { return; }
-        m_committedDocument = m_model->timeline().raw;
+        m_committedSnapshot = m_model->documentSnapshot();
         m_dirty = true;
         m_timer.start();
     };
@@ -30,17 +32,68 @@ LocalDocumentSaver::LocalDocumentSaver(TimelineModel& model, QString path, int d
         m_dirty = false;
         m_timer.stop();
     });
-    connect(&m_timer, &QTimer::timeout, this, [this] { flush(); });
+    m_completion.setInterval(10);
+    connect(&m_completion, &QTimer::timeout, this, [this] {
+        if (m_pending.valid() && m_pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            finishSave();
+        }
+    });
+    connect(&m_timer, &QTimer::timeout, this, &LocalDocumentSaver::startSave);
     if (auto* app = QCoreApplication::instance()) {
         connect(app, &QCoreApplication::aboutToQuit, this, [this] { flush(); });
     }
 }
 LocalDocumentSaver::~LocalDocumentSaver() { flush(); }
 
-QByteArray LocalDocumentSaver::bytes() const {
-    const TimelineModel::Measurement measurement(*m_model, "local_serialize");
-    if (m_timelineFile.isEmpty()) { return QJsonDocument(m_committedDocument).toJson(QJsonDocument::Compact); }
-    return QJsonDocument(nt::timelineFileWithSequence(m_timelineFile, m_committedDocument)).toJson();
+void LocalDocumentSaver::startSave() try {
+    if (!m_active || !m_dirty || !m_committedSnapshot) { return; }
+    if (m_pending.valid()) {
+        // One writer per path. A later committed snapshot stays dirty until
+        // the preceding write completes, including edits during the debounce.
+        m_timer.start();
+        return;
+    }
+    if (!m_jsonCache) { m_jsonCache = std::make_unique<SnapshotJsonCache>(); }
+    m_dirty = false;
+    m_pending = std::async(std::launch::async,
+        [snapshot = m_committedSnapshot, envelope = m_timelineFile, path = m_path, cache = std::move(m_jsonCache)]() mutable {
+            const bool onGuiThread = QThread::isMainThread();
+            const auto bytes = envelope.isEmpty()
+                ? cache->serialize(snapshot->raw)
+                // Preserve the project-file envelope and its existing indentation.
+                : QJsonDocument(nt::timelineFileWithSequence(envelope, snapshot->raw)).toJson();
+            QSaveFile file(path);
+            if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
+                return SaveResult{QStringLiteral("Cannot save %1: %2").arg(path, file.errorString()), onGuiThread, std::move(cache)};
+            }
+            return SaveResult{{}, onGuiThread, std::move(cache)};
+        });
+    m_completion.start();
+} catch (const std::exception& error) {
+    m_dirty = true;
+    m_lastError = QStringLiteral("Cannot start save %1: %2").arg(m_path, QString::fromUtf8(error.what()));
+    emit saveFailed(m_lastError);
+}
+
+bool LocalDocumentSaver::finishSave() try {
+    if (!m_pending.valid()) { return true; }
+    auto result = m_pending.get();
+    m_jsonCache = std::move(result.cache);
+    m_completion.stop();
+    emit serialized(result.onGuiThread);
+    m_lastError = result.error;
+    if (!m_lastError.isEmpty()) {
+        if (m_active) { m_dirty = true; }
+        emit saveFailed(m_lastError);
+        return false;
+    }
+    return true;
+} catch (const std::exception& error) {
+    m_completion.stop();
+    if (m_active) { m_dirty = true; }
+    m_lastError = QStringLiteral("Cannot finish save %1: %2").arg(m_path, QString::fromUtf8(error.what()));
+    emit saveFailed(m_lastError);
+    return false;
 }
 
 int exitCodeAfterLocalSave(LocalDocumentSaver* saver, int rc) {
@@ -49,16 +102,9 @@ int exitCodeAfterLocalSave(LocalDocumentSaver* saver, int rc) {
 
 bool LocalDocumentSaver::flush() {
     m_timer.stop();
-    if (!m_active || !m_dirty || !m_model) { return true; }
-    QSaveFile file(m_path);
-    const auto bytes = this->bytes();
-    if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
-        m_lastError = QStringLiteral("Cannot save %1: %2").arg(m_path, file.errorString());
-        emit saveFailed(m_lastError);
-        return false;
-    }
-    m_dirty = false;
-    m_lastError.clear();
-    return true;
+    const bool previous = finishSave();
+    if (!m_active || !m_dirty) { return previous; }
+    startSave();
+    return m_pending.valid() && finishSave();
 }
 }

@@ -10,6 +10,92 @@
 #include <string>
 #include <vector>
 
+// GUI-thread presentation value. No QObject or resource ownership.
+class MixerPluginRow {
+    Q_GADGET
+    QML_VALUE_TYPE(mixerPluginRow)
+    Q_PROPERTY(QString name READ name CONSTANT)
+public:
+    MixerPluginRow() = default;
+    explicit MixerPluginRow(QString value) : m_name(std::move(value)) {}
+    QString name() const { return m_name; }
+private:
+    QString m_name;
+};
+// GUI-thread presentation value. Shares immutable JSON storage.
+class MixerInstrumentRow {
+    Q_GADGET
+    QML_VALUE_TYPE(mixerInstrumentRow)
+    Q_PROPERTY(QString type READ type CONSTANT)
+    Q_PROPERTY(MixerPluginRow plugin READ plugin CONSTANT)
+public:
+    MixerInstrumentRow() = default;
+    explicit MixerInstrumentRow(QJsonObject value) : m_value(std::move(value)) {}
+    QString type() const { return m_value.value("type").toString(); }
+    MixerPluginRow plugin() const { return MixerPluginRow(m_value.value("plugin").toObject().value("name").toString()); }
+private:
+    QJsonObject m_value;
+};
+// GUI-thread presentation value. Shares immutable JSON storage.
+class MixerEffectRow {
+    Q_GADGET
+    QML_VALUE_TYPE(mixerEffectRow)
+    Q_PROPERTY(QString id READ id CONSTANT)
+    Q_PROPERTY(QString type READ type CONSTANT)
+    Q_PROPERTY(QString kind READ kind CONSTANT)
+    Q_PROPERTY(bool enabled READ enabled CONSTANT)
+    Q_PROPERTY(MixerPluginRow plugin READ plugin CONSTANT)
+public:
+    MixerEffectRow() = default;
+    explicit MixerEffectRow(QJsonObject value) : m_value(std::move(value)) {}
+    QString id() const { return m_value.value("id").toString(); }
+    QString type() const { return m_value.value("type").toString(); }
+    QString kind() const { return m_value.value("kind").toString(); }
+    bool enabled() const { return m_value.value("enabled").toBool(); }
+    MixerPluginRow plugin() const { return MixerPluginRow(m_value.value("plugin").toObject().value("name").toString()); }
+private:
+    QJsonObject m_value;
+};
+
+// GUI thread only. A small immutable channel record, copied with implicit sharing.
+class MixerChannelRow {
+    Q_GADGET
+    QML_VALUE_TYPE(mixerChannelRow)
+    Q_PROPERTY(QString id READ id CONSTANT)
+    Q_PROPERTY(QString name READ name CONSTANT)
+    Q_PROPERTY(QString type READ type CONSTANT)
+    Q_PROPERTY(double volumeDb READ volumeDb CONSTANT)
+    Q_PROPERTY(double pan READ pan CONSTANT)
+    Q_PROPERTY(bool muted READ muted CONSTANT)
+    Q_PROPERTY(bool solo READ solo CONSTANT)
+    Q_PROPERTY(QString automationMode READ automationMode CONSTANT)
+    Q_PROPERTY(bool hasAutomation READ hasAutomation CONSTANT)
+    Q_PROPERTY(MixerInstrumentRow instrument READ instrument CONSTANT)
+    Q_PROPERTY(QList<MixerEffectRow> effects READ effects CONSTANT)
+public:
+    MixerChannelRow() = default;
+    explicit MixerChannelRow(QJsonObject value) : m_value(std::move(value)) {}
+    QString id() const { return m_value.value("id").toString(); }
+    QString name() const { return m_value.value("name").toString(); }
+    QString type() const { return m_value.value("type").toString(); }
+    double volumeDb() const { return m_value.value("volumeDb").toDouble(); }
+    double pan() const { return m_value.value("pan").toDouble(); }
+    bool muted() const { return m_value.value("muted").toBool(); }
+    bool solo() const { return m_value.value("solo").toBool(); }
+    QString automationMode() const { return m_value.value("automationMode").toString("read"); }
+    bool hasAutomation() const { return !m_value.value("automation").toArray().isEmpty(); }
+    MixerInstrumentRow instrument() const { return MixerInstrumentRow(m_value.value("instrument").toObject()); }
+    QList<MixerEffectRow> effects() const {
+        QList<MixerEffectRow> rows;
+        const auto effects = m_value.value("effects").toArray();
+        rows.reserve(effects.size());
+        for (const auto& effect : effects) { rows.append(MixerEffectRow(effect.toObject())); }
+        return rows;
+    }
+private:
+    QJsonObject m_value;
+};
+
 // UI thread only. Owned as a member by the mixer controller.
 class MixerChannelModel : public QAbstractListModel {
     Q_OBJECT
@@ -34,6 +120,7 @@ class AutomationController : public QObject {
     Q_PROPERTY(QString trackId MEMBER trackId WRITE setTrackId NOTIFY changed)
     Q_PROPERTY(bool master MEMBER master WRITE setMaster NOTIFY changed)
     Q_PROPERTY(QVariantMap channel READ channel NOTIFY channelChanged)
+    Q_PROPERTY(MixerChannelRow channelRow READ channelRow NOTIFY channelChanged)
     Q_PROPERTY(int pointMoveCalls READ pointMoveCalls)
     Q_PROPERTY(QVariantList tracks READ tracks NOTIFY tracksChanged)
     Q_PROPERTY(MixerChannelModel* channels READ channels CONSTANT)
@@ -47,6 +134,7 @@ public:
     QString trackId;
     bool master = false;
     QVariantMap channel() const;
+    MixerChannelRow channelRow() const { return MixerChannelRow(channelState_); }
     int pointMoveCalls() const { return pointMoveCalls_; }
     MixerChannelModel* channels() { return &m_channels; }
     QVariantList tracks() const;

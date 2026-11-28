@@ -52,9 +52,8 @@
 // the server content, retain refused units' previous merge base, and debounce
 // a save of the merged draft. Refused values are offered as externalConflicts.
 // Accept is one undoable acceptExternalUnit edit. Discard keeps the draft.
-// Known difference from web rebaseTimelineSnapshots: setTimeline clears native
-// undo history on adopt/merge, making external work the new base. Rebasing
-// native history requires a TimelineModel API outside this controller.
+// The document applier rebases native undo checkpoints with the external
+// delta. Typed checkpoints retain the JSON rebaser and replay fallback.
 // A missing applier or invalid merge keeps the draft and a local copy, with
 // an error. A deleted sequence stops server writes and keeps committed work
 // locally. Quit allows one synchronous CAS recovery within its total budget.
@@ -206,7 +205,7 @@ public:
 
 signals:
     void stateChanged();
-    // Measurement seam: one serialization and SHA-256 pass for save identity.
+    // Legacy measurement seam. Save identity comparisons do not serialize or hash.
     void contentHashed() const;
     void saved(const QString& updatedAt);
     void conflictDetected();
@@ -232,7 +231,7 @@ private:
     QStringList copyDirs() const;
     SaveResult keepConflictCopy();
     SaveResult save(ServerClient& client);
-    QByteArray currentHash() const;
+    QJsonObject currentContent() const;
     void syncClean();
     // Writes `doc` to `<id>.<suffix>.json`; returns the path, or sets `error`.
     QString writeCopy(const QString& suffix, const QJsonObject& doc, QString* error = nullptr);
@@ -283,13 +282,14 @@ private:
     QElapsedTimer m_fetchElapsed;
     int m_retryBaseMs = 1000;
     int m_retryAttempt = 0;
-    // UI-thread cache includes previews and row settings, independently of undo indices.
-    mutable QJsonObject m_hashDocument;
-    mutable QByteArray m_currentHash;
-    QByteArray m_ackHash;  // the content the server acknowledged (or the load)
-    QByteArray m_committedHash;  // updated only by committed-change notifications
+    // UI-thread identity includes previews and row settings, independently of
+    // undo indices. QJson values share unchanged parts without encoding bytes.
+    mutable QJsonObject m_identityDocument;
+    mutable QJsonObject m_currentContent;
+    QJsonObject m_ackContent;  // the content the server acknowledged (or the load)
+    QJsonObject m_committedContent;  // updated only by committed-change notifications
     bool m_ackComplete = true;  // false when the server stripped fields
-    QByteArray m_copyHash;  // the raw document in m_keptCopy
+    QJsonObject m_copyContent;  // the raw document in m_keptCopy
     bool m_syncing = false;
     bool m_autosave = true;
     bool m_saving = false;

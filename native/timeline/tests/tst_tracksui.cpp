@@ -13,6 +13,7 @@
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 #include "model/TrackWindowModel.h"
+#include "audio/automation/AutomationController.h"
 #include "preview/FfmpegSource.h"
 #include <QSemaphore>
 #include <QThreadPool>
@@ -598,6 +599,84 @@ class TestTracksUi : public QObject {
     }
 
 private slots:
+    void a9MixerRowsExposeOnlyRequestedDeviceFields() {
+        const QJsonObject raw{{"id", "a"}, {"name", "Keys"}, {"type", "midi"}, {"volumeDb", -8.0}, {"pan", 0.4},
+            {"muted", true}, {"solo", true}, {"automationMode", "touch"}, {"automation", QJsonArray{QJsonObject{}}},
+            {"instrument", QJsonObject{{"type", "vst"}, {"plugin", QJsonObject{{"name", "Piano"}}}}},
+            {"effects", QJsonArray{QJsonObject{{"id", "gain"}, {"type", "gain"}, {"enabled", true}},
+                                   QJsonObject{{"id", "vst"}, {"type", "vst"}, {"enabled", false},
+                                               {"plugin", QJsonObject{{"name", "Echo"}}}}}}};
+        MixerChannelRow row(raw);
+        QCOMPARE(row.id(), QString("a"));
+        QCOMPARE(row.name(), QString("Keys"));
+        QCOMPARE(row.type(), QString("midi"));
+        QCOMPARE(row.volumeDb(), -8.0);
+        QCOMPARE(row.pan(), 0.4);
+        QVERIFY(row.muted() && row.solo() && row.hasAutomation());
+        QCOMPARE(row.automationMode(), QString("touch"));
+        QCOMPARE(row.instrument().type(), QString("vst"));
+        QCOMPARE(row.instrument().plugin().name(), QString("Piano"));
+        const auto effects = row.effects();
+        QCOMPARE(effects.size(), 2);
+        QCOMPARE(effects[0].id(), QString("gain"));
+        QVERIFY(effects[0].enabled());
+        QVERIFY(!effects[1].enabled());
+        QCOMPARE(effects[1].plugin().name(), QString("Echo"));
+        const MixerChannelRow empty;
+        QCOMPARE(empty.volumeDb(), 0.0);
+        QCOMPARE(empty.pan(), 0.0);
+        QCOMPARE(empty.automationMode(), QString("read"));
+        QVERIFY(empty.effects().isEmpty());
+    }
+    void a9TrackWindowScalarRolesFollowEditsAndReuse() {
+        TimelineModel doc;
+        doc.setTimeline(makeTimeline({20, 1}));
+        TrackWindowModel window;
+        TimelineViewState view;
+        view.setViewportHeightPx(100);
+        window.setTracks(doc.tracks());
+        window.setViewState(&view);
+        window.setReuseRows(true);
+        const auto names = window.roleNames();
+        for (const auto& name : {"trackColor", "volume", "pan", "automationMode", "hasAutomation"}) {
+            QVERIFY(names.values().contains(name));
+        }
+        QSignalSpy updates(&window, &QAbstractItemModel::dataChanged);
+        QVERIFY(doc.applyEdit("a9.track", {}, [](QJsonObject raw, const QJsonObject&) {
+            auto tracks = raw.value("tracks").toArray();
+            auto track = tracks[0].toObject();
+            track.insert("color", "#123456");
+            track.insert("volumeDb", -9.0);
+            track.insert("pan", 0.25);
+            track.insert("automationMode", "off");
+            track.insert("automation", QJsonArray{QJsonObject{}});
+            tracks[0] = track;
+            raw.insert("tracks", tracks);
+            return raw;
+        }));
+        const auto at = window.index(0);
+        QCOMPARE(window.data(at, TrackListModel::ColorRole).toString(), QString("#123456"));
+        QCOMPARE(window.data(at, TrackListModel::VolumeRole).toDouble(), -9.0);
+        QCOMPARE(window.data(at, TrackListModel::PanRole).toDouble(), 0.25);
+        QCOMPARE(window.data(at, TrackListModel::AutomationModeRole).toString(), QString("off"));
+        QVERIFY(window.data(at, TrackListModel::HasAutomationRole).toBool());
+        QVERIFY(!updates.isEmpty());
+        const auto roles = updates.first()[2].value<QList<int>>();
+        for (const auto role : {TrackListModel::ColorRole, TrackListModel::VolumeRole, TrackListModel::PanRole,
+                               TrackListModel::AutomationModeRole, TrackListModel::HasAutomationRole}) {
+            QVERIFY(roles.contains(role));
+        }
+        QVERIFY(!roles.contains(TrackListModel::NameRole));
+        view.setScrollTopPx(900);
+        for (int row = 0; row < window.rowCount(); ++row) {
+            const auto index = window.index(row);
+            const auto source = doc.tracks()->index(window.data(index, TrackWindowModel::SourceRowRole).toInt());
+            for (const auto role : {TrackListModel::ColorRole, TrackListModel::VolumeRole, TrackListModel::PanRole,
+                                   TrackListModel::AutomationModeRole, TrackListModel::HasAutomationRole}) {
+                QCOMPARE(window.data(index, role), doc.tracks()->data(source, role));
+            }
+        }
+    }
     void laneChromeHandlesLargeOverlapComponentsAndClearsThem() {
         TimelineModel doc;
         doc.setTimeline(makeTimeline({1, 5000}));

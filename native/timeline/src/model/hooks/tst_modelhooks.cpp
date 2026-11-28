@@ -12,7 +12,7 @@ nt::Timeline document() {
 }
 QJsonObject droppedClip() {
     return {{"id", "new"}, {"trackId", "v"}, {"mediaType", "video"}, {"startMs", 0}, {"durationMs", 1000},
-            {"currentAssetId", "asset"}, {"status", "generated"}};
+            {"currentAssetId", "asset"}, {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}}};
 }
 }
 class TestModelHooks : public QObject {

@@ -310,6 +310,7 @@ class TestReframe : public QObject {
         auto parsed = nt::parseTimelineJson(QJsonDocument(document()).toJson());
         QVERIFY(parsed.timeline);
         model.setTimeline(std::move(*parsed.timeline));
+        const auto loadedClips = model.clipsJson();
         ReframeController controller;
         controller.setModel(&model);
         QQmlEngine engine;
@@ -348,7 +349,7 @@ class TestReframe : public QObject {
         model.undoStack()->undo();
         model.undoStack()->undo();
         model.undoStack()->undo();
-        QCOMPARE(model.clipsJson(), document().value("clips").toArray());
+        QCOMPARE(model.clipsJson(), loadedClips);
     }
     void gestureAndUndo() {
         TimelineModel model;
@@ -484,10 +485,11 @@ class TestReframe : public QObject {
         auto parsed = nt::parseTimelineJson(QJsonDocument(doc).toJson());
         QVERIFY(parsed.timeline);
         model.setTimeline(std::move(*parsed.timeline));
+        const auto loadedClips = model.clipsJson();
         QVERIFY(model.applyEdit("setClipCropEdge", {{"clipId", "c"}, {"edge", "top"}, {"value", .3}}));
         QCOMPARE(model.undoStack()->count(), 1);
         model.undoStack()->undo();
-        QCOMPARE(model.clipsJson(), doc["clips"].toArray());
+        QCOMPARE(model.clipsJson(), loadedClips);
     }
     void dragUsesTransientPreviewUntilCommit() {
         TimelineModel model;

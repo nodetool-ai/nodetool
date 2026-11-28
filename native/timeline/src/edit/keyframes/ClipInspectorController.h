@@ -8,6 +8,61 @@
 #include <QVariantMap>
 #include <QtQmlIntegration/qqmlintegration.h>
 
+// GUI-thread presentation value. The row owns its key times.
+class EffectControlRowDocument {
+    Q_GADGET
+    QML_VALUE_TYPE(effectControlRowDocument)
+    Q_PROPERTY(QList<double> times MEMBER times)
+public:
+    QList<double> times;
+};
+// GUI-thread presentation value. The row owns its input values.
+class EffectControlRowValues {
+    Q_GADGET
+    QML_VALUE_TYPE(effectControlRowValues)
+    Q_PROPERTY(QList<double> values MEMBER values)
+public:
+    QList<double> values;
+};
+
+class ClipInspectorController;
+
+// GUI thread only. Owned by its inspector, stable across edits and seeks.
+class EffectControlRowState : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Owned by ClipInspectorController")
+    Q_PROPERTY(bool keyframed READ keyframed NOTIFY documentChanged)
+    Q_PROPERTY(bool blocked READ blocked NOTIFY documentChanged)
+    Q_PROPERTY(EffectControlRowDocument document READ document NOTIFY documentChanged)
+    Q_PROPERTY(EffectControlRowValues live READ live NOTIFY liveChanged)
+    Q_PROPERTY(bool here READ here NOTIFY liveChanged)
+    Q_PROPERTY(bool hasPrev READ hasPrev NOTIFY liveChanged)
+    Q_PROPERTY(bool hasNext READ hasNext NOTIFY liveChanged)
+public:
+    EffectControlRowState(ClipInspectorController* controller, QString id);
+    EffectControlRowDocument document() const { return {m_times}; }
+    EffectControlRowValues live() const { return {m_values}; }
+    bool keyframed() const { return m_keyframed; }
+    bool blocked() const { return m_blocked; }
+    const QList<double>& times() const { return m_times; }
+    const QList<double>& values() const { return m_values; }
+    bool here() const { return m_here; }
+    bool hasPrev() const { return m_hasPrev; }
+    bool hasNext() const { return m_hasNext; }
+signals:
+    void documentChanged();
+    void liveChanged();
+private:
+    void refreshDocument();
+    void refreshLive();
+    ClipInspectorController* m_controller;
+    QString m_id;
+    QList<double> m_times, m_values;
+    bool m_keyframed = false, m_blocked = false;
+    bool m_here = false, m_hasPrev = false, m_hasNext = false;
+};
+
 // UI thread only. Document state changes on edits only. The separate playhead notification
 // feeds inspector values, never TimelineModel or a lane delegate.
 class ClipInspectorController : public QObject {
@@ -23,6 +78,7 @@ class ClipInspectorController : public QObject {
     Q_PROPERTY(double durationMs READ durationMs NOTIFY changed)
     Q_PROPERTY(double clipWidth READ clipWidth NOTIFY changed)
     Q_PROPERTY(double clipHeight READ clipHeight NOTIFY changed)
+    Q_PROPERTY(EffectControlRowDocument animationTimes READ animationTimes NOTIFY changed)
     Q_PROPERTY(bool hasAnimations READ hasAnimations NOTIFY changed)
     Q_PROPERTY(QVariantMap clip READ clip NOTIFY changed)
     // Changes with `clip`, for a binding that must rerun on an edit but needs no copy of the clip.
@@ -51,6 +107,7 @@ class ClipInspectorController : public QObject {
     double clipWidth() const { return m_clip.value("width").toDouble(); }
     double clipHeight() const { return m_clip.value("height").toDouble(); }
     bool hasAnimations() const { return !m_clip.value("animations").toArray().isEmpty(); }
+    EffectControlRowDocument animationTimes() const;
     QVariantMap clip() const;
     int revision() const { return m_revision; }
     int preparedRowCount() const { return m_preparedRowCount; }
@@ -61,11 +118,12 @@ class ClipInspectorController : public QObject {
     double playheadMs() const;
     bool playheadOnClip() const { return m_playheadOnClip; }
     QVariantList rows() const;
-    Q_INVOKABLE QVariantMap rowState(const QString& row) const;
+    Q_INVOKABLE EffectControlRowState* row(const QString& id);
+    QVariantMap rowState(const QString& row) const;
     // The Effect Controls rows split rowState so a seek reads no keyframe list: `rowDocument`
     // changes on edits only and `rowLive` on the playhead. Both read a switched-off group too.
-    Q_INVOKABLE QVariantMap rowDocument(const QString& row) const;
-    Q_INVOKABLE QVariantMap rowLive(const QString& row) const;
+    QVariantMap rowDocument(const QString& row) const;
+    QVariantMap rowLive(const QString& row) const;
     Q_INVOKABLE QVariantMap rowGraph(const QString& row, double fromMs, double toMs, int samples) const;
     Q_INVOKABLE QVariantMap rowGraphKeys(const QString& row) const;
     Q_INVOKABLE QString bezierEasing(double x1, double y1, double x2, double y2) const;
@@ -92,6 +150,7 @@ class ClipInspectorController : public QObject {
     void rowEdited(const QString& row);
 
   private:
+    QHash<QString, EffectControlRowState*> m_rows; // Parent-owned by this inspector.
     QJsonObject selected() const;
     QJsonObject rowClip() const;
     mutable QJsonObject m_rowClip;

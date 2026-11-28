@@ -17,22 +17,13 @@ Ui.Surface {
     readonly property var reference: TrackEffectsReference.data
     // JSON data from the document, controller, or shared JavaScript API.
     readonly property var strings: reference.strings
-    // JSON data from the document, controller, or shared JavaScript API.
-    readonly property var effects: orderedEffects()
+    TrackEffectsModel { id: effectRows; timeline: effectsPanel.timeline; trackId: effectsPanel.track.id }
     readonly property bool isVideo: track.type === "video"
     property int draggingIndex: -1
     property int dropIndex: -1
     objectName: "track-effects-panel-" + track.id
     implicitHeight: 280
     variant: Ui.Surface.Canvas
-    function orderedEffects() {
-        const authored = track.effects ?? []
-        if (!isVideo) return authored
-        const stages = {chromaKey: 0, colorCorrection: 1, videoBlur: 2, sharpen: 3, vignette: 4}
-        return authored.map((effect, index) => ({effect: effect, index: index}))
-            .sort((a, b) => (stages[a.effect.type] ?? 5) - (stages[b.effect.type] ?? 5) || a.index - b.index)
-            .map(entry => entry.effect)
-    }
     function dropPosition(x) {
         for (let i = 0; i < cards.count; ++i) {
             const card = cards.itemAt(i)
@@ -98,7 +89,7 @@ Ui.Surface {
     }
     Ui.Text {
         objectName: "fx-empty-" + effectsPanel.track.id
-        visible: effectsPanel.effects.length === 0 && effectsPanel.track.type !== "midi"
+        visible: effectRows.count === 0 && effectsPanel.track.type !== "midi"
         x: Ui.Metrics.lg
         y: header.y + header.height + Ui.Metrics.md
         text: effectsPanel.strings.emptyPrefix + " <b>" + effectsPanel.strings.add + "</b> " + effectsPanel.strings.emptySuffix
@@ -146,12 +137,12 @@ Ui.Surface {
             }
             Repeater {
                 id: cards
-                model: effectsPanel.effects
+                model: effectRows
                 delegate: EffectCard {
                     // JSON record supplied by the delegate model.
-                    required property var modelData
+                    required property var effectData
                     required property int index
-                    effect: modelData
+                    effect: effectData
                     effectIndex: index
                     panel: effectsPanel
                     rackRow: devices

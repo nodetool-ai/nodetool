@@ -73,9 +73,9 @@ Item {
         detailGestureActive = false
         detailFocusActive = false
         detailMenuActive = false
-        resetParts.restart()
+        Qt.callLater(finishReset)
     }
-    Timer { id: resetParts; interval: 0; onTriggered: body.resettingParts = false }
+    function finishReset(): void { resettingParts = false }
 
     readonly property color accent: TimelineVisuals.clipAccent(mediaType)
     // The clip's colour label: a CSS colour, or empty.
@@ -204,7 +204,7 @@ Item {
                 clipId: body.clipId
                 durationMs: body.durationMs
                 msPerPx: body.msPerPx
-                timesMs: keyframeEdits.hasAnimations ? keyframeEdits.rowState("").times : []
+                timesMs: keyframeEdits.hasAnimations ? keyframeEdits.animationTimes.times : []
                 locked: body.locked
                 formatTime: function(ms: real): string { return TimelineFormat.clipDuration(ms) }
                 onSeek: relativeMs => keyframeEdits.seek(relativeMs)

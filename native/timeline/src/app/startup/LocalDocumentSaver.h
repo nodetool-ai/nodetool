@@ -3,9 +3,10 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QTimer>
+#include <future>
 
 namespace nt::app {
-// Writes the open local document back to its file. UI thread only.
+// UI-thread controller. Workers own immutable snapshots and file handles.
 // A project folder's timeline file (`Timelines/<name>.timeline.json`) keeps
 // its envelope: the sequence settings and `document`, with no name.
 class LocalDocumentSaver : public QObject {
@@ -17,13 +18,23 @@ public:
     QString lastError() const { return m_lastError; }
 signals:
     void saveFailed(const QString& error);
+    void serialized(bool onGuiThread);
 private:
     QPointer<TimelineModel> m_model;
     QString m_path;
     QString m_lastError;
-    QByteArray bytes() const;
-    // Implicitly shared snapshot excludes later, uncommitted previews.
-    QJsonObject m_committedDocument;
+    struct SaveResult {
+        QString error;
+        bool onGuiThread = false;
+        std::unique_ptr<SnapshotJsonCache> cache;
+    };
+    void startSave();
+    bool finishSave();
+    // Shared with the worker and undo readers, excluding uncommitted previews.
+    std::shared_ptr<const nt::Timeline> m_committedSnapshot;
+    std::future<SaveResult> m_pending;
+    std::unique_ptr<SnapshotJsonCache> m_jsonCache = std::make_unique<SnapshotJsonCache>();
+    QTimer m_completion;
     // The envelope of a project folder timeline file; empty for a plain document.
     QJsonObject m_timelineFile;
     QTimer m_timer;

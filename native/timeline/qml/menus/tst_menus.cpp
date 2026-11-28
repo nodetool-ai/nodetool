@@ -978,13 +978,14 @@ private slots:
         raw.insert("clips", clips);
         auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson()); QVERIFY(parsed.timeline);
         TimelineModel bulk; bulk.setTimeline(std::move(*parsed.timeline));
+        const auto loadedClips = bulk.clipsJson();
         ClipGestureController controller; controller.setTimeline(&bulk); controller.setSelection(ids);
         QVERIFY(controller.runAction("linkClips")); QCOMPARE(bulk.undoStack()->count(), 1);
         const auto link = bulk.clipsJson().first().toObject().value("linkId").toString(); QVERIFY(!link.isEmpty());
         for (const auto& value : bulk.clipsJson()) { QCOMPARE(value.toObject().value("linkId").toString(), link); }
         QVERIFY(controller.runAction("applyFades")); QCOMPARE(bulk.undoStack()->count(), 2);
         for (const auto& value : bulk.clipsJson()) { QCOMPARE(value.toObject().value("fadeInMs").toDouble(), 500.0); }
-        bulk.undoStack()->undo(); bulk.undoStack()->undo(); QCOMPARE(bulk.clipsJson(), clips);
+        bulk.undoStack()->undo(); bulk.undoStack()->undo(); QCOMPARE(bulk.clipsJson(), loadedClips);
     }
     void trackLabels_data() {
         QTest::addColumn<QString>("type"); QTest::addColumn<QString>("label");

@@ -24,10 +24,11 @@ Rectangle {
     required property bool locked
     required property bool muted
     required property bool solo
+    required property string trackColor
+    required property string musicRole
     required property int typedIndex
     required property double rowHeight
-    // The raw track (TrackListModel's `track` role).
-    // JSON data from the document, controller, or shared JavaScript API.
+    // Registered row contributions receive the complete track document.
     required property var track
     property TimelineModel timeline: null
     property ClipGestureController gestures: null
@@ -45,7 +46,7 @@ Rectangle {
     readonly property bool automationShown: AutomationUIState.showAutomation && AutomationUIState.shownAutomationTrackIds.includes(trackId)
     readonly property color accent: TimelineVisuals.trackAccent(trackType)
     // The track's own color when the document has one, else the type accent.
-    readonly property color stripColor: track && track.color ? track.color : accent
+    readonly property color stripColor: trackColor !== "" ? trackColor : accent
     readonly property real stripWidth: Ui.Metrics.xs
     // The volume row: below the top row, while the header has the width and
     // the height for it.
@@ -225,7 +226,7 @@ Rectangle {
         Rectangle {
             id: roleChip
             objectName: "trackRole-" + header.trackId
-            readonly property string musicRole: header.track && header.track.musicRole ? header.track.musicRole : ""
+            readonly property string musicRole: header.musicRole
             readonly property string label: musicRole !== "" ? MusicProjectRules.roleLabel(musicRole) : ""
             visible: label !== "" && header.trackType === "audio"
             anchors.verticalCenter: parent.verticalCenter
@@ -379,6 +380,8 @@ Rectangle {
         opacity: shown ? 1 : 0
         spacing: Ui.Metrics.micro
         TrackEffectsButton {
+            effectCount: automation.channelRow.effects.length
+            hasEnabledEffects: automation.channelRow.effects.some(effect => effect.enabled)
             visible: header.isSoundTrack || header.trackType === "video"
             trackId: header.trackId
             timeline: header.timeline

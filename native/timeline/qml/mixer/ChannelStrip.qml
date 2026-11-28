@@ -11,8 +11,7 @@ Ui.Surface {
     function cancelGesture() { view.cancelGesture() }
     property bool master: false
     property bool compact: false
-    // JSON data from the document, controller, or shared JavaScript API.
-    readonly property var channel: controller.channel
+    readonly property mixerChannelRow channel: controller.channelRow
     readonly property string channelId: master ? "master" : trackId
     readonly property string channelName: master ? "Master" : (channel.name || trackId)
     readonly property color accent: master ? Ui.Theme.textPrimary : TimelineVisuals.trackAccent(channel.type)

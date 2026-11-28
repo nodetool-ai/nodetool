@@ -1,5 +1,7 @@
 #pragma once
 
+#include "model/SnapshotJsonCache.h"
+
 #include "model/TimelineSource.h"
 #include "model/ChangeSet.h"
 #include "model/TimelineTypes.h"
@@ -180,6 +182,13 @@ public:
     // every field, the edited clips included.
     QJsonArray clipsJson() const;
     QByteArray documentJson() const;
+    // UI-thread handoff to persistence. Unlike snapshot(), this does not build
+    // audio mixer handoffs. The receiver owns an immutable document reference.
+    std::shared_ptr<const nt::Timeline> documentSnapshot() const { return m_timeline; }
+    // Diagnostic maxima per undo command. Bytes count serialized changed
+    // entities and fields, excluding shared roots and allocator overhead.
+    qint64 undoRetainedEntityBytes() const;
+    qsizetype undoRetainedSnapshotClips() const;
     // Replaces the clips array of the raw document and re-derives the typed
     // model from it, with no undo entry (the edit commands and a gesture's
     // live preview use it). The tracks stay, so the track rows stay; the
@@ -308,11 +317,12 @@ private:
     mutable quint64 m_trackIndexVisits = 0;
     mutable quint64 m_clipQueryVisits = 0;
     mutable quint64 m_effectClipReads = 0;
+    mutable SnapshotJsonCache m_jsonCache;
     mutable QHash<QString,std::vector<double>> m_trackMaxEnds;
     bool m_pushingCommand = false;
-    bool replaceDocument(const QJsonObject& raw);
+    bool replaceDocument(const QJsonObject& raw, bool notifyBefore = true);
     // An undo or redo step: the document, keeping the current project.
-    bool replaceFromHistory(QJsonObject raw);
+    bool replaceFromHistory(QJsonObject raw, bool notifyBefore = true);
     void installTimeline(nt::Timeline timeline, const HistoryRebase* rebase);
     bool rebaseHistory(const HistoryRebase& rebase);
     bool applyClips(const QJsonArray& clips, const std::vector<int>& reuse, bool sameIds, bool transient = false);

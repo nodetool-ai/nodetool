@@ -433,6 +433,15 @@ set_tests_properties(tst_timeline_perf_agent_note_patch PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QSG_RENDER_LOOP=basic;QT_SCALE_FACTOR=1;QT_FONT_DPI=96;QT_QUICK_CONTROLS_STYLE=Basic"
     TIMEOUT 360 LABELS perf RUN_SERIAL TRUE)
 
+add_test(NAME tst_timeline_perf_undo_redo COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/measure/check_perf.py
+    --binary $<TARGET_FILE:tst_timeline_perf> --scenario note_patch --history
+    --budget ${CMAKE_CURRENT_SOURCE_DIR}/budgets/ui-120hz.json
+    --output ${CMAKE_CURRENT_BINARY_DIR}/perf-undo-redo.json)
+set_tests_properties(tst_timeline_perf_undo_redo PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QSG_RENDER_LOOP=basic;QT_SCALE_FACTOR=1;QT_FONT_DPI=96;QT_QUICK_CONTROLS_STYLE=Basic"
+    TIMEOUT 360 LABELS perf RUN_SERIAL TRUE)
+
 # What scripts/op-conformance.mjs and scripts/plan-conformance.mjs run: the
 # app, timeline-ops and the oracle each suite in scripts/conformance/suites/
 # names next to timeline-ops.

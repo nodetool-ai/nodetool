@@ -167,6 +167,7 @@ def main():
     parser.add_argument('--budget', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--agent', action='store_true')
+    parser.add_argument('--history', action='store_true')
     parser.add_argument('--update', action='store_true', help='Lower this scenario to measured counters without raising a ceiling')
     parser.add_argument('--record', action='store_true', help='Print counters without enforcing ceilings')
     parser.add_argument('--base-budget', type=Path, help='Use an explicit reviewed baseline instead of the checkout budget')
@@ -177,6 +178,8 @@ def main():
     check_connections(root, loads(connections_path.read_text()))
     if args.agent and args.scenario not in ("model_change", "note_patch"):
         parser.error("--agent requires --scenario model_change or note_patch")
+    if args.history and (args.scenario != 'note_patch' or args.agent):
+        parser.error('--history requires --scenario note_patch without --agent')
     budget = loads(args.budget.read_text())
     for ceilings in budget['scenarios'].values():
         check(ceilings, ceilings)
@@ -204,6 +207,8 @@ def main():
             command.append('--profile')
         if args.agent:
             command.append('--agent')
+        if args.history:
+            command.append('--history')
         result = subprocess.run(command, env=dict(env, NT_TIMELINE_DEBUG_COARSE='1' if coarse else '0'), text=True, capture_output=True, timeout=170)
         if result.returncode:
             raise RuntimeError(f'Harness failed ({result.returncode})\n{result.stdout}\n{result.stderr[-5000:]}')
@@ -215,6 +220,8 @@ def main():
         compatibility = run(False, coarse=True, capture=True)
         check_visible_parity(presentation, compatibility)
     scenario = ('agent_note_patch' if args.scenario == 'note_patch' else 'agent') if args.agent else args.scenario
+    if args.history:
+        scenario = 'undo_redo'
     if args.update or not args.record:
         check(actual['counters'], budget['scenarios'][scenario])
     if not args.record and scenario in budget.get('editCounters', {}):

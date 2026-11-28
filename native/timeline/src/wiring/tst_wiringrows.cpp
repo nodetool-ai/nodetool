@@ -1,10 +1,96 @@
 #include "wiring/WiringFixture.h"
 #include "app/PanelRegistry.h"
 #include <QAbstractItemModelTester>
+#include "wiring/w/TrackEffectsModel.h"
 
 class TestWiringRows : public WiringFixture {
     Q_OBJECT
 private slots:
+    void a9PanelSlotCacheInvalidatesOnRegistration() {
+        PanelRegistry registry;
+        QVERIFY(registry.forSlot("a9Probe").isEmpty());
+        QVERIFY(nt::app::registerPanel({"a9Probe", "a9-late", QUrl("qrc:/late.qml"), 20}));
+        const auto first = registry.forSlot("a9Probe");
+        QCOMPARE(first.size(), 1);
+        QCOMPARE(registry.forSlot("a9Probe"), first);
+        QVERIFY(nt::app::registerPanel({"a9Probe", "a9-early", QUrl("qrc:/early.qml"), 10}));
+        const auto next = registry.forSlot("a9Probe");
+        QCOMPARE(next.size(), 2);
+        QCOMPARE(next[0].toMap().value("id").toString(), QString("a9-early"));
+        QCOMPARE(next[1], first[0]);
+        QVERIFY(registry.forSlot("a9Other").isEmpty());
+    }
+    void a9EffectModelKeepsDuplicateOrderInsideAVideoStage() {
+        open();
+        TrackEffectsModel rows;
+        rows.setTimeline(&model);
+        rows.setTrackId("v");
+        auto raw = doc();
+        auto tracks = raw.value("tracks").toArray();
+        for (int i = 0; i < tracks.size(); ++i) {
+            auto track = tracks[i].toObject();
+            if (track.value("id") != "v") { continue; }
+            QJsonArray effects;
+            for (const auto& [id, type] : std::initializer_list<std::pair<const char*, const char*>>{
+                     {"v1", "vignette"}, {"blur", "videoBlur"}, {"v2", "vignette"},
+                     {"key", "chromaKey"}, {"color", "colorCorrection"}, {"sharp", "sharpen"}}) {
+                effects.append(QJsonObject{{"id", id}, {"type", type}, {"enabled", true}});
+            }
+            track.insert("effects", effects);
+            tracks[i] = track;
+        }
+        raw.insert("tracks", tracks);
+        QVERIFY(model.settleDocument(raw));
+        QStringList ids;
+        for (int row = 0; row < rows.count(); ++row) {
+            ids << rows.data(rows.index(row), TrackEffectsModel::EffectIdRole).toString();
+        }
+        QCOMPARE(ids, (QStringList{"key", "color", "blur", "sharp", "v1", "v2"}));
+    }
+    void a9EffectModelNotifiesChangedRowsAndSortsVideoStages() {
+        open();
+        TrackEffectsModel rows;
+        QAbstractItemModelTester tester(&rows, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        rows.setTimeline(&model);
+        rows.setTrackId("v");
+        auto raw = doc();
+        auto tracks = raw.value("tracks").toArray();
+        for (int i = 0; i < tracks.size(); ++i) {
+            auto track = tracks[i].toObject();
+            if (track.value("id") != "v") { continue; }
+            track.insert("effects", QJsonArray{QJsonObject{{"id", "blur"}, {"type", "videoBlur"}, {"enabled", true}},
+                                              QJsonObject{{"id", "key"}, {"type", "chromaKey"}, {"enabled", false}}});
+            tracks[i] = track;
+        }
+        raw.insert("tracks", tracks);
+        QVERIFY(model.settleDocument(raw));
+        QCOMPARE(rows.count(), 2);
+        QCOMPARE(rows.data(rows.index(0), TrackEffectsModel::EffectIdRole).toString(), QString("key"));
+        QVERIFY(rows.hasEnabledEffects());
+        QSignalSpy reset(&rows, &QAbstractItemModel::modelReset);
+        QSignalSpy changed(&rows, &QAbstractItemModel::dataChanged);
+        QVERIFY(model.applyEdit("a9.effect", {}, [](QJsonObject raw, const QJsonObject&) {
+            auto tracks = raw.value("tracks").toArray();
+            for (int i = 0; i < tracks.size(); ++i) {
+                auto track = tracks[i].toObject();
+                if (track.value("id") != "v") { continue; }
+                auto effects = track.value("effects").toArray();
+                auto effect = effects[0].toObject();
+                effect.insert("enabled", false);
+                effects[0] = effect;
+                track.insert("effects", effects);
+                tracks[i] = track;
+            }
+            raw.insert("tracks", tracks);
+            return raw;
+        }));
+        QCOMPARE(reset.count(), 0);
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(changed[0][0].value<QModelIndex>().row(), 1);
+        QVERIFY(!rows.hasEnabledEffects());
+        rows.setTrackId("missing");
+        QCOMPARE(rows.count(), 0);
+    }
     void cleanup() { view.reset(); }
     void absentPanel() {
         open();

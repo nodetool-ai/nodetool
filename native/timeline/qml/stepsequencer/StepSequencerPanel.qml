@@ -49,7 +49,8 @@ Rectangle {
         region = findRegion(editor)
         followSelection()
     }
-    Component.onCompleted: Qt.callLater(attach)
+    // Resolve the initial selection before the first polish creates the grid.
+    Component.onCompleted: attach()
     onParentChanged: Qt.callLater(attach)
 
     property alias clipId: controller.clipId

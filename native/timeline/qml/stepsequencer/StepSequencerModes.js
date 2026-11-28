@@ -199,8 +199,10 @@ function continuesTie(row, index) {
 function tieContinuations(row, previews, end) {
     var out = []
     var anchorOn = false
-    for (var i = 0; i < Math.min(row.lengthSteps, end); ++i) {
-        var step = row.steps[i] || {}
+    var steps = row.steps
+    var limit = Math.min(row.lengthSteps, end)
+    for (var i = 0; i < limit; ++i) {
+        var step = steps[i] || {}
         var preview = previews[row.id + ":" + i]
         var on = preview && preview.on !== undefined ? !!preview.on : !!step.on
         out.push(i > 0 && !!step.tie && anchorOn)

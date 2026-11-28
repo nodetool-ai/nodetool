@@ -11,6 +11,34 @@ from pathlib import Path
 
 
 class BudgetTest(unittest.TestCase):
+    def test_a9_playback_crossing_lock_rejects_one_call(self):
+        budget = loads((Path(__file__).parents[2] / 'budgets/ui-120hz.json').read_text())
+        limit = budget['scenarios']['playback']['crossingCallsPerPlaybackFrame']
+        self.assertEqual(limit, 0)
+        check({'crossingCallsPerPlaybackFrame': 0}, {'crossingCallsPerPlaybackFrame': limit})
+        with self.assertRaisesRegex(ValueError, 'crossingCallsPerPlaybackFrame'):
+            check({'crossingCallsPerPlaybackFrame': 1}, {'crossingCallsPerPlaybackFrame': limit})
+
+    def test_a8_counter_names_and_ceilings_are_locked(self):
+        root = Path(__file__).resolve().parents[2]
+        budget = loads((root / 'budgets/ui-120hz.json').read_text())
+        for name, counters in budget['scenarios'].items():
+            with self.subTest(scenario=name):
+                self.assertIn('bytesKeptPerUndoStep', counters)
+                self.assertIn('snapshotClipsKeptPerUndoStep', counters)
+                self.assertEqual(counters['localSerializations'], 0)
+                self.assertEqual(counters['saveHashes'], 0)
+                if name in ('note_patch', 'agent_note_patch', 'note_drag', 'undo_redo'):
+                    self.assertEqual(counters['snapshotClipsKeptPerUndoStep'], 2)
+                    self.assertGreater(counters['bytesKeptPerUndoStep'], 0)
+                    invalid = dict(counters, snapshotClipsKeptPerUndoStep=3)
+                    with self.assertRaises(ValueError):
+                        check(invalid, counters)
+                    invalid = dict(counters, bytesKeptPerUndoStep=counters['bytesKeptPerUndoStep'] + 1)
+                    with self.assertRaises(ValueError):
+                        check(invalid, counters)
+        self.assertIn('undo_redo', budget['scenarios'])
+
     def test_each_edit_requires_row_budget(self):
         actual = {'operations': [{'operation': 2, 'jsonParses': 0, 'listenersCalled': 1, 'dataChangedRows': 2}]}
         with self.assertRaises(ValueError):

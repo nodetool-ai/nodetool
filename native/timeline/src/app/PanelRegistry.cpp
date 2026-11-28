@@ -23,6 +23,12 @@ bool nt::app::registerPanel(Panel panel) {
     return true;
 }
 QVariantList PanelRegistry::forSlot(const QString& slot) const {
+    if (m_registeredCount != panels().size()) {
+        m_slots.clear();
+        m_registeredCount = panels().size();
+    }
+    const auto cached = m_slots.constFind(slot);
+    if (cached != m_slots.cend()) { return cached.value(); }
     QVariantList out;
     for (const auto& panel : panels()) {
         if (panel.slot == slot) {
@@ -30,6 +36,7 @@ QVariantList PanelRegistry::forSlot(const QString& slot) const {
                                    {"order", panel.order}, {"title", panel.title}});
         }
     }
+    m_slots.insert(slot, out);
     return out;
 }
 

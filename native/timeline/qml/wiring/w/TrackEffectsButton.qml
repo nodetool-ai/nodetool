@@ -8,13 +8,13 @@ TrackIconButton {
     required property string trackId
     required property TimelineModel timeline
     readonly property bool expanded: TrackEffectsState.panelVisible && TrackEffectsState.expandedFxTrackId === trackId
-    // JSON data from the document, controller, or shared JavaScript API.
-    readonly property var effects: model.track.effects ?? []
-    readonly property string toolTip: effects.length === 0 ? "Effects chain (empty)"
-        : "Effects chain (" + effects.length + (effects.length === 1 ? " effect)" : " effects)")
+    required property int effectCount
+    required property bool hasEnabledEffects
+    readonly property string toolTip: effectCount === 0 ? "Effects chain (empty)"
+        : "Effects chain (" + effectCount + (effectCount === 1 ? " effect)" : " effects)")
     objectName: "track-fx-" + trackId
     iconKey: "graphicEq"
-    tone: expanded || effects.some(e => e.enabled) ? "idle" : "dim"
+    tone: expanded || hasEnabledEffects ? "idle" : "dim"
     function editorAbove() {
         let p = parent
         while (p) {
@@ -59,5 +59,4 @@ TrackIconButton {
     description: toolTip
     Accessible.checkable: true
     Accessible.checked: expanded
-    TrackEffectsModel { id: model; timeline: button.timeline; trackId: button.trackId }
 }

@@ -25,6 +25,12 @@ public:
         SoloRole,
         HeightPxRole,  // `trackRowHeightPx`: the authored `heightPx`, default 64
         TypedIndexRole,  // 1-based index within the track type (V1, A1)
+        ColorRole,
+        VolumeRole,
+        PanRole,
+        AutomationModeRole,
+        HasAutomationRole,
+        MusicRoleRole,
     };
 
     explicit TrackListModel(QObject* parent = nullptr);

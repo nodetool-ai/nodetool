@@ -868,7 +868,7 @@
     "R2": 3
   },
   "native/timeline/qml/effectcontrols/EffectControlsRow.qml": {
-    "R1": 7
+    "R1": 5
   },
   "native/timeline/qml/effectcontrols/EffectControlsRuler.qml": {
     "R1": 2,
@@ -985,7 +985,7 @@
     "R1": 4
   },
   "native/timeline/qml/mixer/ChannelStrip.qml": {
-    "R1": 3
+    "R1": 2
   },
   "native/timeline/qml/mixer/ChannelStripView.qml": {
     "R1": 2,
@@ -1236,14 +1236,11 @@
   "native/timeline/qml/wiring/w/TrackEffectParams.qml": {
     "R1": 1
   },
-  "native/timeline/qml/wiring/w/TrackEffectsButton.qml": {
-    "R1": 1
-  },
   "native/timeline/qml/wiring/w/TrackEffectsHost.qml": {
     "R1": 1
   },
   "native/timeline/qml/wiring/w/TrackEffectsPanel.qml": {
-    "R1": 5
+    "R1": 4
   },
   "native/timeline/src/activity/ActivityController.h": {
     "R3": 1
@@ -1365,7 +1362,7 @@
     "R1": 5
   },
   "native/timeline/src/edit/keyframes/ClipInspectorController.h": {
-    "R3": 8
+    "R3": 5
   },
   "native/timeline/src/edit/sourceEdit/SourceViewerState.h": {
     "R3": 3

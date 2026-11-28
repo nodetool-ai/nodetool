@@ -52,7 +52,7 @@ Item {
             return found
         }
         function center(item) { return item.mapToItem(host, item.width / 2, item.height / 2) }
-        function times(row) { return Array.from(controller.rowDocument(row).times) }
+        function times(row) { return Array.from(controller.row(row).document.times) }
         // Scrolls a control in the list into view first, as a user would.
         function reveal(item) {
             const view = findChild(panel, "effectControlsRows")
@@ -172,7 +172,7 @@ Item {
             testClock.seek(0)
             const count = testHarness.undoCount()
             click(child("effectControlsStopwatch_" + row))
-            tryVerify(() => controller.rowDocument(row).keyframed)
+            tryVerify(() => controller.row(row).keyframed)
             compare(testHarness.undoCount(), count + 1)
             compare(panel.activeRow, row)
             testClock.seek(1000)
@@ -204,7 +204,7 @@ Item {
             click(child("effectsRemove_e1"))
             tryVerify(() => controller.clip.effects.length === 1)
             compare(testHarness.undoCount(), before + 1)
-            compare(controller.rowDocument(row).times.length, 0)
+            compare(controller.row(row).document.times.length, 0)
             testTimeline.undoStack.undo()
             tryVerify(() => controller.clip.effects.length === 2)
             compare(times(row), [0, 1000])
@@ -216,7 +216,7 @@ Item {
             testClock.seek(0)
             const count = testHarness.undoCount()
             click(child("effectControlsStopwatch_volume"))
-            tryVerify(() => controller.rowDocument("volume").keyframed)
+            tryVerify(() => controller.row("volume").keyframed)
             compare(testHarness.undoCount(), count + 1)
             compare(panel.activeRow, "volume")
             testClock.seek(1000)
@@ -296,14 +296,14 @@ Item {
             const field = child("effectControls_position_input_0")
             field.gestureStarted()
             field.preview("10")
-            compare(controller.rowState("position").values[0], 10)
+            compare(controller.row("position").live.values[0], 10)
             compare(testHarness.undoCount(), 0)
             field.preview("20")
             field.commit("20")
             compare(testHarness.undoCount(), 1)
-            compare(controller.rowState("position").values[0], 20)
+            compare(controller.row("position").live.values[0], 20)
             testTimeline.undoStack.undo()
-            compare(controller.rowState("position").values[0], 0)
+            compare(controller.row("position").live.values[0], 0)
             const anchor = child("effectControls_anchor_input_0")
             anchor.gestureStarted()
             anchor.preview("0.3")
@@ -340,7 +340,7 @@ Item {
             const stopwatch = child("effectControlsStopwatch_" + data.row)
             const count = testHarness.undoCount()
             click(stopwatch)
-            tryVerify(() => controller.rowDocument(data.row).keyframed)
+            tryVerify(() => controller.row(data.row).keyframed)
             compare(testHarness.undoCount(), count + 1)
             compare(panel.activeRow, data.row)
             compare(times(data.row), [0])
@@ -348,9 +348,9 @@ Item {
             testClock.seek(1000)
             tryVerify(() => controller.playheadMs === 1000)
             click(child("effectControlsToggle_" + data.row))
-            tryCompare(controller.rowDocument(data.row).times, "length", 2)
+            tryCompare(controller.row(data.row).document.times, "length", 2)
             testClock.seek(500)
-            tryVerify(() => controller.rowLive(data.row).hasNext)
+            tryVerify(() => controller.row(data.row).hasNext)
             click(child("effectControlsNext_" + data.row))
             tryVerify(() => controller.playheadMs === 1000)
             click(child("effectControlsPrev_" + data.row))
@@ -359,7 +359,7 @@ Item {
             tryVerify(() => child("effectControlsGraphLoader_" + data.row).item)
             testTimeline.undoStack.undo()
             testTimeline.undoStack.undo()
-            tryVerify(() => !controller.rowDocument(data.row).keyframed)
+            tryVerify(() => !controller.row(data.row).keyframed)
         }
         function test_fieldsWithNoKeysKeepTheRowShape() {
             openSection("crop")
@@ -398,12 +398,12 @@ Item {
             tryVerify(() => stopwatch.visible)
             const count = testHarness.undoCount()
             click(stopwatch)
-            tryVerify(() => controller.rowDocument(data.row).keyframed)
+            tryVerify(() => controller.row(data.row).keyframed)
             compare(testHarness.undoCount(), count + 1)
             testClock.seek(1000)
             tryVerify(() => controller.playheadMs === 1000)
             click(child("effectControlsToggle_" + data.row))
-            tryCompare(controller.rowDocument(data.row).times, "length", 2)
+            tryCompare(controller.row(data.row).document.times, "length", 2)
             click(child("effectControlsPrev_" + data.row))
             tryVerify(() => controller.playheadMs === 0)
             click(child("effectControlsNext_" + data.row))
@@ -412,7 +412,7 @@ Item {
             tryVerify(() => child("effectControlsGraphLoader_" + data.row).item)
             testTimeline.undoStack.undo()
             testTimeline.undoStack.undo()
-            tryVerify(() => !controller.rowDocument(data.row).keyframed)
+            tryVerify(() => !controller.row(data.row).keyframed)
             closeSection(data.group)
         }
         function test_timeRemapSwitchSitsInTheHeading() {
@@ -495,7 +495,7 @@ Item {
             // A retime leaves the playhead alone, and the Inspector's controller reads the same keys.
             compare(testClock.time, 300)
             const inspector = createTemporaryObject(inspectorComponent, host)
-            compare(Array.from(inspector.rowState("position").times), moved)
+            compare(Array.from(inspector.row("position").document.times), moved)
             testTimeline.undoStack.undo()
             compare(testHarness.documentJson(), before)
             compare(times("position"), [0, 1000])
@@ -838,8 +838,8 @@ Item {
             testClock.seek(500)
             keyClick(Qt.Key_K, Qt.AltModifier)
             compare(testHarness.undoCount(), count + 1)
-            compare(Array.from(write.rowDocument("position").times), [500])
-            compare(Array.from(write.rowDocument("rotation").times), [1500])
+            compare(Array.from(write.row("position").document.times), [500])
+            compare(Array.from(write.row("rotation").document.times), [1500])
             testClock.seek(0)
             keyClick(Qt.Key_K, Qt.AltModifier | Qt.ShiftModifier)
             compare(testClock.time, 500)
@@ -851,7 +851,7 @@ Item {
             // Alt+K on the same frame takes the key off again, in one more step.
             keyClick(Qt.Key_K, Qt.AltModifier)
             compare(testHarness.undoCount(), count + 2)
-            verify(!write.rowDocument("position").keyframed)
+            verify(!write.row("position").keyframed)
             // With the panel closed the navigation keys see every row again.
             editor.dockStore.dispatch({type: "hide", panelId: "effectControls"})
             tryCompare(gestures, "keyframeRowOnly", false)

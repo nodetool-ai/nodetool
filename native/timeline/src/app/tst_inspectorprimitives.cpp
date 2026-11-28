@@ -279,6 +279,34 @@ InspectorPillInput { width: 200; value: "10"; scrub: ({step:1,min:0,max:1000}) }
         QTest::keyClick(&window, Qt::Key_Space);
         QCOMPARE(clicks.count(), 0);
     }
+    void iconButtonsCreateOnlyTheirVisibleContent() {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(R"(import QtQuick
+import QtQuick.Controls.Basic as Basic
+import NodeTool.UiPrimitives as Ui
+Ui.ToolbarIconButton {
+    property bool showLabel: false
+    display: showLabel ? Basic.AbstractButton.TextBesideIcon : Basic.AbstractButton.IconOnly
+    iconName: "add"
+    text: "Add"
+})", QUrl());
+        std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        QVERIFY(!object->findChild<QObject*>("nativeButtonLabel"));
+        QVERIFY(!object->findChild<QObject*>("nativeButtonTrailingIcon"));
+        QVERIFY(!object->findChild<QObject*>("nativeDisabledButtonHover"));
+        object->setProperty("showLabel", true);
+        auto* label = object->findChild<QObject*>("nativeButtonLabel");
+        QVERIFY(label);
+        QCOMPARE(label->property("text").toString(), QString("Add"));
+        object->setProperty("enabled", false);
+        object->setProperty("disabledReason", "Unlock the track");
+        QVERIFY(object->findChild<QObject*>("nativeDisabledButtonHover"));
+        object->setProperty("showLabel", false);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(!object->findChild<QObject*>("nativeButtonLabel"));
+    }
     void documentEditsUseIncrementalPaths() {
         TimelineModel model;
         auto parsed = nt::parseTimelineJson(R"({"name":"Before","width":640,"height":360,"fps":30,"durationMs":5000,"tracks":[{"id":"v","type":"video","name":"Video","index":0}],"clips":[{"id":"c","trackId":"v","startMs":0,"durationMs":1000,"mediaType":"video"}]})");

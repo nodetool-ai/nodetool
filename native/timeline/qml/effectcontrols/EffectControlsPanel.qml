@@ -174,7 +174,7 @@ Rectangle {
         const result = []
         for (const key of Object.keys(selectedKeys)) {
             const item = selectedKeys[key]
-            if (inspector.rowDocument(item.row).times.indexOf(item.ms) >= 0) result.push({row: item.row, atMs: item.ms})
+            if (inspector.row(item.row).document.times.indexOf(item.ms) >= 0) result.push({row: item.row, atMs: item.ms})
         }
         return result
     }
@@ -372,7 +372,7 @@ Rectangle {
                         if (!item.visible) continue
                         const center = item.mapToItem(marquee, 0, item.laneCenterY).y
                         if (center < top || center > bottom) continue
-                        for (const ms of item.doc.times) {
+                        for (const ms of item.rowObject.document.times) {
                             if (ms >= lowMs && ms <= highMs) next[Model.keyOf(id, ms)] = {row: id, ms: ms}
                         }
                     }

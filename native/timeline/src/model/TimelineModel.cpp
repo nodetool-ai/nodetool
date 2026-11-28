@@ -103,11 +103,45 @@ quint64 nextCommandToken() {
     return next.fetch_add(1, std::memory_order_relaxed);
 }
 
+qint64 retainedHistoryBytes(const QJsonObject& beforeDocument, const QJsonObject& afterDocument) {
+    const auto size = [](const QJsonValue& value) -> qint64 {
+        if (value.isUndefined()) { return 0; }
+        return QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact).size() - 2;
+    };
+    qint64 bytes = 0;
+    QSet<QString> keys;
+    for (auto it = beforeDocument.begin(); it != beforeDocument.end(); ++it) { keys.insert(it.key()); }
+    for (auto it = afterDocument.begin(); it != afterDocument.end(); ++it) { keys.insert(it.key()); }
+    for (const auto& key : std::as_const(keys)) {
+        const auto before = beforeDocument.value(key), after = afterDocument.value(key);
+        if (before == after) { continue; }
+        if ((key == "clips" || key == "tracks" || key == "markers") && before.isArray() && after.isArray()) {
+            QHash<QString, QJsonValue> entities;
+            qsizetype index = 0;
+            for (const auto& value : before.toArray()) {
+                const auto id = value.toObject().value("id").toString(QString::number(index++));
+                entities.insert(id, value);
+            }
+            index = 0;
+            for (const auto& value : after.toArray()) {
+                const auto id = value.toObject().value("id").toString(QString::number(index++));
+                const auto old = entities.contains(id) ? entities.take(id) : QJsonValue(QJsonValue::Undefined);
+                if (old != value) { bytes += size(old) + size(value); }
+            }
+            for (const auto& value : std::as_const(entities)) { bytes += size(value); }
+        } else { bytes += size(before) + size(after); }
+    }
+    return bytes;
+}
+
 // One edit of the `markers` array.
 class MarkersCommand : public QUndoCommand {
 public:
     MarkersCommand(TimelineModel* model, QJsonArray before, QJsonArray after, const QString& text)
         : QUndoCommand(text), m_model(model), m_before(std::move(before)), m_after(std::move(after)) {}
+    qint64 retainedEntityBytes() const {
+        return retainedHistoryBytes(QJsonObject{{"markers", m_before}}, QJsonObject{{"markers", m_after}});
+    }
     void redo() override { m_model->replaceMarkers(m_after); }
     void undo() override { m_model->replaceMarkers(m_before); }
     void rebase(const TimelineModel::HistoryRebase& rebase) {
@@ -121,6 +155,7 @@ private:
     QJsonArray m_after;
 };
 
+// UI-thread command. Immutable checkpoints are shared with render readers.
 class DocumentCommand : public QUndoCommand {
 public:
     DocumentCommand(QString name, QJsonObject before, QJsonObject after,
@@ -129,29 +164,125 @@ public:
         : QUndoCommand(name), m_before(std::move(before)), m_after(std::move(after)),
           m_replace(std::move(replace)), m_token(token), m_id(mergeId > 0 ? mergeId : -1),
           m_continuation(continuation) {}
-    void redo() override { m_replace(m_after); }
-    void undo() override { m_replace(m_before); }
+    using Snapshot = std::shared_ptr<const nt::Timeline>;
+    DocumentCommand(QString name, Snapshot before, Snapshot after,
+                    std::function<void(const QJsonObject&, const Snapshot&)> replace, quint64 token, const ChangeSet& changes)
+        : QUndoCommand(name), m_before(before->raw), m_after(after->raw),
+          m_token(token), m_id(-1), m_continuation(false),
+          m_notesOnly(notesOnly(changes)),
+          m_beforeSnapshot(checkpoint(before, changes)), m_afterSnapshot(checkpoint(after, changes)),
+          m_replaceSnapshot(std::move(replace)) {}
+    qsizetype retainedSnapshotClips() const {
+        return (m_beforeSnapshot ? static_cast<qsizetype>(m_beforeSnapshot->clips.size()) : 0)
+            + (m_afterSnapshot ? static_cast<qsizetype>(m_afterSnapshot->clips.size()) : 0);
+    }
+    qint64 retainedEntityBytes() const { return retainedHistoryBytes(m_before, m_after); }
+    void redo() override { replace(m_after, m_afterSnapshot); }
+    void undo() override { replace(m_before, m_beforeSnapshot); }
     int id() const override { return m_id; }
     bool mergeWith(const QUndoCommand* other) override {
         const auto* next = dynamic_cast<const DocumentCommand*>(other);
         if (!next || !next->m_continuation) { return false; }
         m_after = next->m_after;
+        m_afterSnapshot = next->m_afterSnapshot;
         m_token = next->m_token;
         return true;
     }
     quint64 token() const { return m_token; }
-    void settle(const QJsonObject& document) { m_after = document; }
+    void settle(const QJsonObject& document) {
+        m_after = document;
+        m_afterSnapshot.reset();
+    }
     void rebase(const TimelineModel::HistoryRebase& rebase) {
-        m_before = rebase(m_before);
-        m_after = rebase(m_after);
+        const auto before = rebase(m_before);
+        const auto after = rebase(m_after);
+        m_beforeSnapshot = rebaseSnapshot(m_beforeSnapshot, before, m_notesOnly);
+        m_afterSnapshot = rebaseSnapshot(m_afterSnapshot, after, m_notesOnly);
+        m_before = before;
+        m_after = after;
     }
 private:
+    static bool notesOnly(const ChangeSet& changes) {
+        return !changes.fullReplacement && !changes.clips.isEmpty() && !changes.clipsStructural
+            && !changes.tracksStructural && !changes.markersStructural && changes.tracks.isEmpty()
+            && changes.markers.isEmpty() && changes.documentFields == QSet<QString>{QStringLiteral("clips")}
+            && std::all_of(changes.clips.cbegin(), changes.clips.cend(), [](const auto& fields) {
+                return fields.size() == 1 && fields.contains("notes");
+            });
+    }
+    static Snapshot checkpoint(const Snapshot& snapshot, const ChangeSet& changes) {
+        if (!notesOnly(changes)) { return snapshot; }
+        nt::Timeline compact;
+        compact.raw = snapshot->raw;
+        for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
+            if (const auto* clip = snapshot->findClip(it.key().toStdString())) { compact.clips.push_back(*clip); }
+        }
+        compact.indexClips();
+        return std::make_shared<const nt::Timeline>(std::move(compact));
+    }
+    static Snapshot rebaseSnapshot(const Snapshot& previous, const QJsonObject& raw, bool compact) {
+        if (!previous || previous->raw == raw) { return previous; }
+        // Keep the JSON rebaser as the oracle. Decode only changed clips, and
+        // reuse typed notes and resolved media for every unchanged entity.
+        auto part = raw;
+        QJsonArray clips;
+        for (const auto& value : raw.value("clips").toArray()) {
+            if (!compact || previous->findClip(value.toObject().value("id").toString().toStdString())) {
+                clips.append(value);
+            }
+        }
+        QJsonArray changed;
+        for (const auto& value : clips) {
+            const auto clip = value.toObject();
+            const auto* old = previous->findClip(clip.value("id").toString().toStdString());
+            if (!old || old->raw != clip) { changed.append(clip); }
+        }
+        part.insert("clips", changed);
+        auto parsed = nt::parseTimeline(part);
+        if (!parsed.timeline || parsed.timeline->clips.size() != static_cast<std::size_t>(changed.size())) {
+            return {}; // Retain the JSON replay fallback.
+        }
+        auto next = std::move(*parsed.timeline);
+        auto replacements = std::move(next.clips);
+        next.clips.clear();
+        next.clips.reserve(static_cast<std::size_t>(clips.size()));
+        std::size_t replacement = 0;
+        for (const auto& value : clips) {
+            const auto clip = value.toObject();
+            const auto* old = previous->findClip(clip.value("id").toString().toStdString());
+            if (old && old->raw == clip) { next.clips.push_back(*old); }
+            else {
+                auto edited = std::move(replacements[replacement++]);
+                if (old && mediaKey(old->raw) == mediaKey(clip)) {
+                    edited.mediaPath = old->mediaPath;
+                    edited.originalMediaPath = old->originalMediaPath;
+                    edited.audioPath = old->audioPath;
+                    edited.generatedMattePath = old->generatedMattePath;
+                }
+                next.clips.push_back(std::move(edited));
+            }
+        }
+        next.raw = raw;
+        if (compact) { next.tracks = std::vector<nt::Track>{}; }
+        next.sourcePath = previous->sourcePath;
+        next.masterMixerOverride = previous->masterMixerOverride;
+        next.indexClips();
+        return std::make_shared<const nt::Timeline>(std::move(next));
+    }
+    void replace(const QJsonObject& raw, const Snapshot& snapshot) {
+        if (m_replaceSnapshot) { m_replaceSnapshot(raw, snapshot); }
+        else { m_replace(raw); }
+    }
     QJsonObject m_before;
     QJsonObject m_after;
     std::function<void(const QJsonObject&)> m_replace;
     quint64 m_token;
     int m_id;
     bool m_continuation;
+    bool m_notesOnly = false;
+    Snapshot m_beforeSnapshot;
+    Snapshot m_afterSnapshot;
+    std::function<void(const QJsonObject&, const Snapshot&)> m_replaceSnapshot;
 };
 
 }  // namespace
@@ -195,6 +326,28 @@ void TimelineModel::setTimeline(nt::Timeline timeline) {
 
 void TimelineModel::adoptExternalTimeline(nt::Timeline timeline, const HistoryRebase& rebase) {
     installTimeline(std::move(timeline), &rebase);
+}
+
+qint64 TimelineModel::undoRetainedEntityBytes() const {
+    qint64 maximum = 0;
+    for (int i = 0; i < m_undo->count(); ++i) {
+        if (const auto* command = dynamic_cast<const DocumentCommand*>(m_undo->command(i))) {
+            maximum = std::max(maximum, command->retainedEntityBytes());
+        } else if (const auto* marker = dynamic_cast<const MarkersCommand*>(m_undo->command(i))) {
+            maximum = std::max(maximum, marker->retainedEntityBytes());
+        }
+    }
+    return maximum;
+}
+
+qsizetype TimelineModel::undoRetainedSnapshotClips() const {
+    qsizetype maximum = 0;
+    for (int i = 0; i < m_undo->count(); ++i) {
+        if (const auto* command = dynamic_cast<const DocumentCommand*>(m_undo->command(i))) {
+            maximum = std::max(maximum, command->retainedSnapshotClips());
+        }
+    }
+    return maximum;
 }
 
 bool TimelineModel::rebaseHistory(const HistoryRebase& rebase) {
@@ -262,7 +415,7 @@ QJsonArray TimelineModel::clipsJson() const {
 }
 
 QByteArray TimelineModel::documentJson() const {
-    return QJsonDocument(m_timeline->raw).toJson(QJsonDocument::Compact);
+    return m_jsonCache.serialize(m_timeline->raw);
 }
 
 bool TimelineModel::replaceClips(const QJsonArray& clips) {
@@ -786,12 +939,9 @@ quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload
         const auto token = nextCommandToken();
         const auto after = result.snapshot;
         const auto changes = result.changes;
-        auto command = std::make_unique<DocumentCommand>(name, before->raw, after->raw,
-            [owner, before, after, changes](const QJsonObject& raw) {
+        auto command = std::make_unique<DocumentCommand>(name, before, after,
+            [owner, changes](const QJsonObject& raw, const DocumentCommand::Snapshot& snapshot) {
                 if (!owner) { return; }
-                // Rebasing history invalidates the cached snapshot. The JSON path
-                // remains the codec fallback for rebased checkpoints.
-                auto snapshot = raw == after->raw ? after : raw == before->raw ? before : nullptr;
                 if (!snapshot) { owner->replaceFromHistory(raw); return; }
                 emit owner->beforeCommand();
                 if (!owner) { return; }
@@ -803,14 +953,17 @@ quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload
                         return fields.size() == 1 && fields.contains("notes");
                     });
                 auto next = notesOnly ? *previous : *snapshot;
+                auto notification = changes;
                 if (notesOnly) {
+                    notification.noteRanges.clear();
                     // Runtime media paths and live mixer handoffs can change between
                     // checkpoints. A note undo replaces only the cached note arrays.
                     auto clips = next.raw.value("clips").toArray();
                     for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
                         const auto* target = snapshot->findClip(it.key().toStdString());
                         const auto* current = previous->findClip(it.key().toStdString());
-                        if (!target || !current) { owner->replaceFromHistory(raw); return; }
+                        if (!target || !current) { owner->replaceFromHistory(raw, false); return; }
+                        notification.recordNoteRanges(it.key(), current->raw.value("notes").toArray(), target->raw.value("notes").toArray());
                         const auto index = static_cast<std::size_t>(current - previous->clips.data());
                         auto& clip = next.clips[index];
                         clip.notes = target->notes;
@@ -822,6 +975,16 @@ quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload
                 const auto project = previous->raw.value("projectId");
                 if (project.isUndefined()) { next.raw.remove("projectId"); }
                 else { next.raw.insert("projectId", project); }
+                auto expected = raw;
+                if (project.isUndefined()) { expected.remove("projectId"); }
+                else { expected.insert("projectId", project); }
+                if (notesOnly && next.raw != expected) {
+                    // Settlement can change fields beyond the original note
+                    // patch. Replay the complete checkpoint through the codec.
+                    owner->replaceFromHistory(raw, false);
+                    return;
+                }
+                if (next.raw == previous->raw) { return; }
                 next.revision = nt::nextTimelineRevision();
                 owner->m_timeline = std::make_shared<const nt::Timeline>(std::move(next));
                 if (notesOnly && owner->m_trackIndexSource == previous) {
@@ -844,13 +1007,13 @@ quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload
                         // The registry already computed the exact note ranges. No
                         // scalar document property changes in a note-only patch.
                         owner->m_notifiedSnapshot = owner->m_timeline;
-                        emit owner->changed(changes);
-                        if (owner) { owner->notifyCompatibility(changes); }
+                        emit owner->changed(notification);
+                        if (owner) { owner->notifyCompatibility(notification); }
                     } else { owner->notifyChanges(); }
                 }
                 if (!owner) { return; }
                 { const Measurement source(*owner, "source_notification"); emit owner->sourceChanged(); }
-            }, token);
+            }, token, changes);
         pushCommand(std::move(command));
         return token;
     }
@@ -938,13 +1101,13 @@ quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload
     return token;
 }
 
-bool TimelineModel::replaceFromHistory(QJsonObject raw) {
+bool TimelineModel::replaceFromHistory(QJsonObject raw, bool notifyBefore) {
     // No edit changes the project. The server can move the timeline to another
     // project while it is open (setProjectId), and undo must not move it back.
     const auto project = m_timeline->raw.value(QStringLiteral("projectId"));
     if (project.isUndefined()) { raw.remove(QStringLiteral("projectId")); }
     else { raw.insert(QStringLiteral("projectId"), project); }
-    return replaceDocument(raw);
+    return replaceDocument(raw, notifyBefore);
 }
 
 bool TimelineModel::setProjectId(const QString& projectId) {
@@ -954,10 +1117,10 @@ bool TimelineModel::setProjectId(const QString& projectId) {
     return replaceDocument(raw);
 }
 
-bool TimelineModel::replaceDocument(const QJsonObject& incoming) {
+bool TimelineModel::replaceDocument(const QJsonObject& incoming, bool notifyBefore) {
     const Measurement measurement(*this, "document_replace");
     const QJsonObject raw = incoming;
-    { const Measurement measurement(*this, "before_command_fanout"); emit beforeCommand(); }
+    if (notifyBefore) { const Measurement measurement(*this, "before_command_fanout"); emit beforeCommand(); }
     const auto keys = differingKeys(m_timeline->raw, raw);
     if (keys.isEmpty()) {
         return false;

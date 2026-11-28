@@ -127,7 +127,7 @@ Rectangle {
             Loader {
                 width: parent.width
                 property bool loadedOnce: false
-                readonly property bool showing: root.panel.inspectorVisible && (root.panel.inspectorTab === "pattern")
+                readonly property bool showing: root.panel.inspectorVisible && root.panel.sequencer.valid && (root.panel.inspectorTab === "pattern")
                 onShowingChanged: if (showing) loadedOnce = true
                 active: showing || loadedOnce
                 visible: showing
@@ -163,7 +163,7 @@ Rectangle {
             Loader {
                 width: parent.width
                 property bool loadedOnce: false
-                readonly property bool showing: root.panel.inspectorVisible && (root.panel.inspectorTab === "row" && !!root.row)
+                readonly property bool showing: root.panel.inspectorVisible && root.panel.sequencer.valid && (root.panel.inspectorTab === "row" && !!root.row)
                 onShowingChanged: if (showing) loadedOnce = true
                 active: showing || loadedOnce
                 visible: showing
@@ -227,7 +227,7 @@ Rectangle {
             Loader {
                 width: parent.width
                 property bool loadedOnce: false
-                readonly property bool showing: root.panel.inspectorVisible && (root.panel.inspectorTab === "step" && root.steps.length > 0)
+                readonly property bool showing: root.panel.inspectorVisible && root.panel.sequencer.valid && (root.panel.inspectorTab === "step" && root.steps.length > 0)
                 onShowingChanged: if (showing) loadedOnce = true
                 active: showing || loadedOnce
                 visible: showing

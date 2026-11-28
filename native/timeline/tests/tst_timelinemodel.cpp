@@ -5,6 +5,7 @@
 #include "model/TimelineModel.h"
 #include "midi/PianoRollController.h"
 #include "music/MusicPanelModel.h"
+#include "motion/gesture/ClipDelta.h"
 #include <QAbstractItemModelTester>
 
 #include <QJsonArray>
@@ -34,6 +35,18 @@ QJsonObject document() {
     }
     return QJsonObject{{"id", "seq"}, {"name", "seq"}, {"fps", 30}, {"width", 1920}, {"height", 1080},
                        {"tracks", tracks}, {"clips", clips}, {"markers", QJsonArray{}}};
+}
+
+QHash<QString, QJsonObject> noteFixtures() {
+    return {
+            {"midi.moveNotes", {{"notes", QJsonArray{QJsonObject{{"id", "n"}, {"startTick", 120}, {"pitch", 64}}}}}},
+            {"midi.resizeNotes", {{"notes", QJsonArray{QJsonObject{{"id", "n"}, {"durationTick", 120}}}}}},
+            {"midi.setNoteVelocities", {{"notes", QJsonArray{QJsonObject{{"id", "n"}, {"velocity", 42}}}}}},
+            {"midi.addNotes", {{"notes", QJsonArray{QJsonObject{{"id", "new"}, {"pitch", 62}, {"velocity", 80}, {"startTick", 960}, {"durationTick", 240}}}}}},
+            {"midi.patchNotes", {{"notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 61}, {"startTick", 60}, {"durationTick", 480}, {"velocity", 90}}}},
+                {"addedNotes", QJsonArray{QJsonObject{{"id", "right"}, {"pitch", 61}, {"startTick", 540}, {"durationTick", 240}, {"velocity", 90}}}}}},
+            {"midi.removeNotes", {{"noteIds", QJsonArray{"n"}}}}
+    };
 }
 
 void load(TimelineModel& model) {
@@ -309,15 +322,7 @@ private slots:
         clip.insert("notes", QJsonArray{first});
         clips[0] = clip;
         raw.insert("clips", clips);
-        const QHash<QString, QJsonObject> fixtures{
-            {"midi.moveNotes", {{"notes", QJsonArray{QJsonObject{{"id", "n"}, {"startTick", 120}, {"pitch", 64}}}}}},
-            {"midi.resizeNotes", {{"notes", QJsonArray{QJsonObject{{"id", "n"}, {"durationTick", 120}}}}}},
-            {"midi.setNoteVelocities", {{"notes", QJsonArray{QJsonObject{{"id", "n"}, {"velocity", 42}}}}}},
-            {"midi.addNotes", {{"notes", QJsonArray{QJsonObject{{"id", "new"}, {"pitch", 62}, {"velocity", 80}, {"startTick", 960}, {"durationTick", 240}}}}}},
-            {"midi.patchNotes", {{"notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 61}, {"startTick", 60}, {"durationTick", 480}, {"velocity", 90}}}},
-                {"addedNotes", QJsonArray{QJsonObject{{"id", "right"}, {"pitch", 61}, {"startTick", 540}, {"durationTick", 240}, {"velocity", 90}}}}}},
-            {"midi.removeNotes", {{"noteIds", QJsonArray{"n"}}}}
-        };
+        const auto fixtures = noteFixtures();
         QFile manifest(QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath()).filePath("../resources/chat/tool-manifest.json"));
         QVERIFY(manifest.open(QIODevice::ReadOnly));
         QSet<QString> headlessNames;
@@ -384,6 +389,172 @@ private slots:
             QVERIFY(!model.applyEdit(it.key(), fixtures.value(it.key())));
         }
         QCOMPARE(inspected, fixtures.size());
+    }
+
+    void a8SnapshotCodecCachesSharedEntities() {
+        SnapshotJsonCache cache;
+        auto raw = document();
+        const auto expected = [](const QJsonObject& value) {
+            return QJsonDocument(value).toJson(QJsonDocument::Compact);
+        };
+        QCOMPARE(cache.serialize(raw), expected(raw));
+        QCOMPARE(cache.encodedEntities(), quint64(8));
+        QCOMPARE(cache.serialize(raw), expected(raw));
+        QCOMPARE(cache.encodedEntities(), quint64(8));
+        auto clips = raw.value("clips").toArray();
+        auto clip = clips[5].toObject();
+        clip.insert("extension", QJsonObject{{"escaped", "quote\"\n"}, {"null", QJsonValue::Null}});
+        clips[5] = clip; raw.insert("clips", clips);
+        QCOMPARE(cache.serialize(raw), expected(raw));
+        QCOMPARE(cache.encodedEntities(), quint64(9));
+        raw.remove("tracks");
+        raw.insert("unknown", QJsonArray{true, QJsonValue::Null, -2.5});
+        QCOMPARE(cache.serialize(raw), expected(raw));
+        QCOMPARE(cache.serialize(QJsonObject{{"document", raw}, {"format", "nodetool.timeline"}}),
+            expected(QJsonObject{{"document", raw}, {"format", "nodetool.timeline"}}));
+    }
+
+    void a8FullSessionHistoryParity() {
+        auto raw = document();
+        auto clips = raw.value("clips").toArray();
+        auto clip = clips[0].toObject();
+        clip.insert("mediaType", "midi");
+        clip.insert("notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 60}, {"velocity", 90},
+            {"startTick", 0}, {"durationTick", 480}}});
+        clips[0] = clip;
+        raw.insert("clips", clips);
+        auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline);
+        TimelineModel typed, json;
+        typed.setTimeline(*parsed.timeline);
+        json.setTimeline(*parsed.timeline);
+        QSignalSpy typedChanges(&typed, &TimelineModel::changed);
+        QSignalSpy jsonChanges(&json, &TimelineModel::changed);
+        const auto parity = [&] {
+            QCOMPARE(typed.timeline().raw, json.timeline().raw);
+            QCOMPARE(typed.documentJson(), QJsonDocument(json.timeline().raw).toJson(QJsonDocument::Compact));
+            QCOMPARE(typed.documentJson(), json.documentJson());
+            QCOMPARE(typed.undoStack()->index(), json.undoStack()->index());
+            QCOMPARE(typed.undoStack()->count(), json.undoStack()->count());
+            QVERIFY(typed.undoRetainedSnapshotClips() <= 2);
+            QCOMPARE(typedChanges.size(), jsonChanges.size());
+            for (qsizetype i = 0; i < typedChanges.size(); ++i) {
+                const auto a = qvariant_cast<ChangeSet>(typedChanges[i][0]);
+                const auto b = qvariant_cast<ChangeSet>(jsonChanges[i][0]);
+                QCOMPARE(a.clips, b.clips);
+                QCOMPARE(a.tracks, b.tracks);
+                QCOMPARE(a.markers, b.markers);
+                QCOMPARE(a.documentFields, b.documentFields);
+                QCOMPARE(a.noteClipIds, b.noteClipIds);
+                QCOMPARE(a.noteRanges, b.noteRanges);
+                QCOMPARE(a.clipsStructural, b.clipsStructural);
+                QCOMPARE(a.tracksStructural, b.tracksStructural);
+                QCOMPARE(a.markersStructural, b.markersStructural);
+                QCOMPARE(a.fullReplacement, b.fullReplacement);
+            }
+            typedChanges.clear();
+            jsonChanges.clear();
+            const auto decoded = nt::parseTimeline(json.timeline().raw);
+            QVERIFY(decoded.timeline);
+            for (const auto& c : typed.timeline().clips) {
+                const auto* expected = decoded.timeline->findClip(c.id);
+                QVERIFY(expected);
+                QCOMPARE(c.raw, expected->raw);
+                if (c.notes) {
+                    QVERIFY(expected->notes);
+                    QCOMPARE(c.notes->size(), expected->notes->size());
+                    for (std::size_t n = 0; n < c.notes->size(); ++n) {
+                        QCOMPARE((*c.notes)[n].raw, (*expected->notes)[n].raw);
+                    }
+                }
+            }
+        };
+        const auto fixtures = noteFixtures();
+        QStringList names;
+        for (auto it = nt::app::edits().cbegin(); it != nt::app::edits().cend(); ++it) {
+            if (it.value().target<nt::app::RegisteredTypedEdit>()) { names.append(it.key()); }
+        }
+        QCOMPARE(names.size(), fixtures.size());
+        names.sort();
+        // A recorded session spans every typed registry name, mixed with legacy
+        // commands, redo tails, external changes, settlement and a new branch.
+        for (const auto& name : names) {
+            QVERIFY2(fixtures.contains(name), qPrintable(name));
+            const auto registered = nt::app::edits().value(name);
+            const auto* edit = registered.target<nt::app::RegisteredTypedEdit>();
+            QVERIFY(edit);
+            const auto jsonEdit = edit->json;
+            auto payload = fixtures.value(name);
+            payload.insert("clipId", "clip-0-0");
+            const auto token = typed.applyEdit(name, payload);
+            const auto jsonToken = json.applyEdit(name, payload, jsonEdit);
+            QVERIFY(token);
+            QVERIFY(jsonToken);
+            parity();
+            typed.undoStack()->undo(); json.undoStack()->undo(); parity();
+            // Rebase while a redo tail exists. Preserve an unknown field and an
+            // unrelated clip edit in every checkpoint, including the redo tail.
+            const auto before = typed.timeline().raw;
+            auto external = before;
+            external.insert("externalExtension", QJsonObject{{"keep", true}});
+            auto externalClips = external.value("clips").toArray();
+            auto other = externalClips[1].toObject();
+            other.insert("name", "remote name");
+            externalClips[1] = other;
+            external.insert("clips", externalClips);
+            auto loaded = nt::parseTimeline(external);
+            QVERIFY(loaded.timeline);
+            const auto rebase = [before, external](const QJsonObject& checkpoint) {
+                return nt::motion::rebaseDocumentDelta(checkpoint, before, external);
+            };
+            typed.adoptExternalTimeline(*loaded.timeline, rebase);
+            json.adoptExternalTimeline(*loaded.timeline, rebase);
+            parity();
+            typed.undoStack()->redo(); json.undoStack()->redo(); parity();
+            typed.undoStack()->undo(); json.undoStack()->undo(); parity();
+            const auto noteBase = typed.timeline().raw;
+            auto noteExternal = noteBase;
+            auto noteClips = noteExternal.value("clips").toArray();
+            auto remoteNotes = noteClips[0].toObject();
+            auto notes = remoteNotes.value("notes").toArray();
+            notes.prepend(QJsonObject{{"id", "remote"}, {"pitch", 70}, {"velocity", 60}, {"startTick", 30}, {"durationTick", 120}});
+            remoteNotes.insert("notes", notes);
+            noteClips[0] = remoteNotes;
+            noteExternal.insert("clips", noteClips);
+            loaded = nt::parseTimeline(noteExternal);
+            QVERIFY(loaded.timeline);
+            const auto rebaseNotes = [noteBase, noteExternal](const QJsonObject& checkpoint) {
+                return nt::motion::rebaseDocumentDelta(checkpoint, noteBase, noteExternal);
+            };
+            typed.adoptExternalTimeline(*loaded.timeline, rebaseNotes);
+            json.adoptExternalTimeline(*loaded.timeline, rebaseNotes);
+            parity();
+            typed.undoStack()->redo(); json.undoStack()->redo(); parity();
+            auto settled = typed.timeline().raw;
+            settled.insert("settledExtension", name);
+            QVERIFY(typed.settleCommand(token, settled));
+            QVERIFY(json.settleCommand(jsonToken, settled));
+            parity();
+            typed.undoStack()->undo(); json.undoStack()->undo(); parity();
+            typed.undoStack()->redo(); json.undoStack()->redo(); parity();
+            // Restore a common note fixture through the JSON fallback, retaining
+            // the accumulated history rather than resetting between edit names.
+            const auto reset = [clip](QJsonObject doc, const QJsonObject&) {
+                auto rows = doc.value("clips").toArray(); rows[0] = clip; doc.insert("clips", rows); return doc;
+            };
+            QVERIFY(typed.applyEdit("session.resetNotes", {}, reset));
+            QVERIFY(json.applyEdit("session.resetNotes", {}, reset));
+            parity();
+        }
+        typed.setProjectId("moved-project"); json.setProjectId("moved-project"); parity();
+        while (typed.undoStack()->canUndo()) { typed.undoStack()->undo(); json.undoStack()->undo(); parity(); }
+        while (typed.undoStack()->canRedo()) { typed.undoStack()->redo(); json.undoStack()->redo(); parity(); }
+        typed.undoStack()->undo(); json.undoStack()->undo(); parity();
+        const auto branch = [](QJsonObject doc, const QJsonObject&) { doc.insert("name", "new branch"); return doc; };
+        QVERIFY(typed.applyEdit("session.branch", {}, branch));
+        QVERIFY(json.applyEdit("session.branch", {}, branch));
+        parity();
+        QVERIFY(!typed.undoStack()->canRedo());
     }
 
     void metadataNotificationDoesNotScanClipEnds() {

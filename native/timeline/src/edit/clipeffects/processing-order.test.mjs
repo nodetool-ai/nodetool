@@ -53,19 +53,3 @@ test("drag reorder cannot move an effect into a fixed processing stage", () => {
   vm.runInContext("drop('a', 'b')", state);
   assert.deepEqual(state.effects.map(effect => effect.id), ["blur", "b", "color", "a", "inspector:color"]);
 });
-
-test("video track stages retain duplicate precedence while audio remains authored order", () => {
-  const source = fs.readFileSync(new URL("../../../qml/wiring/w/TrackEffectsPanel.qml", import.meta.url), "utf8").replaceAll("\r\n", "\n");
-  const method = source.match(/    function orderedEffects\(\) \{\n[\s\S]*?\n    \}/);
-  assert.ok(method);
-  const effects = [
-    {id: "v1", type: "vignette"}, {id: "blur", type: "videoBlur"}, {id: "v2", type: "vignette"},
-    {id: "key", type: "chromaKey"}, {id: "color", type: "colorCorrection"}, {id: "sharp", type: "sharpen"}
-  ];
-  const state = vm.createContext({isVideo: true, track: {effects}});
-  vm.runInContext(method[0], state);
-  assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(orderedEffects().map(effect => effect.id))", state)),
-    ["key", "color", "blur", "sharp", "v1", "v2"]);
-  state.isVideo = false;
-  assert.equal(vm.runInContext("orderedEffects()", state), effects);
-});

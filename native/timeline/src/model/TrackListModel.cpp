@@ -1,6 +1,7 @@
 #include "model/TrackListModel.h"
 
 #include <algorithm>
+#include <QJsonArray>
 #include <map>
 
 namespace {
@@ -123,6 +124,12 @@ QVariant TrackListModel::data(const QModelIndex& index, int role) const {
     case MutedRole: return t.muted;
     case SoloRole: return t.raw.value(QStringLiteral("solo")).toBool(false);
     case HeightPxRole: return t.raw.value(QStringLiteral("heightPx")).toDouble(64.0);
+    case ColorRole: return t.raw.value("color").toString();
+    case VolumeRole: return t.raw.value("volumeDb").toDouble(0.0);
+    case PanRole: return t.raw.value("pan").toDouble(0.0);
+    case AutomationModeRole: return t.raw.value("automationMode").toString("read");
+    case HasAutomationRole: return !t.raw.value("automation").toArray().isEmpty();
+    case MusicRoleRole: return t.raw.value("musicRole").toString();
     case TypedIndexRole: return m_typedIndex[static_cast<size_t>(index.row())];
     default: return {};
     }
@@ -134,5 +141,8 @@ QHash<int, QByteArray> TrackListModel::roleNames() const {
         {IndexRole, "trackIndex"}, {VisibleRole, "trackVisible"}, {LockedRole, "locked"},
         {MutedRole, "muted"},      {SoloRole, "solo"},       {HeightPxRole, "heightPx"},
         {TypedIndexRole, "typedIndex"},
+        {ColorRole, "trackColor"}, {VolumeRole, "volume"}, {PanRole, "pan"},
+        {AutomationModeRole, "automationMode"}, {HasAutomationRole, "hasAutomation"},
+        {MusicRoleRole, "musicRole"},
     };
 }

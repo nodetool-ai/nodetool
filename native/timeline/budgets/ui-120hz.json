@@ -2,6 +2,7 @@
   "schema": 1,
   "scenarios": {
     "playback": {
+      "crossingCallsPerPlaybackFrame": 0,
       "clipSignals": 0,
       "crossings": 0,
       "dataChangedRows": 0,
@@ -16,7 +17,9 @@
       "saveHashes": 0,
       "sourceSignals": 0,
       "timelineSignals": 0,
-      "valueTypeWriteBacks": 0
+      "valueTypeWriteBacks": 0,
+      "bytesKeptPerUndoStep": 0,
+      "snapshotClipsKeptPerUndoStep": 0
     },
     "scroll": {
       "clipSignals": 0,
@@ -28,12 +31,14 @@
       "localSerializations": 0,
       "markerSignals": 0,
       "menuItemCreations": 0,
-      "objectCreations": 5154,
+      "objectCreations": 5118,
       "payloadBytes": 0,
       "saveHashes": 0,
       "sourceSignals": 0,
       "timelineSignals": 0,
-      "valueTypeWriteBacks": 0
+      "valueTypeWriteBacks": 0,
+      "bytesKeptPerUndoStep": 0,
+      "snapshotClipsKeptPerUndoStep": 0
     },
     "zoom": {
       "clipSignals": 0,
@@ -50,7 +55,9 @@
       "saveHashes": 0,
       "sourceSignals": 0,
       "timelineSignals": 0,
-      "valueTypeWriteBacks": 0
+      "valueTypeWriteBacks": 0,
+      "bytesKeptPerUndoStep": 0,
+      "snapshotClipsKeptPerUndoStep": 0
     },
     "clip_drag": {
       "clipSignals": 0,
@@ -59,15 +66,17 @@
       "delegateCreations": 1,
       "jsonParses": 11,
       "listenersCalled": 3328,
-      "localSerializations": 1,
+      "localSerializations": 0,
       "markerSignals": 0,
       "menuItemCreations": 0,
       "objectCreations": 248,
-      "payloadBytes": 308328,
-      "saveHashes": 1,
+      "payloadBytes": 313188,
+      "saveHashes": 0,
       "sourceSignals": 11,
       "timelineSignals": 0,
-      "valueTypeWriteBacks": 0
+      "valueTypeWriteBacks": 0,
+      "bytesKeptPerUndoStep": 6313,
+      "snapshotClipsKeptPerUndoStep": 0
     },
     "note_drag": {
       "clipSignals": 0,
@@ -76,16 +85,18 @@
       "delegateCreations": 0,
       "jsonParses": 0,
       "listenersCalled": 362,
-      "localSerializations": 1,
+      "localSerializations": 0,
       "markerSignals": 0,
       "menuItemCreations": 0,
       "noteLayerRebuildsDuringDrag": 0,
       "objectCreations": 0,
       "payloadBytes": 0,
-      "saveHashes": 1,
+      "saveHashes": 0,
       "sourceSignals": 1,
       "timelineSignals": 0,
-      "valueTypeWriteBacks": 0
+      "valueTypeWriteBacks": 0,
+      "bytesKeptPerUndoStep": 372896,
+      "snapshotClipsKeptPerUndoStep": 2
     },
     "model_change": {
       "clipSignals": 0,
@@ -94,15 +105,17 @@
       "delegateCreations": 0,
       "jsonParses": 40,
       "listenersCalled": 14752,
-      "localSerializations": 1,
+      "localSerializations": 0,
       "markerSignals": 14,
       "menuItemCreations": 0,
       "objectCreations": 64,
-      "payloadBytes": 813861,
-      "saveHashes": 46,
+      "payloadBytes": 823221,
+      "saveHashes": 0,
       "sourceSignals": 46,
       "timelineSignals": 0,
-      "valueTypeWriteBacks": 0
+      "valueTypeWriteBacks": 0,
+      "bytesKeptPerUndoStep": 372874,
+      "snapshotClipsKeptPerUndoStep": 0
     },
     "agent": {
       "clipSignals": 0,
@@ -111,15 +124,17 @@
       "delegateCreations": 0,
       "jsonParses": 40,
       "listenersCalled": 15704,
-      "localSerializations": 1,
+      "localSerializations": 0,
       "markerSignals": 14,
       "menuItemCreations": 0,
       "objectCreations": 64,
-      "payloadBytes": 814554,
-      "saveHashes": 46,
+      "payloadBytes": 823914,
+      "saveHashes": 0,
       "sourceSignals": 46,
       "timelineSignals": 0,
-      "valueTypeWriteBacks": 0
+      "valueTypeWriteBacks": 0,
+      "bytesKeptPerUndoStep": 372874,
+      "snapshotClipsKeptPerUndoStep": 0
     },
     "note_patch": {
       "clipSignals": 0,
@@ -128,15 +143,17 @@
       "delegateCreations": 0,
       "jsonParses": 0,
       "listenersCalled": 14280,
-      "localSerializations": 1,
+      "localSerializations": 0,
       "markerSignals": 0,
       "menuItemCreations": 0,
       "objectCreations": 0,
       "payloadBytes": 7345280,
-      "saveHashes": 40,
+      "saveHashes": 0,
       "sourceSignals": 40,
       "timelineSignals": 0,
-      "valueTypeWriteBacks": 0
+      "valueTypeWriteBacks": 0,
+      "bytesKeptPerUndoStep": 372956,
+      "snapshotClipsKeptPerUndoStep": 2
     },
     "agent_note_patch": {
       "clipSignals": 0,
@@ -145,13 +162,34 @@
       "delegateCreations": 0,
       "jsonParses": 0,
       "listenersCalled": 14280,
-      "localSerializations": 1,
+      "localSerializations": 0,
       "markerSignals": 0,
       "menuItemCreations": 0,
       "objectCreations": 0,
       "payloadBytes": 7345280,
-      "saveHashes": 40,
+      "saveHashes": 0,
       "sourceSignals": 40,
+      "timelineSignals": 0,
+      "valueTypeWriteBacks": 0,
+      "bytesKeptPerUndoStep": 372956,
+      "snapshotClipsKeptPerUndoStep": 2
+    },
+    "undo_redo": {
+      "bytesKeptPerUndoStep": 372956,
+      "clipSignals": 0,
+      "crossings": 120,
+      "dataChangedRows": 0,
+      "delegateCreations": 0,
+      "jsonParses": 0,
+      "listenersCalled": 40120,
+      "localSerializations": 0,
+      "markerSignals": 0,
+      "menuItemCreations": 0,
+      "objectCreations": 0,
+      "payloadBytes": 22035838,
+      "saveHashes": 0,
+      "snapshotClipsKeptPerUndoStep": 2,
+      "sourceSignals": 120,
       "timelineSignals": 0,
       "valueTypeWriteBacks": 0
     }

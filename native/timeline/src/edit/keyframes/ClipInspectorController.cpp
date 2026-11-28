@@ -342,3 +342,56 @@ QString ClipInspectorController::easingAt(const QString& row, double atMs) const
     }
     return nt::keyframes::helper("keyframeEasingAt", {selected(), ps.first(), atMs}).toString();
 }
+
+EffectControlRowState* ClipInspectorController::row(const QString& id) {
+    if (m_timeline) { m_timeline->crossing("EffectControlRowState.lookup", [] { return QJsonValue{}; }); }
+    if (!m_rows.contains(id)) {
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): parented to this inspector
+        m_rows.insert(id, new EffectControlRowState(this, id));
+    }
+    return m_rows.value(id);
+}
+EffectControlRowState::EffectControlRowState(ClipInspectorController* controller, QString id)
+    : QObject(controller), m_controller(controller), m_id(std::move(id)) {
+    connect(controller, &ClipInspectorController::changed, this, &EffectControlRowState::refreshDocument);
+    connect(controller, &ClipInspectorController::playheadChanged, this, &EffectControlRowState::refreshDocument);
+    refreshDocument();
+}
+void EffectControlRowState::refreshDocument() {
+    const auto doc = m_controller->rowDocument(m_id);
+    QList<double> times;
+    const auto authored = doc.value("times").toList();
+    for (const auto& time : authored) { times.append(time.toDouble()); }
+    const bool keyframed = doc.value("keyframed").toBool();
+    const bool blocked = doc.value("blocked").toBool();
+    if (keyframed != m_keyframed || blocked != m_blocked || times != m_times) {
+        m_keyframed = keyframed;
+        m_blocked = blocked;
+        m_times = std::move(times);
+        emit documentChanged();
+    }
+    refreshLive();
+}
+void EffectControlRowState::refreshLive() {
+    const auto live = m_controller->rowLive(m_id);
+    QList<double> values;
+    const auto inputs = live.value("values").toList();
+    for (const auto& value : inputs) { values.append(value.toDouble()); }
+    const bool here = live.value("here").toBool();
+    const bool prev = live.value("hasPrev").toBool();
+    const bool next = live.value("hasNext").toBool();
+    if (values != m_values || here != m_here || prev != m_hasPrev || next != m_hasNext) {
+        m_values = std::move(values);
+        m_here = here;
+        m_hasPrev = prev;
+        m_hasNext = next;
+        emit liveChanged();
+    }
+}
+
+EffectControlRowDocument ClipInspectorController::animationTimes() const {
+    QList<double> result;
+    const auto times = nt::keyframes::times(selected());
+    for (const auto& time : times) { result.append(time.toDouble()); }
+    return {result};
+}

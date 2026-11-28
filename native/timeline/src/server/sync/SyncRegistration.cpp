@@ -26,7 +26,7 @@ const bool registered = [] {
         if (!model) {
             return false;
         }
-        auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson(QJsonDocument::Compact));
+        auto parsed = nt::parseTimeline(raw);
         if (!parsed.timeline) {
             return false;
         }

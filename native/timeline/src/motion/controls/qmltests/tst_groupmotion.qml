@@ -55,13 +55,13 @@ Item {
             input.preview("24")
             input.commit("24")
             compare(testHarness.undoIndex(), 1)
-            compare(controller.rowState("position").values[0], 24)
+            compare(controller.row("position").live.values[0], 24)
             compare(group().unknownGroup, 73)
             compare(group().repeater.unknown, 42)
             testTimeline.undoStack.undo()
             compare(testHarness.documentJson(), before)
             testTimeline.undoStack.redo()
-            compare(controller.rowState("position").values[0], 24)
+            compare(controller.row("position").live.values[0], 24)
         }
         function test_animationLinksRepeaterAndSeek() {
             const controller = createTemporaryObject(inspectorController, host)
