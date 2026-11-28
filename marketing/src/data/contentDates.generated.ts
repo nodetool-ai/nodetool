@@ -23,8 +23,8 @@ export const contentDates: {
       "hash": "4bfc62ca95d49f37"
     },
     "/ai-video-editor": {
-      "date": "2026-11-21",
-      "hash": "7a98b54705c83e41"
+      "date": "2026-11-28",
+      "hash": "e23aae9808651f4e"
     },
     "/ai-image-editor": {
       "date": "2026-11-26",

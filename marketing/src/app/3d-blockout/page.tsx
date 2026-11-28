@@ -106,7 +106,7 @@ export default function BlockoutPage() {
           <section id="chase" aria-labelledby="chase-title" className="mt-24 grid gap-10 border-t border-slate-700 pt-12 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             <div>
               <h2 id="chase-title" className={sectionTitle}>The blockout and the render, frame for frame</h2>
-              <p className={`mt-4 max-w-sm ${bodyText}`}>Top: the 30-second blockout, one 3D clip with 19 shots. Bottom: Dreamina Seedance 2.5, given the blockout as reference video and a prompt for the look. The render keeps the blockout's cuts and camera moves.</p>
+              <p className={`mt-4 max-w-sm ${bodyText}`}>Top: the 30-second blockout, one 3D clip with 19 shots. Bottom: Dreamina Seedance 2.5, given the blockout as reference video and a prompt for the look. The render keeps the blockout&rsquo;s cuts and camera moves.</p>
             </div>
             <div className="min-w-0">
               <div className="overflow-hidden rounded-xl border border-slate-700">
