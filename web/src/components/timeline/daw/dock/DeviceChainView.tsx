@@ -66,6 +66,7 @@ export const INSTRUMENT_NAMES: Record<MidiInstrument["type"], string> = {
   bass: "BL-1 Bass",
   drum: "DR-1 Drums",
   sampler: "Sampler",
+  modal: "Modal",
   vst: "VST"
 };
 

@@ -120,9 +120,9 @@ export const TrackInstrumentPanel: React.FC<TrackInstrumentPanelProps> = memo(
                 <DeviceView trackId={trackId} />
               </Suspense>
             </PanelErrorBoundary>
-          ) : instrument.type === "sampler" ? <SamplerInstrumentEditor key={trackId} instrument={instrument} onChange={commit} /> : instrument.type === "subtractive" ? <Caption color="muted">{t("i18n-next59.instrument.choosePreset")}</Caption> : instrument.type === "vst" ? null : (
+          ) : instrument.type === "sampler" ? <SamplerInstrumentEditor key={trackId} instrument={instrument} onChange={commit} /> : instrument.type === "subtractive" ? <Caption color="muted">{t("i18n-next59.instrument.choosePreset")}</Caption> : instrument.type === "bass" || instrument.type === "wavetable" || instrument.type === "drum" ? (
             <FableSynthInstrumentEditor key={trackId} instrument={instrument} onChange={commit} />
-          )}
+          ) : null}
           {auditionError && <Caption role="alert">{auditionError}</Caption>}
           <Caption color="muted">
             {t("i18n-next59.instrument.auditionDescription", { target: instrument.type === "drum" ? t("i18n-next59.instrument.selectedPad") : instrument.type === "sampler" ? t("i18n-next59.instrument.mappedSampleKey") : t("i18n-next59.instrument.middleC") })}

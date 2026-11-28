@@ -5,6 +5,7 @@
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
+import type { MidiInstrument } from "@nodetool-ai/timeline";
 import { findInstrumentPreset } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
@@ -47,4 +48,16 @@ it("renders the registered device view for the track's instrument", async () => 
   expect(await screen.findByTestId("wt1-device-view")).toHaveTextContent(track.id);
   // The preset picker stays above the device.
   expect(screen.getByLabelText("Instrument preset")).toBeInTheDocument();
+});
+
+it.each(["modal", "future-instrument"])("keeps %s safe when no web editor exists", type => {
+  act(() => useTimelineStore.getState().addTrack("midi", "Modal"));
+  const track = useTimelineStore.getState().tracks.find(t => t.name === "Modal");
+  if (!track) throw new Error("Track missing");
+  // Server documents can contain native instruments outside the web voice union.
+  const instrument = { type, preset: "modal-marimba" } as unknown as MidiInstrument;
+  act(() => useTimelineStore.getState().setTrackInstrument(track.id, instrument));
+  render(<ThemeProvider theme={mockTheme}><TrackInstrumentPanel trackId={track.id} /></ThemeProvider>);
+  expect(screen.queryByTestId("fablesynth-editor")).not.toBeInTheDocument();
+  expect(useTimelineStore.getState().tracks.find(t => t.id === track.id)?.instrument).toEqual(instrument);
 });

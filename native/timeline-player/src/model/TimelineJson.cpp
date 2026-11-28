@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <algorithm>
 #include <cmath>
 
 namespace nt {
@@ -81,6 +82,160 @@ Vec2 vec2From(const QJsonValue& v, Vec2 fallback) {
 
 }  // namespace
 
+QJsonObject normalizeMidiInstrument(QJsonObject instrument) {
+    const QString type = instrument.value("type").toString();
+    const QJsonObject env{{"attackMs", 5}, {"decayMs", 100}, {"sustain", 0.7}, {"releaseMs", 100}};
+    const QJsonObject osc{{"table", "prime"}, {"position", 0}, {"semitones", 0},
+                          {"fine", 0}, {"level", 0.75}, {"unison", 1}, {"detune", 0.2}};
+    QJsonObject defaults;
+    if (type == u"subtractive") {
+        defaults = {{"waveform", "saw"}, {"attackMs", 5}, {"decayMs", 120}, {"sustain", 0.7},
+                    {"releaseMs", 150}, {"cutoffHz", 4000}, {"resonance", 0.7}, {"gainDb", -6}};
+    } else if (type == u"sampler") {
+        defaults = {{"zones", QJsonArray{}}, {"oneShot", false}, {"attackMs", 2},
+                    {"releaseMs", 120}, {"gainDb", -6}};
+    } else if (type == u"vst") {
+        defaults = {{"plugin", QJsonValue::Null}, {"state", QJsonValue::Null}, {"gainDb", 0}};
+    } else if (type == u"drum") {
+        defaults = {{"baseNote", 36}, {"pads", QJsonArray{}}, {"gainDb", 0}};
+    } else if (type == u"wavetable" || type == u"bass") {
+        defaults = {{"subLevel", 0}, {"subOctave", -1}, {"filterType", "lp24"},
+                    {"cutoffHz", 8000}, {"resonance", 0.2}, {"drive", 0}, {"filterEnvAmount", 0},
+                    {"keyTrack", 0}, {"ampEnv", env}, {"gainDb", -6}};
+        if (type == u"wavetable") {
+            defaults.insert("oscA", osc);
+            auto oscB = osc;
+            oscB.insert("level", 0);
+            oscB.insert("table", "bloom");
+            defaults.insert("oscB", oscB);
+            defaults.insert("ampEnv", QJsonObject{{"attackMs", 4}, {"decayMs", 250}, {"sustain", 0.8}, {"releaseMs", 300}});
+            defaults.insert("modEnv", QJsonObject{{"attackMs", 10}, {"decayMs", 350}, {"sustain", 0}, {"releaseMs", 300}});
+            defaults.insert("cutoffHz", 9000);
+            defaults.insert("resonance", 0.18);
+            defaults.insert("gainDb", -8);
+            defaults.insert("noiseLevel", 0);
+        } else {
+            defaults.insert("table", "prime");
+            const auto wave = instrument.value("waveform").toString();
+            defaults.insert("position", wave == u"square" ? 1.0 : wave == u"triangle" ? 0.33 : wave == u"sine" ? 0.0 : 0.66);
+            defaults.insert("semitones", 0);
+            defaults.insert("subShape", "sine");
+            defaults.insert("filterAttackMs", 1);
+            defaults.insert("filterDecayMs", 180);
+            defaults.insert("ampEnv", QJsonObject{{"attackMs", 1}, {"decayMs", 300}, {"sustain", 0.5}, {"releaseMs", 80}});
+            defaults.insert("cutoffHz", 340);
+            defaults.insert("resonance", 0.62);
+            defaults.insert("drive", 0.45);
+            defaults.insert("filterEnvAmount", 2.8);
+            defaults.insert("keyTrack", 0.3);
+            defaults.insert("subLevel", 0.55);
+            defaults.insert("accentAmount", 0.7);
+            defaults.insert("accentVelocity", 100);
+            defaults.insert("slideMs", 60);
+        }
+    }
+    // Fill only missing or wrongly typed fields. Preserve native controls and
+    // future extensions, including nested fields that the player does not use.
+    const auto fill = [](auto&& self, QJsonObject value, const QJsonObject& fallback) -> QJsonObject {
+        for (auto it = fallback.begin(); it != fallback.end(); ++it) {
+            const auto current = value.value(it.key());
+            if (it.key() == u"table" && current.isDouble()) {
+                value.insert(it.key(), QStringList{"prime", "bloom", "pulse", "vox", "chime", "glitch"}
+                                           .value(std::clamp(current.toInt(), 0, 5)));
+            } else if (it.value().isObject()) {
+                value.insert(it.key(), self(self, current.toObject(), it.value().toObject()));
+            } else if (current.isUndefined() || (!it.value().isNull() && current.type() != it.value().type())) {
+                value.insert(it.key(), it.value());
+            }
+        }
+        return value;
+    };
+    const auto legacyFilter = instrument.value("filterType");
+    instrument = fill(fill, instrument, defaults);
+    if (legacyFilter.isDouble()) { instrument.insert("filterType", legacyFilter); }
+    const auto table = [](QJsonObject value) {
+        const QStringList names{"prime", "bloom", "pulse", "vox", "chime", "glitch"};
+        const auto current = value.value("table");
+        if (current.isDouble()) {
+            value.insert("table", names.value(std::clamp(current.toInt(), 0, 5)));
+        } else if (!names.contains(current.toString())) {
+            value.insert("table", "prime");
+        }
+        return value;
+    };
+    if (type == u"wavetable" || type == u"bass") {
+        const auto filterValue = instrument.value("filterType");
+        auto filter = filterValue.toString().toLower().remove(' ');
+        if (filterValue.isDouble()) {
+            filter = QStringList{"lp12", "lp24", "bp12", "hp12", "hp24", "bp24", "none"}
+                         .value(std::clamp(filterValue.toInt(), 0, 6));
+        }
+        if (filter == u"off") { filter = "none"; }
+        if (!QStringList{"lp12", "lp24", "bp12", "hp12", "notch", "hp24", "bp24", "none"}.contains(filter)) {
+            filter = "lp24";
+        }
+        instrument.insert("filterType", filter);
+        if (type == u"wavetable") {
+            for (const auto* key : {"oscA", "oscB"}) {
+                instrument.insert(QLatin1String(key), table(instrument.value(QLatin1String(key)).toObject()));
+            }
+        } else {
+            instrument = table(instrument);
+        }
+    }
+    if (type == u"drum") {
+        const QJsonObject padDefaults{{"name", "Pad"}, {"table", "thud"}, {"position", 0},
+            {"semitones", 0}, {"pitchEnvAmount", 0}, {"pitchEnvDecayMs", 100}, {"noiseLevel", 0},
+            {"noiseColor", 0}, {"ringHz", 440}, {"ringMix", 0}, {"attackMs", 0}, {"holdMs", 0},
+            {"decayMs", 200}, {"curve", 0.5}, {"filter", QJsonValue::Null}, {"level", 1}, {"velocityToLevel", 1}};
+        auto pads = instrument.value("pads").toArray();
+        for (qsizetype i = 0; i < pads.size(); ++i) {
+            auto pad = fill(fill, pads[i].toObject(), padDefaults);
+            pads[i] = pad;
+        }
+        instrument.insert("pads", pads);
+    }
+    if (type == u"sampler") {
+        auto zones = instrument.value("zones").toArray();
+        const QJsonObject zoneDefaults{{"name", ""}, {"assetId", ""}, {"rootNote", 60},
+            {"lowNote", 0}, {"highNote", 127}, {"gainDb", 0}};
+        for (qsizetype i = 0; i < zones.size(); ++i) {
+            auto zone = fill(fill, zones[i].toObject(), zoneDefaults);
+            if (zone.value("id").toString().isEmpty()) {
+                zone.insert("id", QStringLiteral("zone-%1").arg(i + 1));
+            }
+            zones[i] = zone;
+        }
+        instrument.insert("zones", zones);
+    }
+    if (type == u"modal") {
+        // Float parameters can round just below decimal schema minima.
+        const QJsonObject minima{{"abSplit", 0.01}, {"aHit", 0.02}, {"bHit", 0.02},
+            {"aDecay", 0.01}, {"bDecay", 0.01}, {"aRatio", 0.1}, {"bRatio", 0.1},
+            {"aRelease", 0.001}, {"bRelease", 0.001}, {"noiseFilterQ", 0.707}};
+        for (auto it = minima.begin(); it != minima.end(); ++it) {
+            if (instrument.value(it.key()).isDouble()) {
+                instrument.insert(it.key(), std::max(it.value().toDouble(), instrument.value(it.key()).toDouble()));
+            }
+        }
+    }
+    const auto bound = [](QJsonObject value, const char* key, double low, double high) {
+        const auto name = QLatin1String(key);
+        if (value.value(name).isDouble()) {
+            value.insert(name, std::clamp(value.value(name).toDouble(), low, high));
+        }
+        return value;
+    };
+    if (type == u"wavetable") {
+        for (const auto* key : {"oscA", "oscB"}) {
+            auto value = instrument.value(QLatin1String(key)).toObject();
+            value = bound(value, "level", 0, 1.2);
+            instrument.insert(QLatin1String(key), value);
+        }
+    }
+    return instrument;
+}
+
 ParseResult parseTimelineJson(const QByteArray& json, const QString& baseDir) {
     QJsonParseError err{};
     const QJsonDocument doc = QJsonDocument::fromJson(json, &err);
@@ -133,8 +288,13 @@ ParseResult parseTimeline(const QJsonObject& root, const QString& baseDir) {
         return result;
     }
 
+    QJsonArray normalizedTracks;
     for (const QJsonValue& tv : root.value(u"tracks").toArray()) {
-        const QJsonObject t = tv.toObject();
+        QJsonObject t = tv.toObject();
+        if (t.value("instrument").isObject()) {
+            t.insert("instrument", normalizeMidiInstrument(t.value("instrument").toObject()));
+        }
+        normalizedTracks.append(t);
         Track track;
         track.id = t.value(u"id").toString().toStdString();
         track.name = t.value(u"name").toString().toStdString();
@@ -316,6 +476,7 @@ ParseResult parseTimeline(const QJsonObject& root, const QString& baseDir) {
     tl.scene = scene::parseSequenceScene(root);
     tl.raw = root;
     tl.raw.insert("clips", normalizedClips);
+    tl.raw.insert("tracks", normalizedTracks);
     tl.indexClips();
     result.timeline = std::move(tl);
     return result;

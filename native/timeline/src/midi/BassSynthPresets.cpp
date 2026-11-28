@@ -4,6 +4,7 @@
 // FableSynth is published under PolyForm Noncommercial 1.0.0. Its author, who
 // also maintains NodeTool, contributes this code to NodeTool under NodeTool's
 // licence (AGPL-3.0).
+#include "model/TimelineJson.h"
 #include "midi/BassSynthPresets.h"
 
 #include <QJsonValue>
@@ -246,7 +247,7 @@ QJsonObject bassParamsToJson(const BassSynthParams& p, const QString& presetId) 
     if (!presetId.isEmpty()) {
         obj.insert(QStringLiteral("preset"), presetId);
     }
-    return obj;
+    return nt::normalizeMidiInstrument(obj);
 }
 
 BassSynthParams bassParamsFromJson(const QJsonObject& instrument) {

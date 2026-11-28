@@ -620,7 +620,9 @@ export function renderInstrumentEvents(
         }
       }
       break;
+    case "modal":
     case "vst":
+    default:
       // Native plug-in code: only a host process renders it (see `vstHost`).
       return out;
   }

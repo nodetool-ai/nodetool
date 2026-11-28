@@ -31,6 +31,7 @@ import type { ClipAnimation } from "./animation/types.js";
 // the inferred types are re-exported here so a timeline consumer reaches them
 // through the same import as the rest of the document.
 import type {
+  ModalMidiInstrument,
   MusicGenerationRecord,
   MusicKey,
   MusicRole,
@@ -1210,6 +1211,7 @@ export interface MidiControllerLane {
  */
 export type MidiInstrument =
   | SubtractiveMidiInstrument
+  | ModalMidiInstrument
   | WavetableMidiInstrument
   | BassMidiInstrument
   | DrumMidiInstrument
@@ -1351,84 +1353,7 @@ export type ModalCouplingMode = "parallel" | "serial";
 export type ModalNoiseFilterMode = "lp" | "bp" | "hp";
 
 /** Physically modeled percussion/mallet instrument (dual modal/waveguide resonators, mallet & noise exciters). */
-export interface ModalMidiInstrument {
-  type: "modal";
-  preset?: string;
-  malletMix?: number;
-  malletRes?: number;
-  malletStiff?: number;
-  velMalletMix?: number;
-  velMalletRes?: number;
-  velMalletStiff?: number;
-  noiseOsc?: number;
-  noiseMix?: number;
-  noiseRes?: number;
-  noiseFilterMode?: ModalNoiseFilterMode;
-  noiseFilterFreq?: number;
-  noiseFilterQ?: number;
-  noiseAttackMs?: number;
-  noiseDecayMs?: number;
-  noiseSustain?: number;
-  noiseReleaseMs?: number;
-  noiseAttackTension?: number;
-  noiseDecayTension?: number;
-  noiseReleaseTension?: number;
-  velNoiseMix?: number;
-  velNoiseRes?: number;
-  velNoiseFreq?: number;
-  velNoiseQ?: number;
-  velNoiseAttack?: number;
-  velNoiseDecay?: number;
-  velNoiseSustain?: number;
-  velNoiseRelease?: number;
-  aOn?: boolean;
-  aModel?: ModalModelName;
-  aPartials?: number;
-  aDecay?: number;
-  aDamp?: number;
-  aTone?: number;
-  aHit?: number;
-  aRelease?: number;
-  aInharm?: number;
-  aRatio?: number;
-  aCut?: number;
-  aRadius?: number;
-  aCoarse?: number;
-  aFine?: number;
-  velADecay?: number;
-  velAHit?: number;
-  velAInharm?: number;
-  velADamp?: number;
-  velATone?: number;
-  bOn?: boolean;
-  bModel?: ModalModelName;
-  bPartials?: number;
-  bDecay?: number;
-  bDamp?: number;
-  bTone?: number;
-  bHit?: number;
-  bRelease?: number;
-  bInharm?: number;
-  bRatio?: number;
-  bCut?: number;
-  bRadius?: number;
-  bCoarse?: number;
-  bFine?: number;
-  velBDecay?: number;
-  velBHit?: number;
-  velBInharm?: number;
-  velBDamp?: number;
-  velBTone?: number;
-  coupling?: ModalCouplingMode;
-  abMix?: number;
-  abSplit?: number;
-  gainDb?: number;
-  pitchBendRange?: number;
-  stereoizer?: boolean;
-  polyphony?: number;
-  reuseVoices?: boolean;
-  fadeoutRepeats?: boolean;
-}
+export type { ModalMidiInstrument };
 
 /** An ADSR envelope, in milliseconds with a 0..1 sustain level. */
 export interface MidiEnvelope {
@@ -1440,7 +1365,7 @@ export interface MidiEnvelope {
 }
 
 /** The filter shapes the FableSynth-derived voices offer. */
-export type MidiFilterType = "lp12" | "lp24" | "bp12" | "hp12" | "notch";
+export type MidiFilterType = "lp12" | "lp24" | "bp12" | "hp12" | "notch" | "hp24" | "bp24" | "none";
 
 /** The tonal wavetables WT-1 and BL-1 play. */
 export type MidiWavetableName =
@@ -1463,7 +1388,7 @@ export interface WavetableOscillator {
   semitones: number;
   /** Further offset in cents. */
   fine: number;
-  /** Output level, 0..1. */
+  /** Output level, 0..1.2. */
   level: number;
   /** Detuned copies of the oscillator, 1..7. */
   unison: number;
@@ -1483,7 +1408,7 @@ export interface WavetableMidiInstrument {
   oscB: WavetableOscillator;
   /** Sine sub-oscillator level, 0..1. */
   subLevel: number;
-  /** Sub octave below the note: -1 or -2. */
+  /** Sub octave below the note: -2, -1, or 0. */
   subOctave: number;
   /** White noise level, 0..1. */
   noiseLevel: number;

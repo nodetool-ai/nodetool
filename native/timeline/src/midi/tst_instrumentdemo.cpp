@@ -1,6 +1,13 @@
 // Renders a short phrase for every factory preset of the built-in instruments
 // to 24-bit WAV files in $NT_DEMO_DIR, so a person can judge the sound.
 // Without NT_DEMO_DIR the test only checks that each render is finite and non-silent.
+#include "model/TimelineJson.h"
+#include "midi/InstrumentEdits.h"
+#include "midi/MultisampleSampler.h"
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QProcess>
+#include <QFileInfo>
 #include "BassSynth.h"
 #include "BassSynthPresets.h"
 #include "DrumSampler.h"
@@ -120,6 +127,81 @@ void finish(const QString& name, const std::vector<float>& audio) {
 class TstInstrumentDemo : public QObject {
     Q_OBJECT
 private slots:
+    void instrumentSchemaRoundTrip() {
+        QJsonArray instruments;
+        for (const auto& type : builtinInstrumentTypes()) {
+            instruments.append(builtinInstrument(type));
+        }
+        instruments.append(samplerSpecToJson(SamplerInstrumentSpec{}));
+        instruments.append(QJsonObject{{"type", "vst"}, {"plugin", QJsonValue::Null},
+                                      {"state", QJsonValue::Null}, {"gainDb", 0}});
+        for (const auto& preset : factoryBassPresets()) {
+            instruments.append(bassParamsToJson(preset.params));
+        }
+        for (const auto& preset : factoryWavetablePresets()) {
+            instruments.append(wavetableParamsToJson(preset.params));
+        }
+        for (const auto& preset : factoryModalPresets()) {
+            instruments.append(modalParamsToJson(preset.params));
+        }
+        const QString repo = QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath()).absoluteFilePath("../../../..");
+        QFile serverFixture(repo + "/packages/protocol/tests/fixtures/native-instruments.json");
+        QVERIFY(serverFixture.open(QIODevice::ReadOnly));
+        const auto webInstruments = QJsonDocument::fromJson(serverFixture.readAll()).array();
+        QVERIFY(!webInstruments.isEmpty());
+        for (const auto& instrument : webInstruments) { instruments.append(instrument); }
+        const QJsonArray factoryInstruments = instruments;
+        for (const auto* type : {"subtractive", "wavetable", "bass", "drum", "sampler", "modal", "vst"}) {
+            instruments.append(QJsonObject{{"type", type}});
+        }
+        instruments.append(QJsonObject{{"type", "wavetable"}, {"filterType", 4},
+            {"oscA", QJsonObject{{"table", 2}}}});
+        QJsonArray tracks;
+        for (qsizetype i = 0; i < instruments.size(); ++i) {
+            tracks.append(QJsonObject{{"id", QString::number(i)}, {"type", "midi"}, {"instrument", instruments[i]}});
+        }
+        const auto parsed = nt::parseTimeline(QJsonObject{{"tracks", tracks}});
+        QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
+        QJsonArray saved = factoryInstruments;
+        for (std::size_t i = 0; i < parsed.timeline->tracks.size(); ++i) {
+            const auto instrument = parsed.timeline->tracks[i].raw.value("instrument");
+            if (i < static_cast<std::size_t>(factoryInstruments.size())) {
+                QCOMPARE(instrument, factoryInstruments[static_cast<qsizetype>(i)]);
+            }
+            saved.append(instrument);
+        }
+        const auto second = nt::parseTimeline(parsed.timeline->raw);
+        QVERIFY(second.timeline.has_value());
+        QCOMPARE(second.timeline->raw, parsed.timeline->raw);
+        QProcess validator;
+        validator.setWorkingDirectory(repo);
+        validator.start("node", {"--import", "tsx", "packages/protocol/tests/fixtures/validate-native-instruments.ts"});
+        QVERIFY(validator.waitForStarted());
+        validator.write(QJsonDocument(saved).toJson());
+        validator.closeWriteChannel();
+        QVERIFY(validator.waitForFinished(30000));
+        QVERIFY2(validator.exitCode() == 0, validator.readAllStandardError().constData());
+    }
+    void recoveryDocumentSchema() {
+        const auto path = qEnvironmentVariable("NT_INSTRUMENT_RECOVERY_COPY");
+        if (path.isEmpty()) { QSKIP("Set NT_INSTRUMENT_RECOVERY_COPY to a temporary recovery copy"); }
+        const auto parsed = nt::loadTimelineFile(path);
+        QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
+        QFile output(path + ".normalized.json");
+        QVERIFY(output.open(QIODevice::WriteOnly));
+        const auto bytes = QJsonDocument(parsed.timeline->raw).toJson();
+        QCOMPARE(output.write(bytes), bytes.size());
+        output.close();
+        const QString repo = QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath()).absoluteFilePath("../../../..");
+        QProcess validator;
+        validator.setWorkingDirectory(repo);
+        validator.start("node", {"--import", "tsx", "packages/protocol/tests/fixtures/validate-native-instruments.ts"});
+        QVERIFY(validator.waitForStarted());
+        validator.write(bytes);
+        validator.closeWriteChannel();
+        QVERIFY(validator.waitForFinished(30000));
+        QVERIFY2(validator.exitCode() == 0, validator.readAllStandardError().constData());
+    }
     void bass() {
         float minPeak = std::numeric_limits<float>::max();
         float maxPeak = 0.0f;

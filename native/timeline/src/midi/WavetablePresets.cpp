@@ -5,6 +5,7 @@
 // also maintains NodeTool, contributes this code to NodeTool under NodeTool's
 // licence (AGPL-3.0).
 
+#include "model/TimelineJson.h"
 #include "midi/WavetablePresets.h"
 
 #include <QJsonValue>
@@ -625,7 +626,7 @@ QJsonObject wavetableParamsToJson(const WavetableSynthParams& p, const QString& 
     if (!presetId.isEmpty()) {
         obj.insert(QStringLiteral("preset"), presetId);
     }
-    return obj;
+    return nt::normalizeMidiInstrument(obj);
 }
 
 WavetableSynthParams wavetableParamsFromJson(const QJsonObject& instrument) {

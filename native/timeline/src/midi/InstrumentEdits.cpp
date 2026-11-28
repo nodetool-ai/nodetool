@@ -1,3 +1,4 @@
+#include "model/TimelineJson.h"
 #include "midi/InstrumentEdits.h"
 #include "midi/BassSynthPresets.h"
 #include "midi/WavetablePresets.h"
@@ -15,15 +16,15 @@ QStringList builtinInstrumentTypes() {
 
 QJsonObject builtinInstrument(const QString& type, const QString& preset) {
     if (type == u"subtractive") {
-        return preset.isEmpty() ? QJsonObject{{"type", type}} : QJsonObject{};
+        return preset.isEmpty() ? nt::normalizeMidiInstrument(QJsonObject{{"type", type}}) : QJsonObject{};
     }
     if (type == u"drum") {
         const QString kit = preset.isEmpty() ? QStringLiteral("808") : preset;
         if (kit != u"808" && kit != u"uzu") return {};
-        return {{"type", type}, {"kit", kit}};
+        return nt::normalizeMidiInstrument(QJsonObject{{"type", type}, {"kit", kit}});
     }
     if (type == u"sampler") {
-        return preset.isEmpty() ? QJsonObject{{"type", type}, {"zones", QJsonArray{}}} : QJsonObject{};
+        return preset.isEmpty() ? nt::normalizeMidiInstrument(QJsonObject{{"type", type}, {"zones", QJsonArray{}}}) : QJsonObject{};
     }
     if (type == u"bass") {
         const QString id = preset.isEmpty() ? bassPresetIds().value(0) : preset;

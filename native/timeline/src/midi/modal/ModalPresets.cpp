@@ -1,6 +1,7 @@
 // Ported from RipplerX (https://github.com/tiagolr/ripplerx) at commit 11683a6.
 // Copyright (C) 2025 tiagolr (tilr) — GNU General Public License v3.0 (GPL-3.0).
 // Compatible with NodeTool's AGPL-3.0; see native/timeline/licenses/GPL-3.0.txt.
+#include "model/TimelineJson.h"
 #include "midi/modal/ModalPresets.h"
 
 #include <QJsonValue>
@@ -480,7 +481,7 @@ QJsonObject modalParamsToJson(const ModalSynthParams& p, const QString& presetId
     obj.insert(u"polyphony", p.polyphony);
     obj.insert(u"reuseVoices", p.reuseVoices);
     obj.insert(u"fadeoutRepeats", p.fadeoutRepeats);
-    return obj;
+    return nt::normalizeMidiInstrument(obj);
 }
 
 ModalSynthParams modalParamsFromJson(const QJsonObject& obj) {

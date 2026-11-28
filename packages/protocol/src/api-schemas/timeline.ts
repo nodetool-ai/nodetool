@@ -729,7 +729,7 @@ export const midiEnvelope = z.object({
 export type MidiEnvelope = z.infer<typeof midiEnvelope>;
 
 /** The filter shapes the FableSynth-derived voices offer. */
-export const midiFilterType = z.enum(["lp12", "lp24", "bp12", "hp12", "notch"]);
+export const midiFilterType = z.enum(["lp12", "lp24", "bp12", "hp12", "notch", "hp24", "bp24", "none"]);
 export type MidiFilterType = z.infer<typeof midiFilterType>;
 
 /** The tonal wavetables WT-1 and BL-1 play. */
@@ -749,6 +749,11 @@ export type MidiDrumTableName = z.infer<typeof midiDrumTableName>;
 
 /** One of WT-1's two wavetable oscillators. */
 export const wavetableOscillator = z.object({
+  on: z.boolean().optional(),
+  octave: z.number().int().min(-3).max(3).optional(),
+  spread: z.number().min(0).max(1).optional(),
+  blend: z.number().min(0).max(1).optional(),
+  pan: z.number().min(-1).max(1).optional(),
   table: midiWavetableName,
   /** Morph position across the table's frames, 0..1. */
   position: z.number().min(0).max(1),
@@ -756,8 +761,8 @@ export const wavetableOscillator = z.object({
   semitones: z.number(),
   /** Further offset in cents. */
   fine: z.number(),
-  /** Output level, 0..1. */
-  level: z.number().min(0).max(1),
+  /** Output level, 0..1.2. */
+  level: z.number().min(0).max(1.2),
   /** Detuned copies of the oscillator, 1..7. */
   unison: z.number().int().min(1).max(7),
   /** How far the copies spread, 0..1 (1 = ±50 cents). */
@@ -767,6 +772,10 @@ export type WavetableOscillator = z.infer<typeof wavetableOscillator>;
 
 /** One DR-1 pad: a tuned one-shot with its own envelope and filter. */
 export const drumPad = z.object({
+  pan: z.number().min(-1).max(1).optional(),
+  tune: z.number().min(-48).max(48).optional(),
+  chokeGroup: z.number().int().min(0).max(4).optional(),
+  choke: z.number().int().min(0).max(4).optional(),
   name: z.string(),
   table: z.union([midiWavetableName, midiDrumTableName]),
   position: z.number().min(0).max(1),
@@ -795,7 +804,7 @@ export const drumPad = z.object({
       resonance: z.number().min(0).max(1)
     })
     .nullable(),
-  level: z.number().min(0).max(1),
+  level: z.number().min(0).max(1.2),
   /** How much velocity scales the level, 0..1. */
   velocityToLevel: z.number().min(0).max(1)
 });
@@ -804,7 +813,7 @@ export type DrumPad = z.infer<typeof drumPad>;
 /**
  * The voice a midi track plays.
  *
- * `subtractive` is the built-in synth. The other three are ports of the
+ * `subtractive` is the built-in synth. Wavetable, bass and drum are ports of the
  * FableSynth instruments (github.com/georgi/fablesynth): WT-1 the wavetable
  * synth, BL-1 the acid bassline, DR-1 the drum machine. `vst` is a VST3
  * instrument the desktop app hosts.
@@ -870,92 +879,6 @@ export const vstMidiInstrument = z.object({
  * id. The live device plays them; the server render reads only the core.
  */
 const fableParams = z.record(z.string(), z.number());
-
-export const midiInstrument = z.discriminatedUnion("type", [
-  samplerMidiInstrument,
-  vstMidiInstrument,
-  z.object({
-    type: z.literal("subtractive"),
-    waveform: z.enum(["saw", "square", "triangle", "sine"]),
-    /** Envelope attack in ms. */
-    attackMs: z.number().min(0),
-    /** Envelope decay in ms. */
-    decayMs: z.number().min(0),
-    /** Sustain level, 0..1 of the peak. */
-    sustain: z.number().min(0).max(1),
-    /** Envelope release in ms. */
-    releaseMs: z.number().min(0),
-    /** Lowpass cutoff in Hz. */
-    cutoffHz: z.number().positive(),
-    /** Lowpass Q. */
-    resonance: z.number().positive(),
-    /** Output gain in dB. */
-    gainDb: z.number()
-  }),
-  z.object({
-    type: z.literal("wavetable"),
-    fableParams: fableParams.optional(),
-    oscA: wavetableOscillator,
-    oscB: wavetableOscillator,
-    /** Sine sub-oscillator level, 0..1. */
-    subLevel: z.number().min(0).max(1),
-    /** Sub octave below the note: -1 or -2. */
-    subOctave: z.number().int().min(-2).max(-1),
-    /** White noise level, 0..1. */
-    noiseLevel: z.number().min(0).max(1),
-    filterType: midiFilterType,
-    cutoffHz: z.number().positive(),
-    /** Filter resonance, 0..1. */
-    resonance: z.number().min(0).max(1),
-    /** Anti-aliased tanh drive into the filter, 0..1. */
-    drive: z.number().min(0).max(1),
-    /** How far the mod envelope sweeps the cutoff, in octaves. */
-    filterEnvAmount: z.number(),
-    /** How far the played note tracks the cutoff, 0..1. */
-    keyTrack: z.number().min(0).max(1),
-    ampEnv: midiEnvelope,
-    modEnv: midiEnvelope,
-    gainDb: z.number()
-  }),
-  z.object({
-    type: z.literal("bass"),
-    fableParams: fableParams.optional(),
-    table: midiWavetableName,
-    position: z.number().min(0).max(1),
-    /** Offset from the played note, in semitones. */
-    semitones: z.number(),
-    subShape: z.enum(["sine", "square"]),
-    /** Sub octave below the note: -1 or -2. */
-    subOctave: z.number().int().min(-2).max(-1),
-    subLevel: z.number().min(0).max(1),
-    filterType: midiFilterType,
-    cutoffHz: z.number().positive(),
-    resonance: z.number().min(0).max(1),
-    drive: z.number().min(0).max(1),
-    /** How far the filter envelope sweeps the cutoff, in octaves. */
-    filterEnvAmount: z.number(),
-    keyTrack: z.number().min(0).max(1),
-    filterAttackMs: z.number().min(0),
-    filterDecayMs: z.number().min(0),
-    ampEnv: midiEnvelope,
-    /** How much an accented note adds to its level and filter sweep, 0..1. */
-    accentAmount: z.number().min(0).max(1),
-    /** The velocity at which a note counts as accented. */
-    accentVelocity: z.number().int().min(1).max(127),
-    /** How long a note overlapping the one before it glides, in ms. */
-    slideMs: z.number().min(0),
-    gainDb: z.number()
-  }),
-  z.object({
-    type: z.literal("drum"),
-    fableParams: fableParams.optional(),
-    /** The MIDI note pad 0 answers to. Pads run `baseNote`..`baseNote + 15`. */
-    baseNote: z.number().int().min(0).max(127),
-    pads: z.array(drumPad),
-    gainDb: z.number()
-  })
-]);
-export type MidiInstrument = z.infer<typeof midiInstrument>;
 
 /** Physically modeled percussion/mallet instrument schema (ported from RipplerX, MOD1). */
 export const modalModelEnum = z.enum([
@@ -1057,6 +980,136 @@ export const modalMidiInstrument = z.object({
   fadeoutRepeats: z.boolean().optional()
 });
 export type ModalMidiInstrument = z.infer<typeof modalMidiInstrument>;
+
+export const midiInstrument = z.discriminatedUnion("type", [
+  samplerMidiInstrument,
+  modalMidiInstrument,
+  vstMidiInstrument,
+  z.object({
+    type: z.literal("subtractive"),
+    waveform: z.enum(["saw", "square", "triangle", "sine"]),
+    /** Envelope attack in ms. */
+    attackMs: z.number().min(0),
+    /** Envelope decay in ms. */
+    decayMs: z.number().min(0),
+    /** Sustain level, 0..1 of the peak. */
+    sustain: z.number().min(0).max(1),
+    /** Envelope release in ms. */
+    releaseMs: z.number().min(0),
+    /** Lowpass cutoff in Hz. */
+    cutoffHz: z.number().positive(),
+    /** Lowpass Q. */
+    resonance: z.number().positive(),
+    /** Output gain in dB. */
+    gainDb: z.number()
+  }),
+  z.object({
+    type: z.literal("wavetable"),
+    preset: z.string().optional(),
+    subOn: z.boolean().optional(),
+    subShape: z.enum(["sine", "square"]).optional(),
+    noiseOn: z.boolean().optional(),
+    noiseType: z.enum(["white", "pink"]).optional(),
+    filterOn: z.boolean().optional(),
+    velToAmp: z.number().min(0).max(1).optional(),
+    velToCutoff: z.number().min(-1).max(1).optional(),
+    mono: z.boolean().optional(),
+    legato: z.boolean().optional(),
+    glideMs: z.number().min(0).max(2000).optional(),
+    pitchBendRange: z.number().min(0).max(24).optional(),
+    modWheel: z.number().min(0).max(1).optional(),
+    masterVolume: z.number().min(0).max(1.5).optional(),
+    lfo: z.object({
+      shape: z.enum(["sine", "tri", "saw", "square", "sh"]).optional(),
+      rateHz: z.number().positive().optional(),
+      tempoSync: z.boolean().optional(),
+      syncDiv: z.number().int().min(0).optional(),
+      riseSec: z.number().min(0).optional(),
+      phase: z.number().min(0).max(1).optional(),
+      retrig: z.boolean().optional(),
+      toPitch: z.number().min(-1).max(1).optional(),
+      toPos: z.number().min(-1).max(1).optional(),
+      toCutoff: z.number().min(-1).max(1).optional()
+    }).optional(),
+    fableParams: fableParams.optional(),
+    oscA: wavetableOscillator,
+    oscB: wavetableOscillator,
+    /** Sine sub-oscillator level, 0..1. */
+    subLevel: z.number().min(0).max(1),
+    /** Sub octave below the note: -2, -1, or 0. */
+    subOctave: z.number().int().min(-2).max(0),
+    /** White noise level, 0..1. */
+    noiseLevel: z.number().min(0).max(1),
+    filterType: midiFilterType,
+    cutoffHz: z.number().positive(),
+    /** Filter resonance, 0..1. */
+    resonance: z.number().min(0).max(1),
+    /** Anti-aliased tanh drive into the filter, 0..1. */
+    drive: z.number().min(0).max(1),
+    /** How far the mod envelope sweeps the cutoff, in octaves. */
+    filterEnvAmount: z.number(),
+    /** How far the played note tracks the cutoff, 0..1. */
+    keyTrack: z.number().min(0).max(1),
+    ampEnv: midiEnvelope,
+    modEnv: midiEnvelope,
+    gainDb: z.number()
+  }),
+  z.object({
+    type: z.literal("bass"),
+    preset: z.string().optional(),
+    waveform: z.enum(["saw", "square", "triangle", "sine"]).optional(),
+    pulseWidth: z.number().optional(),
+    fine: z.number().optional(),
+    oscLevel: z.number().optional(),
+    hardSync: z.boolean().optional(),
+    syncSemitones: z.number().optional(),
+    analogDrift: z.number().optional(),
+    filterSustain: z.number().min(0).max(1).optional(),
+    filterReleaseMs: z.number().min(0).optional(),
+    retrigger: z.boolean().optional(),
+    saturation: z.number().optional(),
+    fableParams: fableParams.optional(),
+    table: midiWavetableName,
+    position: z.number().min(0).max(1),
+    /** Offset from the played note, in semitones. */
+    semitones: z.number(),
+    subShape: z.enum(["sine", "square"]),
+    /** Sub octave below the note: -1 or -2. */
+    subOctave: z.number().int().min(-2).max(-1),
+    subLevel: z.number().min(0).max(1),
+    filterType: midiFilterType,
+    cutoffHz: z.number().positive(),
+    resonance: z.number().min(0).max(1),
+    drive: z.number().min(0).max(1),
+    /** How far the filter envelope sweeps the cutoff, in octaves. */
+    filterEnvAmount: z.number(),
+    keyTrack: z.number().min(0).max(1),
+    filterAttackMs: z.number().min(0),
+    filterDecayMs: z.number().min(0),
+    ampEnv: midiEnvelope,
+    /** How much an accented note adds to its level and filter sweep, 0..1. */
+    accentAmount: z.number().min(0).max(1),
+    /** The velocity at which a note counts as accented. */
+    accentVelocity: z.number().int().min(1).max(127),
+    /** How long a note overlapping the one before it glides, in ms. */
+    slideMs: z.number().min(0),
+    gainDb: z.number()
+  }),
+  z.object({
+    type: z.literal("drum"),
+    kit: z.enum(["808", "uzu"]).optional(),
+    preset: z.string().optional(),
+    noteMap: z.enum(["gm", "sequential", "dr1"]).optional(),
+    voiceLimit: z.number().int().positive().optional(),
+    fableParams: fableParams.optional(),
+    /** The MIDI note pad 0 answers to. Pads run `baseNote`..`baseNote + 15`. */
+    baseNote: z.number().int().min(0).max(127),
+    pads: z.array(drumPad),
+    gainDb: z.number()
+  })
+]);
+export type MidiInstrument = z.infer<typeof midiInstrument>;
+
 
 
 /** `ChordQuality` in `@nodetool-ai/timeline`: the FableSynth chord qualities. */

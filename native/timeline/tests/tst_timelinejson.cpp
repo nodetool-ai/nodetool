@@ -1,12 +1,45 @@
 #include "model/TimelineJson.h"
 
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QTest>
 
 class TestTimelineJson : public QObject {
     Q_OBJECT
 
 private slots:
+    void normalizesLegacyInstruments() {
+        const auto r = nt::parseTimelineJson(R"({"tracks":[
+          {"id":"d","type":"midi","instrument":{"type":"drum","kit":"uzu"}},
+          {"id":"w","type":"midi","instrument":{"type":"wavetable","oscA":{"table":2},"filterType":"LP 24"}},
+          {"id":"b","type":"midi","instrument":{"type":"bass","waveform":"square"}},
+          {"id":"s","type":"midi","instrument":{"type":"sampler"}},
+          {"id":"v","type":"midi","instrument":{"type":"vst","plugin":{"uid":"test"},"state":"saved"}},
+          {"id":"f","type":"midi","instrument":{"type":"future","custom":42}}
+        ]})");
+        QVERIFY2(r.timeline.has_value(), qPrintable(r.error));
+        const auto tracks = r.timeline->raw.value("tracks").toArray();
+        const auto drum = tracks[0].toObject().value("instrument").toObject();
+        QCOMPARE(drum.value("kit").toString(), QString("uzu"));
+        QCOMPARE(drum.value("baseNote").toInt(), 36);
+        QVERIFY(drum.value("pads").isArray());
+        const auto wt = tracks[1].toObject().value("instrument").toObject();
+        QCOMPARE(wt.value("oscA").toObject().value("table").toString(), QString("pulse"));
+        QCOMPARE(wt.value("oscA").toObject().value("position").toDouble(), 0.0);
+        QCOMPARE(wt.value("filterType").toString(), QString("lp24"));
+        QCOMPARE(tracks[2].toObject().value("instrument").toObject().value("position").toDouble(), 1.0);
+        QVERIFY(tracks[3].toObject().value("instrument").toObject().value("oneShot").isBool());
+        const auto vst = tracks[4].toObject().value("instrument").toObject();
+        QCOMPARE(vst.value("plugin").toObject().value("uid").toString(), QString("test"));
+        QCOMPARE(vst.value("state").toString(), QString("saved"));
+        QCOMPARE(tracks[5].toObject().value("instrument").toObject().value("custom").toInt(), 42);
+        const auto again = nt::parseTimeline(r.timeline->raw);
+        QVERIFY(again.timeline.has_value());
+        QCOMPARE(again.timeline->raw, r.timeline->raw);
+        for (qsizetype i = 0; i < tracks.size(); ++i) {
+            QCOMPARE(r.timeline->tracks[static_cast<std::size_t>(i)].raw, tracks[i].toObject());
+        }
+    }
     void parsesThreeTracksFixture() {
         const auto r = nt::loadTimelineFile(QStringLiteral(NT_FIXTURES_DIR "/three-tracks.json"));
         QVERIFY2(r.timeline.has_value(), qPrintable(r.error));

@@ -168,7 +168,7 @@ const toNoteInput = (note: MidiNoteParams): MidiNoteInput => {
 const resolveInstrumentArg = (
   instrument: MidiInstrument | { preset: string }
 ): { instrument: MidiInstrument } | { error: string } => {
-  if (!("preset" in instrument)) {
+  if ("type" in instrument) {
     return { instrument };
   }
   const preset = findInstrumentPreset(instrument.preset);

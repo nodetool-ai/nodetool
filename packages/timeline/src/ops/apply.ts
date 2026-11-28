@@ -3903,7 +3903,7 @@ const OP_HANDLERS: { [N in TimelineOp["op"]]: OpHandler<N> } = {
     const track = scope.resolveMidiTrack(op.track);
     scope.assertWritable([], track.id);
     let instrument: MidiInstrument;
-    if ("preset" in op.instrument) {
+    if (!("type" in op.instrument)) {
       const preset = findInstrumentPreset(op.instrument.preset);
       if (!preset) {
         throw new Error(

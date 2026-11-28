@@ -1408,6 +1408,18 @@ describe("ui_timeline_set_time_remap", () => {
     expect(handler.setTrackInstrument).toHaveBeenCalledWith("Bass", instrument);
   });
 
+  it("forwards native modal fields without treating their preset as a web preset selector", async () => {
+    const handler = createMockHandler();
+    handler.setTrackInstrument.mockResolvedValue(trackNode({ type: "midi", name: "Mallets" }));
+    setTimelineAgentHandler(SEQ_ID, handler);
+    const instrument = { type: "modal", preset: "modal-marimba", malletMix: 0.4 } as const;
+    await FrontendToolRegistry.call(
+      "ui_timeline_set_track_instrument",
+      { timeline_id: SEQ_ID, track: "Mallets", instrument }, "tc-modal", ctx
+    );
+    expect(handler.setTrackInstrument).toHaveBeenCalledWith("Mallets", instrument);
+  });
+
   it("resolves a named preset to the instrument it stands for", async () => {
     const handler = createMockHandler();
     handler.setTrackInstrument.mockResolvedValue(
