@@ -7442,7 +7442,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "video",
-    "total": 1061,
+    "total": 1063,
     "providers": [
       {
         "provider": "fal_ai",
@@ -10791,6 +10791,14 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "dreamina_seedance_45_pro_draft",
             "name": "Dreamina Seedance 2.5 (for preview)"
+          },
+          {
+            "id": "dreamina_seedance_45_pro_recast",
+            "name": "Dreamina Seedance 2.5 Recreate"
+          },
+          {
+            "id": "dreamina_wan_30_recast",
+            "name": "Dreamina Recreate Lite"
           }
         ]
       },
