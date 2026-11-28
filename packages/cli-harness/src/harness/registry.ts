@@ -1432,6 +1432,34 @@ export const HARNESSES: HarnessEntry[] = [
     selfcheck: { command: GAME_PERF_SUITES, cost: "cheap" }
   },
   {
+    id: "game-preview",
+    title: "Native game web preview server (play a game on a host with no display)",
+    command: "nodetool game preview <game_file> [--assets-dir <dir>] [--host <host>] [--port <port>] [--json]",
+    kind: "execution",
+    capabilities: ["json", "no-db"],
+    docs: "docs/harnesses.md § Native game pipeline",
+    selfcheck: {
+      // Rebuild on change, last good build on an invalid change, static
+      // serving, path containment and the token, against a fake build.
+      command: "npm run test --workspace=packages/cli-game -- game-preview",
+      cost: "cheap"
+    }
+  },
+  {
+    id: "generations-preview",
+    title: "Generations gallery server (review media outputs on a host with no display)",
+    command: "nodetool generations preview [--status <s>] [--since <iso>] [--host <host>] [--port <port>] [--json]",
+    kind: "execution",
+    capabilities: ["json"],
+    docs: "docs/harnesses.md § nodetool generations",
+    selfcheck: {
+      // Listing, the asset allowlist, byte ranges, error redaction and the
+      // token, against a fake generation list.
+      command: "npm run test --workspace=packages/cli-workflow -- generations-preview",
+      cost: "cheap"
+    }
+  },
+  {
     id: "capability-suites",
     title: "Agent capability suites (per-capability contract tests)",
     // No CLI command owns a capability: the surface is the wire name a guest
@@ -2104,7 +2132,7 @@ export const SURFACES: SurfaceEntry[] = [
     id: "generation-tracking",
     title:
       "Media generation tracking (the seam, the tracker, the generations capabilities)",
-    harnesses: ["capability-suites", "generation-recovery"],
+    harnesses: ["capability-suites", "generation-recovery", "generations-preview"],
     // `capability-suites` runs the tracker, seam and capability suites named
     // in the capability table, plus the seam audit that fails on a provider
     // media call outside `runGeneration` (packages/execution/tests/
@@ -2127,7 +2155,8 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/websocket/src/generation-recovery.ts",
       "packages/agents/src/capabilities/generations.ts",
       "packages/agents/src/capabilities/generations.specs.ts",
-      "packages/cli-workflow/src/commands/generations.ts"
+      "packages/cli-workflow/src/commands/generations.ts",
+      "packages/cli-workflow/src/commands/generations-preview.ts"
     ]
   },
   {
@@ -2213,9 +2242,10 @@ export const SURFACES: SurfaceEntry[] = [
   {
     id: "game-creation-flow",
     title: "Native game creation and editing",
-    harnesses: ["game-flow", "game-perf", "capability-suites", "validate", "native-game-browser"],
+    harnesses: ["game-flow", "game-perf", "game-preview", "capability-suites", "validate", "native-game-browser"],
     paths: [
       "packages/cli-game/src/commands/game.ts",
+      "packages/cli-game/src/commands/game-preview.ts",
       "packages/protocol/src/game.ts",
       "packages/protocol/src/game3d.ts",
       "packages/protocol/src/game-design.ts",

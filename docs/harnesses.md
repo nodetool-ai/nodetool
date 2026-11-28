@@ -1538,6 +1538,8 @@ review. The
 builds a standalone web player. Run `nodetool game smoke <directory>` after
 export to render 300 scripted frames in Chromium and check errors, missing
 assets, and tick progress. The `game-flow` selfcheck includes the smoke suite.
+`nodetool game preview <game_file>` serves the same web player for a person to
+play on a host with no display, and rebuilds it when the file changes.
 A legacy export node reports a migration
 diagnostic; external-engine scene behavior requires manual reconstruction.
 
@@ -2740,6 +2742,7 @@ npm run dev:nodetool -- generations await <generation_id> [--timeout 300]   # ex
 npm run dev:nodetool -- generations cancel <generation_id>
 npm run dev:nodetool -- generations reconcile <generation_id>              # ask the provider what it billed
 npm run dev:nodetool -- generations sweep                                  # close orphaned rows, drain the reconcile queue once
+npm run dev:nodetool -- generations preview [list filters] [--port 0]      # gallery page of the outputs, for a host with no display
 ```
 
 Reconciliation is a queue on the table: a row with a provider request id and
