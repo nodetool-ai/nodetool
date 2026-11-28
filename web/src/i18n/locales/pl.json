@@ -20926,6 +20926,27 @@
     "opening": "Otwieranie…",
     "startFailed": "Nie udało się otworzyć startera: {{error}}"
   },
+  "localAgents": {
+    "ariaLabel": "Twoi agenci kodujący",
+    "heading": "Używaj {{agents}} z NodeTool",
+    "description": "Znaleziono na tym komputerze. Rozmawiaj z nimi tutaj w NodeTool i połącz je, aby mogły używać NodeTool z własnego terminala.",
+    "connect": "Połącz: {{agents}}",
+    "connecting": "Łączenie…",
+    "connectFailed": "Nie udało się połączyć. Sprawdź, czy plik konfiguracyjny agenta jest zapisywalny, i spróbuj ponownie.",
+    "connectedHeading": "{{agents}} może teraz używać NodeTool",
+    "nextStep": "Uruchom ponownie {{agents}}, a potem zapytaj:",
+    "examplePrompt": "Użyj NodeTool, aby wyświetlić moje workflowy.",
+    "copyPrompt": "Kopiuj prompt",
+    "done": "Gotowe",
+    "dismiss": "Ukryj",
+    "connected": "Połączono",
+    "chatWith": "Czat: {{agent}}",
+    "chatSelected": "Wybrano do czatu",
+    "signInChatGpt": "Zaloguj się przez ChatGPT",
+    "signingIn": "Oczekiwanie na logowanie…",
+    "signInFirst": "Zaloguj się do {{agent}} na tym komputerze, aby rozmawiać tutaj.",
+    "connectHint": "Pozwala im tworzyć workflowy, generować media i edytować Twoje projekty w NodeTool z własnego terminala."
+  },
   "timelineClipPanels": {
     "noClip": "Nie wybrano klipu",
     "severalClips": "Wybrano kilka klipów",

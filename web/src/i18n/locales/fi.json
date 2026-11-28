@@ -20302,6 +20302,27 @@
     "opening": "Avataan…",
     "startFailed": "Aloitusta ei voitu avata: {{error}}"
   },
+  "localAgents": {
+    "ariaLabel": "Koodausagenttisi",
+    "heading": "Käytä {{agents}} NodeToolin kanssa",
+    "description": "Löytyi tältä tietokoneelta. Keskustele niiden kanssa täällä NodeToolissa ja yhdistä ne, jotta ne voivat käyttää NodeToolia omasta päätteestään.",
+    "connect": "Yhdistä {{agents}}",
+    "connecting": "Yhdistetään…",
+    "connectFailed": "Yhdistäminen epäonnistui. Tarkista, että agentin asetustiedostoon voi kirjoittaa, ja yritä uudelleen.",
+    "connectedHeading": "{{agents}} voi nyt käyttää NodeToolia",
+    "nextStep": "Käynnistä {{agents}} uudelleen ja kysy:",
+    "examplePrompt": "Listaa työnkulkuni NodeToolin avulla.",
+    "copyPrompt": "Kopioi kehote",
+    "done": "Valmis",
+    "dismiss": "Piilota",
+    "connected": "Yhdistetty",
+    "chatWith": "Keskustele: {{agent}}",
+    "chatSelected": "Valittu keskusteluun",
+    "signInChatGpt": "Kirjaudu ChatGPT:llä",
+    "signingIn": "Odotetaan kirjautumista…",
+    "signInFirst": "Kirjaudu palveluun {{agent}} tällä tietokoneella, niin voit keskustella sen kanssa täällä.",
+    "connectHint": "Antaa niiden rakentaa työnkulkuja, luoda mediaa ja muokata projektejasi NodeToolissa omasta päätteestään."
+  },
   "timelineClipPanels": {
     "noClip": "Leikettä ei ole valittu",
     "severalClips": "Useita leikkeitä valittu",

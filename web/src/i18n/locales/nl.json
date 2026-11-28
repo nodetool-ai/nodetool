@@ -20302,6 +20302,27 @@
     "opening": "Openen…",
     "startFailed": "Kan de starter niet openen: {{error}}"
   },
+  "localAgents": {
+    "ariaLabel": "Je codeeragents",
+    "heading": "Gebruik {{agents}} met NodeTool",
+    "description": "Gevonden op deze computer. Chat hier in NodeTool met ze en verbind ze, zodat ze NodeTool vanuit hun eigen terminal kunnen gebruiken.",
+    "connect": "{{agents}} verbinden",
+    "connecting": "Verbinden…",
+    "connectFailed": "Verbinden mislukt. Controleer of het configuratiebestand van de agent schrijfbaar is en probeer het opnieuw.",
+    "connectedHeading": "{{agents}} kan NodeTool nu gebruiken",
+    "nextStep": "Start {{agents}} opnieuw en vraag:",
+    "examplePrompt": "Gebruik NodeTool om mijn workflows te tonen.",
+    "copyPrompt": "Prompt kopiëren",
+    "done": "Klaar",
+    "dismiss": "Verbergen",
+    "connected": "Verbonden",
+    "chatWith": "Chatten met {{agent}}",
+    "chatSelected": "Gekozen voor chat",
+    "signInChatGpt": "Inloggen met ChatGPT",
+    "signingIn": "Wachten op inloggen…",
+    "signInFirst": "Log op deze computer in bij {{agent}} om er hier mee te chatten.",
+    "connectHint": "Hiermee kunnen ze vanuit hun eigen terminal workflows bouwen, media genereren en je projecten in NodeTool bewerken."
+  },
   "timelineClipPanels": {
     "noClip": "Geen clip geselecteerd",
     "severalClips": "Meerdere clips geselecteerd",

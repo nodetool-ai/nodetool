@@ -20302,6 +20302,27 @@
     "opening": "Åpner…",
     "startFailed": "Kunne ikke åpne starteren: {{error}}"
   },
+  "localAgents": {
+    "ariaLabel": "Kodeagentene dine",
+    "heading": "Bruk {{agents}} med NodeTool",
+    "description": "Funnet på denne datamaskinen. Chat med dem her i NodeTool, og koble dem til så de kan bruke NodeTool fra sin egen terminal.",
+    "connect": "Koble til {{agents}}",
+    "connecting": "Kobler til…",
+    "connectFailed": "Kunne ikke koble til. Sjekk at agentens konfigurasjonsfil er skrivbar, og prøv igjen.",
+    "connectedHeading": "{{agents}} kan nå bruke NodeTool",
+    "nextStep": "Start {{agents}} på nytt, og spør:",
+    "examplePrompt": "Bruk NodeTool til å liste arbeidsflytene mine.",
+    "copyPrompt": "Kopier prompt",
+    "done": "Ferdig",
+    "dismiss": "Skjul",
+    "connected": "Tilkoblet",
+    "chatWith": "Chat med {{agent}}",
+    "chatSelected": "Valgt for chat",
+    "signInChatGpt": "Logg inn med ChatGPT",
+    "signingIn": "Venter på innlogging…",
+    "signInFirst": "Logg inn på {{agent}} på denne datamaskinen for å chatte med den her.",
+    "connectHint": "Lar dem bygge arbeidsflyter, generere medier og redigere prosjektene dine i NodeTool fra sin egen terminal."
+  },
   "timelineClipPanels": {
     "noClip": "Ingen klipp valgt",
     "severalClips": "Flere klipp valgt",
