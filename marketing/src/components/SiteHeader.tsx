@@ -45,6 +45,7 @@ const NAV: NavEntry[] = [
       { name: "Agents", href: "/agents" },
       { name: "Node-based workflows", href: "/node-based-workflows" },
       { name: "AI video editor", href: "/ai-video-editor" },
+      { name: "3D blockout", href: "/3d-blockout" },
       { name: "AI image editor", href: "/ai-image-editor" },
       { name: "Storyboards", href: "/storyboards" },
       { name: "MCP server", href: "/mcp" },

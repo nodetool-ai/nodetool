@@ -37,6 +37,7 @@ const COLUMNS: Col[] = [
       { name: "Presets", href: "/presets" },
       { name: "AI image editor", href: "/ai-image-editor" },
       { name: "AI video editor", href: "/ai-video-editor" },
+      { name: "3D blockout", href: "/3d-blockout" },
       { name: "MCP server", href: "/mcp" },
       { name: "Tasks", href: "/tasks" },
       { name: "Pricing", href: "/pricing" },

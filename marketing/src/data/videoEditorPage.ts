@@ -138,6 +138,7 @@ export const VIDEO_FAQ: QaPair[] = [
 
 export const VIDEO_LINKS: { label: string; href: string }[] = [
   { label: "Storyboards made in NodeTool", href: "/storyboards" },
+  { label: "3D blockout: direct the camera first", href: "/3d-blockout" },
   { label: "AI image editor", href: "/ai-image-editor" },
   { label: "Recipe: storyboard to trailer", href: "/recipes/storyboard-to-trailer" },
   { label: "Video Editor guide", href: "https://docs.nodetool.ai/video-editor" },
