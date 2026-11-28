@@ -220,6 +220,11 @@ QQuickItem* blockingPopup(const QQuickWindow* window) {
     }
     return top;
 }
+// QtQuick does not export QQuickItemKeyFilter's typeinfo, so UBSan's vptr
+// check on the keyPressed call cannot link.
+#if defined(__clang__) || defined(__GNUC__)
+__attribute__((no_sanitize("vptr")))
+#endif
 bool dispatchLocalKeys(QQuickItem* focus, QKeyEvent& key) {
     if (!focus) { return false; }
     auto* attached = qobject_cast<QQuickKeysAttached*>(qmlAttachedPropertiesObject<QQuickKeysAttached>(focus, false));
