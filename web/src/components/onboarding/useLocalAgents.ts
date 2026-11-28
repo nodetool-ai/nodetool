@@ -11,9 +11,10 @@
  *   data directory) and whether its config holds the NodeTool entry.
  *   `connect` writes that entry through the procedure Settings → MCP uses.
  *
- * The status procedure answers only on a server that runs on this machine. On
- * a hosted server it refuses, which reads as "no local agents" rather than an
- * error to show or retry.
+ * The status procedure answers only on a server that runs on this machine. The
+ * hook does not ask a cloud-profile server or one reached over the network,
+ * the same gate as Settings → MCP. A server that refuses anyway reads as "no
+ * local agents" rather than an error to show or retry.
  */
 
 import { useMemo } from "react";
@@ -26,6 +27,8 @@ import {
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 import type { McpTarget } from "@nodetool-ai/protocol/api-schemas/mcp-config.js";
 import { trpcClient } from "../../trpc/client";
+import { isLocalhost } from "../../lib/env";
+import { isCloudProfile } from "../../lib/runtimeConfig";
 import { MODEL_STALE_TIME } from "../../hooks/useModelsByProvider";
 import type { LanguageModel } from "../../stores/ApiTypes";
 
@@ -111,6 +114,7 @@ export const useLocalAgents = (): UseLocalAgentsResult => {
   const { data } = useQuery({
     queryKey: MCP_STATUS_QUERY_KEY,
     queryFn: () => trpcClient.mcpConfig.status.query(),
+    enabled: isLocalhost && !isCloudProfile(),
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     retry: false

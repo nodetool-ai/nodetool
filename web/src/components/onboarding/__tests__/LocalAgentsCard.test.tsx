@@ -22,6 +22,11 @@ jest.mock("../../../trpc/client", () => ({
   }
 }));
 
+const mockCloudProfile = jest.fn(() => false);
+jest.mock("../../../lib/runtimeConfig", () => ({
+  isCloudProfile: () => mockCloudProfile()
+}));
+
 jest.mock("../../../hooks/useOAuthConnection", () => ({
   useOAuthConnection: () => ({
     label: "OpenAI",
@@ -81,6 +86,7 @@ const renderCard = () =>
 describe("LocalAgentsCard", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCloudProfile.mockReturnValue(false);
     useOnboardingStore.setState({ localAgentsDismissed: false });
     mockModels.mockImplementation(modelsFor());
   });
@@ -177,6 +183,15 @@ describe("LocalAgentsCard", () => {
     mockStatus.mockRejectedValue(new Error("MCP configuration is not available in production"));
     const { container } = renderCard();
     await waitFor(() => expect(mockStatus).toHaveBeenCalled());
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("does not ask a cloud-profile server, which refuses the status", async () => {
+    mockCloudProfile.mockReturnValue(true);
+    mockStatus.mockResolvedValue(statusWith([target("codex", "Codex", true)]));
+    const { container } = renderCard();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(mockStatus).not.toHaveBeenCalled();
     expect(container).toBeEmptyDOMElement();
   });
 
