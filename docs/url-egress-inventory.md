@@ -366,6 +366,8 @@ closed export manifest),
 `packages/game-renderer/src/audio/player.ts` and
 `packages/game-renderer/src/browser-fonts.ts` (asset URLs resolved by the web
 app, or bundled `./assets/` paths in a standalone export),
+`packages/cli-timeline/src/preview/page.ts` (the `nodetool timeline preview`
+page, which fetches only its own `/api/source`),
 `packages/image-nodes/src/nodes/image-io.ts` (behind `!IS_NODE`),
 `packages/core-nodes/src/nodes/fake-media.ts`,
 `packages/browser/src/capture.ts` (inside `page.evaluate`).

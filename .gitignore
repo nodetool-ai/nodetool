@@ -137,3 +137,4 @@ nodetool-debug/
 # nodetool-mutator snapshots and worker overlays
 /.metrics/
 /target/
+.code-health/

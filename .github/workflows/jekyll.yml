@@ -8,7 +8,14 @@ on:
     paths:
       - "docs/**"
       - ".github/workflows/jekyll.yml"
+  # code-health.yml dispatches this after each run on main with that run's
+  # id, so the dashboard under /code-health/ follows the nightly measurement.
   workflow_dispatch:
+    inputs:
+      code_health_run_id:
+        description: "Code health run whose dashboard to publish (default: the latest successful run on main)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -23,6 +30,7 @@ jobs:
     permissions:
       contents: read
       pages: read
+      actions: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,6 +52,26 @@ jobs:
           bundle exec jekyll build --baseurl "${{ steps.pages.outputs.base_path }}"
         env:
           JEKYLL_ENV: production
+
+      # Every Pages deploy replaces the whole site, so the code-health
+      # dashboard rides along with each docs build: the artifact of the
+      # dispatching run, or of the latest successful run on main. Missing is
+      # not fatal.
+      - name: Add the code-health dashboard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_RUN_ID: ${{ inputs.code_health_run_id }}
+        run: |
+          run_id="$REQUESTED_RUN_ID"
+          if ! [[ "$run_id" =~ ^[0-9]+$ ]]; then
+            run_id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow code-health.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          fi
+          if [ -n "$run_id" ] && gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n code-health-site -D docs/_site/code-health; then
+            rm -f docs/_site/code-health/summary.md
+            echo "Added the code-health dashboard from run $run_id."
+          else
+            echo "::warning::No code-health dashboard artifact found; publishing the docs without /code-health/."
+          fi
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5

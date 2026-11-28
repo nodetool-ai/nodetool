@@ -86,6 +86,16 @@ describe("buildPlan", () => {
     ]);
   });
 
+  it.each(["scripts/code-health.mjs", "scripts/code-health/dashboard.html", "scripts/__tests__/code-health.test.mjs"])(
+    "selects only the code-health tests for %s",
+    (file) => {
+      expect(plan([file]).globalFiles).toEqual([]);
+      expect(plan([file]).steps).toEqual([
+        { label: "code-health dashboard", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/code-health.test.mjs"] }
+      ]);
+    }
+  );
+
   it("checks smoke behavior and the real bundle when the backend smoke changes", () => {
     expect(plan(["scripts/smoke-backend-bundle.mjs"]).globalFiles).toEqual([]);
     expect(labels([
