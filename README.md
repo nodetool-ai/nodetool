@@ -317,6 +317,8 @@ config. Restart the client and ask it to use NodeTool. For other clients,
 `nodetool-mcp config` prints an `mcpServers` block. See
 [NodeTool as an MCP Server](https://docs.nodetool.ai/mcp-server).
 
+[![nodetool-ai/nodetool MCP server](https://glama.ai/mcp/servers/nodetool-ai/nodetool/badges/score.svg)](https://glama.ai/mcp/servers/nodetool-ai/nodetool)
+
 For Claude Desktop, build the source MCP bundle after installing dependencies
 and building packages:
 
