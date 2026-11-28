@@ -1,6 +1,7 @@
 #include "nodetool/realtime/live_session.h"
 
 #include "nodetool/realtime/audio.h"
+#include "nodetool/realtime/continuity.h"
 #include "nodetool/realtime/control.h"
 #include "nodetool/realtime/live.h"
 #include "nodetool/realtime/params.h"
@@ -65,6 +66,11 @@ public:
     std::vector<float> snapshot;
     std::vector<Binding> bindings;
     std::vector<unsigned> deviceSinks;
+    // Per device sink: the continuity hashes of its node id and subgraphHash.
+    std::vector<std::uint64_t> sinkNodes;
+    std::vector<std::uint64_t> sinkSubgraphs;
+    // Planar scratch for one device sink, where its offset ramp is applied.
+    std::vector<float> sinkScratch;
     // The table slot of each snapshot entry, and whether a control register
     // drives the entry instead of the param table.
     std::vector<std::uint32_t> snapshotSlots;
@@ -78,7 +84,7 @@ public:
     // Audio render thread. Renders one quantum into interleaved stereo. The
     // reader already holds this quantum's param snapshot.
     Result process(std::uint64_t streamFrame, std::span<float, kQuantum * 2> out, const AudioParamReader& params,
-                   EventQueue& events) noexcept {
+                   EventQueue& events, SinkContinuity& continuity) noexcept {
         Result result;
         for (std::size_t i = 0; i < snapshot.size(); ++i) {
             if (!bound[i]) { snapshot[i] = static_cast<float>(params.value(snapshotSlots[i]).lanes[0]); }
@@ -110,21 +116,32 @@ public:
         }
         result.nonFinite += processed.nonFiniteSamples;
         std::fill(out.begin(), out.end(), 0.0f);
-        for (const auto index : deviceSinks) {
-            const auto pcm = audio->sink(index);
-            const std::size_t right = channels == 1 ? 0 : kQuantum;
+        const std::span<float> left(sinkScratch.data(), kQuantum);
+        const std::span<float> right(sinkScratch.data() + kQuantum, kQuantum);
+        const std::array<std::span<float>, 2> planar{left, right};
+        for (std::size_t i = 0; i < deviceSinks.size(); ++i) {
+            const auto pcm = audio->sink(deviceSinks[i]);
+            const std::size_t second = channels == 1 ? 0 : kQuantum;
+            std::copy_n(pcm.begin(), kQuantum, left.begin());
+            std::copy_n(pcm.begin() + static_cast<std::ptrdiff_t>(second), kQuantum, right.begin());
+            // Section 11.3: the offset ramp runs only after a swap that changed
+            // this sink's subgraphHash. buildAudioPlan bounds the sink count.
+            continuity.apply(sinkNodes[i], sinkSubgraphs[i], planar);
             for (std::size_t frame = 0; frame < kQuantum; ++frame) {
-                out[frame * 2] += pcm[frame];
-                out[frame * 2 + 1] += pcm[right + frame];
+                out[frame * 2] += left[frame];
+                out[frame * 2 + 1] += right[frame];
             }
         }
+        continuity.endQuantum();
         return result;
     }
 };
 
 // Prepare thread. Loads, validates and lowers a plan for the audio domain.
+// `states` is the session's state store, which links the nodes whose state
+// key is equal to a block of an earlier plan (section 11.3).
 std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry& registry,
-                                          const LiveConfig& config, Diagnostic& error) {
+                                          const LiveConfig& config, AudioStateStore& states, Diagnostic& error) {
     try {
         auto loaded = loadPlan(json, registry);
         if (!loaded.plan) {
@@ -143,7 +160,9 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
         result->channels = session["channels"] == "mono" ? 1u : 2u;
         result->width = session["width"].get<unsigned>();
         result->height = session["height"].get<unsigned>();
-        auto audio = AudioExecutor::prepare(plan);
+        AudioPrepareOptions options;
+        options.states = &states;
+        auto audio = AudioExecutor::prepare(plan, {}, options);
         if (!audio.executor) {
             error = audio.error.value_or(Diagnostic{"$plan", "structure", "Rejected without a diagnostic"});
             return {};
@@ -195,8 +214,16 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
         }
         const auto& sinks = plan["audio"]["sinks"];
         for (unsigned i = 0; i < sinks.size(); ++i) {
-            if (sinks[i]["kind"] == "device") { result->deviceSinks.push_back(i); }
+            if (sinks[i]["kind"] != "device") { continue; }
+            if (result->deviceSinks.size() == SinkContinuity::kCapacity) {
+                error = {sinks[i]["node"].get<std::string>(), "sink_limit", "The plan has more device sinks than the live session supports"};
+                return {};
+            }
+            result->deviceSinks.push_back(i);
+            result->sinkNodes.push_back(continuityHash(sinks[i]["node"].get<std::string>()));
+            result->sinkSubgraphs.push_back(continuityHash(sinks[i]["subgraphHash"].get<std::string>()));
         }
+        result->sinkScratch.resize(kQuantum * 2);
         return result;
     } catch (const std::exception& failure) {
         error = {"$plan", "structure", failure.what()};
@@ -304,6 +331,7 @@ struct AudioStats {
     std::uint64_t syncedParamsApplied = 0;
     std::uint64_t lateEvents = 0;
     std::uint64_t rejectedEvents = 0;
+    std::uint64_t sinkRamps = 0;
     bool realtimeRequested = false;
     bool realtimeGranted = false;
 };
@@ -345,6 +373,15 @@ struct LiveSession::Impl {
     // Set by the device notification thread, taken by the device callback.
     std::atomic<bool> flushRequested{false};
     std::atomic<std::uint64_t> deviceChanges{0};
+    // Section 11.3. Prepare thread only: it links the blocks into new plans
+    // and removes the entries no plan names after drain.
+    AudioStateStore states;
+    // Audio render thread only. Outlives the plans, so the first quantum of a
+    // new plan can continue the old plan's sink output.
+    SinkContinuity continuity;
+    // Prepare thread writes, `stats` reads.
+    std::atomic<std::uint64_t> stateBlocks{0};
+    std::atomic<std::uint64_t> linkedStates{0};
 
     playback::SeqLock<AudioStats> audioStats;
     playback::SeqLock<CallbackStats> callbackStats;
@@ -431,12 +468,16 @@ struct LiveSession::Impl {
             const auto generation = clockGeneration.load(std::memory_order_acquire);
             if (audio.takePending()) {
                 ++stats.planSwaps;
+                // Section 11.3: the new plan continues the session's stream on
+                // the state it linked, from this quantum.
+                audio.plan()->audio->continueAt(stats.streamFrame);
+                continuity.beginPlan();
                 // D7g: the render thread swaps a synced plan when this quantum is audible.
                 applied.storePlan({audio.plan()->revision, stats.streamFrame, generation});
             }
             if (auto* plan = audio.plan()) {
                 reader.beginQuantum(plan->reads, stats.streamFrame, generation);
-                const auto result = plan->process(stats.streamFrame, block, reader, events);
+                const auto result = plan->process(stats.streamFrame, block, reader, events, continuity);
                 if (!result.controlAccepted) { ++stats.controlRejections; }
                 stats.nonFiniteSamples += result.nonFinite;
                 stats.lateEvents += result.lateEvents;
@@ -445,6 +486,7 @@ struct LiveSession::Impl {
             } else {
                 block.fill(0.0f);
             }
+            stats.sinkRamps = continuity.ramps();
             stats.paramReadFailures = reader.failedReads();
             stats.syncedParamsApplied = reader.syncedApplied();
             ring->write(block.data(), kQuantumFrames);
@@ -470,16 +512,21 @@ struct LiveSession::Impl {
                 }
             }
             audio.drain();
+            // Section 11.3: the blocks no plan names went with the plans drain destroyed.
+            states.collect();
             if (job) { publish(*job); }
             retiredObjects.store(audio.retiredTotal(), std::memory_order_relaxed);
+            stateBlocks.store(states.size(), std::memory_order_relaxed);
         }
         // The audio render thread has stopped: destroy its plans here.
         audio.reclaim();
+        states.collect();
+        stateBlocks.store(states.size(), std::memory_order_relaxed);
         retiredObjects.store(audio.retiredTotal(), std::memory_order_relaxed);
     }
     void publish(const std::string& json) {
         Diagnostic error;
-        auto plan = buildAudioPlan(json, registry, config, error);
+        auto plan = buildAudioPlan(json, registry, config, states, error);
         if (!plan) {
             rejectedPlans.fetch_add(1, std::memory_order_relaxed);
             const std::lock_guard lock(mutex);
@@ -492,6 +539,7 @@ struct LiveSession::Impl {
         for (const auto& value : plan->initial) {
             params.writeIfChanged(value.slot, std::span<const double>(value.lanes.data(), value.width));
         }
+        linkedStates.store(plan->audio->linkedStates(), std::memory_order_relaxed);
         if (audio.publishPlan(std::move(plan))) { unconsumedPlans.fetch_add(1, std::memory_order_relaxed); }
         publishedPlans.fetch_add(1, std::memory_order_relaxed);
     }
@@ -601,6 +649,9 @@ LiveStats LiveSession::stats() const {
     result.unconsumedPlans = m_impl->unconsumedPlans.load(std::memory_order_relaxed);
     result.retiredObjects = m_impl->retiredObjects.load(std::memory_order_relaxed);
     result.deviceChanges = m_impl->deviceChanges.load(std::memory_order_relaxed);
+    result.stateBlocks = m_impl->stateBlocks.load(std::memory_order_relaxed);
+    result.linkedStates = m_impl->linkedStates.load(std::memory_order_relaxed);
+    result.sinkRamps = audio.sinkRamps;
     return result;
 }
 

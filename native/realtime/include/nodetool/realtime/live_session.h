@@ -42,6 +42,8 @@ struct LiveStats {
     std::uint64_t lateEvents = 0;
     std::uint64_t rejectedEvents = 0;
     std::uint64_t droppedEvents = 0;
+    // Swaps where a device sink's subgraphHash changed and its offset ramp ran.
+    std::uint64_t sinkRamps = 0;
     bool realtimeRequested = false;
     bool realtimeGranted = false;
     // Device callback.
@@ -57,6 +59,10 @@ struct LiveStats {
     std::uint64_t unconsumedPlans = 0;
     std::uint64_t retiredObjects = 0;
     std::uint64_t deviceChanges = 0;
+    // DSP state blocks in the session's state store, and the nodes of the
+    // last published plan that linked a block of an earlier plan.
+    std::uint64_t stateBlocks = 0;
+    std::uint64_t linkedStates = 0;
 };
 
 // Test-only observation of the audio render thread. Both functions run on

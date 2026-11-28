@@ -27,8 +27,7 @@ drains. Only the prepare thread destroys plans and slot values. The buffered
 driver keeps a ring lead of two device periods and at least 8 quanta. An underrun
 plays silence, is counted and raises the lead by one quantum. A device reroute
 flushes the ring and starts a new clock generation. The `realtime-live` test runs
-these on the null device. The render thread and surface (WP14), state follow on
-swap (WP18), tap and capture rings (WP22, WP26) and live slot replacement inside
+these on the null device. The render thread and surface (WP14), tap and capture rings (WP22, WP26) and live slot replacement inside
 the executors (WP19) are not part of it.
 
 ## Params, synced changes and events
@@ -55,6 +54,28 @@ oldest plan and replaces the newer one. The newest staged plan swaps at once
 when the device stops or the record of the oldest is gone. `sendEvent` queues
 events for the audio render thread. A full queue drops the newest event, and a
 batch the plan cannot take is dropped without stopping the sound.
+
+## State across plan swaps
+
+WP18 adds the audio state store of design section 11.3 to
+[audio.h](include/nodetool/realtime/audio.h). The live session owns one
+`AudioStateStore`, and only its prepare thread touches it. A node of a new plan
+links the state block of the running plan when its state key is equal: graph
+node, kernel id, `state_version`, structural params (`delayFrames`,
+`bufferSlot`), sample rate, quantum and channel layout. Each other node gets a
+new block, initialized before the plan is published. After each drain the
+prepare thread removes the blocks that no plan names. A swapped plan continues
+the session's stream frame, so an oscillator, a delay or a player advances once
+for each quantum across the swap, and events keep their stream frames.
+
+[continuity.h](include/nodetool/realtime/continuity.h) holds the sink offset
+ramp. The audio render thread keeps the last two samples of each device sink.
+In the first quantum after a swap that changed a sink's `subgraphHash`, it
+predicts the first sample from the prior slope and adds the difference with a
+linear decay over 256 frames. A sink whose `subgraphHash` is unchanged passes
+its samples through. A plan with more than 16 device sinks is rejected with
+`sink_limit`. `realtime-swap-state` drives plans the way the session does, on
+one thread.
 
 ## Build and test
 
