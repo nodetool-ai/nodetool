@@ -218,6 +218,7 @@ export default {
     "tests/smoke/",
     "tests/journeys/",
     "tests/latency/",
+    "tests/public-app/",
     // Node test runner owns these offline Playwright checks.
     "tests/agentic-qa/",
     // Shared helpers living inside __tests__ dirs — not suites themselves.
