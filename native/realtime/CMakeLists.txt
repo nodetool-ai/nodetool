@@ -65,7 +65,7 @@ add_test(NAME realtime-offline-driver COMMAND realtime-offline-test)
 set_tests_properties(realtime-offline-driver PROPERTIES TIMEOUT 60)
 # WP12 live session core: the prepare and audio render threads, the
 # buffered driver and the playback device.
-add_library(nodetool_realtime_live STATIC src/live_session.cpp src/params.cpp src/continuity.cpp src/visual_clock.cpp src/submit_gate.cpp)
+add_library(nodetool_realtime_live STATIC src/live_session.cpp src/params.cpp src/continuity.cpp src/visual_clock.cpp src/submit_gate.cpp src/live_bench.cpp)
 target_link_libraries(nodetool_realtime_live PUBLIC nodetool_realtime nodetool_audio_io Threads::Threads ${CMAKE_DL_LIBS})
 if(WIN32)
   target_compile_definitions(nodetool_realtime_live PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -74,6 +74,23 @@ elseif(APPLE)
   target_link_libraries(nodetool_realtime_live PRIVATE
     "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation")
 endif()
+# `live bench` in the CLI (WP15).
+target_link_libraries(nodetool-realtime PRIVATE nodetool_realtime_live)
+# Section 15 stall test: the worker sleeps 500 ms during a null-device
+# session, and the run meets the section 13 audio budget.
+add_test(NAME realtime-live-stall COMMAND nodetool-realtime live bench
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile stall --seconds 6 --null-audio
+  --budget ${CMAKE_CURRENT_SOURCE_DIR}/budgets/live-null.json)
+add_test(NAME realtime-live-bench-swap COMMAND nodetool-realtime live bench
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile swap --seconds 3 --null-audio
+  --budget ${CMAKE_CURRENT_SOURCE_DIR}/budgets/live-null.json)
+# The budget check fails on a budget no run meets.
+add_test(NAME realtime-live-bench-budget-check COMMAND nodetool-realtime live bench
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile idle --seconds 1 --null-audio
+  --budget ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/budget-unreachable.json)
+set_tests_properties(realtime-live-stall realtime-live-bench-swap PROPERTIES TIMEOUT 60)
+set_tests_properties(realtime-live-bench-budget-check PROPERTIES TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "budget miss: minimum ring fill")
 add_executable(realtime-live-test tests/live_test.cpp)
 target_link_libraries(realtime-live-test PRIVATE nodetool_realtime_live nodetool_audio_io_test_support)
 add_test(NAME realtime-live COMMAND realtime-live-test)

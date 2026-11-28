@@ -38,6 +38,7 @@
 #include "nodetool/graph_runner.h"
 #include "nodetool/host_lanes.h"
 #ifdef NODETOOL_GRAPH_RUNNER_REALTIME
+#include "nodetool/realtime/live_bench.h"
 #include "nodetool/realtime/offline.h"
 #endif
 
@@ -82,7 +83,8 @@ int usage(const char* message) {
   std::fprintf(stderr,
                "usage:\n"
                "  nodetool-graph-runner live <plan.json> --duration <seconds> --fps <rate> --out <new-dir> [--slot <id=file>]...\n"
-               "      (requires NODETOOL_GRAPH_RUNNER_REALTIME=ON)\n"
+               "  nodetool-graph-runner live bench <plan.json> --profile <idle|busy|stall|swap> --seconds <s> [--null-audio] [--budget <file>] [--json <file>]\n"
+               "      (both require NODETOOL_GRAPH_RUNNER_REALTIME=ON)\n"
                "  nodetool-graph-runner run --bundle <guest.js|guest.bin> --graph "
                "<graph.json> [--params '<json>'] [--repeat <n>] [--job-summary]\n"
                "      [--sqlite-dir <dir> [--models-db <file>]]\n"
@@ -187,6 +189,9 @@ int main(int argc, char** argv) {
   if (command == "live") {
 #ifdef NODETOOL_GRAPH_RUNNER_REALTIME
     const std::vector<std::string> arguments(argv + 2, argv + argc);
+    if (!arguments.empty() && arguments[0] == "bench") {
+      return nt::realtime::liveBenchMain(std::span<const std::string>(arguments).subspan(1));
+    }
     return nt::realtime::offlineMain(arguments);
 #else
     std::cerr << "Offline live exports require NODETOOL_GRAPH_RUNNER_REALTIME=ON\n";

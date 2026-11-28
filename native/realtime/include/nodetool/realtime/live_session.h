@@ -44,6 +44,15 @@ struct LiveStats {
     std::uint64_t droppedEvents = 0;
     // Swaps where a device sink's subgraphHash changed and its offset ramp ran.
     std::uint64_t sinkRamps = 0;
+    // Section 13, worst values (F41): the time the audio render thread spent
+    // on each rendered quantum, the quanta that took longer than one quantum
+    // of audio, and the longest run of such quanta.
+    std::uint64_t renderedQuanta = 0;
+    std::uint64_t renderMeanNs = 0;
+    std::uint64_t renderMaxNs = 0;
+    std::uint64_t renderP999Ns = 0; // upper edge of its 10 µs histogram bin
+    std::uint64_t quantaOverBudget = 0;
+    std::uint64_t longestOverBudgetRun = 0;
     bool realtimeRequested = false;
     bool realtimeGranted = false;
     // Device callback.
@@ -53,6 +62,10 @@ struct LiveStats {
     std::uint64_t flushedFrames = 0;
     std::uint64_t clockGeneration = 0;
     std::int64_t leadFrames = 0;
+    // The smallest ring fill a callback found once the ring first held a full
+    // period, or -1 before that, and the frames of the last callback.
+    std::int64_t minRingFillFrames = -1;
+    std::uint64_t devicePeriodFrames = 0;
     // Prepare thread.
     std::uint64_t publishedPlans = 0;
     std::uint64_t rejectedPlans = 0;

@@ -1806,6 +1806,15 @@ export const HARNESSES: HarnessEntry[] = [
     }
   },
   {
+    id: "realtime-live-bench",
+    title: "Realtime live session load profiles against the section 13 audio budget",
+    command:
+      "nodetool-realtime live bench <plan.json> --profile idle|busy|stall|swap --seconds <s> --null-audio --budget native/realtime/budgets/live-null.json",
+    kind: "execution",
+    capabilities: ["no-db"],
+    docs: "native/realtime/README.md"
+  },
+  {
     id: "realtime-browser-comparison",
     title: "Realtime C++/Wasm and TypeScript browser comparison",
     command: "node native/realtime/spike/browser/verify.mjs <candidate-directory> <native-executable>",

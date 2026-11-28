@@ -95,6 +95,33 @@ its samples through. A plan with more than 16 device sinks is rejected with
 `sink_limit`. `realtime-swap-state` drives plans the way the session does, on
 one thread.
 
+## Live bench and the stall test
+
+WP15 adds `live bench` to `nodetool-realtime` and to graph-runner builds with
+`NODETOOL_GRAPH_RUNNER_REALTIME=ON`:
+
+```sh
+nodetool-realtime live bench plan.json --profile stall --seconds 600 --null-audio \
+  --budget native/realtime/budgets/live-null.json --json result.json
+```
+
+It runs a live session under one load profile of design section 13 and prints
+worst values: mean, maximum and 99.9th percentile render time per quantum, the
+quanta over one quantum of audio and the longest run of them, underruns, and
+the minimum ring fill once the ring first held a device period. A worker
+thread writes the plan's first param at 60 Hz. `busy` adds one spinning thread
+per core, `stall` makes the worker sleep 500 ms every 5 s from 2 s on, and
+`swap` republishes the plan once a second. `gpu` exits 2 until the live session
+has a render device (WP14). Frame statistics are `null` for the same reason.
+Without `--null-audio` the session plays on the system device.
+
+With `--budget` the command exits 1 and prints each miss. A run also misses
+when it rendered nothing, or when a `stall` or `swap` run was too short to
+stall or swap. [budgets/live-null.json](budgets/live-null.json) holds the
+section 13 audio budget. The ctest tests `realtime-live-stall` (the section 15
+stall test) and `realtime-live-bench-swap` run it on the null device, and
+`realtime-live-bench-budget-check` checks that an unreachable budget misses.
+
 ## Build and test
 
 For the headless M1 core alone, without Node, Qt, GPU or audio dependencies:
