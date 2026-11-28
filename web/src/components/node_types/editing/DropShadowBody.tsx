@@ -23,6 +23,7 @@ import ColorPicker from "../../inputs/ColorPicker";
 
 import type { NodeMetadata } from "../../../stores/ApiTypes";
 import type { NodeData } from "../../../stores/NodeData";
+import { useColorProperty } from "./colorProperty";
 import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import {
@@ -149,16 +150,12 @@ const DropShadowBodyInner: React.FC<DropShadowBodyProps> = ({
     [setProperty]
   );
 
-  const shadowColor = String(
-    (props["color"] as { value?: string } | undefined)?.value ?? "#000000"
-  );
-
-  const handleColorChange = useCallback(
-    (newColor: string | null) => {
-      setProperty("color", { type: "color", value: newColor ?? "#000000" });
-      setPropertyComplete();
-    },
-    [setProperty, setPropertyComplete]
+  const { color: shadowColor, onColorChange: handleColorChange } = useColorProperty(
+    props,
+    "color",
+    "#000000",
+    setProperty,
+    setPropertyComplete
   );
 
   return (
