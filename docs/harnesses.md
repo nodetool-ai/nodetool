@@ -753,6 +753,20 @@ The no-root lavapipe setup is in
 npm run dev:nodetool -- timeline preflight --json
 ```
 
+### nodetool timeline preview (Web Preview Server)
+
+Serves a timeline or a storyboard as a web page on a host with no display.
+Timeline frames render on demand through the export compositor and are cached
+per document version. A storyboard shows each shot's still and take from the
+local asset store. The page follows edits to the file or row, so a person can
+watch an agent work. The server code is in `packages/cli-timeline/src/preview/`
+and its tests drive the routes with a fake renderer. Flags are in
+[CLI Reference](cli.md#nodetool-timeline-preview-timeline_or_storyboard).
+
+```bash
+npm run dev:nodetool -- timeline preview sequence.json --port 0
+```
+
 ### nodetool timeline score (Timeline Craft Scorecard)
 
 Deterministic, no-LLM craft scorecard for a timeline document, from the same
@@ -1563,9 +1577,14 @@ headless capabilities use. `design_game` writes a reviewed game design to
 workflow settings, and `build_game` creates or selects a game in the
 workflow's project and stages a generation graph. The web flow
 (`web/src/components/setup/game/`) designs with the same prompt and parser,
-then builds without a graph: it creates the template's game, records its id on
-the workflow, and generates each image slot through `games.generateAsset` with
-the chosen style and image model. Sound slots keep the template's built-in
+then builds without a graph. For the top-down template it generates a level
+with `createAdventureGame` (`packages/game-runtime/src/adventure.ts`): rooms
+and corridors, gems, enemies, hazards, a locked exit, health, and win and lose
+rules, sized by the design's `layout`. It records the game's id on the
+workflow, generates each image slot through `games.generateAsset` with the
+chosen style and image model, and generates the music slot when a music model
+answers. `bindAdventureArt` then points the sprites, animation clips and wall
+tiles at the generated frames. Sound effect slots keep the template's built-in
 effects. The built-in templates and their manifests live in
 `packages/protocol/src/native-game-templates.ts`, and the inspiration chips for
 them in `NATIVE_GAME_INSPIRATION_CHIPS`. The pure design, prompt, and
@@ -2151,7 +2170,11 @@ holds without their values, and there is **no `set_secret`**. The definitions
 come from `settingCatalog()` in `@nodetool-ai/config` — the same table the tRPC
 settings router answers `settings.list` from — so the capability knows which
 names hold credentials instead of guessing from the name, and refuses to read or
-write one.
+write one. On the cloud profile it applies the router's boundary: the host
+groups in `CLOUD_HIDDEN_SETTING_GROUPS` are neither listed, read nor written, and
+no value falls back to the server's environment. `set_setting` on a setting the
+catalog marks `hostPath` (a program or a path on the server's disk) asks the user
+every time, even in `auto`.
 
 Setting a secret goes through a bespoke dialog. `request_secret` takes a name, a
 reason and a help URL — never a value. The host sends a `secret_request` frame,

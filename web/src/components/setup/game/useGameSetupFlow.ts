@@ -9,7 +9,8 @@
  *
  * Idea → Design (template, then the review) → Look and build. Nothing is spent
  * before the last step except the one designer call, and the design it writes
- * is text the creator can edit. The build draws one image per visual slot.
+ * is text the creator can edit. The build draws one image per visual slot,
+ * then the build makes a playable level and the editor's assistant tunes it to the design.
  */
 
 import { createElement, useCallback, useMemo, useState } from "react";
@@ -298,10 +299,13 @@ export const useGameSetupFlow = ({
         stage: "look",
         label: "Build",
         primaryLabel: "Build your game",
-        primaryDetail:
+        // The assistant takes over in the editor, so the creator knows the
+        // game is not finished when the editor opens.
+        primaryDetail: `${
           estimate === null
             ? `Draws ${imageSlots.length} images`
-            : `Draws ${imageSlots.length} images, about ${formatUsd(estimate)}`,
+            : `Draws ${imageSlots.length} images, about ${formatUsd(estimate)}`
+        }, and builds a playable level. The assistant then tunes it in the editor.`,
         canAdvance:
           design !== null &&
           designGaps.length === 0 &&

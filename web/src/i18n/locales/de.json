@@ -5478,7 +5478,7 @@
           "animationSpeed": "Animationsgeschwindigkeit",
           "lighting": "Beleuchtung",
           "lightingPreset": "Beleuchtungsvorgabe",
-          "lightIntensity": "Lichtintensität",
+          "lightIntensity": "Intensität",
           "transparentBackground": "Transparenter Hintergrund",
           "backgroundColor": "Hintergrundfarbe",
           "bake": "Backen",
@@ -5506,7 +5506,7 @@
           "applyMove": "Bewegung hinzufügen",
           "freeCameraHelp": "In der Vorschau: Alt halten und ziehen zum Umkreisen, mit Umschalt seitlich verschieben, scrollen für die Kamerafahrt, mit Strg beim Scrollen das Objektiv ändern.",
           "editSet": "Set bearbeiten",
-          "editSetHelp": "Das 3D-Modell dieses Clips im Modell-Editor öffnen",
+          "editSetHelp": "Das 3D-Modell dieses Clips im Modell-Editor öffnen. Eine freie Kamera öffnet es mit dem Blick durch die Einstellung.",
           "moves": {
             "pan": "Schwenk",
             "tilt": "Neigen",
@@ -5518,7 +5518,9 @@
             "zoom": "Zoom",
             "dollyZoom": "Dolly-Zoom",
             "dutch": "Dutch Angle"
-          }
+          },
+          "cameraDrag": "Kamera in der Vorschau ziehen",
+          "cameraDragHelp": "Ziehe in der Vorschau, um zu kreisen, mit Umschalt zum Seitwärtsfahren, scrolle für eine Dolly-Fahrt und halte beim Scrollen Strg, um das Objektiv zu ändern."
         },
         "reframe": {
           "title": "Intelligenter Bildausschnitt",
@@ -7158,8 +7160,8 @@
         "slotMusic": "{{id}}: Musik",
         "templates": {
           "topdown": {
-            "title": "Raum aus der Draufsicht",
-            "description": "Geh durch einen ummauerten Raum aus der Draufsicht und sammle den Gegenstand ein, um zu gewinnen."
+            "title": "Top-down-Abenteuer",
+            "description": "Erkunde ein Verlies aus Räumen von oben, sammle alle Edelsteine, weiche Gegnern und Gefahren aus und entkomme durch den Ausgang."
           }
         },
         "animationFrames": "{{name}} ({{count}} Frames)"
@@ -7191,7 +7193,22 @@
         "slotImage": "{{id}}: Bild mit {{width}}×{{height}}",
         "slotSound": "{{id}}: Soundeffekt",
         "slotMusic": "{{id}}: Musik",
-        "animationFrames": "{{name}} ({{count}} Frames)"
+        "animationFrames": "{{name}} ({{count}} Frames)",
+        "layoutSection": "Das Level",
+        "layoutDescription": "Der Aufbau legt Räume, Edelsteine, Gegner und Gefahren anhand dieser beiden Angaben an.",
+        "sizeField": "Größe",
+        "difficultyField": "Schwierigkeit",
+        "size": {
+          "small": "Klein (6 Räume)",
+          "medium": "Mittel (9 Räume)",
+          "large": "Groß (12 Räume)"
+        },
+        "difficulty": {
+          "relaxed": "Entspannt (5 Leben, langsame Gegner)",
+          "normal": "Normal (4 Leben)",
+          "hard": "Schwer (3 Leben, schnelle Gegner, mehr Gefahren)"
+        },
+        "musicHint": "Wird als Schleife erzeugt, wenn ein Musikmodell verfügbar ist. Sonst läuft das Level ohne Musik."
       },
       "look": {
         "title": "Look auswählen",
@@ -13754,6 +13771,8 @@
         "revoice": "Zeile erneut vertonen",
         "voice": "Zeile vertonen",
         "assignVoiceFirst": "Weise diesem Sprecher zuerst eine Stimme zu",
+        "writeLineFirst": "Schreibe zuerst die Zeile",
+        "voiceShortcut": "{{action}} ({{shortcut}})",
         "moreActions": "Weitere Zeilenaktionen",
         "pauseOption": {
           "0": "Keine Pause danach",
@@ -17131,7 +17150,6 @@
       "takeCount_other": "{{count}} Takes"
     },
     "scriptTakeWaveform": {
-      "notVoicedYet": "Noch nicht eingesprochen",
       "playTake": "Take abspielen"
     }
   },
@@ -19073,7 +19091,9 @@
       "addText": "Text hinzufügen",
       "addMidiClip": "MIDI-Clip hinzufügen",
       "addGeneratedClipHere": "Generierten Clip hier hinzufügen…",
-      "closeGap": "Lücke schließen"
+      "closeGap": "Lücke schließen",
+      "addBlockoutSet": "Blockout-Set hinzufügen",
+      "addBlockoutSetFailed": "Das Blockout-Set konnte nicht hinzugefügt werden: {{error}}"
     },
     "daw": {
       "resizeDock": "DAW-Dock skalieren"
@@ -21006,7 +21026,8 @@
       "hide": "Referenz ausblenden",
       "stale": "Referenz veraltet",
       "playerLabel": "Blockout-Referenz",
-      "failed": "Referenz-Rendering fehlgeschlagen"
+      "failed": "Referenz-Rendering fehlgeschlagen",
+      "otherPass": "Die gespeicherte Referenz ist im Durchgang {{pass}}. Rendere eine in diesem Durchgang, um ihn zu nutzen."
     },
     "shot": {
       "label": "Shot",
@@ -21031,7 +21052,8 @@
     },
     "render": {
       "withReference": "Das Referenzvideo des Blockouts wird mit dem Prompt an dieses Modell gesendet. Es wird zuerst gerendert, wenn es fehlt oder veraltet ist.",
-      "promptOnly": "Dieses Modell nimmt kein Referenzvideo an. Das graue Rendering wird nicht gesendet, und die Kamerabewegung wird dem Prompt als Text hinzugefügt: {{move}}"
+      "promptOnly": "Dieses Modell nimmt kein Referenzvideo an. Das graue Rendering wird nicht gesendet, und die Kamerabewegung wird dem Prompt als Text hinzugefügt: {{move}}",
+      "tooLong": "Das Blockout dauert {{blockout}} s, und dieses Modell erzeugt Takes von höchstens {{max}} s. Der Take folgt nur dem Anfang der Kamerafahrt. Kürze den 3D-Clip passend."
     }
   }
 }

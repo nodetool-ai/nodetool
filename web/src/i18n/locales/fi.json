@@ -5478,7 +5478,7 @@
           "animationSpeed": "Animaation nopeus",
           "lighting": "Valaistus",
           "lightingPreset": "Valaistuksen esiasetus",
-          "lightIntensity": "Valon voimakkuus",
+          "lightIntensity": "Voimakkuus",
           "transparentBackground": "Läpinäkyvä tausta",
           "backgroundColor": "Taustaväri",
           "bake": "Kiinnitä",
@@ -5506,7 +5506,7 @@
           "applyMove": "Lisää liike",
           "freeCameraHelp": "Esikatselussa: pidä Alt pohjassa ja vedä kiertääksesi, lisää Vaihto siirtääksesi sivulle, vieritä ajaaksesi lähemmäs ja lisää Ctrl vierittäessä vaihtaaksesi objektiivia.",
           "editSet": "Muokkaa lavastetta",
-          "editSetHelp": "Avaa tämän leikkeen 3D-malli mallieditorissa",
+          "editSetHelp": "Avaa tämän leikkeen 3D-malli malliediittorissa. Vapaalla kameralla se avautuu kuvan läpi katsottuna.",
           "moves": {
             "pan": "Panorointi",
             "tilt": "Tilttaus",
@@ -5518,7 +5518,9 @@
             "zoom": "Zoomaus",
             "dollyZoom": "Dolly-zoomaus",
             "dutch": "Kallistettu kuva"
-          }
+          },
+          "cameraDrag": "Vedä kameraa esikatselussa",
+          "cameraDragHelp": "Vedä esikatselussa kiertääksesi, lisää Shift sivuttaisajoa varten, vieritä dollya varten ja pidä Ctrl vierittäessä vaihtaaksesi objektiivia."
         },
         "reframe": {
           "title": "Älykäs uudelleenrajaus",
@@ -7158,8 +7160,8 @@
         "slotMusic": "{{id}}: musiikki",
         "templates": {
           "topdown": {
-            "title": "Ylhäältä kuvattu huone",
-            "description": "Kulje yhdessä muurien ympäröimässä huoneessa ylhäältä nähtynä ja voita poimimalla kerättävä esine."
+            "title": "Ylhäältä kuvattu seikkailu",
+            "description": "Tutki ylhäältä kuvattua huoneiden luolastoa, kerää kaikki jalokivet vihollisia ja vaaroja väistellen ja pakene uloskäynnistä."
           }
         },
         "animationFrames": "{{name}} ({{count}} kuvaa)"
@@ -7191,7 +7193,22 @@
         "slotImage": "{{id}}: {{width}}×{{height}} kuva",
         "slotSound": "{{id}}: ääniefekti",
         "slotMusic": "{{id}}: musiikki",
-        "animationFrames": "{{name}} ({{count}} kuvaa)"
+        "animationFrames": "{{name}} ({{count}} kuvaa)",
+        "layoutSection": "Taso",
+        "layoutDescription": "Rakennus asettelee huoneet, jalokivet, viholliset ja vaarat näiden kahden valinnan mukaan.",
+        "sizeField": "Koko",
+        "difficultyField": "Vaikeus",
+        "size": {
+          "small": "Pieni (6 huonetta)",
+          "medium": "Keskikokoinen (9 huonetta)",
+          "large": "Suuri (12 huonetta)"
+        },
+        "difficulty": {
+          "relaxed": "Rento (5 terveyttä, hitaat viholliset)",
+          "normal": "Normaali (4 terveyttä)",
+          "hard": "Vaikea (3 terveyttä, nopeat viholliset, enemmän vaaroja)"
+        },
+        "musicHint": "Luodaan silmukkaraidaksi, kun musiikkimalli on käytettävissä. Muuten taso pelataan ilman musiikkia."
       },
       "look": {
         "title": "Valitse ulkoasu",
@@ -13754,6 +13771,8 @@
         "revoice": "Äänitä repliikki uudelleen",
         "voice": "Äänitä repliikki",
         "assignVoiceFirst": "Määritä ensin ääni tälle puhujalle",
+        "writeLineFirst": "Kirjoita repliikki ensin",
+        "voiceShortcut": "{{action}} ({{shortcut}})",
         "moreActions": "Lisää repliikin toimintoja",
         "pauseOption": {
           "0": "Ei taukoa jälkeen",
@@ -17131,7 +17150,6 @@
       "takeCount_other": "{{count}} ottoa"
     },
     "scriptTakeWaveform": {
-      "notVoicedYet": "Ei vielä äänitetty",
       "playTake": "Toista otto"
     }
   },
@@ -19073,7 +19091,9 @@
       "addText": "Lisää teksti",
       "addMidiClip": "Lisää MIDI-leike",
       "addGeneratedClipHere": "Lisää luotu leike tähän…",
-      "closeGap": "Sulje väli"
+      "closeGap": "Sulje väli",
+      "addBlockoutSet": "Lisää blockout-lavastus",
+      "addBlockoutSetFailed": "Blockout-lavastusta ei voitu lisätä: {{error}}"
     },
     "daw": {
       "resizeDock": "Muuta DAW-telakan kokoa"
@@ -21006,7 +21026,8 @@
       "hide": "Piilota referenssi",
       "stale": "Referenssi on vanhentunut",
       "playerLabel": "Blockout-referenssi",
-      "failed": "Referenssin renderöinti epäonnistui"
+      "failed": "Referenssin renderöinti epäonnistui",
+      "otherPass": "Tallennettu viite on {{pass}}-passissa. Renderöi viite tässä passissa, jotta voit käyttää sitä."
     },
     "shot": {
       "label": "Otos",
@@ -21031,7 +21052,8 @@
     },
     "render": {
       "withReference": "Blockoutin referenssivideo lähetetään tälle mallille kehotteen kanssa. Se renderöidään ensin, jos se puuttuu tai on vanhentunut.",
-      "promptOnly": "Tämä malli ei ota vastaan referenssivideota. Harmaata renderöintiä ei lähetetä, ja kameran liike lisätään kehotteeseen tekstinä: {{move}}"
+      "promptOnly": "Tämä malli ei ota vastaan referenssivideota. Harmaata renderöintiä ei lähetetä, ja kameran liike lisätään kehotteeseen tekstinä: {{move}}",
+      "tooLong": "Blockout kestää {{blockout}} s, ja tämä malli tekee enintään {{max}} s:n ottoja. Otto seuraa vain kameraliikkeen alkua. Lyhennä 3D-leike sopivaksi."
     }
   }
 }

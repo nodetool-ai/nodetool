@@ -5478,7 +5478,7 @@
           "animationSpeed": "アニメーション速度",
           "lighting": "照明",
           "lightingPreset": "照明プリセット",
-          "lightIntensity": "光の強さ",
+          "lightIntensity": "強度",
           "transparentBackground": "透明な背景",
           "backgroundColor": "背景色",
           "bake": "焼く",
@@ -5506,7 +5506,7 @@
           "applyMove": "ムーブを追加",
           "freeCameraHelp": "プレビューでは、Alt を押しながらドラッグで周回、Shift を加えると横移動、スクロールで前後移動、スクロール中に Ctrl を加えるとレンズを変更します。",
           "editSet": "セットを編集",
-          "editSetHelp": "このクリップの3Dモデルをモデルエディターで開きます",
+          "editSetHelp": "このクリップの 3D モデルをモデルエディターで開きます。フリーカメラの場合はショットの視点で開きます。",
           "moves": {
             "pan": "パン",
             "tilt": "ティルト",
@@ -5518,7 +5518,9 @@
             "zoom": "ズーム",
             "dollyZoom": "ドリーズーム",
             "dutch": "ダッチアングル"
-          }
+          },
+          "cameraDrag": "プレビューでカメラをドラッグ",
+          "cameraDragHelp": "プレビューでドラッグするとオービット、Shift を加えるとトラック、スクロールでドリー、スクロール中に Ctrl を加えるとレンズを変更します。"
         },
         "reframe": {
           "title": "スマートリフレーム",
@@ -7158,8 +7160,8 @@
         "slotMusic": "{{id}}: 音楽",
         "templates": {
           "topdown": {
-            "title": "トップダウンルーム",
-            "description": "上から見た壁に囲まれた部屋を 1 つ歩き、収集品を拾って勝ちます。"
+            "title": "見下ろし型アドベンチャー",
+            "description": "見下ろし視点の部屋でできたダンジョンを探索し、敵やトラップを避けながら宝石をすべて集めて出口から脱出しよう。"
           }
         },
         "animationFrames": "{{name}} ({{count}} フレーム)"
@@ -7191,7 +7193,22 @@
         "slotImage": "{{id}}: {{width}}×{{height}} 画像",
         "slotSound": "{{id}}: 効果音",
         "slotMusic": "{{id}}: 音楽",
-        "animationFrames": "{{name}} ({{count}} フレーム)"
+        "animationFrames": "{{name}} ({{count}} フレーム)",
+        "layoutSection": "レベル",
+        "layoutDescription": "ビルドはこの2つの選択に基づいて部屋、宝石、敵、トラップを配置します。",
+        "sizeField": "サイズ",
+        "difficultyField": "難易度",
+        "size": {
+          "small": "小（6部屋）",
+          "medium": "中（9部屋）",
+          "large": "大（12部屋）"
+        },
+        "difficulty": {
+          "relaxed": "ゆったり（体力5、敵は遅い）",
+          "normal": "ふつう（体力4）",
+          "hard": "むずかしい（体力3、敵は速い、トラップ多め）"
+        },
+        "musicHint": "音楽モデルが使える場合はループ曲として生成されます。使えない場合は音楽なしで進みます。"
       },
       "look": {
         "title": "見た目を選ぶ",
@@ -13754,6 +13771,8 @@
         "revoice": "音声回線を再設定する",
         "voice": "音声回線",
         "assignVoiceFirst": "最初にこのスピーカーに音声を割り当てます",
+        "writeLineFirst": "先にセリフを書いてください",
+        "voiceShortcut": "{{action}}（{{shortcut}}）",
         "moreActions": "その他のラインアクション",
         "pauseOption": {
           "0": "後は一時停止なし",
@@ -17131,7 +17150,6 @@
       "takeCount_other": "{{count}} はかかります"
     },
     "scriptTakeWaveform": {
-      "notVoicedYet": "まだ声は出ていない",
       "playTake": "プレイテイク"
     }
   },
@@ -19073,7 +19091,9 @@
       "addText": "テキストを追加する",
       "addMidiClip": "MIDIクリップを追加する",
       "addGeneratedClipHere": "生成されたクリップをここに追加します…",
-      "closeGap": "隙間を埋める"
+      "closeGap": "隙間を埋める",
+      "addBlockoutSet": "ブロックアウトセットを追加",
+      "addBlockoutSetFailed": "ブロックアウトセットを追加できませんでした: {{error}}"
     },
     "daw": {
       "resizeDock": "DAWドックのサイズを変更する"
@@ -21006,7 +21026,8 @@
       "hide": "リファレンスを隠す",
       "stale": "リファレンスが古くなっています",
       "playerLabel": "ブロックアウトのリファレンス",
-      "failed": "リファレンスのレンダリングに失敗しました"
+      "failed": "リファレンスのレンダリングに失敗しました",
+      "otherPass": "保存されているリファレンスは {{pass}} です。このパスを使うには、このパスでレンダリングしてください。"
     },
     "shot": {
       "label": "ショット",
@@ -21031,7 +21052,8 @@
     },
     "render": {
       "withReference": "ブロックアウトのリファレンス動画は、プロンプトと一緒にこのモデルへ送信されます。存在しないか古い場合は、先にレンダリングされます。",
-      "promptOnly": "このモデルはリファレンス動画を受け取りません。グレーのレンダリングは送信されず、カメラの動きはテキストとしてプロンプトに追加されます: {{move}}"
+      "promptOnly": "このモデルはリファレンス動画を受け取りません。グレーのレンダリングは送信されず、カメラの動きはテキストとしてプロンプトに追加されます: {{move}}",
+      "tooLong": "ブロックアウトは {{blockout}} 秒ですが、このモデルが作るテイクは最長 {{max}} 秒です。テイクはカメラの動きの冒頭だけをなぞります。3D クリップを短くしてください。"
     }
   }
 }

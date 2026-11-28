@@ -5478,7 +5478,7 @@
           "animationSpeed": "Animation speed",
           "lighting": "Lighting",
           "lightingPreset": "Lighting preset",
-          "lightIntensity": "Light intensity",
+          "lightIntensity": "Intensity",
           "transparentBackground": "Transparent background",
           "backgroundColor": "Background color",
           "bake": "Bake",
@@ -5506,7 +5506,7 @@
           "applyMove": "Add move",
           "freeCameraHelp": "In the preview, hold Alt and drag to orbit, add Shift to truck, scroll to dolly, and add Ctrl while scrolling to change the lens.",
           "editSet": "Edit set",
-          "editSetHelp": "Open this clip's 3D model in the model editor",
+          "editSetHelp": "Open this clip's 3D model in the model editor. A free camera opens it looking through the shot.",
           "moves": {
             "pan": "Pan",
             "tilt": "Tilt",
@@ -5518,7 +5518,9 @@
             "zoom": "Zoom",
             "dollyZoom": "Dolly zoom",
             "dutch": "Dutch angle"
-          }
+          },
+          "cameraDrag": "Drag camera in preview",
+          "cameraDragHelp": "In the preview, drag to orbit, add Shift to truck, scroll to dolly, and add Ctrl while scrolling to change the lens."
         },
         "reframe": {
           "title": "Smart reframe",
@@ -7158,8 +7160,8 @@
         "slotMusic": "{{id}}: music",
         "templates": {
           "topdown": {
-            "title": "Top-down room",
-            "description": "Walk one walled room seen from above and pick up the collectible to win."
+            "title": "Top-down adventure",
+            "description": "Explore a dungeon of rooms seen from above, collect every gem while dodging enemies and hazards, then escape through the exit."
           }
         },
         "animationFrames": "{{name}} ({{count}} frames)"
@@ -7172,7 +7174,7 @@
         "redesigning": "Re-designing",
         "cancelRedesign": "Cancel",
         "filledHint": "The designer left this out, so it is the template's own words. Write your own.",
-        "soundHint": "Sounds keep the template's built-in effect for now.",
+        "soundHint": "Sound effects keep the template's built-in effect for now.",
         "characterNameLabel": "{{slot}} name",
         "characterLookLabel": "How {{name}} looks",
         "gameSection": "The game",
@@ -7191,7 +7193,22 @@
         "slotImage": "{{id}}: {{width}}×{{height}} image",
         "slotSound": "{{id}}: sound effect",
         "slotMusic": "{{id}}: music",
-        "animationFrames": "{{name}} ({{count}} frames)"
+        "animationFrames": "{{name}} ({{count}} frames)",
+        "layoutSection": "The level",
+        "layoutDescription": "The build lays out the rooms, gems, enemies and hazards from these two choices.",
+        "sizeField": "Size",
+        "difficultyField": "Difficulty",
+        "size": {
+          "small": "Small (6 rooms)",
+          "medium": "Medium (9 rooms)",
+          "large": "Large (12 rooms)"
+        },
+        "difficulty": {
+          "relaxed": "Relaxed (5 health, slow enemies)",
+          "normal": "Normal (4 health)",
+          "hard": "Hard (3 health, fast enemies, more hazards)"
+        },
+        "musicHint": "Generated as a looping track when a music model is available. Otherwise the level plays without music."
       },
       "look": {
         "title": "Choose the look",
@@ -7203,7 +7220,7 @@
         "noStyle": "No style",
         "noStyleDescription": "The art follows the design's words alone",
         "buildDrawsHeading": "What the build draws",
-        "assetNote": "Sounds keep the template's built-in effects. You can replace any asset in the game editor.",
+        "assetNote": "The build also writes a music loop. Sound effects keep the template's built-in effects. You can replace any asset in the game editor.",
         "artModelLabel": "Art",
         "slotSprite": "{{id}}: {{width}}×{{height}} sprite, {{animations}}",
         "slotTile": "{{id}}: {{width}}×{{height}} tile",
@@ -13754,6 +13771,8 @@
         "revoice": "Re-voice line",
         "voice": "Voice line",
         "assignVoiceFirst": "Assign a voice to this speaker first",
+        "writeLineFirst": "Write the line first",
+        "voiceShortcut": "{{action}} ({{shortcut}})",
         "moreActions": "More line actions",
         "pauseOption": {
           "0": "No pause after",
@@ -17131,7 +17150,6 @@
       "takeCount_other": "{{count}} takes"
     },
     "scriptTakeWaveform": {
-      "notVoicedYet": "Not voiced yet",
       "playTake": "Play take"
     }
   },
@@ -19073,7 +19091,9 @@
       "addText": "Add text",
       "addMidiClip": "Add MIDI clip",
       "addGeneratedClipHere": "Add generated clip here…",
-      "closeGap": "Close gap"
+      "closeGap": "Close gap",
+      "addBlockoutSet": "Add blockout set",
+      "addBlockoutSetFailed": "Could not add the blockout set: {{error}}"
     },
     "daw": {
       "resizeDock": "Resize DAW dock"
@@ -21006,7 +21026,8 @@
       "hide": "Hide reference",
       "stale": "Reference out of date",
       "playerLabel": "Blockout reference",
-      "failed": "Reference render failed"
+      "failed": "Reference render failed",
+      "otherPass": "The stored reference is in {{pass}}. Render one in this pass to use it."
     },
     "shot": {
       "label": "Shot",
@@ -21031,7 +21052,8 @@
     },
     "render": {
       "withReference": "The blockout's reference video is sent to this model with the prompt. It is rendered first when it is missing or out of date.",
-      "promptOnly": "This model does not take a reference video. The grey render is not sent, and the camera move is added to the prompt as text: {{move}}"
+      "promptOnly": "This model does not take a reference video. The grey render is not sent, and the camera move is added to the prompt as text: {{move}}",
+      "tooLong": "The blockout runs {{blockout}} s, and this model makes takes of at most {{max}} s. The take follows only the start of the camera move. Shorten the 3D clip to fit."
     }
   }
 }

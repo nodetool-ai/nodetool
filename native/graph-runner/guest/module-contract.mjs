@@ -172,6 +172,7 @@ export const MODULES = {
       loadCanvas: impl("host/canvas.mjs"),
       loadMediaModule: unavailable("native-addon", "loads the runtime's node-av media module"),
       loadMediaRefBytes: impl("host/runtime.mjs"),
+      loadSharpOrThrow: unavailable("native-addon", "loads the libvips addon, which the image nodes replace with the native image adapter"),
       mapPromptAssetsToInputs: realRuntime("prompt-asset-refs"),
       markWan2GPModelAvailable: wan2gp,
       maxConcurrentHostBinaries: hostBinaries,
@@ -326,16 +327,21 @@ export const MODULES = {
       importOptionalModule: impl("shims/config.cjs"),
       isAuthEnforced: unavailable("server-only", "reads the server's auth settings"),
       isAutomaticStorageCleanupEnabled: impl("shims/config.cjs"),
+      isCloudProfileEnv: unavailable("server-only", "reads the server's deployment profile"),
       isCreditModelAllowed: unavailable("server-only", "reads the server's credit settings"),
+      isServerEnvOnlySetting: unavailable("server-only", "reads the server's auth settings"),
+      isSharedServer: unavailable("server-only", "reads the server's auth settings"),
       loadPackageAssetBytes: unavailable("server-only", "reads package files from the server's disk instead of the packageAssets capability"),
       loadPackageAssetJson: impl("shims/config.cjs"),
       managedWorkspaceKey: unavailable("server-only", "names a server workspace"),
       mayUseServerCredential: impl("shims/config.cjs"),
+      oauthGrantMaxAgeMs: unavailable("server-only", "reads the server's OAuth grant settings"),
       packageManifestSchema: pure("a schema of the config package"),
       redactPrivateKeys: pure("a helper of the config package's trace redaction"),
       redactTraceText: pure("a helper of the config package's trace redaction"),
       registerUserCredentialKey: impl("shims/config.cjs"),
       resolvePackageAssetPath: unavailable("server-only", "resolves package files on the server's disk instead of the packageAssets capability"),
+      runtimeLocations: unavailable("server-only", "the server's runtime install directories"),
       safeProcessEnv: impl("shims/config.cjs"),
       setLogHook: pure("a hook of the config package's logger"),
       settingCatalog: pure("the config package's settings catalog"),
@@ -537,6 +543,10 @@ export const MODULES = {
     whole: unavailable("server-only", "keeps asset files in the server's project folders"),
     subpaths: true
   },
+  "@nodetool-ai/config/app-binary-runtime": {
+    whole: unavailable("host-binary", "finds and installs Blender and Chrome on the server")
+  },
+
   "@nodetool-ai/huggingface": {
     whole: unavailable("server-only", "downloads into the server's Hugging Face cache"),
     subpaths: true
