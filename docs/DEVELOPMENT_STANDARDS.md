@@ -207,7 +207,7 @@ Server state lives in TanStack Query (`web/src/serverState/`). Zustand and Query
 
 ### target
 
-- A central key factory module per resource (`web/src/serverState/keys.ts`) — no string-literal keys outside the factory.
+- A central key factory module per resource, as in `web/src/serverState/workflowQueryKeys.ts` — no string-literal keys outside the factory.
 - 100% of mutations specify optimistic updates or document why they don't.
 
 ---
@@ -272,8 +272,8 @@ covers the correctness- and security-critical packages: `agents`, `auth`,
   reruns only survivors and functions whose text changed.
 - `Mutation Testing` runs weekly and reports the score per package.
   `Mutation Testing (merged changes)` runs daily and lists survivors in the
-  functions that commits merged to `main` since its last successful scheduled
-  run add or rewrite. Pull requests do not run mutation testing. To check a
+  functions that commits merged to `main` since its last successful run add
+  or rewrite. Pull requests do not run mutation testing. To check a
   branch before merging, run `npm run mutate -- --base origin/main <paths>`.
   Both workflows are advisory.
 - **Excluded:** integration-heavy packages like `websocket` are intentionally

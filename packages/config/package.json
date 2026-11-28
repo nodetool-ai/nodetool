@@ -1,6 +1,6 @@
 {
   "name": "@nodetool-ai/config",
-  "version": "0.8.18",
+  "version": "0.8.19",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
@@ -37,6 +37,12 @@
       "types": "./dist/sd-cpp-runtime.d.ts",
       "import": "./dist/sd-cpp-runtime.js",
       "default": "./dist/sd-cpp-runtime.js"
+    },
+    "./app-binary-runtime": {
+      "nodetool-dev": "./src/app-binary-runtime.ts",
+      "types": "./dist/app-binary-runtime.d.ts",
+      "import": "./dist/app-binary-runtime.js",
+      "default": "./dist/app-binary-runtime.js"
     },
     "./wan2gp-runtime": {
       "nodetool-dev": "./src/wan2gp-runtime.ts",

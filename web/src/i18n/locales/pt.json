@@ -5555,7 +5555,7 @@
           "animationSpeed": "Velocidade de animação",
           "lighting": "Iluminação",
           "lightingPreset": "Predefinição de iluminação",
-          "lightIntensity": "Intensidade de luz",
+          "lightIntensity": "Intensidade",
           "transparentBackground": "Fundo transparente",
           "backgroundColor": "Cor de fundo",
           "bake": "Assar",
@@ -5583,7 +5583,7 @@
           "applyMove": "Adicionar movimento",
           "freeCameraHelp": "Na prévia, segure Alt e arraste para orbitar, adicione Shift para deslocar de lado, role para aproximar e adicione Ctrl ao rolar para mudar a lente.",
           "editSet": "Editar cenário",
-          "editSetHelp": "Abrir o modelo 3D deste clipe no editor de modelos",
+          "editSetHelp": "Abra o modelo 3D deste clipe no editor de modelos. Uma câmara livre abre-o a olhar através do plano.",
           "moves": {
             "pan": "Panorâmica",
             "tilt": "Inclinação",
@@ -5595,7 +5595,9 @@
             "zoom": "Zoom",
             "dollyZoom": "Dolly zoom",
             "dutch": "Plano holandês"
-          }
+          },
+          "cameraDrag": "Arrastar a câmara na pré-visualização",
+          "cameraDragHelp": "Na pré-visualização, arraste para orbitar, adicione Shift para travelling lateral, role para dolly e adicione Ctrl ao rolar para mudar a lente."
         },
         "reframe": {
           "title": "Reestruturação inteligente",
@@ -7258,8 +7260,8 @@
         "slotMusic": "{{id}}: música",
         "templates": {
           "topdown": {
-            "title": "Sala de cima para baixo",
-            "description": "Ande por uma sala murada vista de cima e pegue o item colecionável para ganhar."
+            "title": "Aventura vista de cima",
+            "description": "Explore uma masmorra de salas vista de cima, colete todas as gemas desviando de inimigos e perigos e escape pela saída."
           }
         },
         "animationFrames": "{{name}} (quadros {{count}})",
@@ -7292,7 +7294,22 @@
         "slotImage": "{{id}}: imagem {{width}}×{{height}}",
         "slotSound": "{{id}}: efeito sonoro",
         "slotMusic": "{{id}}: música",
-        "animationFrames": "{{name}} (quadros {{count}})"
+        "animationFrames": "{{name}} (quadros {{count}})",
+        "layoutSection": "O nível",
+        "layoutDescription": "A construção distribui as salas, gemas, inimigos e perigos a partir destas duas escolhas.",
+        "sizeField": "Tamanho",
+        "difficultyField": "Dificuldade",
+        "size": {
+          "small": "Pequeno (6 salas)",
+          "medium": "Médio (9 salas)",
+          "large": "Grande (12 salas)"
+        },
+        "difficulty": {
+          "relaxed": "Tranquila (5 de vida, inimigos lentos)",
+          "normal": "Normal (4 de vida)",
+          "hard": "Difícil (3 de vida, inimigos rápidos, mais perigos)"
+        },
+        "musicHint": "Gerada como faixa em loop quando há um modelo de música disponível. Caso contrário, o nível roda sem música."
       },
       "look": {
         "title": "Escolha o visual",
@@ -13975,6 +13992,8 @@
         "revoice": "Linha de voz repetida",
         "voice": "Linha de voz",
         "assignVoiceFirst": "Atribua uma voz a este alto-falante primeiro",
+        "writeLineFirst": "Escreva a fala primeiro",
+        "voiceShortcut": "{{action}} ({{shortcut}})",
         "moreActions": "Mais ações de linha",
         "pauseOption": {
           "0": "Sem pausa depois",
@@ -17425,7 +17444,6 @@
       "takeCount_many": "{{count}} leva"
     },
     "scriptTakeWaveform": {
-      "notVoicedYet": "Ainda não foi dublado",
       "playTake": "Jogue, pegue"
     }
   },
@@ -19384,7 +19402,9 @@
       "addText": "Adicionar texto",
       "addMidiClip": "Adicionar clipe MIDI",
       "addGeneratedClipHere": "Adicione o clipe gerado aqui…",
-      "closeGap": "Fechar lacuna"
+      "closeGap": "Fechar lacuna",
+      "addBlockoutSet": "Adicionar cenário de blockout",
+      "addBlockoutSetFailed": "Não foi possível adicionar o cenário de blockout: {{error}}"
     },
     "daw": {
       "resizeDock": "Redimensionar dock DAW"
@@ -21325,7 +21345,8 @@
       "hide": "Ocultar referência",
       "stale": "Referência desatualizada",
       "playerLabel": "Referência do blockout",
-      "failed": "Falha ao renderizar a referência"
+      "failed": "Falha ao renderizar a referência",
+      "otherPass": "A referência guardada está em {{pass}}. Renderize uma neste passe para o usar."
     },
     "shot": {
       "label": "Plano",
@@ -21350,7 +21371,8 @@
     },
     "render": {
       "withReference": "O vídeo de referência do blockout é enviado a este modelo com o prompt. Ele é renderizado primeiro se estiver ausente ou desatualizado.",
-      "promptOnly": "Este modelo não aceita um vídeo de referência. O render cinza não é enviado, e o movimento de câmera é adicionado ao prompt como texto: {{move}}"
+      "promptOnly": "Este modelo não aceita um vídeo de referência. O render cinza não é enviado, e o movimento de câmera é adicionado ao prompt como texto: {{move}}",
+      "tooLong": "O blockout dura {{blockout}} s e este modelo gera takes de no máximo {{max}} s. O take segue apenas o início do movimento de câmara. Encurte o clipe 3D para caber."
     }
   }
 }

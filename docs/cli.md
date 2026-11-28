@@ -118,6 +118,19 @@ documents. Follow the guide's installation instructions when a bundled example
 uses packaged assets. For other documents, read the guide's minimal example and
 inspect the creation tool's schema before saving it.
 
+### `nodetool storyboard`
+
+A pointer, not an authoring command. It takes no subcommands and prints help that names the `nodetool tools` calls for storyboards. Those calls need the `cli-chat` [command feature](#install-command-features).
+
+```bash
+nodetool storyboard
+nodetool tools list storyboard
+nodetool tools info create_storyboard
+nodetool tools call create_storyboard --args '{"name":"Intro"}'
+```
+
+Read the `storyboard-core` guide with `nodetool skills read storyboard-core` before you direct shots.
+
 ## Global Options
 
 These options belong to the installed execution and authoring command features.
@@ -481,6 +494,9 @@ Fullscreen terminal chat with a scrollable transcript, multiline composer, tool 
 **Options:**
 
 - `-p, --provider <provider>` — LLM provider (e.g., `anthropic`, `openai`, `ollama`).
+  Started from Claude Code (`CLAUDECODE=1`), a local chat without this flag
+  uses `claude_agent_sdk`, which signs in with the session's own login, ahead
+  of the saved provider.
 - `-m, --model <model>` — model ID.
 - `-a, --agent` — **deprecated, no-op.** Every chat session runs the unified agent loop; this flag has no effect.
 - `-u, --url <url>` — WebSocket server URL (default: uses a local provider).
@@ -1166,6 +1182,47 @@ was pointed at (`VK_DRIVER_FILES`, then `VK_ICD_FILENAMES`). It needs the
 nodetool timeline preflight --json
 ```
 
+#### `nodetool timeline preview <timeline_or_storyboard>`
+
+Serves a web page that previews a timeline or a storyboard, for review on a
+machine with no display, such as a cloud host where an agent runs NodeTool.
+The target is a timeline or storyboard JSON file, a `timeline_sequences` row
+id, or a `storyboards` row id. A file whose document has a `shots` array is a
+storyboard. An id is looked up as a timeline sequence first.
+
+For a timeline, the page shows the frame under a scrubber, a strip of evenly
+spaced thumbnails, the tracks with their clips, and the validation findings.
+Frames come from the GPU compositor of `nodetool timeline render`, so they show
+the exported pixels. **Render video** encodes the whole timeline with audio.
+Each frame renders on first request and is cached until the document changes.
+For a storyboard, the page shows each shot's selected still and take, read from
+the local asset store, with its action, duration, status, dialogue and
+narration.
+
+The page reads the file or row again every two seconds and redraws when it
+changes, so an agent can keep editing while someone watches. The server stops
+with Ctrl+C.
+
+**Options:**
+
+- `--host <host>` — listen address (default `127.0.0.1`). Use `0.0.0.0` to accept connections from other machines. A non-loopback address turns on a random access token.
+- `--port <port>` — listen port (default `7790`), or `0` for any free port.
+- `--scale <n>` — frame size as a fraction of the sequence size (default `0.5`).
+- `--token <token>` — require this access token, also on loopback. The printed URL carries it as `?token=`, and the page stores it in a cookie.
+- `--json` — print `{url, port, token, kind, name}` as one JSON line when the server is ready.
+
+```bash
+nodetool timeline preview sequence.json
+nodetool timeline preview <storyboard_id> --port 0 --json
+nodetool timeline preview <timeline_id> --host 0.0.0.0 --scale 0.25
+```
+
+On a remote host, keep the default loopback address and forward the port
+over SSH (`ssh -N -L 7790:127.0.0.1:7790 <host>`), then open
+`http://127.0.0.1:7790/` locally. Frames need a WebGPU adapter, as for
+`nodetool timeline render`. Run `nodetool timeline preflight` first on a new
+machine. A storyboard preview renders nothing and needs no adapter.
+
 #### Headless Linux rendering
 
 Dawn, the WebGPU implementation behind the compositor, reaches the GPU through
@@ -1209,13 +1266,15 @@ Render the Blockout reference of a 3D clip: a grey video of the clip's span
 that a video model follows. The command takes a `timeline_sequences` row id and
 the clip's id or name. It runs the `render_model3d_reference` op against the
 local database, stores the video as an asset and records it on the clip. A
-reference that still matches the clip is reused. It needs a local Chrome, as
-`preview_timeline_frame` does for 3D clips.
+reference that still matches the clip and its set is reused. It needs Chrome,
+as `preview_timeline_frame` does for 3D clips. Install it from the Package
+Manager when the machine has none.
 
 | Flag | Purpose |
 |---|---|
 | `--pass <pass>` | `clay`, `depth` or `normal`. Default `clay`. |
 | `--out <path>` | Also write the MP4 to this file. |
+| `--force` | Render even when the stored reference is current. |
 | `--json` | Print the stored reference as JSON. |
 
 ```bash
@@ -2575,7 +2634,9 @@ Runs one CodeAct turn over the default toolbelt. `create_plan` and `execute_plan
 
 **Subcommands:** `run`, `diagnose`
 
-`-p/--provider` is required. Without `-m/--model`, `run` uses the provider's
+`-p/--provider` is required, except when Claude Code started the command
+(`CLAUDECODE=1`): then `run` uses `claude_agent_sdk`, which signs in with the
+session's own login. Without `-m/--model`, `run` uses the provider's
 default model (for example `sonnet` for `claude_agent_sdk`) and says so on
 stderr. A provider with no default model fails with the command that lists its
 models, `nodetool models list --provider <id>`.
@@ -3306,7 +3367,7 @@ install policy.
 | Command | Behavior |
 |---|---|
 | `runtime list [--json]` | Show every runtime package, whether it is installed, and the conda environment path. |
-| `runtime add <ids...> [--reinstall]` | Install npm runtime libraries, `sd-cpp`, `wan2gp`, and the conda and uv packages (`python`, `yt-dlp`, `rust`, `manimgx`). Dependencies install first. `--reinstall` installs an installed conda or uv package again. |
+| `runtime add <ids...> [--reinstall]` | Install npm runtime libraries, `sd-cpp`, `wan2gp`, the conda and uv packages (`python`, `yt-dlp`, `rust`, `manimgx`), and the downloaded applications (`blender`, `chrome`). Dependencies install first. `--reinstall` installs an installed conda, uv or application package again. |
 | `runtime remove <ids...>` | Uninstall the packages. |
 | `runtime path` | Print the npm root runtime libraries install into. |
 | `runtime python-packs list [--json]` | Show the Python node packs in the Python runtime. |
@@ -3319,6 +3380,12 @@ install policy.
 downloads micromamba into its data directory to create it. Python pack
 installs keep every installed pack in each resolve and take torch from the
 detected PyTorch index, with a CPU fallback.
+
+`blender` installs the newest Blender 5.2 release from download.blender.org
+after checking it against the SHA-256 file Blender publishes. `chrome`
+installs the current stable Chrome for Testing build. Both unpack into the
+NodeTool data directory, where the Blender nodes and the headless 3D renders
+look for them after `BLENDER_PATH` and `CHROME_PATH`.
 
 ### `nodetool reliability`
 
