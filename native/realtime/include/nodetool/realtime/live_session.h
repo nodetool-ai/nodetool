@@ -130,8 +130,10 @@ public:
     std::optional<Diagnostic> lastRejection() const;
     // True once the audio render thread runs a plan with this revision.
     bool waitForRevision(std::uint64_t revision, std::chrono::milliseconds timeout) const;
-    // Writes a param (section 11.1). False when the slot is outside the table
-    // or the value has 0 or more than 4 lanes. The latest value wins.
+    // Writes a param (section 11.1). False when the slot is outside the table,
+    // the value has 0 or more than 4 lanes, or a lane is not finite. The
+    // latest value wins. An audio param outside the float range keeps its
+    // last value and counts in `nonFiniteSamples`.
     bool setParam(std::uint32_t slot, std::span<const double> lanes);
     // Queues an event for the audio render thread (section 10.3). False when
     // the queue is full and the event was dropped.

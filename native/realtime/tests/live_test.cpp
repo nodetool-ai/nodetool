@@ -13,7 +13,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -367,6 +369,27 @@ void sessionParamsAndEvents() {
     const auto stats = session->stats();
     require(stats.rejectedEvents == 1 && stats.quanta > quanta + 4, "a rejected event stopped the sound");
     require(stats.syncedParamsApplied >= 1 && stats.paramReadFailures == 0, "unexpected param counters");
+
+    // A value the audio plan cannot take must not stop the sound. The table
+    // refuses a non-finite lane. A finite double outside the float range is
+    // a valid table value, and the audio plan keeps the value of the quantum
+    // before and counts it.
+    const double notANumber[] = {std::nan("")};
+    const double infinite[] = {std::numeric_limits<double>::infinity()};
+    require(!session->setParam(1, notANumber) && !session->setParam(1, infinite), "a non-finite param write succeeded");
+    ParamValue kept;
+    require(session->params().tryLoad(1, kept) && kept.lanes[0] == 0.75, "a refused write replaced the value");
+    const double huge[] = {1e300};
+    require(session->setParam(1, huge), "a finite param write failed");
+    const auto hugeDeadline = std::chrono::steady_clock::now() + 5s;
+    while (session->stats().nonFiniteSamples == 0 && std::chrono::steady_clock::now() < hugeDeadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    require(session->sendEvent({0, 0, 1, 0}), "the reset event was not queued");
+    std::this_thread::sleep_for(50ms);
+    const auto afterHuge = session->stats();
+    require(afterHuge.nonFiniteSamples > 0, "an out-of-range param value was not counted");
+    require(afterHuge.rejectedEvents == 1, "an out-of-range param value made the plan reject a valid event");
 }
 
 void sessionPredictAudioSecondsAndMissingDeviceName() {

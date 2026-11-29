@@ -44,8 +44,9 @@ public:
     ParamTable& operator=(ParamTable&&) = delete;
 
     std::size_t size() const noexcept { return m_size; }
-    // Writers. Returns the new revision, or 0 when the slot is out of range or
-    // the value has 0 or more than 4 lanes. Revisions increase across slots.
+    // Writers. Returns the new revision, or 0 when the slot is out of range,
+    // the value has 0 or more than 4 lanes, or a lane is not finite. Revisions
+    // increase across slots.
     std::uint64_t write(std::size_t slot, std::span<const double> lanes);
     // Writers. As write, but returns 0 and keeps the revision when the slot
     // already holds this value.

@@ -88,7 +88,16 @@ public:
                    EventQueue& events, SinkContinuity& continuity) noexcept {
         Result result;
         for (std::size_t i = 0; i < snapshot.size(); ++i) {
-            if (!bound[i]) { snapshot[i] = static_cast<float>(params.value(snapshotSlots[i]).lanes[0]); }
+            if (bound[i]) { continue; }
+            // The table holds doubles. A value the executor cannot take would
+            // make it reject every quantum, so the device would loop the last
+            // block: keep the value of the quantum before and count it.
+            const double value = params.value(snapshotSlots[i]).lanes[0];
+            if (std::isfinite(value) && std::abs(value) <= std::numeric_limits<float>::max()) {
+                snapshot[i] = static_cast<float>(value);
+            } else {
+                ++result.nonFinite;
+            }
         }
         const double rate = sampleRate;
         const double seconds = static_cast<double>(streamFrame + kQuantum) / rate;
