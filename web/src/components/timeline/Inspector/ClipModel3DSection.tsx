@@ -21,7 +21,9 @@ import { useShallow } from "zustand/react/shallow";
 import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
 import DiamondOutlinedIcon from "@mui/icons-material/DiamondOutlined";
 import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import AddBoxOutlinedIcon from "@mui/icons-material/AddBoxOutlined";
 import VideocamOutlinedIcon from "@mui/icons-material/VideocamOutlined";
+import type { Vec3 } from "@nodetool-ai/model3d";
 import type {
   ClipModel3DStyle,
   ClipModel3DStylePatch,
@@ -64,6 +66,8 @@ import { usePersistedFold } from "./usePersistedFold";
 import { KeyframedPropertyRow } from "./KeyframedPropertyRow";
 import { cameraRowsFor } from "./keyframeRows";
 import { BlockoutReferenceSection } from "./BlockoutReferenceSection";
+import { AddModelToSetDialog } from "./AddModelToSetDialog";
+import { groundPointUnder } from "../addModelToSet";
 import { Model3DCameraMoveMenu } from "./Model3DCameraMoveMenu";
 import { keyFreeCameraPatch, orbitToFreeCameraPatch } from "./model3dFreeCamera";
 import {
@@ -111,6 +115,7 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
     const setCameraDrag = useModel3DCameraDragStore((s) => s.setEnabled);
     const [open, setOpen] = usePersistedFold("model3d");
     const [moveAnchor, setMoveAnchor] = useState<HTMLElement | null>(null);
+    const [addModelAt, setAddModelAt] = useState<Vec3 | null>(null);
     const clipEndMs = clip.startMs + clip.durationMs;
     // Keying needs an instant on the clip, the way a row's stopwatch does.
     const playheadInside = useTimelinePlaybackStore(
@@ -235,6 +240,17 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
         projectId
       });
     }, [assetId, clipName, projectId, docApi, playheadNow]);
+    const handleAddModel = useCallback(() => {
+      const current = docApi
+        .getState()
+        .clips.find((c) => c.id === clipIdRef.current);
+      const target =
+        current?.model3dStyle?.camera.mode === "free"
+          ? model3dKeyframedFreeCameraPose(current, playheadNow() ?? 0).target
+          : null;
+      setAddModelAt(groundPointUnder(target));
+    }, [docApi, playheadNow]);
+    const closeAddModel = useCallback(() => setAddModelAt(null), []);
     const handleSceneCameraChange = useCallback(
       (value: string) =>
         patchStyle({
@@ -318,7 +334,7 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
         >
           <FlexColumn gap={SPACING.xs} sx={{ py: SPACING.xs }}>
             {assetId && (
-              <FlexRow sx={{ px: SPACING.xs }}>
+              <FlexRow gap={SPACING.xs} sx={{ px: SPACING.xs }}>
                 <Tooltip
                   title={t("pass3_25.timeline.inspector.model3d.editSetHelp")}
                 >
@@ -330,6 +346,19 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
                     data-testid="model3d-edit-set"
                   >
                     {t("pass3_25.timeline.inspector.model3d.editSet")}
+                  </Button>
+                </Tooltip>
+                <Tooltip
+                  title={t("pass3_25.timeline.inspector.model3d.addModelHelp")}
+                >
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    startIcon={<AddBoxOutlinedIcon />}
+                    onClick={handleAddModel}
+                    data-testid="model3d-add-model"
+                  >
+                    {t("pass3_25.timeline.inspector.model3d.addModel")}
                   </Button>
                 </Tooltip>
               </FlexRow>
@@ -536,6 +565,13 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
           </FlexColumn>
         </CollapsibleSection>
         <InspectorDivider />
+        {assetId && addModelAt && (
+          <AddModelToSetDialog
+            setAssetId={assetId}
+            position={addModelAt}
+            onClose={closeAddModel}
+          />
+        )}
       </>
     );
   }

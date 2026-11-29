@@ -5520,7 +5520,19 @@
             "dutch": "더치 앵글"
           },
           "cameraDrag": "미리보기에서 카메라 드래그",
-          "cameraDragHelp": "미리보기에서 드래그하면 오빗, Shift를 더하면 트럭, 스크롤하면 돌리, 스크롤 중 Ctrl을 더하면 렌즈를 바꿉니다."
+          "cameraDragHelp": "미리보기에서 드래그하면 오빗, Shift를 더하면 트럭, 스크롤하면 돌리, 스크롤 중 Ctrl을 더하면 렌즈를 바꿉니다.",
+          "addModel": "모델 추가",
+          "addModelHelp": "라이브러리의 3D 모델을 이 클립의 세트에 추가합니다. 카메라가 바라보는 바닥에 놓입니다.",
+          "addModelTitle": "세트에 모델 추가",
+          "addModelDescription": "모델은 머티리얼과 애니메이션과 함께 하나의 오브젝트로 세트에 복사됩니다. 이 세트를 촬영하는 모든 클립에 표시됩니다.",
+          "addModelSearch": "3D 모델 검색",
+          "addModelNone": "아직 3D 모델이 없습니다",
+          "addModelNoMatch": "일치하는 3D 모델이 없습니다",
+          "addModelUploadHint": ".glb 또는 .gltf 파일을 업로드하거나 먼저 라이브러리에 추가하세요.",
+          "uploadModel": "모델 업로드",
+          "addingModel": "모델 추가 중…",
+          "addModelFailed": "모델을 추가할 수 없습니다: {{reason}}",
+          "modelAdded": "{{name}}을(를) 세트에 추가했습니다"
         },
         "reframe": {
           "title": "스마트 리프레임",

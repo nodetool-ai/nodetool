@@ -22,7 +22,9 @@ verb). The camera lives on the timeline clip and is edited with
 1. **Build the set.** `create_model3d`, then one `edit_model3d` call. The scene
    is +Y up, in meters, ground at y = 0. Use real sizes: a door is 2 m tall, a
    table top is at 0.75 m, a seat at 0.45 m, a car is about 4.5 m long. A
-   `plane` is the floor, `box` objects are walls and furniture.
+   `plane` is the floor, `box` objects are walls and furniture. A real prop or
+   location from the library goes in with `add_model {model, position,
+   height}`: it stands on the ground at `position`, scaled to `height` meters.
 2. **Place the cast.** `add_object {kind: "figure"}` per character, with
    `body`, `pose` and `position`. Set `entityId` and `label` on every figure.
    They tie the mannequin to the cast entity the prompt names.

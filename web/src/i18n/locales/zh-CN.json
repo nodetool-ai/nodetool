@@ -5520,7 +5520,19 @@
             "dutch": "荷兰角"
           },
           "cameraDrag": "在预览中拖动摄像机",
-          "cameraDragHelp": "在预览中拖动可环绕，加 Shift 可横移，滚动可推拉，滚动时加 Ctrl 可更换镜头。"
+          "cameraDragHelp": "在预览中拖动可环绕，加 Shift 可横移，滚动可推拉，滚动时加 Ctrl 可更换镜头。",
+          "addModel": "添加模型",
+          "addModelHelp": "将资源库中的 3D 模型添加到此片段的场景中。它会放在摄像机注视的地面位置。",
+          "addModelTitle": "向场景添加模型",
+          "addModelDescription": "模型会连同材质和动画作为一个对象复制到场景中。拍摄此场景的每个片段都会显示它。",
+          "addModelSearch": "搜索 3D 模型",
+          "addModelNone": "还没有 3D 模型",
+          "addModelNoMatch": "没有匹配的 3D 模型",
+          "addModelUploadHint": "上传 .glb 或 .gltf 文件，或先将其添加到资源库。",
+          "uploadModel": "上传模型",
+          "addingModel": "正在添加模型…",
+          "addModelFailed": "无法添加模型：{{reason}}",
+          "modelAdded": "已将 {{name}} 添加到场景"
         },
         "reframe": {
           "title": "智能重构图",

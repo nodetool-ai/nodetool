@@ -32,6 +32,7 @@ import {
   type FigurePart,
   type FigurePose
 } from "./figure.js";
+import { mergeGltf, Model3DMergeError } from "./merge.js";
 import {
   emptyGltf,
   type GltfAnimationChannel,
@@ -1010,6 +1011,99 @@ export function addObject(
       [LIGHTS_EXTENSION]: { light: ext.lights.length - 1 }
     };
     nodes.push(node);
+  }
+
+  activeScene(json).nodes?.push(index);
+  ensureObjectIds(json);
+  setSelectedId(json, idOf(json, index));
+  return serializeObject(json, node, index, parentIndices(json));
+}
+
+export interface AddModelOptions {
+  /** Where the bottom center of the model stands. Defaults to the origin. */
+  position?: Vec3;
+  /** Scale the model so it is this tall, in meters. Defaults to its own size. */
+  height?: number;
+  base64Encode: (bytes: Uint8Array) => string;
+}
+
+/**
+ * Add another glTF document to the active scene as one object.
+ *
+ * The source's meshes, materials, textures, skins and animations come along.
+ * Its scene roots hang under a pivot node that puts the model's bottom center
+ * at the object's origin, so the object stands on the ground at `position` and
+ * turns about its own middle. Ids the source carried are dropped, so they
+ * cannot collide with ids already in the set.
+ */
+export function addModel(
+  file: Model3DFile,
+  source: Model3DFile,
+  name: string | undefined,
+  options: AddModelOptions
+): Model3DSceneObject {
+  const position = options.position ?? [0, 0, 0];
+  if (position.some((n) => !Number.isFinite(n))) {
+    throw new Model3DOperationError(
+      `position must be three finite numbers; got [${position.join(", ")}].`
+    );
+  }
+  const bounds = sceneBounds(source.json);
+  let scale = 1;
+  if (options.height !== undefined) {
+    if (!(Number.isFinite(options.height) && options.height > 0)) {
+      throw new Model3DOperationError(`height must be a number above 0; got ${options.height}.`);
+    }
+    if (!bounds || bounds.size[1] <= 0) {
+      throw new Model3DOperationError(
+        "height needs a model with height, and this one has no mesh with extent on the Y axis."
+      );
+    }
+    scale = options.height / bounds.size[1];
+  }
+
+  const { json } = file;
+  ensureObjectIds(json);
+  // The object and its pivot go in before the model's own nodes, and the
+  // name is picked against the set alone, so a model whose root carries the
+  // same name neither pushes the object to "Name 2" nor answers to it first.
+  const sceneName = source.json.scenes?.[source.json.scene ?? 0]?.name;
+  const baseName =
+    name?.trim() || (typeof sceneName === "string" ? sceneName.trim() : "") || "Model";
+  const objectName = uniqueName(json, baseName);
+  const nodes = nodesOf(json);
+  const index = nodes.length;
+  const node: GltfNode = {
+    name: objectName,
+    translation: [...position],
+    rotation: [0, 0, 0, 1],
+    scale: [round6(scale), round6(scale), round6(scale)],
+    children: [index + 1]
+  };
+  extrasOf(node)[ID_KEY] = freshObjectId();
+  const pivot: GltfNode = {
+    name: `${objectName} Pivot`,
+    translation: bounds
+      ? [round6(-bounds.center[0]), round6(-bounds.min[1]), round6(-bounds.center[2])]
+      : [0, 0, 0]
+  };
+  nodes.push(node, pivot);
+
+  let merged;
+  try {
+    merged = mergeGltf(file, source, options.base64Encode);
+  } catch (error) {
+    nodes.splice(index, 2);
+    if (error instanceof Model3DMergeError) {
+      throw new Model3DOperationError(error.message);
+    }
+    throw error;
+  }
+  pivot.children = merged.roots;
+  for (const imported of nodes.slice(index + 2)) {
+    if (isRecord(imported.extras)) {
+      delete imported.extras[ID_KEY];
+    }
   }
 
   activeScene(json).nodes?.push(index);

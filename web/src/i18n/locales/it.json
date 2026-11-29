@@ -5597,7 +5597,19 @@
             "dutch": "Inquadratura olandese"
           },
           "cameraDrag": "Trascina la camera nell'anteprima",
-          "cameraDragHelp": "Nell'anteprima trascina per orbitare, aggiungi Maiusc per una carrellata laterale, scorri per il dolly e aggiungi Ctrl mentre scorri per cambiare obiettivo."
+          "cameraDragHelp": "Nell'anteprima trascina per orbitare, aggiungi Maiusc per una carrellata laterale, scorri per il dolly e aggiungi Ctrl mentre scorri per cambiare obiettivo.",
+          "addModel": "Aggiungi modello",
+          "addModelHelp": "Aggiungi un modello 3D dalla libreria al set di questa clip. Viene posato a terra dove guarda la camera.",
+          "addModelTitle": "Aggiungi un modello al set",
+          "addModelDescription": "Il modello viene copiato nel set come un unico oggetto, con materiali e animazioni. Ogni clip che riprende questo set lo mostra.",
+          "addModelSearch": "Cerca modelli 3D",
+          "addModelNone": "Ancora nessun modello 3D",
+          "addModelNoMatch": "Nessun modello 3D corrisponde",
+          "addModelUploadHint": "Carica un file .glb o .gltf, oppure aggiungilo prima alla libreria.",
+          "uploadModel": "Carica modello",
+          "addingModel": "Aggiunta del modello…",
+          "addModelFailed": "Impossibile aggiungere il modello: {{reason}}",
+          "modelAdded": "{{name}} aggiunto al set"
         },
         "reframe": {
           "title": "Riformulazione intelligente",

@@ -5597,7 +5597,19 @@
             "dutch": "Plano holandês"
           },
           "cameraDrag": "Arrastar a câmara na pré-visualização",
-          "cameraDragHelp": "Na pré-visualização, arraste para orbitar, adicione Shift para travelling lateral, role para dolly e adicione Ctrl ao rolar para mudar a lente."
+          "cameraDragHelp": "Na pré-visualização, arraste para orbitar, adicione Shift para travelling lateral, role para dolly e adicione Ctrl ao rolar para mudar a lente.",
+          "addModel": "Adicionar modelo",
+          "addModelHelp": "Adiciona um modelo 3D da tua biblioteca ao cenário deste clipe. Fica no chão onde a câmara olha.",
+          "addModelTitle": "Adicionar um modelo ao cenário",
+          "addModelDescription": "O modelo é copiado para o cenário como um objeto, com materiais e animações. Todos os clipes que filmam este cenário mostram-no.",
+          "addModelSearch": "Pesquisar modelos 3D",
+          "addModelNone": "Ainda não há modelos 3D",
+          "addModelNoMatch": "Nenhum modelo 3D corresponde",
+          "addModelUploadHint": "Carrega um ficheiro .glb ou .gltf, ou adiciona-o primeiro à biblioteca.",
+          "uploadModel": "Carregar modelo",
+          "addingModel": "A adicionar modelo…",
+          "addModelFailed": "Não foi possível adicionar o modelo: {{reason}}",
+          "modelAdded": "{{name}} adicionado ao cenário"
         },
         "reframe": {
           "title": "Reestruturação inteligente",

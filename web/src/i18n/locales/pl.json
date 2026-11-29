@@ -5674,7 +5674,19 @@
             "dutch": "Kadr holenderski"
           },
           "cameraDrag": "Przeciągaj kamerę w podglądzie",
-          "cameraDragHelp": "W podglądzie przeciągnij, aby krążyć, dodaj Shift, aby przesuwać w bok, przewijaj, aby wykonać najazd, i dodaj Ctrl podczas przewijania, aby zmienić obiektyw."
+          "cameraDragHelp": "W podglądzie przeciągnij, aby krążyć, dodaj Shift, aby przesuwać w bok, przewijaj, aby wykonać najazd, i dodaj Ctrl podczas przewijania, aby zmienić obiektyw.",
+          "addModel": "Dodaj model",
+          "addModelHelp": "Dodaj model 3D z biblioteki do scenografii tego klipu. Stanie na ziemi tam, gdzie patrzy kamera.",
+          "addModelTitle": "Dodaj model do scenografii",
+          "addModelDescription": "Model zostanie skopiowany do scenografii jako jeden obiekt, z materiałami i animacjami. Pokaże go każdy klip, który filmuje tę scenografię.",
+          "addModelSearch": "Szukaj modeli 3D",
+          "addModelNone": "Brak modeli 3D",
+          "addModelNoMatch": "Brak pasujących modeli 3D",
+          "addModelUploadHint": "Prześlij plik .glb lub .gltf albo najpierw dodaj go do biblioteki.",
+          "uploadModel": "Prześlij model",
+          "addingModel": "Dodawanie modelu…",
+          "addModelFailed": "Nie udało się dodać modelu: {{reason}}",
+          "modelAdded": "Dodano {{name}} do scenografii"
         },
         "reframe": {
           "title": "Inteligentne przeramowanie",

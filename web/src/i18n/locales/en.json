@@ -5520,7 +5520,19 @@
             "dutch": "Dutch angle"
           },
           "cameraDrag": "Drag camera in preview",
-          "cameraDragHelp": "In the preview, drag to orbit, add Shift to truck, scroll to dolly, and add Ctrl while scrolling to change the lens."
+          "cameraDragHelp": "In the preview, drag to orbit, add Shift to truck, scroll to dolly, and add Ctrl while scrolling to change the lens.",
+          "addModel": "Add model",
+          "addModelHelp": "Add a 3D model from your library to this clip's set. It stands on the ground where the camera looks.",
+          "addModelTitle": "Add a model to the set",
+          "addModelDescription": "The model is copied into the set as one object, with its materials and animations. Every clip that films this set shows it.",
+          "addModelSearch": "Search 3D models",
+          "addModelNone": "No 3D models yet",
+          "addModelNoMatch": "No 3D models match",
+          "addModelUploadHint": "Upload a .glb or .gltf file, or add one to the library first.",
+          "uploadModel": "Upload model",
+          "addingModel": "Adding model…",
+          "addModelFailed": "Could not add the model: {{reason}}",
+          "modelAdded": "Added {{name}} to the set"
         },
         "reframe": {
           "title": "Smart reframe",

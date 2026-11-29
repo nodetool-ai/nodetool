@@ -5520,7 +5520,19 @@
             "dutch": "Kallistettu kuva"
           },
           "cameraDrag": "Vedä kameraa esikatselussa",
-          "cameraDragHelp": "Vedä esikatselussa kiertääksesi, lisää Shift sivuttaisajoa varten, vieritä dollya varten ja pidä Ctrl vierittäessä vaihtaaksesi objektiivia."
+          "cameraDragHelp": "Vedä esikatselussa kiertääksesi, lisää Shift sivuttaisajoa varten, vieritä dollya varten ja pidä Ctrl vierittäessä vaihtaaksesi objektiivia.",
+          "addModel": "Lisää malli",
+          "addModelHelp": "Lisää kirjaston 3D-malli tämän leikkeen lavasteeseen. Se asettuu maahan kohtaan, johon kamera katsoo.",
+          "addModelTitle": "Lisää malli lavasteeseen",
+          "addModelDescription": "Malli kopioidaan lavasteeseen yhtenä objektina materiaaleineen ja animaatioineen. Jokainen tätä lavastetta kuvaava leike näyttää sen.",
+          "addModelSearch": "Hae 3D-malleja",
+          "addModelNone": "Ei vielä 3D-malleja",
+          "addModelNoMatch": "Ei vastaavia 3D-malleja",
+          "addModelUploadHint": "Lataa .glb- tai .gltf-tiedosto tai lisää se ensin kirjastoon.",
+          "uploadModel": "Lataa malli",
+          "addingModel": "Lisätään mallia…",
+          "addModelFailed": "Mallia ei voitu lisätä: {{reason}}",
+          "modelAdded": "{{name}} lisättiin lavasteeseen"
         },
         "reframe": {
           "title": "Älykäs uudelleenrajaus",
