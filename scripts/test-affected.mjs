@@ -56,7 +56,7 @@ export const MOBILE_DEPS = ["@nodetool-ai/protocol", "@nodetool-ai/app-runtime"]
  * skill's SKILL.md is product content that the agents suites read, not prose.
  */
 export const DOC_ONLY =
-  /^(?!packages\/system-skills\/)(?:(?:.*\/)?[^/]+\.mdx?$|docs\/|\.github\/|\.claude\/|\.vscode\/|LICENSE$|\.gitignore$)/;
+  /^(?!packages\/system-skills\/)(?:(?:.*\/)?[^/]+\.mdx?$|docs\/|\.github\/|\.claude\/|\.vscode\/|LICENSE$|\.gitignore$|glama\.json$)/;
 
 const VALIDATE_EXAMPLES = {
   label: "validate-examples",
