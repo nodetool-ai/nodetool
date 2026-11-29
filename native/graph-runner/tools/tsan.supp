@@ -58,16 +58,32 @@ called_from_lib:libgallium
 # calls and reports a lock-order inversion with the device mutex.
 called_from_lib:libLLVM.so
 # wgpu-native (static libwgpu_native.a) is prebuilt Rust without TSan
-# instrumentation. Its internal parking_lot locks are invisible to TSan while
-# its libc malloc/memcpy calls are intercepted, producing false data races when
-# the live render thread submits work while the prepare/poll thread polls the
-# shared device (RT-9.2 rule 5).
-race:wgpu_core::
-race:wgpu_hal::
-race:wgpu_native::
-race:wgpu_types::
-race:parking_lot::
-race:lock_api::
+# instrumentation and without frame pointers. Its internal parking_lot locks
+# are invisible to TSan while its libc malloc/free/memcpy calls are
+# intercepted, producing false data races when the live render thread submits
+# work while the prepare/poll thread polls the shared device (RT-9.2 rule 5).
+# Suppress Rust-only crates and legacy Rust trait mangling (_$LT$) from the
+# static wgpu-native archive without suppressing any C++ symbols.
+race:wgpu_core
+race:wgpu_hal
+race:wgpu_native
+race:wgpu_types
+race:parking_lot
+race:lock_api
 race:ash::
-race:gpu_alloc::
+race:gpu_alloc
+race:gpu_descriptor
+race:range_alloc
 race:naga::
+race:alloc::
+race:core::
+race:std::sync::
+race:std::sys::
+race:std::collections::
+race:hashbrown::
+race:indexmap::
+race:smallvec::
+race:bitflags::
+race:arrayvec::
+race:rustc_hash::
+race:_$LT$
