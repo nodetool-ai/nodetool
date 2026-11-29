@@ -21,7 +21,7 @@ class NoteLayerBoundary(unittest.TestCase):
 
     def test_render_shares_storage_and_queries_visible_intervals(self):
         header = (ROOT / 'src/midi/NoteLayerItem.h').read_text()
-        self.assertIn('std::shared_ptr<const std::vector<nt::MidiNote>> m_renderNotes', header)
+        self.assertIn('nt::schema::List<nt::schema::MidiNote> m_renderNotes', header)
         source = (ROOT / 'src/midi/NoteLayerItem.cpp').read_text()
         render = source.split('QSGNode* NoteLayerItem::updatePaintNode')[1]
         self.assertIn('visibleRows(', render)

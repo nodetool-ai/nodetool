@@ -11,6 +11,7 @@
 #include <QtQmlIntegration/qqmlintegration.h>
 
 #include "model/TimelineTypes.h"
+#include "model/generated/TimelineSchema.h"
 #include <cstddef>
 #include <vector>
 
@@ -81,9 +82,9 @@ class PianoRollController : public QObject {
     QString clipId() const { return m_clipId; }
     void setClipId(const QString& clipId);
 
-    const std::vector<nt::MidiNote>& typedNotes() const;
-    // Model, controller consumers and render snapshots share immutable storage across edits.
-    std::shared_ptr<const std::vector<nt::MidiNote>> noteStorage() const;
+    const nt::schema::List<nt::schema::MidiNote>& typedNotes() const;
+    // Immutable persistent note list shared with TimelineModel and NoteLayerItem (D3, D8).
+    nt::schema::List<nt::schema::MidiNote> noteStorage() const;
     bool valid() const { return m_valid; }
     bool editable() const;
     QVariantMap regionParams() const { return m_regionParams; }
@@ -147,7 +148,7 @@ class PianoRollController : public QObject {
     Q_INVOKABLE bool commitTool();
     Q_INVOKABLE void cancelTool();
     bool toolActive() const { return !m_toolKind.isEmpty(); }
-    const std::vector<nt::MidiNote>& toolNotes() const { return m_toolNotes; }
+    const std::vector<nt::schema::MidiNote>& toolNotes() const { return m_toolNotes; }
     QStringList toolHiddenIds() const;
 
 
@@ -172,13 +173,14 @@ class PianoRollController : public QObject {
     mutable QSet<QPair<int, double>> m_noteOnsets;
     mutable bool m_noteOnsetsValid = false;
     QSet<QPair<int, double>> m_toolOnsets;
-    // Shares the immutable typed note array with TimelineModel snapshots so
+    // Shares the immutable persistent note list with TimelineModel roots so
     // note-only updates inspect only changed ranges instead of rescanning all notes.
-    std::shared_ptr<const std::vector<nt::MidiNote>> m_previousNotes;
+    nt::schema::List<nt::schema::MidiNote> m_previousNotes;
+    bool m_hasPreviousNotes = false;
     bool applyNotesOnlyChange(const ChangeSet& changes);
     int m_noteRevision = 0;
     QString m_toolKind;
-    std::vector<nt::MidiNote> m_toolNotes;
+    std::vector<nt::schema::MidiNote> m_toolNotes;
     QSet<QString> m_toolRemoved;
     bool applyPatch(const QString& name, QJsonObject payload);
     struct DragNote {
@@ -211,7 +213,6 @@ class PianoRollController : public QObject {
     QString m_trackColor;
     QString m_trackName;
     QString m_keyTonic;
-    QJsonArray m_noteData;
     QJsonArray m_controllerData;
     QJsonObject m_reloadInputs;
     mutable QVariantList m_notes;

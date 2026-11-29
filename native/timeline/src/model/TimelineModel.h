@@ -1,9 +1,11 @@
 #pragma once
 
-#include "model/SnapshotJsonCache.h"
-
-#include "model/TimelineSource.h"
+#include "app/EditRegistry.h"
 #include "model/ChangeSet.h"
+#include "model/DocumentEdit.h"
+#include "model/DocumentIndex.h"
+#include "model/SnapshotJsonCache.h"
+#include "model/TimelineSource.h"
 #include "model/TimelineTypes.h"
 #include "model/TrackListModel.h"
 
@@ -30,9 +32,9 @@ struct ChangeSetForeign {
     QML_VALUE_TYPE(changeSet)
 };
 
-// The document the editor shows. It owns the timeline; QML only observes it.
-// As a TimelineSource it emits sourceChanged after settled notifications and
-// forwards previewChanged for transient snapshots.
+// The document the editor shows. It owns the immutable typed schema tree (`m_root`);
+// QML only observes it. As a TimelineSource it emits sourceChanged after settled
+// notifications and forwards previewChanged for transient snapshots.
 // Thread affinity: UI thread only.
 class TimelineModel : public TimelineSource {
     Q_OBJECT
@@ -54,7 +56,7 @@ class TimelineModel : public TimelineSource {
     Q_PROPERTY(int clipCount READ clipCount NOTIFY clipCountChanged)
     Q_PROPERTY(TrackListModel* tracks READ tracks CONSTANT)
     Q_PROPERTY(AutomationRecorder* automationRecorder READ automationRecorder CONSTANT)
-    // The edit history (D5): one command per edit, one per gesture.
+    // The edit history (D10): one command per edit, one per gesture.
     Q_PROPERTY(QUndoStack* undoStack READ undoStack CONSTANT)
     // The document's `markers` ({id, timeMs, label, color?, note?}), in
     // document order.
@@ -141,13 +143,20 @@ public:
     void close();
     Q_INVOKABLE void setEffectMattePreview(const QString& clipId, const QString& effectId);
     QString effectMatteId() const { return QString::fromStdString(m_timeline->matteEffectId); }
-    // Adds runtime paths by media identity and refreshes matching snapshot clips.
+    // Adds runtime paths by media identity and refreshes matching snapshot clips (D19).
     void registerMedia(const nt::Clip& media);
     void registerMatteMedia(const QString& assetId, const std::string& path);
     QSet<QString> resolvedMediaPaths() const;
+
+    // The immutable typed document root (authority, D3/D8).
+    const nt::schema::Root& root() const { return m_root; }
+    const nt::schema::TimelineClip* findSchemaClip(const QString& clipId) const;
+    const nt::schema::TimelineTrack* findSchemaTrack(const QString& trackId) const;
+    const ChangeSet& lastChangeSet() const { return m_lastChangeSet; }
+
+    // Projected player view (D11) with derived `raw` cache (R8).
     const nt::Timeline& timeline() const { return *m_timeline; }
-    // An immutable snapshot the render thread keeps by pointer (D8). A new
-    // document makes a new snapshot; an old one stays valid while held.
+    // An immutable snapshot the render thread keeps by pointer (D8, D11).
     std::shared_ptr<const nt::Timeline> snapshot() const override;
     // UI-thread writes, audio-thread atomic reads. Never changes document/undo.
     std::optional<double> mixerOverrideValue(const QString& trackId, const QString& param, bool master = false) const;
@@ -160,17 +169,17 @@ public:
     void holdMixerOverride(const QString& trackId,const QString& param,double value, bool master = false);
     void releaseMixerOverride(const QString& trackId,const QString& param,double endMs,double value,double after);
 
-    QString timelineId() const { return QString::fromStdString(m_timeline->id); }
-    QString projectId() const { return m_timeline->raw.value(u"projectId").toString(); }
+    QString timelineId() const { return m_root ? m_root->id : QString(); }
+    QString projectId() const { return m_root && !m_root->omittedFields_.test(1) ? m_root->projectId : QString(); }
     QString sourcePath() const { return m_timeline->sourcePath; }
-    QString name() const { return QString::fromStdString(m_timeline->name); }
+    QString name() const { return m_root ? m_root->name : QString(); }
     double fps() const { return m_timeline->fps; }
     bool dropFrame() const { return m_timeline->dropFrame; }
     double durationMs() const { return m_timeline->durationMs; }
     int canvasWidth() const { return m_timeline->width; }
     int canvasHeight() const { return m_timeline->height; }
     double contentEndMs() const;
-    int clipCount() const { return static_cast<int>(m_timeline->clips.size()); }
+    int clipCount() const { return m_root ? static_cast<int>(m_root->clips.size()) : 0; }
     TrackListModel* tracks() const { return m_tracks; }
 
     QUndoStack* undoStack() const { return m_undo; }
@@ -182,93 +191,68 @@ public:
     // under one generation never writes into another.
     quint64 documentGeneration() const override { return m_generation; }
 
-    // The document as the server holds it (D4): the raw sequence JSON with
-    // every field, the edited clips included.
+    // The document as the server holds it (D9 boundary): derived from `m_root`.
     QJsonArray clipsJson() const;
     QByteArray documentJson() const;
     // UI-thread handoff to persistence. Unlike snapshot(), this does not build
     // audio mixer handoffs. The receiver owns an immutable document reference.
     std::shared_ptr<const nt::Timeline> documentSnapshot() const { return m_timeline; }
-    // Diagnostic maxima per undo command. Bytes count serialized changed
-    // entities and fields, excluding shared roots and allocator overhead.
+    // Diagnostic maxima per undo command.
     qint64 undoRetainedEntityBytes() const;
     qsizetype undoRetainedSnapshotClips() const;
-    // Replaces the clips array of the raw document and re-derives the typed
-    // model from it, with no undo entry (the edit commands and a gesture's
-    // live preview use it). The tracks stay, so the track rows stay; the
-    // lanes re-read their clips. Returns false when nothing changed.
+    // Replaces the clips array on `m_root` with no undo entry (gestures & live preview).
     bool replaceClips(const QJsonArray& clips);
-    // Replaces only the given clips, matched by id, in place. No clip is
-    // added or removed, so no comparison of the other clips runs. Returns
-    // false when an id is unknown or nothing changed.
+    // Replaces only the given clips, matched by id, in place.
     bool patchClips(const QJsonArray& changed);
-    // The same for one step of a drag: only the preview hears it
-    // (previewChanged). The other listeners hear every transient change at
-    // once on settleTransient, when the gesture ends.
+    // Transient preview for one step of a drag (previewChanged only).
     bool previewClips(const QJsonArray& changed);
     // Updates only track effects in the render/audio snapshot, retaining the UI rows.
     bool previewTrackEffects(const QJsonArray& tracks);
-    // Shows a track at a height during a resize drag, with no undo entry. Put the
-    // starting height back before the edit that records the change.
+    // Shows a track at a height during a resize drag, with no undo entry.
     bool previewTrackHeight(const QString& trackId, double heightPx);
     void settleTransient();
     // O(1) through the snapshot's id index. Null: no such clip.
     const nt::Clip* findClip(const QString& clipId) const;
-    // Borrowed indices into timeline(), built once per document snapshot on the UI thread.
+    // Borrowed indices into timeline(), built once per document root on the UI thread (D13).
     const std::vector<size_t>& trackClipIndices(const QString& trackId) const;
     bool trackClipIndexChanged(const QString& trackId) const;
     // Diagnostic mode emits legacy notifications in addition to exact changes.
     void setDebugCoarseNotifications(bool enabled) { m_debugCoarseNotifications = enabled; }
     quint64 notificationClipVisits() const { return m_notificationClipVisits; }
-    quint64 trackIndexVisits() const { return m_trackIndexVisits; }
+    quint64 trackIndexVisits() const { return m_docIndex.visits(); }
     quint64 clipQueryVisits() const { return m_clipQueryVisits; }
     quint64 effectClipReads() const { return m_effectClipReads; }
-    quint64 noteHistoryScans() const { return m_noteHistoryScans; }
+    quint64 noteHistoryScans() const { return 0; }
     quint64 clipValidationParses() const { return m_clipValidationParses; }
     Q_INVOKABLE QVariantMap clipAt(const QString& trackId, double ms) const;
     Q_INVOKABLE QVariantList effectClips(const QStringList& ids) const;
-    // True when the last clips change touched the clip. A change that added,
-    // removed or reordered clips, or a new document, touches every clip.
+    // True when the last ChangeSet touched the clip (or was structural/fullReplacement).
     Q_INVOKABLE bool clipTouched(const QString& clipId) const;
-    // True when the last clips change touched a clip on the track, before or
-    // after it. When false, the clips keep their ids and order, so a clip
-    // has the same index in the new snapshot.
+    // True when the last ChangeSet touched a clip on the track.
     bool trackTouched(const QString& trackId) const;
     // Goes up when the takes (`versions`) of a clip can have changed.
     quint64 takesRevision() const { return m_takesRevision; }
     // Pushes one undo command from `before` to `after` (and applies `after`).
-    // No command when the two are equal. A `continuation` with a `mergeId`
-    // folds into the previous command of that id (a held key's repeats).
-    // Zero means no edit. A continuation supersedes the merged command's token.
     quint64 commitEdit(const QString& text, const QJsonArray& before, const QJsonArray& after, int mergeId = 0,
-                    bool continuation = false);
+                       bool continuation = false);
 
     Q_INVOKABLE quint64 applyEdit(const QString& name, const QJsonObject& payload);
-    // Synchronous callback. Undo stores document snapshots, never this callable.
-    quint64 applyEdit(const QString& label, const QJsonObject& payload,
-                      const std::function<QJsonObject(QJsonObject, const QJsonObject&)>& edit);
+    // Synchronous edit callable (accepts either a typed Edit or a legacy JSON Edit).
+    quint64 applyEdit(const QString& label, const QJsonObject& payload, const nt::app::Edit& edit);
 
     bool readOnly() const { return m_readOnly; }
-    // Turning it on clears the undo history, so undo cannot change the
-    // document either. Asynchronous settles and adopted external changes
-    // still apply.
     void setReadOnly(bool readOnly);
 
-    // Only the command at the undo cursor updates the current document. Unknown,
-    // superseded, discarded and previous-document tokens return false. A token
-    // also becomes stale when a later command exists, including in redo history.
+    // Settlement (typed-document.md): binds to the last undo entry matching `token`.
     bool settleCommand(quint64 token, const QJsonObject& document);
-    // Reconcile asynchronous resources without adding a user undo command.
     bool settleDocument(const QJsonObject& document);
-    // The project the server now files the timeline under, with no undo
-    // entry. Undo and redo keep it. Returns false when nothing changed.
+    // Updates `projectId` with no undo entry. Undo and redo keep the current projectId (D4).
     bool setProjectId(const QString& projectId);
 
     // Moves one clip to a new start on its track, as one undoable edit.
     Q_INVOKABLE bool moveClip(const QString& clipId, double startMs);
 
-    // Markers (TimelineStore addMarker, deleteMarker): each one undoable
-    // edit of the raw `markers` array; other fields of a marker stay as read.
+    // Markers: typed edits on `m_root->markers`.
     QVariantList markers() const;
     QJsonArray markersJson() const;
     bool replaceMarkers(const QJsonArray& markers);
@@ -299,93 +283,67 @@ signals:
     void documentReplaced();
     void markersChanged();
     void readOnlyChanged();
-    // A transient snapshot for the preview (previewClips). The preview and
-    // the audio follow it. The settled ChangeSet comes later.
+    // A transient snapshot for the preview (previewClips).
     void previewChanged();
     void effectMatteChanged();
 
 private:
-    void notifyChanges();
+    bool installRoot(const nt::schema::Root& nextRoot, bool fullReplacement = false, bool transient = false);
+    bool installFromHistory(const nt::schema::Root& targetRoot, bool notifyBefore = true);
+    void notifyChanges(bool forceFullReplacement = false);
     void notifyCompatibility(const ChangeSet& changes);
+    void installTimeline(nt::Timeline timeline, const HistoryRebase* rebase);
+    bool rebaseHistory(const HistoryRebase& rebase);
+    bool patch(const QJsonArray& changed, bool transient);
+    void clearMixerOverrides();
+
     bool m_debugCoarseNotifications = qEnvironmentVariableIntValue("NT_TIMELINE_DEBUG_COARSE") == 1;
-    // Notification comparisons retain the previous immutable snapshot across edits.
+    // Shared immutable typed root (authority, D3/D8).
+    nt::schema::Root m_root;
+    // Baseline root at the last notifyChanges() emission (for D5 diff).
+    nt::schema::Root m_notifiedRoot;
+    // Previous projected snapshot for runtime/sourcePath comparison.
     std::shared_ptr<const nt::Timeline> m_notifiedSnapshot;
     quint64 m_notifiedGeneration = 0;
     quint64 m_notificationClipVisits = 0;
     double m_notifiedContentEnd = 0;
-    QHash<QString, nt::Clip> m_validatedClips;
-    struct ValidatedNonClip {
-        QJsonObject part;
-        nt::Timeline timeline;
-        std::uint64_t sourceRevision = 0;
-    };
-    std::optional<ValidatedNonClip> m_validatedNonClip;
-    quint64 m_rawStructureEpoch = 1;
-    quint64 m_noteHistoryScans = 0;
-    quint64 m_clipValidationParses = 0;
-    bool validateDocument(const QJsonObject& before, const QJsonObject& after, bool allowNoop = false);
+    // Derived document index keyed to m_root (D13).
+    nt::app::DocumentIndex m_docIndex;
+    ChangeSet m_lastChangeSet;
+    bool m_allClipsTouched = true;
+    QSet<QString> m_lastTouchedClips;
+    QSet<QString> m_lastTouchedTracks;
+    // D19: runtime-only media path changes queued for the next notifyChanges().
+    QHash<QString, QSet<QString>> m_runtimeClipChanges;
+    QSet<QString> m_runtimeChangedTracks;
+    bool m_hasTransient = false;
+
     std::atomic<bool> m_measuring{false};
     // Shared with active scopes, UI-thread only.
     std::shared_ptr<MeasurementRegistration> m_measurement;
-    mutable std::shared_ptr<const nt::Timeline> m_trackIndexSource; // Keeps indexed storage alive across edits.
-    mutable QHash<QString, std::vector<size_t>> m_trackClipIndices;
-    mutable QSet<QString> m_indexChangedTracks;
-    mutable quint64 m_trackIndexVisits = 0;
     mutable quint64 m_clipQueryVisits = 0;
     mutable quint64 m_effectClipReads = 0;
+    quint64 m_clipValidationParses = 0;
     mutable SnapshotJsonCache m_jsonCache;
-    mutable QHash<QString,std::vector<double>> m_trackMaxEnds;
     bool m_pushingCommand = false;
-    bool replaceDocument(const QJsonObject& raw, bool notifyBefore = true);
-    // An undo or redo step: the document, keeping the current project.
-    bool replaceFromHistory(QJsonObject raw, bool notifyBefore = true);
-    void installTimeline(nt::Timeline timeline, const HistoryRebase* rebase);
-    bool rebaseHistory(const HistoryRebase& rebase);
-    bool applyClips(const QJsonArray& clips, const std::vector<int>& reuse, bool sameIds, bool transient = false);
-    bool patch(const QJsonArray& changed, bool transient);
-    // The clips and tracks the transient snapshots changed since the last full notification.
-    struct Transient {
-        QSet<QString> clipIds;
-        QSet<QString> trackIds;
-        bool takesChanged = false;
-    };
-    std::optional<Transient> m_transient;
-    void markAllChanged();
-    // Marks only these clips and tracks changed, with no takes change.
-    void markClipsChanged(QSet<QString> clipIds, QSet<QString> trackIds);
-    std::optional<QSet<QString>> m_changedClipIds;
     // UI-only map. The model and published plans share each atomic handoff.
-    // Model and published audio snapshots share the atomic master handoff.
     mutable QHash<QString, std::shared_ptr<std::atomic<std::uint64_t>>> m_deviceRevisions;
     mutable QHash<QString, std::shared_ptr<nt::MixerOverride>> m_deviceOverrides;
     mutable std::shared_ptr<nt::MixerOverride> m_masterMixerOverride;
     mutable QHash<QString, std::shared_ptr<nt::MixerOverride>> m_mixerOverrides;
-    // UI-only map. The model and published plans share each instrument link.
     mutable QHash<QString, std::shared_ptr<nt::InstrumentParameterLink>> m_instrumentLinks;
     // Shared with snapshot readers. Keep the source alive to compare cache identity safely.
     mutable std::shared_ptr<const nt::Timeline> m_mixerSnapshotSource, m_mixerSnapshot;
     // UI thread, uniquely model-owned. Views borrow the recorder and its host clock.
     std::unique_ptr<AutomationRecorder> m_automationRecorder;
-    void clearMixerOverrides();
-    QSet<QString> m_changedTrackIds;
     quint64 m_takesRevision = 0;
-    // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
+    // Projected immutable player snapshot shared with render/audio readers (D8, D11).
     std::shared_ptr<const nt::Timeline> m_timeline;
     TrackListModel* m_tracks;
     QUndoStack* m_undo;
     bool m_readOnly = false;
     quint64 m_generation = 0;
-    // The media the document's load resolved, per media identity of a clip
-    // (its type, its raw `mediaPath` and `currentAssetId`): the picture and
-    // audio paths. Paths a loader resolved against a folder, and paths a
-    // server open set outside the JSON, so an edit (a split, an undone
-    // delete) gives a clip back the media it had. Filled by setTimeline and
-    // kept for the document's life.
-    struct MediaPaths {
-        std::string picture;
-        std::string originalPicture;
-        std::string audio;
-    };
-    QHash<QString, MediaPaths> m_media;
+    // D13: resolved runtime media paths keyed by mediaKey(schema::TimelineClip) and matte assetId.
+    QHash<QString, nt::app::ResolvedMediaPaths> m_media;
     QHash<QString, std::string> m_mattes;
 };

@@ -1,57 +1,183 @@
 #pragma once
+#include "model/DocumentEdit.h"
 #include "model/TimelineTypes.h"
 #include "model/ChangeSet.h"
+
 #include <QDebug>
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
+
+#include <atomic>
 #include <cstddef>
 #include <functional>
 #include <source_location>
-#include <vector>
+#include <type_traits>
+#include <utility>
 
 namespace nt::app {
-using Edit = std::function<QJsonObject(QJsonObject, const QJsonObject&)>;
-// Reversible typed delta for one MIDI clip's notes array.
-struct ClipNoteDelta {
-    struct Updated {
-        std::size_t index = 0; // Index in the `before` note array.
-        nt::MidiNote before;
-        nt::MidiNote after;
-    };
-    struct Removed {
-        std::size_t index = 0; // Strictly ascending index in the `before` note array.
-        nt::MidiNote note;
-    };
-    QString clipId;
-    std::size_t beforeCount = 0;
-    std::size_t afterCount = 0;
-    std::vector<Updated> updated; // Sorted ascending by `index`, disjoint from `removed`.
-    std::vector<Removed> removed; // Sorted ascending by `index`.
-    std::vector<nt::MidiNote> added; // Appended at the end of `after`.
+
+using JsonEdit = std::function<QJsonObject(QJsonObject, const QJsonObject&)>;
+
+inline std::atomic<quint64>& jsonAdapterCounter() {
+    // native-rules #14: static mutable diagnostic counter
+    static std::atomic<quint64> value{0};
+    return value;
+}
+
+inline quint64 jsonEditAdapterCount() {
+    return jsonAdapterCounter().load(std::memory_order_relaxed);
+}
+
+inline void resetJsonEditAdapterCount() {
+    jsonAdapterCounter().store(0, std::memory_order_relaxed);
+}
+
+// The built-in clip edits register this callable, so a caller can tell one
+// from a replacement registered under the same name.
+struct BuiltinClipEdit {
+    QString name;
+    QJsonObject (*applyJson)(const QString&, QJsonObject, const QJsonObject&) = nullptr;
+    EditResult (*applyTyped)(const QString&, const schema::Root&, const QJsonObject&) = nullptr;
+
+    QJsonObject operator()(QJsonObject raw, const QJsonObject& payload) const {
+        if (applyJson) { return applyJson(name, std::move(raw), payload); }
+        if (applyTyped) {
+            const auto root = std::make_shared<const schema::Document>(parseAndNormalizeDocument(raw));
+            const auto res = applyTyped(name, root, payload);
+            return res.root ? res.root->toJson() : raw;
+        }
+        return raw;
+    }
 };
-// UI-thread edit result. Snapshots share immutable note arrays with undo and render readers.
-struct TypedEditResult {
-    std::shared_ptr<const nt::Timeline> snapshot;
-    ChangeSet changes;
-    std::vector<ClipNoteDelta> noteDeltas;
+
+namespace detail {
+template <typename F>
+concept NonTemplateCallOp = requires { &std::decay_t<F>::operator(); };
+
+template <typename F>
+constexpr bool isTypedEditCallable() {
+    using Decayed = std::decay_t<F>;
+    if constexpr (std::is_pointer_v<Decayed> || std::is_function_v<std::remove_reference_t<F>> || NonTemplateCallOp<Decayed>) {
+        return std::is_invocable_r_v<EditResult, F, const schema::Root&, const QJsonObject&>;
+    }
+    return false;
+}
+}  // namespace detail
+
+// Registry edit callable. Wraps either a native typed Edit (`EditResult(const schema::Root&, const QJsonObject&)`)
+// or a legacy JSON edit adapted through `toJson` -> JSON edit -> `fromJson` -> `reconcile`.
+class Edit {
+public:
+    Edit() = default;
+    Edit(std::nullptr_t) {}
+
+    Edit(const BuiltinClipEdit& builtin) : m_isBuiltin(true) {
+        if (builtin.applyTyped) {
+            m_isTyped = true;
+            m_typed = [builtin](const schema::Root& root, const QJsonObject& payload) {
+                return builtin.applyTyped(builtin.name, root, payload);
+            };
+            if (builtin.applyJson) {
+                m_json = [builtin](QJsonObject raw, const QJsonObject& payload) {
+                    return builtin.applyJson(builtin.name, std::move(raw), payload);
+                };
+            }
+        } else if (builtin.applyJson) {
+            initFromJson([builtin](QJsonObject raw, const QJsonObject& payload) {
+                return builtin.applyJson(builtin.name, std::move(raw), payload);
+            });
+        }
+    }
+
+    template <typename F>
+        requires (!std::is_same_v<std::decay_t<F>, Edit> &&
+                  !std::is_same_v<std::decay_t<F>, BuiltinClipEdit> &&
+                  !std::is_same_v<std::decay_t<F>, std::nullptr_t> &&
+                  detail::isTypedEditCallable<F>())
+    Edit(F&& fn) : m_typed(std::forward<F>(fn)), m_isTyped(true) {}
+
+    template <typename F>
+        requires (!std::is_same_v<std::decay_t<F>, Edit> &&
+                  !std::is_same_v<std::decay_t<F>, BuiltinClipEdit> &&
+                  !std::is_same_v<std::decay_t<F>, std::nullptr_t> &&
+                  !detail::isTypedEditCallable<F>() &&
+                  std::is_invocable_r_v<QJsonObject, F, QJsonObject, const QJsonObject&>)
+    Edit(F&& fn) {
+        initFromJson(JsonEdit(std::forward<F>(fn)));
+    }
+
+    explicit operator bool() const { return static_cast<bool>(m_typed); }
+    bool isTyped() const { return m_isTyped; }
+    bool isBuiltin() const { return m_isBuiltin; }
+
+    // Typed entry point (primary path).
+    EditResult operator()(const schema::Root& root, const QJsonObject& payload) const {
+        if (!m_typed) { return {}; }
+        return m_typed(root, payload);
+    }
+
+    // Typed entry point that reuses TimelineModel's cached derived `raw` for unported JSON edits.
+    EditResult applyWithCachedRaw(const schema::Root& root,
+                                  const QJsonObject& cachedRaw,
+                                  const QJsonObject& payload) const {
+        if (!m_typed) { return {}; }
+        if (m_isTyped || !m_json) { return m_typed(root, payload); }
+        jsonAdapterCounter().fetch_add(1, std::memory_order_relaxed);
+        const QJsonObject afterRaw = m_json(cachedRaw, payload);
+        if (afterRaw == cachedRaw) { return {}; }
+        return {parseAndReconcileFromRaw(root, cachedRaw, afterRaw), {}};
+    }
+
+    // Raw JSON invocation for unported edits, allowing callers to instrument
+    // the edit function and structural parse phases separately.
+    QJsonObject runJson(QJsonObject raw, const QJsonObject& payload) const {
+        if (!m_json) { return raw; }
+        jsonAdapterCounter().fetch_add(1, std::memory_order_relaxed);
+        return m_json(std::move(raw), payload);
+    }
+
+    // Legacy JSON compatibility entry point (used by tests & unported callers that call `findEdit(name)(raw, payload)`).
+    QJsonObject operator()(QJsonObject raw, const QJsonObject& payload) const {
+        if (m_json) { return m_json(std::move(raw), payload); }
+        if (!m_typed) { return raw; }
+        const auto root = std::make_shared<const schema::Document>(parseAndNormalizeDocument(raw));
+        const auto res = m_typed(root, payload);
+        return res.root ? res.root->toJson() : raw;
+    }
+
+private:
+    void initFromJson(JsonEdit fn) {
+        if (!fn) { return; }
+        m_json = std::move(fn);
+        m_isTyped = false;
+        m_typed = [json = m_json](const schema::Root& root, const QJsonObject& payload) -> EditResult {
+            jsonAdapterCounter().fetch_add(1, std::memory_order_relaxed);
+            const QJsonObject beforeRaw = root ? root->toJson() : QJsonObject{};
+            const QJsonObject afterRaw = json(beforeRaw, payload);
+            if (afterRaw == beforeRaw) { return {}; }
+            return {parseAndReconcileFromRaw(root, beforeRaw, afterRaw), {}};
+        };
+    }
+
+    TypedEdit m_typed;
+    JsonEdit m_json;
+    bool m_isTyped = false;
+    bool m_isBuiltin = false;
 };
-using TypedEdit = std::function<TypedEditResult(const nt::Timeline&, const QJsonObject&)>;
-struct RegisteredTypedEdit {
-    Edit json;
-    TypedEdit typed;
-    QJsonObject operator()(QJsonObject raw, const QJsonObject& payload) const { return json(std::move(raw), payload); }
-};
+
 struct EditRegistration {
     QString name;
     QString registrar;
     bool override = false;
 };
+
 struct EditRefusal {
     EditRegistration attempted;
     QString existingRegistrar;
     QString reason;
 };
+
 namespace detail {
 inline QList<EditRegistration>& registrations() {
     // native-rules #14: static mutable registry
@@ -92,19 +218,23 @@ inline bool recordEdit(const QString& name, const Edit& edit, bool override, boo
                          << "existing:" << existing << "reason:" << reason;
     return false;
 }
-} // namespace detail
+}  // namespace detail
+
 inline const QList<EditRegistration>& editRegistrations() { return detail::registrations(); }
 inline const QList<EditRefusal>& editRefusals() { return detail::refusals(); }
+
 inline QHash<QString, Edit>& edits() {
     // native-rules #14: static mutable registry
     static QHash<QString, Edit> value;
     return value;
 }
+
 inline QHash<QString, Edit>& editOverrides() {
     // native-rules #14: static mutable registry
     static QHash<QString, Edit> value;
     return value;
 }
+
 inline bool overrideEdit(const QString& name, Edit edit,
                          std::source_location location = std::source_location::current()) {
     if (!detail::recordEdit(name, edit, true, editOverrides().contains(name), location)) {
@@ -113,6 +243,7 @@ inline bool overrideEdit(const QString& name, Edit edit,
     editOverrides().insert(name, std::move(edit));
     return true;
 }
+
 inline bool registerEdit(const QString& name, Edit edit,
                          std::source_location location = std::source_location::current()) {
     if (!detail::recordEdit(name, edit, false, edits().contains(name), location)) {
@@ -121,16 +252,12 @@ inline bool registerEdit(const QString& name, Edit edit,
     edits().insert(name, std::move(edit));
     return true;
 }
-// The built-in clip edits register this callable, so a caller can tell one
-// from a replacement registered under the same name.
-struct BuiltinClipEdit {
-    QString name;
-    QJsonObject (*apply)(const QString&, QJsonObject, const QJsonObject&);
-    QJsonObject operator()(QJsonObject raw, const QJsonObject& payload) const { return apply(name, std::move(raw), payload); }
-};
-inline bool isBuiltinEdit(const Edit& edit) { return edit && edit.target<BuiltinClipEdit>() != nullptr; }
+
+inline bool isBuiltinEdit(const Edit& edit) { return edit && edit.isBuiltin(); }
+
 inline Edit findEdit(const QString& name) {
     const auto override = editOverrides().constFind(name);
     return override != editOverrides().cend() ? *override : edits().value(name);
 }
-}
+
+}  // namespace nt::app

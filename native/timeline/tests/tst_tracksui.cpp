@@ -5536,6 +5536,98 @@ private slots:
         QCOMPARE(clipJson("sound").value("outPointMs").toDouble(), 1000.0);
     }
 
+    // D19: moving a clip past a neighbor emits StackingIndexRole on the
+    // neighbor row while the neighbor's schema::TimelineClip box keeps its address.
+    void restackingEmitsStackingIndexWithSameNeighborBoxAddress() {
+        TimelineModel doc;
+        doc.setTimeline(makeTimeline({1, 2}));
+        TimelineViewState state;
+        state.setViewportWidthPx(100000);
+        state.flush();
+        LaneClipModel lane;
+        lane.setReuseDelegates(true);
+        lane.setTimeline(&doc);
+        lane.setTrackId(QStringLiteral("track-0"));
+        lane.setViewState(&state);
+        QCOMPARE(lane.count(), 2);
+
+        const auto* neighborBefore = doc.findSchemaClip(QStringLiteral("c-0-1"));
+        QVERIFY(neighborBefore != nullptr);
+        QSignalSpy dataChanged(&lane, &QAbstractItemModel::dataChanged);
+
+        // Move c-0-0 past c-0-1 so c-0-1 restacks from index 1 to index 0 without editing c-0-1.
+        QVERIFY(doc.moveClip(QStringLiteral("c-0-0"), 50000.0));
+        QCOMPARE(doc.findSchemaClip(QStringLiteral("c-0-1")), neighborBefore);
+
+        bool neighborNotifiedStacking = false;
+        for (const auto& call : dataChanged) {
+            const int first = call.at(0).value<QModelIndex>().row();
+            const int last = call.at(1).value<QModelIndex>().row();
+            const auto roles = call.at(2).value<QList<int>>();
+            for (int r = first; r <= last; ++r) {
+                if (lane.data(lane.index(r), LaneClipModel::ClipIdRole).toString() == QStringLiteral("c-0-1")) {
+                    if (roles.isEmpty() || roles.contains(LaneClipModel::StackingIndexRole)) {
+                        neighborNotifiedStacking = true;
+                    }
+                }
+            }
+        }
+        QVERIFY(neighborNotifiedStacking);
+    }
+
+    // Step 2.8: hot clip edits execute natively on the typed tree (zero JSON
+    // adapter calls) and match the legacy JSON implementation byte-for-byte.
+    void hotClipEditsMatchLegacyJsonWithZeroAdapterCalls() {
+        QJsonArray tracks{
+            QJsonObject{{"id", "v1"}, {"name", "V1"}, {"type", "video"}, {"index", 0}},
+            QJsonObject{{"id", "v2"}, {"name", "V2"}, {"type", "video"}, {"index", 1}},
+            QJsonObject{{"id", "a1"}, {"name", "A1"}, {"type", "audio"}, {"index", 2}},
+            QJsonObject{{"id", "vLocked"}, {"name", "Locked"}, {"type", "video"}, {"index", 3}, {"locked", true}},
+        };
+        QJsonArray clips{
+            QJsonObject{{"id", "c1"}, {"trackId", "v1"}, {"name", "c1"}, {"mediaType", "video"},
+                        {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}},
+                        {"startMs", 1000.0}, {"durationMs", 2000.0}, {"inPointMs", 200.0}, {"outPointMs", 2200.0},
+                        {"linkId", "link-1"}},
+            QJsonObject{{"id", "c1a"}, {"trackId", "a1"}, {"name", "c1a"}, {"mediaType", "audio"},
+                        {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}},
+                        {"startMs", 1000.0}, {"durationMs", 2000.0}, {"inPointMs", 200.0}, {"outPointMs", 2200.0},
+                        {"linkId", "link-1"}},
+            QJsonObject{{"id", "c2"}, {"trackId", "v2"}, {"name", "c2"}, {"mediaType", "video"},
+                        {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}},
+                        {"startMs", 4000.0}, {"durationMs", 1500.0}, {"inPointMs", 0.0}, {"outPointMs", 1500.0}},
+            QJsonObject{{"id", "cLocked"}, {"trackId", "vLocked"}, {"name", "cLocked"}, {"mediaType", "video"},
+                        {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}},
+                        {"startMs", 500.0}, {"durationMs", 1000.0}},
+        };
+        const QJsonObject raw{
+            {"id", "hot-test"}, {"name", "Hot"}, {"fps", 30.0}, {"width", 1920}, {"height", 1080},
+            {"tracks", tracks}, {"clips", clips}, {"markers", QJsonArray{}},
+        };
+        const QList<QPair<QString, QJsonObject>> cases{
+            {QStringLiteral("moveClip"), {{"clipId", "c1"}, {"deltaMs", 250.0}, {"toTrackId", "v2"}}},
+            {QStringLiteral("moveSelectedClips"), {{"clipId", "c1"}, {"clipIds", QJsonArray{"c1", "c2"}}, {"deltaMs", -300.0}}},
+            {QStringLiteral("nudge"), {{"clipId", "c2"}, {"clipIds", QJsonArray{"c2"}}, {"frames", 3.0}}},
+            {QStringLiteral("trimClipStart"), {{"clipId", "c1"}, {"deltaMs", 150.0}}},
+            {QStringLiteral("trimClipEnd"), {{"clipId", "c1"}, {"deltaMs", -200.0}, {"maxSourceDurationMs", 5000.0}}},
+            {QStringLiteral("moveClip"), {{"clipId", "cLocked"}, {"deltaMs", 100.0}}},
+        };
+        const auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline);
+        for (const auto& [name, payload] : cases) {
+            const auto edit = nt::app::findEdit(name);
+            QVERIFY2(edit && edit.isTyped(), qPrintable(name));
+            TimelineModel doc;
+            doc.setTimeline(*parsed.timeline);
+            const QJsonObject beforeRaw = doc.timeline().raw;
+            nt::app::resetJsonEditAdapterCount();
+            doc.applyEdit(name, payload);
+            QCOMPARE(nt::app::jsonEditAdapterCount(), quint64{0});
+            const QJsonObject expectedRaw = edit(beforeRaw, payload);
+            QCOMPARE(doc.timeline().raw, expectedRaw);
+        }
+    }
+
 };
 
 int main(int argc, char** argv) {

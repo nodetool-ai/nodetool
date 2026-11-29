@@ -55,12 +55,41 @@ export const SUPPORTED_CHECK_TYPES = [
 const SUPPORTED_DEF_TYPE_SET: ReadonlySet<string> = new Set(SUPPORTED_DEF_TYPES);
 const SUPPORTED_CHECK_TYPE_SET: ReadonlySet<string> = new Set(SUPPORTED_CHECK_TYPES);
 
-/** Large child collection field names wrapped in `std::shared_ptr<const std::vector<T>>`. */
-export const SHARED_COLLECTION_FIELDS: ReadonlySet<string> = new Set([
-  "tracks",
-  "clips",
-  "notes"
-]);
+/** Strings with schema max_length >= this threshold are stored in `Box<QString>` (D15). */
+export const BLOB_STRING_MIN_MAX_LENGTH = 65_536;
+
+/** Root-level array keys that use `Rows<T>` (`immer::flex_vector<Box<T>, Memory>`) (D15). */
+const ROOT_ROWS_FIELDS: ReadonlySet<string> = new Set(["tracks", "clips"]);
+
+/** Client validation coverage for each skipped Zod `.refine`/`.superRefine` (D16). */
+export const TIMELINE_REFINEMENT_CLIENTS: Readonly<Record<string, string>> = {
+  "TimelineDocument.tracks[].instrument|1.zones[]#1": "validateSamplerZones",
+  "TimelineDocument.tracks[].instrument|1.zones[]#2": "validateSamplerZones",
+  "TimelineDocument.tracks[].instrument|1.zones[]#3": "validateSamplerZones",
+  "TimelineDocument.tracks[].instrument|1.zones[]#4": "validateSamplerZones",
+  "TimelineDocument.tracks[].stepTemplate.rows[]#1": "validateStepPattern",
+  "TimelineDocument.tracks[].stepTemplate.rows[].steps[].condition|1#1": "validateStepPattern",
+  "TimelineDocument.clips[]#1": "validateClip",
+  "TimelineDocument.clips[].versions[].productionSnapshot#1": "server-only: server writes production snapshots",
+  "TimelineDocument.clips[].versions[].productionSnapshot.playableWindow#1": "server-only: server writes production snapshots",
+  "TimelineDocument.clips[].versions[].productionSnapshot.sourceContext#1": "server-only: server writes production snapshots",
+  "TimelineDocument.clips[].versions[].productionResult#1": "server-only: server writes production results",
+  "TimelineDocument.clips[].effects[]|0|1.analysis#1": "server-only: server computes stabilize analysis",
+  "TimelineDocument.clips[].effects[]|0|2.analysis#1": "server-only: server computes deflicker analysis",
+  "TimelineDocument.clips[].effects[]|1.type#1": "server-only: forward union dispatch excludes known effect types",
+  "TimelineDocument.clips[].transitionIn|1.type#1": "server-only: forward union dispatch excludes known transition types",
+  "TimelineDocument.clips[].notes[]#1": "validateMidiNotes",
+  "TimelineDocument.clips[].notes[].expression.pitch#1": "validateMidiExpression",
+  "TimelineDocument.clips[].notes[].expression.volume#1": "validateMidiExpression",
+  "TimelineDocument.clips[].notes[].expression.pan#1": "validateMidiExpression",
+  "TimelineDocument.clips[].notes[].expression.brightness#1": "validateMidiExpression",
+  "TimelineDocument.clips[].controllers#1": "validateMidiControllers",
+  "TimelineDocument.clips[].controllers[]#1": "validateMidiControllers",
+  "TimelineDocument.setup.beats[].production#1": "server-only: server writes production authoring",
+  "TimelineDocument.setup.beats[].production.speech_binding#1": "server-only: server writes production authoring",
+  "TimelineDocument.setup.beats[].production.protected_inputs[]#1": "server-only: server writes production authoring",
+  "TimelineDocument.setup.beats[].production.protected_inputs[].value#1": "server-only: server writes production authoring"
+};
 
 export interface CppMetaAnnotation {
   /** Hand-written C++ validator/parser function name in `nt::schema::custom`. */
@@ -90,13 +119,14 @@ export interface SkippedRefinement {
   defType: string;
   kind: "refine" | "superRefine";
   index: number;
+  client?: string;
 }
 
 export interface WalkOptions {
   /** Named schemas for stable C++ struct naming (e.g. module exports). */
   namedSchemas?: ReadonlyMap<unknown, string>;
-  /** Override shared-collection field names. */
-  sharedCollectionFields?: ReadonlySet<string>;
+  /** Client rule or `server-only: <reason>` per `${path}#${index}` (D16). */
+  refinementClients?: Readonly<Record<string, string>>;
 }
 
 // ── Internal IR ──────────────────────────────────────────────────────────────
@@ -117,7 +147,7 @@ interface FieldDecl {
   cppType: string;
   optional: boolean;
   nullable: boolean;
-  sharedCollection: boolean;
+  boxedSubObject: boolean;
   nonOptionalBitIndex?: number;
   defaultExpr?: string;
   typeNode: TypeIR;
@@ -144,15 +174,17 @@ type TypeDecl =
   | { kind: "struct"; decl: StructDecl }
   | { kind: "variant"; decl: VariantDecl };
 
+type ArrayContainer = "rows" | "list" | "vector";
+
 type TypeIR =
-  | { kind: "string"; literal?: string; trim?: boolean }
+  | { kind: "string"; literal?: string; trim?: boolean; boxed?: boolean }
   | { kind: "number"; isInt: boolean; literal?: number }
   | { kind: "boolean"; literal?: boolean }
   | { kind: "enum"; name: string }
   | { kind: "struct"; name: string }
   | { kind: "indirect"; name: string }
   | { kind: "variant"; name: string }
-  | { kind: "array"; element: TypeIR; shared: boolean }
+  | { kind: "array"; element: TypeIR; container: ArrayContainer }
   | { kind: "tuple"; items: TypeIR[] }
   | { kind: "jsonValue" }
   | { kind: "nullable"; inner: TypeIR }
@@ -183,6 +215,7 @@ interface ZodCheckDefLike {
   check?: string;
   type?: string;
   format?: string;
+  maximum?: number;
   fn?: unknown;
   tx?: unknown;
 }
@@ -332,6 +365,22 @@ function hasTrimOverwriteCheck(def: ZodDefLike): boolean {
   });
 }
 
+function isBlobStringDef(def: ZodDefLike): boolean {
+  if (def.type !== "string" || !Array.isArray(def.checks)) return false;
+  return def.checks.some(
+    (c) =>
+      c?._zod?.def?.check === "max_length" &&
+      typeof c._zod.def.maximum === "number" &&
+      c._zod.def.maximum >= BLOB_STRING_MIN_MAX_LENGTH
+  );
+}
+
+function isPersistentArrayElement(t: TypeIR): boolean {
+  if (t.kind === "struct" || t.kind === "variant" || t.kind === "indirect") return true;
+  if (t.kind === "nullable") return isPersistentArrayElement(t.inner);
+  return false;
+}
+
 function isZodJsonLazy(schema: ZodSchemaLike): boolean {
   const def = schema._zod.def;
   if (def.type !== "lazy" || typeof def.getter !== "function") return false;
@@ -378,7 +427,8 @@ export function walkZodSchema(
   options: WalkOptions = {}
 ): WalkResult {
   const namedSchemas = options.namedSchemas ?? new Map<unknown, string>();
-  const sharedFields = options.sharedCollectionFields ?? SHARED_COLLECTION_FIELDS;
+  const refinementClients = options.refinementClients;
+  const rootNames = new Set(roots.map((r) => r.name));
 
   const enums: EnumDecl[] = [];
   const structs: StructDecl[] = [];
@@ -498,12 +548,15 @@ export function walkZodSchema(
 
         if (checkKind === "custom") {
           customCheckOrdinal++;
+          const key = `${path}#${customCheckOrdinal}`;
+          const client = refinementClients?.[key];
           skippedRefinements.push({
             path,
             schemaName: label,
             defType: def.type,
             kind: cdef.fn ? "refine" : "superRefine",
-            index: customCheckOrdinal
+            index: customCheckOrdinal,
+            ...(client !== undefined ? { client } : {})
           });
         } else if (checkKind === "overwrite") {
           const txText = cdef.tx
@@ -531,7 +584,7 @@ export function walkZodSchema(
     return meta;
   }
 
-  function walkType(schema: ZodSchemaLike, path: string, hint: string, shared: boolean): TypeIR {
+  function walkType(schema: ZodSchemaLike, path: string, hint: string, forceRows: boolean): TypeIR {
     const meta = inspectNodeGate(schema, path);
     const def = schema._zod.def;
 
@@ -553,7 +606,12 @@ export function walkZodSchema(
     switch (def.type) {
       case "string": {
         const trim = hasTrimOverwriteCheck(def);
-        return trim ? { kind: "string", trim: true } : { kind: "string" };
+        const boxed = isBlobStringDef(def);
+        return {
+          kind: "string",
+          ...(trim ? { trim: true } : {}),
+          ...(boxed ? { boxed: true } : {})
+        };
       }
 
       case "number":
@@ -607,7 +665,7 @@ export function walkZodSchema(
         activeLazy.add(schema);
         try {
           const lazyHint = namedSchemas.get(schema) ?? hint;
-          return walkType(inner, path, lazyHint, shared);
+          return walkType(inner, path, lazyHint, forceRows);
         } finally {
           activeLazy.delete(schema);
         }
@@ -645,7 +703,12 @@ export function walkZodSchema(
         const elem = def.element
           ? walkType(def.element, `${path}[]`, `${hint}Item`, false)
           : ({ kind: "jsonValue" } as const);
-        return { kind: "array", element: elem, shared };
+        const container: ArrayContainer = forceRows
+          ? "rows"
+          : isPersistentArrayElement(elem)
+            ? "list"
+            : "vector";
+        return { kind: "array", element: elem, container };
       }
 
       case "tuple": {
@@ -658,7 +721,7 @@ export function walkZodSchema(
 
       case "nullable": {
         const inner = def.innerType
-          ? walkType(def.innerType, path, hint, shared)
+          ? walkType(def.innerType, path, hint, forceRows)
           : ({ kind: "jsonValue" } as const);
         return { kind: "nullable", inner };
       }
@@ -666,7 +729,7 @@ export function walkZodSchema(
       case "optional":
       case "default": {
         return def.innerType
-          ? walkType(def.innerType, path, hint, shared)
+          ? walkType(def.innerType, path, hint, forceRows)
           : { kind: "jsonValue" };
       }
 
@@ -709,22 +772,28 @@ export function walkZodSchema(
             }
           }
 
-          const isSharedCollection =
-            cursor._zod.def.type === "array" && sharedFields.has(jsonKey);
+          const isRootRows =
+            rootNames.has(name) &&
+            cursor._zod.def.type === "array" &&
+            ROOT_ROWS_FIELDS.has(jsonKey);
 
           let typeNode = walkType(
             cursor,
             fieldPath,
             `${name}${toPascalCase(jsonKey)}`,
-            isSharedCollection
+            isRootRows
           );
 
-          // Direct self-recursive struct field (not inside std::vector) must be indirect in C++.
+          // Direct self-recursive struct field (not inside an array) must be indirect in C++.
           if (typeNode.kind === "struct" && activeStructNames.has(typeNode.name)) {
             typeNode = { kind: "indirect", name: typeNode.name };
           }
 
-          const baseCpp = cppTypeOf(typeNode);
+          const rawBaseCpp = cppTypeOf(typeNode);
+          const boxedSubObject =
+            (optional || nullable) &&
+            (typeNode.kind === "struct" || typeNode.kind === "variant");
+          const baseCpp = boxedSubObject ? `Box<${rawBaseCpp}>` : rawBaseCpp;
           let fieldCppType = baseCpp;
           if (nullable && optional) {
             fieldCppType = `std::optional<Nullable<${baseCpp}>>`;
@@ -733,7 +802,7 @@ export function walkZodSchema(
           }
 
           const defaultExpr = hasDefault
-            ? formatDefaultExpr(staticDefault, typeNode, optional, nullable, enums)
+            ? formatDefaultExpr(staticDefault, typeNode, optional, nullable, boxedSubObject, enums)
             : undefined;
 
           const nonOptionalBitIndex = optional ? undefined : nonOptionalCount++;
@@ -744,7 +813,7 @@ export function walkZodSchema(
             cppType: fieldCppType,
             optional,
             nullable,
-            sharedCollection: isSharedCollection,
+            boxedSubObject,
             nonOptionalBitIndex,
             defaultExpr,
             typeNode
@@ -837,7 +906,7 @@ function inferOptionHint(
 function cppTypeOf(t: TypeIR): string {
   switch (t.kind) {
     case "string":
-      return "QString";
+      return t.boxed ? "Box<QString>" : "QString";
     case "number":
       return t.isInt ? "int64_t" : "double";
     case "boolean":
@@ -849,8 +918,10 @@ function cppTypeOf(t: TypeIR): string {
     case "indirect":
       return `std::shared_ptr<const ${t.name}>`;
     case "array": {
-      const vec = `std::vector<${cppTypeOf(t.element)}>`;
-      return t.shared ? `std::shared_ptr<const ${vec}>` : vec;
+      const elem = cppTypeOf(t.element);
+      if (t.container === "rows") return `Rows<${elem}>`;
+      if (t.container === "list") return `List<${elem}>`;
+      return `std::vector<${elem}>`;
     }
     case "tuple": {
       if (
@@ -875,18 +946,22 @@ function formatDefaultExpr(
   typeNode: TypeIR,
   optional: boolean,
   nullable: boolean,
+  boxedSubObject: boolean,
   enums: EnumDecl[]
 ): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value === "function") return undefined;
 
+  const baseCpp = boxedSubObject ? `Box<${cppTypeOf(typeNode)}>` : cppTypeOf(typeNode);
+
   if (value === null && nullable) {
-    return optional ? `Nullable<${cppTypeOf(typeNode)}>{std::nullopt}` : "std::nullopt";
+    return optional ? `Nullable<${baseCpp}>{std::nullopt}` : "std::nullopt";
   }
 
   let expr: string | undefined;
   if (typeNode.kind === "string" && typeof value === "string") {
-    expr = `QStringLiteral(${cppStringLiteral(value)})`;
+    const lit = `QStringLiteral(${cppStringLiteral(value)})`;
+    expr = typeNode.boxed ? `Box<QString>(${lit})` : lit;
   } else if (typeNode.kind === "number" && typeof value === "number") {
     expr = typeNode.isInt ? `${Math.trunc(value)}` : formatDouble(value);
   } else if (typeNode.kind === "boolean" && typeof value === "boolean") {
@@ -898,13 +973,11 @@ function formatDefaultExpr(
       expr = `${typeNode.name}::${entry.cppName}`;
     }
   } else if (typeNode.kind === "array" && Array.isArray(value) && value.length === 0) {
-    expr = typeNode.shared
-      ? `std::make_shared<const std::vector<${cppTypeOf(typeNode.element)}>>()`
-      : "{}";
+    expr = "{}";
   }
 
   if (expr === undefined) return undefined;
-  if (nullable && optional) return `Nullable<${cppTypeOf(typeNode)}>{${expr}}`;
+  if (nullable && optional) return `Nullable<${baseCpp}>{${expr}}`;
   return expr;
 }
 
@@ -951,6 +1024,13 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     "#include <QJsonValue>",
     "#include <QString>",
     "",
+    "#include <immer/box.hpp>",
+    "#include <immer/flex_vector.hpp>",
+    "#include <immer/heap/cpp_heap.hpp>",
+    "#include <immer/heap/heap_policy.hpp>",
+    "#include <immer/memory_policy.hpp>",
+    "#include <immer/refcount/refcount_policy.hpp>",
+    "",
     "#include <array>",
     "#include <bitset>",
     "#include <cstdint>",
@@ -958,6 +1038,7 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     "#include <optional>",
     "#include <tuple>",
     "#include <type_traits>",
+    "#include <utility>",
     "#include <variant>",
     "#include <vector>",
     "",
@@ -969,6 +1050,16 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     "    std::optional<T> value;",
     "    bool operator==(const Nullable&) const = default;",
     "};",
+    "",
+    "// Plain heap, atomic reference counts, no transience across threads.",
+    "using Memory = immer::memory_policy<",
+    "    immer::heap_policy<immer::cpp_heap>,",
+    "    immer::refcount_policy,",
+    "    immer::spinlock_policy>;",
+    "",
+    "template <typename T> using Box = immer::box<T, Memory>;",
+    "template <typename T> using List = immer::flex_vector<T, Memory>;",
+    "template <typename T> using Rows = immer::flex_vector<Box<T>, Memory>;",
     "",
     "// Edit-time normalization helper for Zod `.trim()` string fields (marked `// zod: .trim()`).",
     "// `fromJson()` intentionally preserves exact wire values without normalization;",
@@ -1004,6 +1095,16 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     } else {
       emitVariantHeader(h, item.decl);
     }
+  }
+
+  if (structByName.has("TimelineSequenceResponse")) {
+    h.push(
+      "using Document = TimelineSequenceResponse;",
+      "",
+      "// Shared: the UI thread, the save worker and the undo history hold one root.",
+      "using Root = std::shared_ptr<const Document>;",
+      ""
+    );
   }
 
   h.push("}  // namespace nt::schema", "");
@@ -1058,11 +1159,6 @@ function emitStructHeader(out: string[], s: StructDecl): void {
     const trimNote = typeHasTrim(f.typeNode) ? "  // zod: .trim()" : "";
     if (f.defaultExpr !== undefined) {
       out.push(`    ${f.cppType} ${f.cppName} = ${f.defaultExpr};${trimNote}`);
-    } else if (f.sharedCollection && !f.optional && !f.nullable) {
-      const elemType = f.typeNode.kind === "array" ? cppTypeOf(f.typeNode.element) : "QJsonValue";
-      out.push(
-        `    ${f.cppType} ${f.cppName} = std::make_shared<const std::vector<${elemType}>>();${trimNote}`
-      );
     } else {
       out.push(`    ${f.cppType} ${f.cppName}{};${trimNote}`);
     }
@@ -1071,6 +1167,41 @@ function emitStructHeader(out: string[], s: StructDecl): void {
   if (s.nonOptionalCount > 0) {
     out.push(`    std::bitset<${s.nonOptionalCount}> omittedFields_{};`);
   }
+  out.push("");
+  out.push(`    bool operator==(const ${s.name}&) const = default;`);
+
+  // Setters for non-optional fields (clear omittedFields_ bit) and boxed blob fields (preserve box on equal content, D18).
+  for (const f of s.fields) {
+    const isBoxedString = f.typeNode.kind === "string" && Boolean(f.typeNode.boxed);
+    if (f.nonOptionalBitIndex === undefined && !isBoxedString) {
+      continue;
+    }
+    const setterName = `with${toPascalCase(f.jsonKey)}`;
+    const clearBit =
+      f.nonOptionalBitIndex !== undefined
+        ? ` copy.omittedFields_.reset(${f.nonOptionalBitIndex});`
+        : "";
+    if (isBoxedString && !f.nullable && !f.optional) {
+      out.push(
+        `    ${s.name} ${setterName}(QString value) const { ${s.name} copy = *this; if (copy.${f.cppName}.get() != value) { copy.${f.cppName} = Box<QString>(std::move(value)); }${clearBit} return copy; }`
+      );
+      out.push(
+        `    ${s.name} ${setterName}(const Box<QString>& value) const { ${s.name} copy = *this; if (copy.${f.cppName}.get() != value.get()) { copy.${f.cppName} = value; }${clearBit} return copy; }`
+      );
+    } else if (isBoxedString && f.nullable && !f.optional) {
+      out.push(
+        `    ${s.name} ${setterName}(std::optional<QString> value) const { ${s.name} copy = *this; if (!value.has_value()) { copy.${f.cppName} = std::nullopt; } else if (!copy.${f.cppName}.has_value() || copy.${f.cppName}->get() != *value) { copy.${f.cppName} = Box<QString>(std::move(*value)); }${clearBit} return copy; }`
+      );
+      out.push(
+        `    ${s.name} ${setterName}(const Box<QString>& value) const { ${s.name} copy = *this; if (!copy.${f.cppName}.has_value() || copy.${f.cppName}->get() != value.get()) { copy.${f.cppName} = value; }${clearBit} return copy; }`
+      );
+    } else {
+      out.push(
+        `    ${s.name} ${setterName}(${f.cppType} value) const { ${s.name} copy = *this; copy.${f.cppName} = std::move(value);${clearBit} return copy; }`
+      );
+    }
+  }
+
   out.push("");
   out.push(`    static ${s.name} fromJson(const QJsonObject& obj);`);
   out.push("    QJsonObject toJson() const;");
@@ -1267,7 +1398,7 @@ function emitJsonTypePredicate(varName: string, t: TypeIR): string {
 function emitFromJsonValueExpr(expr: string, t: TypeIR): string {
   switch (t.kind) {
     case "string":
-      return `${expr}.toString()`;
+      return t.boxed ? `Box<QString>(${expr}.toString())` : `${expr}.toString()`;
     case "number":
       return t.isInt ? `static_cast<int64_t>(${expr}.toInteger())` : `${expr}.toDouble()`;
     case "boolean":
@@ -1288,10 +1419,13 @@ function emitFromJsonValueExpr(expr: string, t: TypeIR): string {
       return `${expr}.isNull() ? std::nullopt : std::optional<${cppTypeOf(t.inner)}>(${emitFromJsonValueExpr(expr, t.inner)})`;
     case "array": {
       const elemCpp = cppTypeOf(t.element);
-      const buildVec = `[&]() { std::vector<${elemCpp}> v; const QJsonArray a = ${expr}.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(${emitFromJsonValueExpr("el", t.element)}); } return v; }()`;
-      return t.shared
-        ? `std::make_shared<const std::vector<${elemCpp}>>(${buildVec})`
-        : buildVec;
+      if (t.container === "rows") {
+        return `[&]() { const QJsonArray a = ${expr}.toArray(); if (a.isEmpty()) return Rows<${elemCpp}>{}; std::vector<Box<${elemCpp}>> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(Box<${elemCpp}>(${emitFromJsonValueExpr("el", t.element)})); } return Rows<${elemCpp}>(v.begin(), v.end()); }()`;
+      }
+      if (t.container === "list") {
+        return `[&]() { const QJsonArray a = ${expr}.toArray(); if (a.isEmpty()) return List<${elemCpp}>{}; std::vector<${elemCpp}> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(${emitFromJsonValueExpr("el", t.element)}); } return List<${elemCpp}>(v.begin(), v.end()); }()`;
+      }
+      return `[&]() { std::vector<${elemCpp}> v; const QJsonArray a = ${expr}.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(${emitFromJsonValueExpr("el", t.element)}); } return v; }()`;
     }
     case "tuple": {
       const tupleType = cppTypeOf(t);
@@ -1304,6 +1438,7 @@ function emitFromJsonValueExpr(expr: string, t: TypeIR): string {
 function emitToJsonValueExpr(expr: string, t: TypeIR): string {
   switch (t.kind) {
     case "string":
+      return t.boxed ? `QJsonValue((${expr}).get())` : `QJsonValue(${expr})`;
     case "boolean":
       return `QJsonValue(${expr})`;
     case "number":
@@ -1325,8 +1460,8 @@ function emitToJsonValueExpr(expr: string, t: TypeIR): string {
     case "nullable":
       return `[&]() { const auto& opt = (${expr}); return opt.has_value() ? ${emitToJsonValueExpr("*opt", t.inner)} : QJsonValue(QJsonValue::Null); }()`;
     case "array": {
-      if (t.shared) {
-        return `[&]() { QJsonArray a; const auto& ptr = (${expr}); if (ptr) { for (const auto& el : *ptr) { a.append(${emitToJsonValueExpr("el", t.element)}); } } return QJsonValue(a); }()`;
+      if (t.container === "rows") {
+        return `[&]() { QJsonArray a; for (const auto& el : (${expr})) { a.append(${emitToJsonValueExpr("el.get()", t.element)}); } return QJsonValue(a); }()`;
       }
       return `[&]() { QJsonArray a; for (const auto& el : (${expr})) { a.append(${emitToJsonValueExpr("el", t.element)}); } return QJsonValue(a); }()`;
     }
@@ -1345,12 +1480,17 @@ function emitFieldParseBody(out: string[], f: FieldDecl): void {
     f.nonOptionalBitIndex !== undefined
       ? `out.omittedFields_.reset(${f.nonOptionalBitIndex});`
       : "";
+  const rawBaseCpp = cppTypeOf(f.typeNode);
+  const valueBaseCpp = f.boxedSubObject ? `Box<${rawBaseCpp}>` : rawBaseCpp;
+  const wrapBox = (expr: string): string =>
+    f.boxedSubObject ? `Box<${rawBaseCpp}>(${expr})` : expr;
 
   const assignParsed = (parsedExpr: string, extraIndent: string): void => {
+    const wrapped = wrapBox(parsedExpr);
     if (f.optional && f.nullable) {
-      out.push(`${extraIndent}out.${f.cppName} = Nullable<${cppTypeOf(f.typeNode)}>{${parsedExpr}};`);
+      out.push(`${extraIndent}out.${f.cppName} = Nullable<${valueBaseCpp}>{${wrapped}};`);
     } else {
-      out.push(`${extraIndent}out.${f.cppName} = ${parsedExpr};`);
+      out.push(`${extraIndent}out.${f.cppName} = ${wrapped};`);
     }
     if (clearOmitted) {
       out.push(`${extraIndent}${clearOmitted}`);
@@ -1360,7 +1500,7 @@ function emitFieldParseBody(out: string[], f: FieldDecl): void {
   if (f.nullable) {
     out.push(`${indent}if (val.isNull()) {`);
     if (f.optional) {
-      out.push(`${indent}    out.${f.cppName} = Nullable<${cppTypeOf(f.typeNode)}>{std::nullopt};`);
+      out.push(`${indent}    out.${f.cppName} = Nullable<${valueBaseCpp}>{std::nullopt};`);
     } else {
       out.push(`${indent}    out.${f.cppName} = std::nullopt;`);
       if (clearOmitted) {
@@ -1438,10 +1578,11 @@ function emitStructSource(out: string[], s: StructDecl): void {
   out.push("    QJsonObject obj = extras;");
   for (const f of s.fields) {
     if (f.optional && f.nullable) {
+      const valueExpr = f.boxedSubObject ? `(${f.cppName}->value->get())` : `*${f.cppName}->value`;
       out.push(`    if (${f.cppName}.has_value()) {`);
       out.push(`        if (${f.cppName}->value.has_value()) {`);
       out.push(
-        `            obj.insert(QStringLiteral(${cppStringLiteral(f.jsonKey)}), ${emitToJsonValueExpr(`*${f.cppName}->value`, f.typeNode)});`
+        `            obj.insert(QStringLiteral(${cppStringLiteral(f.jsonKey)}), ${emitToJsonValueExpr(valueExpr, f.typeNode)});`
       );
       out.push("        } else {");
       out.push(
@@ -1450,16 +1591,18 @@ function emitStructSource(out: string[], s: StructDecl): void {
       out.push("        }");
       out.push("    }");
     } else if (f.optional) {
+      const valueExpr = f.boxedSubObject ? `(${f.cppName}->get())` : `*${f.cppName}`;
       out.push(`    if (${f.cppName}.has_value()) {`);
       out.push(
-        `        obj.insert(QStringLiteral(${cppStringLiteral(f.jsonKey)}), ${emitToJsonValueExpr(`*${f.cppName}`, f.typeNode)});`
+        `        obj.insert(QStringLiteral(${cppStringLiteral(f.jsonKey)}), ${emitToJsonValueExpr(valueExpr, f.typeNode)});`
       );
       out.push("    }");
     } else if (f.nullable) {
+      const valueExpr = f.boxedSubObject ? `(${f.cppName}->get())` : `*${f.cppName}`;
       out.push(`    if (!omittedFields_.test(${f.nonOptionalBitIndex})) {`);
       out.push(`        if (${f.cppName}.has_value()) {`);
       out.push(
-        `            obj.insert(QStringLiteral(${cppStringLiteral(f.jsonKey)}), ${emitToJsonValueExpr(`*${f.cppName}`, f.typeNode)});`
+        `            obj.insert(QStringLiteral(${cppStringLiteral(f.jsonKey)}), ${emitToJsonValueExpr(valueExpr, f.typeNode)});`
       );
       out.push("        } else {");
       out.push(
@@ -1494,6 +1637,17 @@ export function generateFromSchemas(
       `Cannot generate C++: found ${walk.findings.length} unannotated node(s) requiring .meta({ cpp: { ... } }):\n${lines.join("\n")}`
     );
   }
+  const missingClients = walk.skippedRefinements.filter(
+    (r) => typeof r.client !== "string" || r.client.trim().length === 0
+  );
+  if (missingClients.length > 0) {
+    const lines = missingClients.map(
+      (r, i) => `  ${i + 1}. ${r.path}#${r.index} (${r.schemaName}, ${r.kind})`
+    );
+    throw new Error(
+      `Cannot generate C++: ${missingClients.length} skipped refinement(s) missing a client field (D16):\n${lines.join("\n")}`
+    );
+  }
   const files = emitCpp(walk);
   if (!files.header.trim() || !files.source.trim() || !files.skippedRefinementsJson.trim()) {
     throw new Error("Generator produced empty output.");
@@ -1509,7 +1663,10 @@ export function getTimelineRootSchemas(): Array<{ name: string; schema: unknown 
 }
 
 export function auditTimelineSchemas(): WalkResult {
-  return walkZodSchema(getTimelineRootSchemas(), { namedSchemas: buildDefaultNameMap() });
+  return walkZodSchema(getTimelineRootSchemas(), {
+    namedSchemas: buildDefaultNameMap(),
+    refinementClients: TIMELINE_REFINEMENT_CLIENTS
+  });
 }
 
 export function syncGeneratedArtifacts(
@@ -1574,7 +1731,8 @@ function runCli(): void {
   }
 
   const files = generateFromSchemas(getTimelineRootSchemas(), {
-    namedSchemas: buildDefaultNameMap()
+    namedSchemas: buildDefaultNameMap(),
+    refinementClients: TIMELINE_REFINEMENT_CLIENTS
   });
 
   syncGeneratedArtifacts(files, getDefaultOutputDir(), check);

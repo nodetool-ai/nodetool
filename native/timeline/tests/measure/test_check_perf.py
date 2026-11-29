@@ -29,9 +29,9 @@ class BudgetTest(unittest.TestCase):
                 self.assertEqual(counters['localSerializations'], 0)
                 self.assertEqual(counters['saveHashes'], 0)
                 if name in ('note_patch', 'agent_note_patch', 'note_drag', 'undo_redo'):
-                    self.assertEqual(counters['snapshotClipsKeptPerUndoStep'], 2)
+                    self.assertEqual(counters['snapshotClipsKeptPerUndoStep'], 0)
                     self.assertGreater(counters['bytesKeptPerUndoStep'], 0)
-                    invalid = dict(counters, snapshotClipsKeptPerUndoStep=3)
+                    invalid = dict(counters, snapshotClipsKeptPerUndoStep=1)
                     with self.assertRaises(ValueError):
                         check(invalid, counters)
                     invalid = dict(counters, bytesKeptPerUndoStep=counters['bytesKeptPerUndoStep'] + 1)

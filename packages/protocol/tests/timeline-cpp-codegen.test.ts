@@ -15,6 +15,7 @@ import {
   getDefaultOutputDir,
   getTimelineRootSchemas,
   syncGeneratedArtifacts,
+  TIMELINE_REFINEMENT_CLIENTS,
   walkZodSchema
 } from "../scripts/generate-timeline-cpp.js";
 import { timelineDocument } from "../src/api-schemas/timeline.js";
@@ -126,13 +127,17 @@ describe("Zod v4 _zod.def layout contract", () => {
 });
 
 describe("timeline C++ walker, policy, and strict gate", () => {
-  it("emits structs, optionals, variants, QJsonValue, defaults, extras, trimmed strings, and shared_ptr collections", () => {
+  it("emits structs, optionals, variants, QJsonValue, defaults, extras, trimmed strings, and immer containers (D15)", () => {
     const note = z.object({ id: z.string(), pitch: z.number().int() });
+    const subObj = z.object({ x: z.number(), y: z.number() });
     const clip = z.object({
       id: z.string().trim(),
       notes: z.array(note).optional(),
+      tags: z.array(z.string()).optional(),
       meta: z.record(z.string(), z.unknown()).optional(),
       payload: z.json().optional(),
+      blob: z.string().max(65_536),
+      transform: subObj.optional(),
       t: z.number().default(0)
     });
     const fx = z.discriminatedUnion("type", [
@@ -146,11 +151,15 @@ describe("timeline C++ walker, policy, and strict gate", () => {
     });
 
     const files = generateFromSchemas([{ name: "Doc", schema: doc }]);
-    expect(files.header).toContain("std::shared_ptr<const std::vector<DocTracksItem>> tracks");
-    expect(files.header).toContain("std::shared_ptr<const std::vector<DocClipsItem>> clips");
-    expect(files.header).toContain(
-      "std::optional<std::shared_ptr<const std::vector<DocClipsItemNotesItem>>> notes"
-    );
+    expect(files.header).toContain("Rows<DocTracksItem> tracks{};");
+    expect(files.header).toContain("Rows<DocClipsItem> clips{};");
+    expect(files.header).toContain("std::optional<List<DocClipsItemNotesItem>> notes{};");
+    expect(files.header).toContain("std::optional<std::vector<QString>> tags{};");
+    expect(files.header).toContain("Box<QString> blob{};");
+    expect(files.header).toContain("std::optional<Box<DocClipsItemTransform>> transform{};");
+    expect(files.header).toContain("std::optional<Box<DocTracksItemFx>> fx{};");
+    expect(files.header).toContain("withBlob(QString value) const");
+    expect(files.header).toContain("bool operator==(const Doc&) const = default;");
     expect(files.header).toContain("std::optional<QJsonValue> meta");
     expect(files.header).toContain("std::optional<QJsonValue> payload");
     expect(files.header).toContain("double t = 0.0;");
@@ -198,12 +207,12 @@ describe("timeline C++ walker, policy, and strict gate", () => {
 
     const files = generateFromSchemas([{ name: "TreeNode", schema: treeNode }]);
     expect(files.header).toContain("struct TreeNode;");
-    expect(files.header).toContain("std::vector<TreeNode> children{};");
+    expect(files.header).toContain("List<TreeNode> children{};");
     expect(files.header).toContain("std::optional<std::shared_ptr<const TreeNode>> next{};");
     expect(files.source).toContain("std::make_shared<const TreeNode>(TreeNode::fromJson(");
   });
 
-  it("records .refine and .superRefine in header comment and JSON manifest without stopping", () => {
+  it("records .refine and .superRefine in header comment and JSON manifest and requires client field (D16)", () => {
     const schema = z
       .object({
         min: z.number(),
@@ -216,7 +225,15 @@ describe("timeline C++ walker, policy, and strict gate", () => {
     expect(walked.skippedRefinements).toHaveLength(2);
     expect(walked.skippedRefinements.map((r) => r.path)).toEqual(["Range", "Range.max"]);
 
-    const files = generateFromSchemas([{ name: "Range", schema }]);
+    // Missing client field must fail generation (D16).
+    expect(() => generateFromSchemas([{ name: "Range", schema }])).toThrow(/missing a client field/);
+
+    const files = generateFromSchemas([{ name: "Range", schema }], {
+      refinementClients: {
+        "Range#1": "validateRange",
+        "Range.max#1": "server-only: server checks max"
+      }
+    });
     expect(files.header).toContain(
       "// Skipped refinements (validation-only; server remains validator): 2"
     );
@@ -224,10 +241,14 @@ describe("timeline C++ walker, policy, and strict gate", () => {
 
     const manifest = JSON.parse(files.skippedRefinementsJson) as {
       count: number;
-      refinements: Array<{ path: string }>;
+      refinements: Array<{ path: string; client?: string }>;
     };
     expect(manifest.count).toBe(2);
     expect(manifest.refinements.map((r) => r.path)).toEqual(["Range", "Range.max"]);
+    expect(manifest.refinements.map((r) => r.client)).toEqual([
+      "validateRange",
+      "server-only: server checks max"
+    ]);
   });
 
   it("fails on unannotated transform, preprocess, non-trim overwrite, and unknown def, and allows .meta({cpp})", () => {
@@ -278,16 +299,34 @@ describe("timeline C++ walker, policy, and strict gate", () => {
     expect(audit.skippedRefinements.length).toBeGreaterThanOrEqual(10);
 
     const files = generateFromSchemas(getTimelineRootSchemas(), {
-      namedSchemas: buildDefaultNameMap()
+      namedSchemas: buildDefaultNameMap(),
+      refinementClients: TIMELINE_REFINEMENT_CLIENTS
     });
     expect(() => syncGeneratedArtifacts(files, getDefaultOutputDir(), true)).not.toThrow();
+
+    // Forward union dispatch order (D16): known effect/transition variants before forward structs.
+    const effectFnStart = files.source.indexOf("fromJson_ClipEffect(");
+    const effectFnEnd = files.source.indexOf("QJsonValue toJson_ClipEffect(", effectFnStart);
+    const effectBody = files.source.slice(effectFnStart, effectFnEnd);
+    expect(effectBody.indexOf("fromJson_ClipEffectOption0")).toBeGreaterThan(-1);
+    expect(effectBody.indexOf("ClipEffectOption1::fromJson")).toBeGreaterThan(
+      effectBody.indexOf("fromJson_ClipEffectOption0")
+    );
+    const transFnStart = files.source.indexOf("fromJson_ClipTransition(");
+    const transFnEnd = files.source.indexOf("QJsonValue toJson_ClipTransition(", transFnStart);
+    const transBody = files.source.slice(transFnStart, transFnEnd);
+    expect(transBody.indexOf("fromJson_ClipTransitionOption0")).toBeGreaterThan(-1);
+    expect(transBody.indexOf("ClipTransitionOption1::fromJson")).toBeGreaterThan(
+      transBody.indexOf("fromJson_ClipTransitionOption0")
+    );
   });
 
   it("fails the check on a deliberate schema change (added field or added refinement)", () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "nt-timeline-codegen-check-"));
     try {
       const baseFiles = generateFromSchemas([{ name: "TimelineDocument", schema: timelineDocument }], {
-        namedSchemas: buildDefaultNameMap()
+        namedSchemas: buildDefaultNameMap(),
+        refinementClients: TIMELINE_REFINEMENT_CLIENTS
       });
       syncGeneratedArtifacts(baseFiles, tmpDir, false);
       expect(() => syncGeneratedArtifacts(baseFiles, tmpDir, true)).not.toThrow();
@@ -295,15 +334,25 @@ describe("timeline C++ walker, policy, and strict gate", () => {
       // Deliberate schema change 1: add a field to the root document
       const mutatedField = timelineDocument.extend({ deliberateExtraField: z.string().optional() });
       const fieldFiles = generateFromSchemas([{ name: "TimelineDocument", schema: mutatedField }], {
-        namedSchemas: buildDefaultNameMap()
+        namedSchemas: buildDefaultNameMap(),
+        refinementClients: TIMELINE_REFINEMENT_CLIENTS
       });
       expect(() => syncGeneratedArtifacts(fieldFiles, tmpDir, true)).toThrow(/out of date/);
 
-      // Deliberate schema change 2: add a new refinement (must show up in header + manifest check)
+      // Deliberate schema change 2: add a new refinement (must fail missing client field unless mapped, then drift)
       const mutatedRefine = timelineDocument.refine(() => true);
+      expect(() =>
+        generateFromSchemas([{ name: "TimelineDocument", schema: mutatedRefine }], {
+          namedSchemas: buildDefaultNameMap(),
+          refinementClients: TIMELINE_REFINEMENT_CLIENTS
+        })
+      ).toThrow(/missing a client field/);
       const refineFiles = generateFromSchemas(
         [{ name: "TimelineDocument", schema: mutatedRefine }],
-        { namedSchemas: buildDefaultNameMap() }
+        {
+          namedSchemas: buildDefaultNameMap(),
+          refinementClients: { ...TIMELINE_REFINEMENT_CLIENTS, "TimelineDocument#1": "validateRoot" }
+        }
       );
       expect(() => syncGeneratedArtifacts(refineFiles, tmpDir, true)).toThrow(/out of date/);
     } finally {

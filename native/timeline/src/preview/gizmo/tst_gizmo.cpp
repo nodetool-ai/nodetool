@@ -534,7 +534,7 @@ TransformGizmoController { width: 200; height: 100; selection: ["picture"] })", 
         model.setTimeline(std::move(*parsed.timeline));
         nt::app::LocalDocumentSaver noteSaver(model, path, 60000);
         const auto edit = nt::app::findEdit("midi.moveNotes");
-        QVERIFY(edit.target<nt::app::RegisteredTypedEdit>());
+        QVERIFY(edit.isTyped());
         QVERIFY(model.applyEdit("midi.moveNotes", {{"clipId", "notes"},
             {"notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 62}}}}}));
         const auto checkSaved = [&] {

@@ -145,16 +145,17 @@ private:
     qreal m_rasterDpr = 0;
     void prepareText(const QString& value);
     void repaintNotes();
-    // Shared with immutable model snapshots so GUI edits cannot invalidate render-sync reads.
+    // Persistent immutable note list shared with TimelineModel roots (D3, D8).
     // Published in GUI polish, read only during blocked-GUI render sync, released by the item.
-    std::shared_ptr<const std::vector<nt::MidiNote>> m_renderNotes;
+    nt::schema::List<nt::schema::MidiNote> m_renderNotes;
+    bool m_hasRenderNotes = false;
     std::vector<int> visibleRows(double from, double to, int lowPitch, int highPitch, bool onsetsOnly = false) const;
     QHash<QString, NoteDragValue> m_dragValues;
     QHash<QString, int> m_dragRows;
     QStringList m_dragIds;
     bool m_valid = false;
     bool m_dragging = false;
-    std::vector<nt::MidiNote> m_toolNotes;
+    std::vector<nt::schema::MidiNote> m_toolNotes;
     QSet<QString> m_toolHidden;
     bool m_snapshotNotesDirty = true;
     bool m_collapsed = false;

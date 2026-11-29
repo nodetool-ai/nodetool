@@ -146,6 +146,7 @@ private:
     std::vector<double> m_prefixMaxEnd;
     std::unordered_map<std::string, int> m_stackingIndices;
     std::unordered_set<std::string> m_restackedIds;
+    std::optional<ChangeSet> m_pendingChanges;
     // The rows: the clip shown by each delegate.
     std::vector<const nt::Clip*> m_rows;
     // Idle slots borrow this GUI-owned value, never a released snapshot.

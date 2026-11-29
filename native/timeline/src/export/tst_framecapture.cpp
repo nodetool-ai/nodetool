@@ -433,9 +433,10 @@ for line in sys.stdin:
         FrameCaptureResult first, second; bool a = false, b = false;
         capture.captureSequence(0, [&](const auto& r) { first = r; a = true; });
         QTRY_VERIFY_WITH_TIMEOUT(a, 10000); QCOMPARE(first.error, QString("pitch=60"));
-        const nt::app::Edit edit = nt::app::RegisteredTypedEdit{
-            [](QJsonObject raw, const QJsonObject& payload) { return nt::midi::patchClipNotes("midi.moveNotes", std::move(raw), payload); },
-            [](const nt::Timeline& raw, const QJsonObject& payload) { return nt::midi::patchTypedNotes("midi.moveNotes", raw, payload); }};
+        const nt::app::Edit edit(nt::app::TypedEdit(
+            [](const nt::schema::Root& root, const QJsonObject& payload) {
+                return nt::midi::patchTypedNotes("midi.moveNotes", root, payload);
+            }));
         QVERIFY(model.applyEdit("midi.moveNotes", {{"clipId", "c"}, {"notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 62}}}}}, edit));
         capture.captureSequence(0, [&](const auto& r) { second = r; b = true; });
         QTRY_VERIFY_WITH_TIMEOUT(b, 10000); QCOMPARE(second.error, QString("pitch=62"));

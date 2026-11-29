@@ -33,7 +33,7 @@ Counters have these boundaries:
   Profiler `MenuItem` creation ranges are diagnostic only because profiling
   changes timer scheduling. Transient menu objects attached to the observed
   trees are classified while alive.
-- `crossings` counts JSON/QVariant conversions at the named `crossingSites`:
+- `crossings` counts instrumented UI crossings (JSON/QVariant conversions at the named `crossingSites`):
   clip inspector cache misses, gesture clip data, model markers, piano-roll
   note commit and reload. Cached property reads do not count. This gate samples
   these four boundaries. `InspectorEdits::document`, `SpeedController::document`,
@@ -42,8 +42,8 @@ Counters have these boundaries:
   sample. Their downstream copies and transformations are outside this gate.
   Moving work to those APIs requires extending the gate before claiming a
   reduction in total marshaling. The counters do not measure all marshaling.
-  `payloadBytes` sums compact UTF-8 JSON payload sizes at those boundaries.
-  It measures logical transfer volume, not physical allocator copies. Size
+  `payloadBytes` sums compact UTF-8 JSON payload sizes at those instrumented UI
+  crossings. It measures logical transfer volume, not physical allocator copies. Size
   caching avoids serializing an unchanged payload repeatedly in the recorder.
 - `valueTypeWriteBacks` counts whole `Q_GADGET` property writes from QML,
   including field assignments and whole-value assignments. Interceptors forward

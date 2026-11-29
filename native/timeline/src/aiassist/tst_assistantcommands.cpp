@@ -186,19 +186,19 @@ private slots:
             auto params = fields; params.insert("clip_id", CLIP_A);
             const auto result = run(name, params);
             QVERIFY2(!result.contains("error"), qPrintable(QJsonDocument::fromVariant(result).toJson()));
-            for (const auto& n : *model.findClip(CLIP_A)->notes) { QCOMPARE(n.id, full); }
+            for (const auto& n : *model.findSchemaClip(CLIP_A)->notes) { QCOMPARE(n.id, full); }
             auto other = note; other.insert("id", "abcdef012345ffffffffffffffffffff");
             clip.insert("notes", QJsonArray{note, other}); clips[0] = clip; raw.insert("clips", clips);
             const auto ambiguous = nt::parseTimeline(raw); QVERIFY(ambiguous.timeline); model.setTimeline(*ambiguous.timeline);
             const auto rejected = run(name, params);
             QVERIFY2(rejected.value("error").toString().contains("Ambiguous"), qPrintable(QJsonDocument::fromVariant(rejected).toJson()));
-            QCOMPARE(model.findClip(CLIP_A)->notes->size(), std::size_t{2});
+            QCOMPARE(model.findSchemaClip(CLIP_A)->notes->size(), std::size_t{2});
         }
         model.setTimeline(*parsed.timeline);
         const auto unknown = run("midi.patchNotes", {{"clip_id", CLIP_A}, {"notes", QVariantList{QVariantMap{
             {"id", "missing"}, {"pitch", 64}, {"velocity", 90}, {"startTick", 0}, {"durationTick", 120}}}}});
         QVERIFY(unknown.contains("error"));
-        QCOMPARE(model.findClip(CLIP_A)->notes->size(), std::size_t{1});
+        QCOMPARE(model.findSchemaClip(CLIP_A)->notes->size(), std::size_t{1});
     }
 
     void notePatchCommandsUseRegisteredEdits() {

@@ -351,11 +351,12 @@ void NoteLayerItem::updatePolish() {
     Q_ASSERT(QThread::currentThread() == thread());
     m_valid = m_controller && m_controller->valid();
     if (m_snapshotNotesDirty) {
-        m_renderNotes = m_valid ? m_controller->noteStorage() : nullptr;
+        m_renderNotes = m_valid ? m_controller->noteStorage() : nt::schema::List<nt::schema::MidiNote>{};
+        m_hasRenderNotes = m_valid;
         m_snapshotNotesDirty = false;
     }
     if (m_drawingKind == "notes" || m_drawingKind == "velocity") { rebuildIndex(); }
-    m_toolNotes = m_controller ? m_controller->toolNotes() : std::vector<nt::MidiNote>{};
+    m_toolNotes = m_controller ? m_controller->toolNotes() : std::vector<nt::schema::MidiNote>{};
     const auto hidden = m_controller ? m_controller->toolHiddenIds() : QStringList{};
     m_toolHidden = QSet<QString>(hidden.begin(), hidden.end());
     m_dragging = m_controller && m_controller->noteDragActive();
@@ -399,7 +400,9 @@ void NoteLayerItem::rebuildIndex() {
         for (auto& row : m_index) { row.clear(); }
         for (std::size_t i = 0; i < notes.size(); ++i) {
             const auto& n = notes[i];
-            if (n.pitch >= 0 && n.pitch < 128) { m_index[static_cast<std::size_t>(n.pitch)].push_back({n.startTick, n.startTick + n.durationTick, 0, static_cast<int>(i)}); }
+            const double st = static_cast<double>(n.startTick);
+            const double dur = static_cast<double>(n.durationTick);
+            if (n.pitch >= 0 && n.pitch < 128) { m_index[static_cast<std::size_t>(n.pitch)].push_back({st, st + dur, 0, static_cast<int>(i)}); }
         }
         for (auto& row : m_index) {
             std::sort(row.begin(), row.end(), [](const auto& a, const auto& b) { return a.start < b.start; });
@@ -468,7 +471,7 @@ QVariantMap NoteLayerItem::noteNear(double x, double radius) {
     int best = -1;
     for (auto it = rows.rbegin(); it != rows.rend(); ++it) {
         const auto& note = notes[static_cast<std::size_t>(*it)];
-        const double distance = std::abs((note.startTick - tick) * m_pxPerTick);
+        const double distance = std::abs((static_cast<double>(note.startTick) - tick) * m_pxPerTick);
         if (distance < radius) { radius = distance; best = *it; }
     }
     return m_controller->noteAtRow(best);
@@ -489,12 +492,12 @@ int NoteLayerItem::hitNote(double x, double y) {
     for (const int row : visibleRows(tick - 1 / m_pxPerTick, tick, pitch, pitch)) {
         const auto& n = notes[static_cast<std::size_t>(row)];
         if (hidden.contains(n.id)) { continue; }
-        if (tick < n.startTick + std::max(1 / m_pxPerTick, n.durationTick)) { hit = std::max(hit, row); }
+        if (tick < static_cast<double>(n.startTick) + std::max(1 / m_pxPerTick, static_cast<double>(n.durationTick))) { hit = std::max(hit, row); }
     }
     if (hit < 0) { return 0; }
     const auto& n = notes[static_cast<std::size_t>(hit)];
-    const double w = std::max(1.0, n.durationTick * m_pxPerTick);
-    return hit * 2 + 1 + (x >= (n.startTick - m_scrollTick) * m_pxPerTick + w - std::min(8.0, w / 2) ? 1 : 0);
+    const double w = std::max(1.0, static_cast<double>(n.durationTick) * m_pxPerTick);
+    return hit * 2 + 1 + (x >= (static_cast<double>(n.startTick) - m_scrollTick) * m_pxPerTick + w - std::min(8.0, w / 2) ? 1 : 0);
 }
 
 QSGNode* NoteLayerItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
@@ -693,15 +696,15 @@ QSGNode* NoteLayerItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
         // An empty overlay needs no texture on the software fallback.
         if (overlay && bounds.isEmpty()) { return std::make_unique<LayerNode>(); }
         Drawing draw(bounds,window()->effectiveDevicePixelRatio(),software);
-        std::vector<nt::MidiNote> preview;
-        const auto* list = valid && m_renderNotes ? m_renderNotes.get() : &preview;
-        const auto note = [&](const nt::MidiNote& original, const QString& id, bool useOverlay) {
+        static const nt::schema::List<nt::schema::MidiNote> emptyPreview;
+        const auto* list = (valid && m_hasRenderNotes) ? &m_renderNotes : &emptyPreview;
+        const auto note = [&](const nt::schema::MidiNote& original, const QString& id, bool useOverlay) {
             m_noteVisitCount.fetch_add(1, std::memory_order_relaxed);
-            double tick = original.startTick, duration = original.durationTick;
-            int pitch = original.pitch, velocity = original.velocity;
+            double tick = static_cast<double>(original.startTick), duration = static_cast<double>(original.durationTick);
+            int pitch = static_cast<int>(original.pitch), velocity = static_cast<int>(original.velocity);
             if (useOverlay) { const auto p = m_dragValues.value(id); tick=p.startTick; duration=p.durationTick; pitch=p.pitch; velocity=p.velocity; }
             const bool chosen = selected.contains(id);
-            const bool muted = original.raw.value("muted").toBool();
+            const bool muted = original.muted.value_or(false);
             const QColor rgb = m_clipColors ? m_clipAccent : velocityColor(velocity);
             const double x = xOf(tick), y = yOf(pitch), width = std::max(1.0,duration*m_pxPerTick);
             if (m_drawingKind == "velocity") {
@@ -737,17 +740,17 @@ QSGNode* NoteLayerItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
                 const double length=nx+nw-2-lineX;
                 if (length >= 2 && nh >= 5) { draw.rect(lineX,top+std::floor(nh/2),std::max(1.0,std::round(length*velocity/127)),1,mix(rgb,Qt::black,0.55)); }
             }
-            const auto bend=original.raw.value("expression").toObject().value("pitch").toArray();
-            if (!bend.isEmpty() && width>2) {
-                const double middle=y+m_rowHeight/2;
-                const auto first=bend.first().toObject();
-                std::vector<QPointF> line{{x,middle},{x+first.value("tick").toDouble()*m_pxPerTick,middle}};
-                for (const auto& entry : bend) {
-                    const auto p=entry.toObject();
-                    line.push_back({x+p.value("tick").toDouble()*m_pxPerTick,std::clamp(middle-p.value("value").toDouble()*m_rowHeight,y+1,y+m_rowHeight-1)});
+            if (original.expression && original.expression->get().pitch && !original.expression->get().pitch->empty() && width > 2) {
+                const auto& bend = *original.expression->get().pitch;
+                const double middle = y + m_rowHeight / 2;
+                const auto& firstPt = bend[0];
+                std::vector<QPointF> line{{x, middle}, {x + static_cast<double>(firstPt.tick) * m_pxPerTick, middle}};
+                for (const auto& pt : bend) {
+                    line.push_back({x + static_cast<double>(pt.tick) * m_pxPerTick,
+                                    std::clamp(middle - pt.value * m_rowHeight, y + 1, y + m_rowHeight - 1)});
                 }
-                line.push_back({x+width,line.back().y()});
-                draw.polyline(line,m_textPrimary);
+                line.push_back({x + width, line.back().y()});
+                draw.polyline(line, m_textPrimary);
             }
         };
         if (m_drawingKind == "notes" || m_drawingKind == "velocity") {
@@ -761,7 +764,7 @@ QSGNode* NoteLayerItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
             } else {
                 // Query only the buffered viewport. Velocity uses every pitch but the same time index.
                 std::vector<int> visible;
-                if (valid && m_renderNotes) {
+                if (valid && m_hasRenderNotes) {
                     if (m_drawingKind == "velocity") {
                         visible = visibleRows(root->tick - m_margin / m_pxPerTick, root->tick + root->span + m_margin / m_pxPerTick, 0, 127, true);
                     } else if (collapsed) {

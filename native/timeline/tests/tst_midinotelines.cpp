@@ -249,9 +249,10 @@ class TestMidiNoteLines : public QObject {
         QTRY_COMPARE(item.paintCount(), base + 4);
         QCOMPARE(item.lines().size(), 1);
         // The typed patch emits only the ChangeSet, not the legacy clip signal.
-        const nt::app::Edit patch = nt::app::RegisteredTypedEdit{
-            [](QJsonObject raw, const QJsonObject& payload) { return nt::midi::patchClipNotes("midi.moveNotes", std::move(raw), payload); },
-            [](const nt::Timeline& before, const QJsonObject& payload) { return nt::midi::patchTypedNotes("midi.moveNotes", before, payload); }};
+        const nt::app::Edit patch(nt::app::TypedEdit(
+            [](const nt::schema::Root& before, const QJsonObject& payload) {
+                return nt::midi::patchTypedNotes("midi.moveNotes", before, payload);
+            }));
         QVERIFY(model.applyEdit("midi.moveNotes", {{"clipId", "c"},
             {"notes", QJsonArray{QJsonObject{{"id", "0-60"}, {"pitch", 62}}}}}, patch));
         window.grabWindow();

@@ -492,6 +492,49 @@ between the capture and the acknowledgement. A handler that reads the current
 document at that time marks the newer edit as saved, and the edit is lost on
 close.
 
+### D23: Optional and nullable sub-objects are boxed in `Box<T>`
+
+The generator wraps every optional or nullable field whose underlying schema
+type is a generated struct or variant in `Box<T>` (`std::optional<Box<T>>` or
+`std::optional<Nullable<Box<T>>>`). Required non-nullable sub-objects stay
+inline. R9 and D18 targets stay unchanged.
+
+Reason: `TimelineClip`, `TimelineTrack`, `MidiNote` and `Document` carry many
+rarely populated optional sub-objects (`textStyle`, `shapeStyle`, `pattern`,
+`instrument`, `expression`, `setup`). Storing them inline inflated
+`sizeof(TimelineClip)` to 7,520 B and `sizeof(MidiNote)` to 288 B, causing the
+100-edit D18 test to exceed 1 MB (1.10 MB) and stress load heap to balloon.
+Boxing optional sub-objects reduces `sizeof(TimelineClip)` to 2,288 B,
+`sizeof(TimelineTrack)` to 336 B, `sizeof(MidiNote)` to 128 B and
+`sizeof(Document)` to 656 B, brings end-to-end stress load heap below legacy
+(11.51 MB vs 21.48 MB, -46%) and brings the 100-edit D18 test to 432 KB (< 1 MB).
+Copying a parent struct also copies one pointer per populated sub-object and
+`immer::box::operator==` short-circuits on pointer equality.
+
+### D24: `flex_vector::impl()` is allowed behind one wrapper at pinned immer v0.9.1
+
+The D5 equal-size tree walk uses `immer::flex_vector::impl()` to prune shared
+inner RRB branch nodes in O(depth) time, isolated behind one wrapper function
+(`nt::app::detail::walkEqualSizeFlexVectorDiff` in `DocumentDiff.h`) at the
+pinned `immer` tag `v0.9.1`. A contract test (`pinnedImmerFlexVectorImplContract`
+in `tst_document_diff`) asserts the `rrbtree` layout, member types, node
+accessors (`relaxed()`, `inner()`, `leaf()`, `tail_offset()`) and relaxed/regular
+pruning behavior so any upstream layout or API break fails immediately.
+
+Reason: immer's public `for_each_chunk` visits every leaf chunk in O(N), which
+fails the D7 scaling requirement that chunk visits depend on tree depth rather
+than list length (100 vs 4,096 notes).
+
+### D25: `List<MidiNote>` uses the immer default leaf size
+
+`List<MidiNote>` keeps immer's default leaf size (`immer::default_bits_leaf<MidiNote>`,
+which selects `BL=1` = 2 notes/leaf at `sizeof(MidiNote) = 128 B`). A custom
+leaf size will be introduced only if a measurement shows a need.
+
+Reason: the leaf-size sweep shows `BL=1` (default) achieves 559 KB build size
+and 1,080 B/edit, balancing memory footprint and per-edit copy cost without
+special-casing `MidiNote` in the generator.
+
 ## Data layout
 
 The generator writes the document types into namespace `nt::schema`. The root
@@ -623,13 +666,15 @@ notes and fixes the value in the generator.
 | An optional or nullable array | `std::optional<…>` around the array type | `std::optional<…>` around the new array type |
 | A string with a limit of 65,536 characters or more | `QString` | `Box<QString>` |
 | A self-recursive struct field | `std::shared_ptr<const T>` | No change. The schema has none now. |
-| An object field, a union, a record, `z.json()` | Inline struct, `std::variant`, `QJsonValue` | No change |
+| An optional or nullable struct or variant field | `std::optional<T>` / `std::optional<Nullable<T>>` | `std::optional<Box<T>>` / `std::optional<Nullable<Box<T>>>` (D23) |
+| A required non-nullable object field, union, record, `z.json()` | Inline struct, `std::variant`, `QJsonValue` | No change |
 
 An `std::optional` around a list stays, because an omitted key and an empty
 array are different documents.
 
-A sub-object stays inline in its parent. It is not boxed. Its lists are
-`List<T>`, so a copy of the parent does not copy list content.
+An optional or nullable sub-object or variant is boxed in `Box<T>` (D23) so
+disengaged fields pay only pointer size and engaged sub-objects share across
+edits. Required non-nullable sub-objects stay inline in their parent.
 
 ### `extras` and `omittedFields_`
 
@@ -970,8 +1015,8 @@ Consumers:
   directly. The `notes` JSON array and the separate
   `std::shared_ptr<const std::vector<MidiNote>>` copy are deleted.
 - A QML read of a clip (`clipAt`, `effectClips`, the inspector) converts typed
-  fields to `QVariant` on request. These reads are the crossings that the
-  measurement counts.
+  fields to `QVariant` on request. These reads are the instrumented UI crossings
+  that the measurement counts (`crossings` / `payloadBytes`).
 
 `clipTouched`, `trackTouched` and `takesRevision` get their answer from the
 last `ChangeSet`.
@@ -1013,6 +1058,57 @@ New measurements:
 - A counter for uses of the JSON edit adapter.
 - A timing of `toJson` on the worker for the stress document, with and without
   the address cache. Times do not gate CI.
+
+### Step 2 prototype measurements (immer v0.9.1, arm64 macOS, after D23–D25)
+
+Measured by `tst_document_diff` with a counting global `operator new` (D7) and
+`malloc_zone_statistics` on the stress document (`StressDocument.h`: 64 tracks,
+2,000 clips, 20,000 notes, 500 markers) and a 2,000-clip / 4,096-note prototype
+after boxing optional sub-objects (`sizeof(TimelineClip)=2,288 B`,
+`sizeof(TimelineTrack)=336 B`, `sizeof(MidiNote)=128 B`, `sizeof(Document)=656 B`):
+
+| Measurement | Result | Notes / target |
+|---|---|---|
+| Single note edit (2,000 clips, 4,096 notes) | 9 allocs, 4,864 B live | 2 chunks visited (1 clip leaf + 1 note leaf), 5 inner nodes, 2 notes compared (`BL=1`). |
+| Chunk scaling (100 vs 4,096 notes, D7) | 1 chunk (2 inner) vs 1 chunk (3 inner) | Uses D24 `walkEqualSizeFlexVectorDiff` wrapper behind pinned `flex_vector::impl()`. |
+| 100 mixed stress edits history (Q10) | 366,240 B live (3,662 B/step), 417,280 B heap | Well below D18 256 MB target (Q10: no custom history class needed). |
+| 100 note edits with 16 MB plugin state (D18) | 432,000 B live, 492,800 B heap | `Box<QString>` address shared across all 100 roots; **passes < 1 MB target**. |
+| 10 full 16 MB plugin state edits (D18) | 160,081,952 B heap (10,072 B `operator new`) | Below 256 MB target. |
+| Stress document load (R9, from JSON bytes) | Legacy: 26 ms, 21.48 MB heap (retains `raw`). Typed: 19 ms, 11.51 MB heap (8.31 MB `operator new`). | Load time -27%, retained heap **-46.4%** (passes R9 +10% gate). |
+
+`List<MidiNote>` leaf size sweep (4,096 notes, `sizeof(MidiNote) = 128 B`; immer default selects `BL=1` = 2 notes/leaf, D25):
+
+| `BL` (leaf size) | Build bytes (allocs) | 1-edit bytes (allocs) | 100-edits bytes (avg/edit) |
+|---|---|---|---|
+| `BL=0` (1) | 593,232 B (4,229) | 952 B (4) | 95,200 B (952 B) |
+| `BL=1` (2, default) | 558,896 B (2,115) | 1,080 B (4) | 108,000 B (1,080 B) |
+| `BL=2` (4) | 541,456 B (1,057) | 1,064 B (3) | 106,400 B (1,064 B) |
+| `BL=3` (8) | 533,008 B (529) | 1,576 B (3) | 157,600 B (1,576 B) |
+| `BL=4` (16) | 528,784 B (265) | 2,600 B (3) | 260,000 B (2,600 B) |
+| `BL=5` (32) | 526,672 B (133) | 4,648 B (3) | 464,800 B (4,648 B) |
+
+`tst_timeline_perf` before (HEAD) vs after (Step 2) (`crossings` and `payloadBytes` count instrumented UI crossings; `listenersCalled` exceeds `ui-120hz.json` ceilings pre-existing at HEAD):
+
+| Scenario | Metric | Before (HEAD) | After (Step 2) | Budget (`ui-120hz.json`) |
+|---|---|---:|---:|---:|
+| `note_patch` | `bytesKeptPerUndoStep` | 372,956 | **4,288** | 4,288 (was 372,956) |
+| `note_patch` | `snapshotClipsKeptPerUndoStep` | 2 | **0** | 0 (was 2) |
+| `note_patch` | `jsonParses` / `payloadBytes` / `dataChangedRows` | 0 / 0 / 0 | **0 / 0 / 0** | 0 / 0 / 0 (payload was 7,345,280) |
+| `note_patch` | `listenersCalled` | 15,480 | 15,480 | 14,280 (pre-existing) |
+| `clip_drag` | `bytesKeptPerUndoStep` | 6,313 | **6,048** | 6,048 (was 6,313) |
+| `clip_drag` | `jsonParses` / `payloadBytes` / `dataChangedRows` | 11 / 313,188 / 50 | **0 / 313,188 / 50** | 0 / 313,188 / 50 (parses was 11) |
+| `clip_drag` | `listenersCalled` | 3,668 | 3,668 | 3,328 (pre-existing) |
+| `model_change` | `bytesKeptPerUndoStep` | 372,874 | **3,488** | 3,488 (was 372,874) |
+| `model_change` | `jsonParses` / `payloadBytes` / `dataChangedRows` | 32 / 823,221 / 24 | **8 / 823,221 / 24** | 8 / 823,221 / 24 (parses was 32) |
+| `model_change` | `listenersCalled` | 15,424 | 15,900 | 14,752 (pre-existing; +476 from marker edits now emitting `ChangeSet`) |
+| `undo_redo` | `bytesKeptPerUndoStep` | 372,956 | **4,288** | 4,288 (was 372,956) |
+| `undo_redo` | `snapshotClipsKeptPerUndoStep` | 2 | **0** | 0 (was 2) |
+| `undo_redo` | `jsonParses` / `payloadBytes` / `dataChangedRows` | 0 / 0 / 0 | **0 / 0 / 0** | 0 / 0 / 0 (payload was 22,035,838) |
+| `undo_redo` | `listenersCalled` | 43,720 | 43,720 | 40,120 (pre-existing) |
+| `agent_note_patch` | `bytesKeptPerUndoStep` / `snapshotClips` / `payloadBytes` | 372,956 / 2 / 0 | **4,288 / 0 / 0** | 4,288 / 0 / 0 |
+| `note_drag` | `bytesKeptPerUndoStep` / `snapshotClips` | 372,896 / 2 | **7,360 / 0** | 7,360 / 0 |
+| `agent` | `bytesKeptPerUndoStep` / `jsonParses` / `dataChangedRows` | 372,874 / 32 / 24 | **3,760 / 24 / 24** | 3,760 / 24 / 24 |
+| `playback`, `scroll`, `zoom` | all | 0 / 0 / 0 | **unchanged** | pass |
 
 ## Test plan
 
@@ -1308,11 +1404,11 @@ Each step merges separately and leaves the editor in a working state.
 
 ## Open questions
 
-Q1 to Q9 are decisions. Q10 is open.
+Q1 to Q10 are now resolved.
 
 | Question | Decision |
 |---|---|
-| Q1: history class | D10. `QUndoStack` stays. Q10 can open it again. |
+| Q1: history class | D10. `QUndoStack` stays. |
 | Q2: runtime data | D13 |
 | Q3: player types | D11 |
 | Q4: clip list layout | D14 |
@@ -1321,9 +1417,4 @@ Q1 to Q9 are decisions. Q10 is open.
 | Q7: note id type | D17 |
 | Q8: undo budget | D18. The values are targets with no enforcement. |
 | Q9: immer dependency | D12 |
-
-**Q10: Does the history need a byte budget and a custom history class?** The
-answer waits for the two measurements of D7 in step 2.10. A custom class is
-necessary only if the measured live bytes of the stress history exceed the
-targets of D18. It must then keep the settlement checks and the clean state
-behavior that `QUndoStack` gives now (D10).
+| Q10: byte budget / custom history | **No custom history class needed.** Step 2 D7 measurements: 100 mixed stress edits retain 366,240 B live (417,280 B heap, 3,662 B/step); 100 note edits with 16 MB plugin state retain 432,000 B live (492,800 B heap, < 1 MB target); 10 full 16 MB plugin-state edits retain 160.1 MB heap (< 256 MB target). `QUndoStack` stays (D10). |

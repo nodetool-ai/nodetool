@@ -1,4 +1,14 @@
-nt_sources(core src/model/ChangeSet.h)
+nt_sources(core
+    src/model/ChangeSet.h
+    src/model/DocumentDiff.h
+    src/model/DocumentDiff.cpp
+    src/model/DocumentEdit.h
+    src/model/DocumentEdit.cpp
+    src/model/DocumentIndex.h
+    src/model/DocumentIndex.cpp
+    src/model/generated/TimelineSchema.h
+    src/model/generated/TimelineSchema.cpp
+)
 
 nt_sources(qml
     src/model/TimelineModel.h
@@ -20,9 +30,19 @@ function(nt_model_tests)
             src/model/generated/TimelineSchema.h
             src/model/generated/TimelineSchema.cpp
         INCLUDES src
-        LIBS Qt6::Core Qt6::Test
+        LIBS immer Qt6::Core Qt6::Test
         DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
             NT_EFFECTS_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/preview/effects/fixtures")
+
+    nt_qt_test(tst_document_diff
+        SOURCES tests/tst_document_diff.cpp
+        INCLUDES src tests
+        LIBS timeline_core Qt6::Core Qt6::Test)
+
+    nt_qt_test(tst_document_edit
+        SOURCES tests/tst_document_edit.cpp
+        INCLUDES src tests
+        LIBS timeline_core Qt6::Core Qt6::Test)
 
     # The flex layout port's pure parts against the TypeScript values (scene/FlexLayout.h).
     # It links TimelineModel to check that every edit makes a new revision.

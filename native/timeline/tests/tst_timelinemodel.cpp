@@ -2,6 +2,7 @@
 // bump the takes revision or mark every clip changed.
 #include "model/TimelineJson.h"
 #include "app/EditRegistry.h"
+#include "model/DocumentDiff.h"
 #include "model/TimelineModel.h"
 #include "midi/MidiNotes.h"
 #include "midi/PianoRollController.h"
@@ -134,11 +135,11 @@ private slots:
         const auto parses = std::make_shared<Parses>();
         QVERIFY(model.setMeasurementObserver(parses));
         QVERIFY(model.settleCommand(token, model.timeline().raw));
-        QCOMPARE(parses->count, 2);
+        QCOMPARE(parses->count, 1);
         model.undoStack()->undo();
         parses->count = 0;
         QVERIFY(model.settleCommand(token, model.timeline().raw));
-        QCOMPARE(parses->count, 2);
+        QCOMPARE(parses->count, 1);
     }
     void manifestKeepsCameraProperties() {
         QFile file(QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath()).filePath("../resources/chat/tool-manifest.json"));
@@ -180,10 +181,10 @@ private slots:
         QCOMPARE(controller.previewNote("b").pitch, 65);
         controller.cancelNoteDrag();
         QVERIFY(controller.patchNotes(QJsonArray{b, a}.toVariantList()));
-        QCOMPARE(model.findClip("clip-0-0")->notes->front().id, QString("b"));
+        QCOMPARE(model.findSchemaClip("clip-0-0")->notes->front().id, QString("b"));
         auto fresh = a; fresh.remove("id");
         QVERIFY(controller.patchNotes(QJsonArray{fresh}.toVariantList()));
-        QVERIFY(!model.findClip("clip-0-0")->notes->front().id.isEmpty());
+        QVERIFY(!model.findSchemaClip("clip-0-0")->notes->front().id.isEmpty());
     }
     void reviewReadOnlyBeforeCommand() {
         auto raw = document(); auto clips = raw.value("clips").toArray(); auto clip = clips[0].toObject();
@@ -227,7 +228,7 @@ private slots:
         QVERIFY(controller.beginNoteDrag(ids, "move"));
         controller.updateNoteDrag(120, 0);
         QVERIFY(controller.commitNoteDrag(true));
-        QCOMPARE(model.findClip("clip-0-0")->notes->size(), std::size_t{4096});
+        QCOMPARE(model.findSchemaClip("clip-0-0")->notes->size(), std::size_t{4096});
     }
 
     void noteDragIsTransientAndCommitsOnce() {
@@ -246,7 +247,8 @@ private slots:
         PianoRollController controller;
         controller.setTimeline(&model);
         controller.setClipId("clip-0-0");
-        const auto original = model.findClip("clip-0-0")->notes;
+        const auto* originalClip = model.findSchemaClip("clip-0-0");
+        const auto original = originalClip->notes;
         QSignalSpy patches(&controller, &PianoRollController::notesPatched);
         QSignalSpy resets(&controller, &PianoRollController::notesReset);
         QVERIFY(controller.beginNoteDrag({"n"}, "move"));
@@ -260,13 +262,14 @@ private slots:
         QCOMPARE(patches.size(), 1);
         QCOMPARE(resets.size(), 0);
         QVERIFY(!controller.noteDragActive());
-        QCOMPARE(model.findClip("clip-0-0")->notes->front().startTick, 890.0);
+        QCOMPARE(model.findSchemaClip("clip-0-0")->notes->front().startTick, 890.0);
         QCOMPARE(original->front().startTick, 0.0);
         model.registerMatteMedia("matte", "/resolved/matte.png");
         QCOMPARE(model.findClip("clip-0-0")->generatedMattePath, std::string("/resolved/matte.png"));
         model.undoStack()->undo();
         QCOMPARE(model.findClip("clip-0-0")->generatedMattePath, std::string("/resolved/matte.png"));
-        QCOMPARE(model.findClip("clip-0-0")->notes, original);
+        QCOMPARE(model.findSchemaClip("clip-0-0"), originalClip);
+        QCOMPARE(model.findSchemaClip("clip-0-0")->notes, original);
         QCOMPARE(model.timeline().raw, raw);
         model.undoStack()->redo();
         QVERIFY(controller.beginNoteDrag({"n"}, "resize"));
@@ -286,14 +289,14 @@ private slots:
         QCOMPARE(controller.noteDragRow(duplicate), 0);
         controller.updateNoteDrag(120, 1);
         QVERIFY(controller.commitNoteDrag());
-        const auto& duplicated = *model.findClip("clip-0-0")->notes;
+        const auto& duplicated = *model.findSchemaClip("clip-0-0")->notes;
         QCOMPARE(duplicated.size(), std::size_t{2});
         QCOMPARE(duplicated[0].id, QString("n"));
         QCOMPARE(duplicated[1].id, duplicate);
         QCOMPARE(duplicated[1].startTick, 1010.0);
         QCOMPARE(duplicated[1].pitch, 63);
         model.undoStack()->undo();
-        QCOMPARE(model.findClip("clip-0-0")->notes->size(), std::size_t{1});
+        QCOMPARE(model.findSchemaClip("clip-0-0")->notes->size(), std::size_t{1});
     }
 
     void typedNoteHistoryEmitsBeforeCommand() {
@@ -305,10 +308,10 @@ private slots:
         QVERIFY(model.applyEdit("midi.moveNotes", {{"clipId", "clip-0-0"}, {"notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 62}}}}}));
         QSignalSpy before(&model, &TimelineModel::beforeCommand);
         QList<int> pitches;
-        connect(&model, &TimelineModel::beforeCommand, &model, [&] { pitches.append(model.findClip("clip-0-0")->notes->front().pitch); });
+        connect(&model, &TimelineModel::beforeCommand, &model, [&] { pitches.append(model.findSchemaClip("clip-0-0")->notes->front().pitch); });
         model.undoStack()->undo();
         QCOMPARE(before.size(), 1);
-        QCOMPARE(model.findClip("clip-0-0")->notes->front().pitch, 60);
+        QCOMPARE(model.findSchemaClip("clip-0-0")->notes->front().pitch, 60);
         model.undoStack()->redo();
         QCOMPARE(before.size(), 2);
         QCOMPARE(pitches, QList<int>({62, 60}));
@@ -338,38 +341,38 @@ private slots:
         QCOMPARE(headlessNames.size(), fixtures.size());
         for (auto it = fixtures.cbegin(); it != fixtures.cend(); ++it) { QVERIFY2(headlessNames.contains(it.key()), qPrintable(it.key())); }
         int inspected = 0;
-        for (auto it = nt::app::edits().cbegin(); it != nt::app::edits().cend(); ++it) {
-            const auto* typed = it.value().target<nt::app::RegisteredTypedEdit>();
-            if (!typed) { continue; }
+        for (auto it = fixtures.cbegin(); it != fixtures.cend(); ++it) {
+            const auto registered = nt::app::findEdit(it.key());
+            QVERIFY2(registered && registered.isTyped(), qPrintable(it.key()));
             ++inspected;
-            QVERIFY2(fixtures.contains(it.key()), qPrintable(it.key()));
-            auto payload = fixtures.value(it.key());
+            auto payload = it.value();
             payload.insert("clipId", "clip-0-0");
             const auto parsed = nt::parseTimeline(raw);
             if (!parsed.timeline) { QFAIL("Fixture must parse"); }
-            const auto result = typed->typed(*parsed.timeline, payload);
-            QVERIFY(result.snapshot);
-            QCOMPARE(result.snapshot->raw, typed->json(raw, payload));
-            const auto decoded = nt::parseTimeline(result.snapshot->raw);
-            if (!decoded.timeline) { QFAIL("Typed result must parse"); }
-            const auto& actualNotes = *result.snapshot->findClip("clip-0-0")->notes;
-            const auto& decodedNotes = *decoded.timeline->findClip("clip-0-0")->notes;
+            const auto rootBefore = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(raw));
+            const auto result = registered(rootBefore, payload);
+            QVERIFY(result.root);
+            const QJsonObject expectedJson = nt::midi::patchClipNotes(it.key(), raw, payload);
+            QCOMPARE(result.root->toJson(), expectedJson);
+            const auto decoded = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(expectedJson));
+            const auto& actualNotes = *nt::app::findClip(result.root, "clip-0-0")->notes;
+            const auto& decodedNotes = *nt::app::findClip(decoded, "clip-0-0")->notes;
             QCOMPARE(actualNotes.size(), decodedNotes.size());
             for (std::size_t n = 0; n < actualNotes.size(); ++n) {
-                QCOMPARE(actualNotes[n].raw, decodedNotes[n].raw);
-                QCOMPARE(actualNotes[n].pitch, decodedNotes[n].pitch);
-                QCOMPARE(actualNotes[n].velocity, decodedNotes[n].velocity);
-                QCOMPARE(actualNotes[n].startTick, decodedNotes[n].startTick);
-                QCOMPARE(actualNotes[n].durationTick, decodedNotes[n].durationTick);
+                QCOMPARE(actualNotes[n], decodedNotes[n]);
             }
-            QVERIFY(result.changes.noteClipIds.contains("clip-0-0"));
+            const auto diffChanges = nt::app::diff(rootBefore, result.root);
+            QVERIFY(diffChanges.noteClipIds.contains("clip-0-0"));
             TimelineModel model, json;
             model.setTimeline(*parsed.timeline);
             json.setTimeline(*parsed.timeline);
             QSignalSpy typedChanges(&model, &TimelineModel::changed);
             QSignalSpy jsonChanges(&json, &TimelineModel::changed);
+            const nt::app::Edit jsonOracle([name = it.key()](QJsonObject docRaw, const QJsonObject& p) {
+                return nt::midi::patchClipNotes(name, std::move(docRaw), p);
+            });
             QVERIFY(model.applyEdit(it.key(), payload));
-            QVERIFY(json.applyEdit(it.key(), payload, typed->json));
+            QVERIFY(json.applyEdit(it.key(), payload, jsonOracle));
             QCOMPARE(model.documentJson(), json.documentJson());
             QCOMPARE(typedChanges.size(), 1);
             QCOMPARE(jsonChanges.size(), 1);
@@ -379,15 +382,15 @@ private slots:
             QCOMPARE(delta.documentFields, jsonDelta.documentFields);
             QCOMPARE(delta.noteClipIds, jsonDelta.noteClipIds);
             QCOMPARE(delta.noteRanges, jsonDelta.noteRanges);
-            QCOMPARE(delta.noteRanges, result.changes.noteRanges);
+            QCOMPARE(delta.noteRanges, diffChanges.noteRanges);
             model.undoStack()->undo();
             QCOMPARE(model.timeline().raw, raw);
             model.undoStack()->redo();
-            QCOMPARE(model.timeline().raw, result.snapshot->raw);
+            QCOMPARE(model.timeline().raw, expectedJson);
             payload = {{"clipId", "clip-0-0"}, {"notes", QJsonArray{QJsonObject{{"id", "missing"}, {"velocity", 42}}}}};
             if (it.key() != "midi.addNotes") { QVERIFY(!model.applyEdit(it.key(), payload)); }
             model.setReadOnly(true);
-            QVERIFY(!model.applyEdit(it.key(), fixtures.value(it.key())));
+            QVERIFY(!model.applyEdit(it.key(), it.value()));
         }
         QCOMPARE(inspected, fixtures.size());
     }
@@ -437,7 +440,7 @@ private slots:
             QCOMPARE(typed.documentJson(), json.documentJson());
             QCOMPARE(typed.undoStack()->index(), json.undoStack()->index());
             QCOMPARE(typed.undoStack()->count(), json.undoStack()->count());
-            QVERIFY(typed.undoRetainedSnapshotClips() <= 2);
+            QCOMPARE(typed.undoRetainedSnapshotClips(), qsizetype{0});
             QCOMPARE(typedChanges.size(), jsonChanges.size());
             for (qsizetype i = 0; i < typedChanges.size(); ++i) {
                 const auto a = qvariant_cast<ChangeSet>(typedChanges[i][0]);
@@ -461,30 +464,22 @@ private slots:
                 const auto* expected = decoded.timeline->findClip(c.id);
                 QVERIFY(expected);
                 QCOMPARE(c.raw, expected->raw);
-                if (c.notes) {
-                    QVERIFY(expected->notes);
-                    QCOMPARE(c.notes->size(), expected->notes->size());
-                    for (std::size_t n = 0; n < c.notes->size(); ++n) {
-                        QCOMPARE((*c.notes)[n].raw, (*expected->notes)[n].raw);
-                    }
-                }
+                const auto* sc = typed.findSchemaClip(QString::fromStdString(c.id));
+                QVERIFY(sc);
+                QCOMPARE(sc->toJson(), expected->raw);
             }
         };
         const auto fixtures = noteFixtures();
-        QStringList names;
-        for (auto it = nt::app::edits().cbegin(); it != nt::app::edits().cend(); ++it) {
-            if (it.value().target<nt::app::RegisteredTypedEdit>()) { names.append(it.key()); }
-        }
-        QCOMPARE(names.size(), fixtures.size());
+        QStringList names = fixtures.keys();
         names.sort();
-        // A recorded session spans every typed registry name, mixed with legacy
+        // A recorded session spans every typed MIDI note patch edit, mixed with legacy
         // commands, redo tails, external changes, settlement and a new branch.
         for (const auto& name : names) {
-            QVERIFY2(fixtures.contains(name), qPrintable(name));
-            const auto registered = nt::app::edits().value(name);
-            const auto* edit = registered.target<nt::app::RegisteredTypedEdit>();
-            QVERIFY(edit);
-            const auto jsonEdit = edit->json;
+            const auto registered = nt::app::findEdit(name);
+            QVERIFY(registered && registered.isTyped());
+            const nt::app::Edit jsonEdit([name](QJsonObject docRaw, const QJsonObject& p) {
+                return nt::midi::patchClipNotes(name, std::move(docRaw), p);
+            });
             auto payload = fixtures.value(name);
             payload.insert("clipId", "clip-0-0");
             const auto token = typed.applyEdit(name, payload);
@@ -1442,71 +1437,389 @@ private slots:
                                                     {"startTick", 250000}, {"durationTick", 120}}}}}},
         };
 
+        const auto computeExpectedNoteRanges = [](const QJsonArray& beforeArr, const QJsonArray& afterArr) {
+            QList<QPair<qsizetype, qsizetype>> ranges;
+            qsizetype first = -1;
+            const qsizetype count = std::max(beforeArr.size(), afterArr.size());
+            for (qsizetype i = 0; i < count; ++i) {
+                const bool different = i >= beforeArr.size() || i >= afterArr.size() || beforeArr.at(i) != afterArr.at(i);
+                if (different && first < 0) { first = i; }
+                if (!different && first >= 0) { ranges.append({first, i - 1}); first = -1; }
+            }
+            if (first >= 0) { ranges.append({first, count - 1}); }
+            return ranges;
+        };
+
         QSignalSpy changedSpy(&model, &TimelineModel::changed);
         for (const auto& step : steps) {
             const auto beforeRaw = model.timeline().raw;
+            const auto beforeRoot = model.root();
             const auto beforeNotes = model.findClip(QStringLiteral("midi-0"))->raw.value("notes").toArray();
             changedSpy.clear();
             QVERIFY2(model.applyEdit(step.name, step.payload) != 0, qPrintable(step.name));
             const auto afterRaw = model.timeline().raw;
+            const auto afterRoot = model.root();
             const auto afterNotes = model.findClip(QStringLiteral("midi-0"))->raw.value("notes").toArray();
             QCOMPARE(model.noteHistoryScans(), quint64{0});
             QCOMPARE(changedSpy.size(), 1);
-            ChangeSet expectedRanges;
-            expectedRanges.recordNoteRanges(QStringLiteral("midi-0"), beforeNotes, afterNotes);
-            QCOMPARE(qvariant_cast<ChangeSet>(changedSpy.last()[0]).noteRanges, expectedRanges.noteRanges);
+            const auto expectedRanges = computeExpectedNoteRanges(beforeNotes, afterNotes);
+            QCOMPARE(qvariant_cast<ChangeSet>(changedSpy.last()[0]).noteRanges.value(QStringLiteral("midi-0")), expectedRanges);
             QCOMPARE(static_cast<qsizetype>(piano.typedNotes().size()), afterNotes.size());
             QCOMPARE(piano.noteById(QStringLiteral("n-0")).value("pitch").toInt(),
                      afterNotes.at(0).toObject().value("pitch").toInt());
 
-            // Undo must apply the typed delta with 0 scans and exact state/ranges.
+            // Undo must swap back to exact beforeRoot pointer (D4) with exact ranges.
             changedSpy.clear();
             model.undoStack()->undo();
             QCOMPARE(model.noteHistoryScans(), quint64{0});
+            QCOMPARE(model.root().get(), beforeRoot.get());
             QCOMPARE(model.timeline().raw, beforeRaw);
-            QCOMPARE(qvariant_cast<ChangeSet>(changedSpy.last()[0]).noteRanges, expectedRanges.noteRanges);
+            QCOMPARE(qvariant_cast<ChangeSet>(changedSpy.last()[0]).noteRanges.value(QStringLiteral("midi-0")), expectedRanges);
             QCOMPARE(static_cast<qsizetype>(piano.typedNotes().size()), beforeNotes.size());
 
-            // Redo must apply the typed delta with 0 scans and exact state/ranges.
+            // Redo must swap back to exact afterRoot pointer (D4) with exact ranges.
             changedSpy.clear();
             model.undoStack()->redo();
             QCOMPARE(model.noteHistoryScans(), quint64{0});
+            QCOMPARE(model.root().get(), afterRoot.get());
             QCOMPARE(model.timeline().raw, afterRaw);
-            QCOMPARE(qvariant_cast<ChangeSet>(changedSpy.last()[0]).noteRanges, expectedRanges.noteRanges);
+            QCOMPARE(qvariant_cast<ChangeSet>(changedSpy.last()[0]).noteRanges.value(QStringLiteral("midi-0")), expectedRanges);
             QCOMPARE(static_cast<qsizetype>(piano.typedNotes().size()), afterNotes.size());
         }
 
-        // Non-structural runtime/project updates keep the typed delta undo fast path intact.
+        // Non-structural projectId update stays intact across undo/redo (D4).
         QVERIFY(model.setProjectId(QStringLiteral("proj-o4")));
         while (model.undoStack()->canUndo()) { model.undoStack()->undo(); }
-        QCOMPARE(model.noteHistoryScans(), quint64{0});
+        QCOMPARE(model.projectId(), QStringLiteral("proj-o4"));
         QCOMPARE(model.findClip(QStringLiteral("midi-0"))->raw.value("notes").toArray(), notes);
         while (model.undoStack()->canRedo()) { model.undoStack()->redo(); }
-        QCOMPARE(model.noteHistoryScans(), quint64{0});
+        QCOMPARE(model.projectId(), QStringLiteral("proj-o4"));
 
-        // Direct forward/reverse round-trip check of applyClipNoteDelta for combined update+remove+add.
-        const auto baseTyped = *parsed.timeline->findClip("midi-0")->notes;
-        const auto patched = nt::midi::patchTypedNotes(
-            QStringLiteral("midi.patchNotes"), *parsed.timeline,
-            {{"clipId", "midi-0"},
-             {"notes", QJsonArray{QJsonObject{{"id", "n-1"}, {"pitch", 70}, {"velocity", 99},
-                                              {"startTick", 120}, {"durationTick", 120}},
-                                  QJsonObject{{"id", "n-8"}, {"pitch", 71}, {"velocity", 98},
-                                              {"startTick", 960}, {"durationTick", 120}}}},
-             {"noteIds", QJsonArray{"n-4"}},
-             {"addedNotes", QJsonArray{QJsonObject{{"id", "delta-new"}, {"pitch", 75}, {"velocity", 95},
-                                                   {"startTick", 300000}, {"durationTick", 120}}}}});
-        QCOMPARE(patched.noteDeltas.size(), std::size_t{1});
-        std::shared_ptr<const std::vector<nt::MidiNote>> forwardNotes, roundTripNotes;
-        QJsonArray forwardRaw, roundTripRaw;
-        QVERIFY(nt::midi::applyClipNoteDelta(baseTyped, notes, patched.noteDeltas[0], false, forwardNotes, forwardRaw));
-        QCOMPARE(forwardRaw, patched.snapshot->findClip("midi-0")->raw.value("notes").toArray());
-        QVERIFY(nt::midi::applyClipNoteDelta(*forwardNotes, forwardRaw, patched.noteDeltas[0], true, roundTripNotes, roundTripRaw));
-        QCOMPARE(roundTripRaw, notes);
-        QCOMPARE(roundTripNotes->size(), baseTyped.size());
-        for (std::size_t i = 0; i < baseTyped.size(); ++i) {
-            QCOMPARE((*roundTripNotes)[i].raw, baseTyped[i].raw);
-        }
+        // Direct typed vs JSON parity for combined update+remove+add on 2,000 notes.
+        const auto root0 = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(raw));
+        const QJsonObject comboPayload{
+            {"clipId", "midi-0"},
+            {"notes", QJsonArray{QJsonObject{{"id", "n-1"}, {"pitch", 70}, {"velocity", 99},
+                                             {"startTick", 120}, {"durationTick", 120}},
+                                 QJsonObject{{"id", "n-8"}, {"pitch", 71}, {"velocity", 98},
+                                             {"startTick", 960}, {"durationTick", 120}}}},
+            {"noteIds", QJsonArray{"n-4"}},
+            {"addedNotes", QJsonArray{QJsonObject{{"id", "delta-new"}, {"pitch", 75}, {"velocity", 95},
+                                                  {"startTick", 300000}, {"durationTick", 120}}}}};
+        const auto patched = nt::midi::patchTypedNotes(QStringLiteral("midi.patchNotes"), root0, comboPayload);
+        QVERIFY(patched.root);
+        QCOMPARE(patched.root->toJson(), nt::midi::patchClipNotes(QStringLiteral("midi.patchNotes"), raw, comboPayload));
+    }
+
+    void settlementStaleAndUndoneCommandRules() {
+        const auto raw = document();
+        const auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(*parsed.timeline);
+
+        const nt::app::Edit typedMove = nt::app::TypedEdit(
+            [](const nt::schema::Root& r, const QJsonObject& p) -> nt::app::EditResult {
+                const QString id = p.value(u"clipId").toString();
+                const double delta = p.value(u"deltaMs").toDouble();
+                return {nt::app::updateClip(r, id, [delta](nt::schema::TimelineClip c) {
+                    return c.withStartMs(c.startMs + delta);
+                }), {}};
+            });
+
+        // 1. A listener of beforeCommand pushes a command during settleCommand -> returns false,
+        //    stale command's after root unchanged, pushed command stays on stack (R12).
+        const auto token1 = model.applyEdit(QStringLiteral("moveClip"), {{"clipId", "clip-0-0"}, {"deltaMs", 50.0}}, typedMove);
+        QVERIFY(token1 != 0);
+        const auto rootAfter1 = model.root();
+        QJsonObject settled1 = model.timeline().raw;
+        settled1.insert(QStringLiteral("name"), QStringLiteral("ShouldNotApply"));
+        bool pushed = false;
+        const auto conn = connect(&model, &TimelineModel::beforeCommand, &model, [&] {
+            if (!pushed) {
+                pushed = true;
+                model.moveClip(QStringLiteral("clip-0-1"), 999.0);
+            }
+        });
+        QVERIFY(!model.settleCommand(token1, settled1));
+        disconnect(conn);
+        QCOMPARE(model.undoStack()->count(), 2);
+        QCOMPARE(model.name(), QStringLiteral("seq"));
+        model.undoStack()->undo();
+        QCOMPARE(model.root().get(), rootAfter1.get());
+
+        // 2. Settlement of an undone command updates its redo root without changing installed root or emitting commandSettled.
+        model.undoStack()->undo();
+        const auto token2 = model.applyEdit(QStringLiteral("moveClip"), {{"clipId", "clip-0-0"}, {"deltaMs", 80.0}}, typedMove);
+        QVERIFY(token2 != 0);
+        QJsonObject settled2 = model.timeline().raw;
+        settled2.insert(QStringLiteral("name"), QStringLiteral("SettledInRedo"));
+        model.undoStack()->undo();
+        const auto installedBefore = model.root();
+        QSignalSpy settledSpy(&model, &TimelineModel::commandSettled);
+        QVERIFY(model.settleCommand(token2, settled2));
+        QCOMPARE(settledSpy.size(), 0);
+        QCOMPARE(model.root().get(), installedBefore.get());
+        QCOMPARE(model.name(), QStringLiteral("seq"));
+        model.undoStack()->redo();
+        QCOMPARE(model.name(), QStringLiteral("SettledInRedo"));
+
+        // 3. Token of a non-last entry returns false.
+        const auto token3 = model.applyEdit(QStringLiteral("moveClip"), {{"clipId", "clip-0-1"}, {"deltaMs", 40.0}}, typedMove);
+        QVERIFY(token3 != 0);
+        QVERIFY(!model.settleCommand(token2, settled2));
+    }
+
+    void settlementBeforeCommandUndoRechecksCursor() {
+        const auto raw = document();
+        const auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline);
+        TimelineModel undoModel;
+        undoModel.setTimeline(*parsed.timeline);
+
+        const nt::app::Edit typedMove = nt::app::TypedEdit(
+            [](const nt::schema::Root& r, const QJsonObject& p) -> nt::app::EditResult {
+                const QString id = p.value(u"clipId").toString();
+                const double delta = p.value(u"deltaMs").toDouble();
+                return {nt::app::updateClip(r, id, [delta](nt::schema::TimelineClip c) {
+                    return c.withStartMs(c.startMs + delta);
+                }), {}};
+            });
+
+        const double initialStart = undoModel.timeline().findClip("clip-0-0")->startMs;
+        const auto token = undoModel.applyEdit(
+            QStringLiteral("moveClip"), {{"clipId", "clip-0-0"}, {"deltaMs", 60.0}}, typedMove);
+        QVERIFY(token != 0);
+        const double movedStart = undoModel.timeline().findClip("clip-0-0")->startMs;
+        QCOMPARE(movedStart, initialStart + 60.0);
+        QJsonObject settled = undoModel.timeline().raw;
+        settled.insert(QStringLiteral("name"), QStringLiteral("SettledAfterUndo"));
+
+        bool undid = false;
+        const auto undoConn = connect(&undoModel, &TimelineModel::beforeCommand, &undoModel, [&] {
+            if (!undid) {
+                undid = true;
+                undoModel.undoStack()->undo();
+            }
+        });
+        QSignalSpy spy(&undoModel, &TimelineModel::commandSettled);
+        QVERIFY(undoModel.settleCommand(token, settled));
+        disconnect(undoConn);
+
+        QCOMPARE(spy.size(), 0);
+        QCOMPARE(undoModel.undoStack()->index(), 0);
+        QCOMPARE(undoModel.name(), QStringLiteral("seq"));
+        QCOMPARE(undoModel.timeline().findClip("clip-0-0")->startMs, initialStart);
+        undoModel.undoStack()->redo();
+        QCOMPARE(undoModel.name(), QStringLiteral("SettledAfterUndo"));
+        QCOMPARE(undoModel.timeline().findClip("clip-0-0")->startMs, movedStart);
+    }
+
+    void settlementBeforeCommandUndoAndPushRejectsFreedCommand() {
+        const auto raw = document();
+        const auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline);
+        TimelineModel replaceModel;
+        replaceModel.setTimeline(*parsed.timeline);
+
+        const nt::app::Edit typedMove = nt::app::TypedEdit(
+            [](const nt::schema::Root& r, const QJsonObject& p) -> nt::app::EditResult {
+                const QString id = p.value(u"clipId").toString();
+                const double delta = p.value(u"deltaMs").toDouble();
+                return {nt::app::updateClip(r, id, [delta](nt::schema::TimelineClip c) {
+                    return c.withStartMs(c.startMs + delta);
+                }), {}};
+            });
+
+        const auto token = replaceModel.applyEdit(
+            QStringLiteral("moveClip"), {{"clipId", "clip-0-0"}, {"deltaMs", 70.0}}, typedMove);
+        QVERIFY(token != 0);
+        QCOMPARE(replaceModel.undoStack()->count(), 1);
+        QJsonObject settled = replaceModel.timeline().raw;
+        settled.insert(QStringLiteral("name"), QStringLiteral("StaleAfterUndoPush"));
+
+        bool replaced = false;
+        const auto replaceConn = connect(&replaceModel, &TimelineModel::beforeCommand, &replaceModel, [&] {
+            if (!replaced) {
+                replaced = true;
+                replaceModel.undoStack()->undo();
+                replaceModel.moveClip(QStringLiteral("clip-0-1"), 777.0);
+            }
+        });
+        QSignalSpy spy(&replaceModel, &TimelineModel::commandSettled);
+        QVERIFY(!replaceModel.settleCommand(token, settled));
+        disconnect(replaceConn);
+
+        QCOMPARE(spy.size(), 0);
+        QCOMPARE(replaceModel.undoStack()->count(), 1);
+        QCOMPARE(replaceModel.undoStack()->index(), 1);
+        QCOMPARE(replaceModel.name(), QStringLiteral("seq"));
+        QCOMPARE(replaceModel.timeline().findClip("clip-0-1")->startMs, 777.0);
+    }
+
+    void setTimelineInMemoryEmptyRawPreservesRowsAndSaves() {
+        nt::Timeline tl;
+        tl.id = "mem-seq";
+        tl.name = "InMemory";
+        tl.fps = 24.0;
+        tl.width = 1280;
+        tl.height = 720;
+        tl.durationMs = 5000.0;
+        tl.masterVolumeDb = -3.0;
+        QVERIFY(tl.raw.isEmpty());
+
+        nt::Track t0;
+        t0.id = "t-video";
+        t0.name = "Video 1";
+        t0.type = nt::TrackType::Video;
+        t0.index = 0;
+        t0.visible = true;
+        t0.locked = false;
+
+        nt::Track t1;
+        t1.id = "t-audio";
+        t1.name = "Audio 1";
+        t1.type = nt::TrackType::Audio;
+        t1.index = 1;
+        t1.muted = true;
+        t1.volumeDb = -6.0;
+        tl.tracks = {t0, t1};
+
+        nt::Clip c0;
+        c0.id = "c-video";
+        c0.trackId = "t-video";
+        c0.name = "Intro";
+        c0.startMs = 100.0;
+        c0.durationMs = 2000.0;
+        c0.mediaType = nt::MediaType::Video;
+        c0.opacity = 0.75;
+        c0.mediaPath = "/tmp/intro.mp4";
+
+        nt::Clip c1;
+        c1.id = "c-audio";
+        c1.trackId = "t-audio";
+        c1.name = "Bed";
+        c1.startMs = 250.0;
+        c1.durationMs = 1500.0;
+        c1.mediaType = nt::MediaType::Audio;
+        c1.volumeDb = -4.5;
+        tl.clips = {c0, c1};
+
+        TimelineModel model;
+        model.setTimeline(tl);
+
+        QCOMPARE(model.timeline().tracks.size(), std::size_t{2});
+        QCOMPARE(model.timeline().clips.size(), std::size_t{2});
+        QCOMPARE(model.tracks()->rowCount(), 2);
+        QCOMPARE(model.clipCount(), 2);
+
+        const QByteArray saved = model.documentJson();
+        const auto reloaded = nt::parseTimelineJson(saved);
+        QVERIFY2(reloaded.timeline.has_value(), qPrintable(reloaded.error));
+        QCOMPARE(reloaded.timeline->id, std::string("mem-seq"));
+        QCOMPARE(reloaded.timeline->name, std::string("InMemory"));
+        QCOMPARE(reloaded.timeline->fps, 24.0);
+        QCOMPARE(reloaded.timeline->width, 1280);
+        QCOMPARE(reloaded.timeline->height, 720);
+        QCOMPARE(reloaded.timeline->masterVolumeDb, -3.0);
+        QCOMPARE(reloaded.timeline->tracks.size(), std::size_t{2});
+        QCOMPARE(reloaded.timeline->tracks[0].id, std::string("t-video"));
+        QCOMPARE(reloaded.timeline->tracks[1].id, std::string("t-audio"));
+        QCOMPARE(reloaded.timeline->tracks[1].muted, true);
+        QCOMPARE(reloaded.timeline->tracks[1].volumeDb, -6.0);
+        QCOMPARE(reloaded.timeline->clips.size(), std::size_t{2});
+        QCOMPARE(reloaded.timeline->clips[0].id, std::string("c-video"));
+        QCOMPARE(reloaded.timeline->clips[0].startMs, 100.0);
+        QCOMPARE(reloaded.timeline->clips[0].durationMs, 2000.0);
+        QCOMPARE(reloaded.timeline->clips[0].opacity, 0.75);
+        QCOMPARE(reloaded.timeline->clips[0].mediaPath, std::string("/tmp/intro.mp4"));
+        QCOMPARE(reloaded.timeline->clips[1].id, std::string("c-audio"));
+        QCOMPARE(reloaded.timeline->clips[1].volumeDb, -4.5);
+    }
+
+    void implicitTrackIndexRecomputesOnReorderAndUndo() {
+        const QJsonObject raw{
+            {"id", "seq-order"},
+            {"name", "Order"},
+            {"fps", 30.0},
+            {"width", 1920},
+            {"height", 1080},
+            {"durationMs", 4000.0},
+            {"tracks", QJsonArray{
+                QJsonObject{{"id", "t0"}, {"name", "Track 0"}, {"type", "video"}},
+                QJsonObject{{"id", "t1"}, {"name", "Track 1"}, {"type", "video"}},
+                QJsonObject{{"id", "t2"}, {"name", "Track 2"}, {"type", "audio"}},
+            }},
+            {"clips", QJsonArray{}},
+        };
+        const auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(*parsed.timeline);
+
+        const nt::app::Edit reorderTracks = nt::app::TypedEdit(
+            [](const nt::schema::Root& r, const QJsonObject&) -> nt::app::EditResult {
+                nt::schema::Document next = *r;
+                std::vector<nt::schema::Box<nt::schema::TimelineTrack>> reordered{
+                    r->tracks[2], r->tracks[0], r->tracks[1]};
+                next.tracks = nt::schema::Rows<nt::schema::TimelineTrack>(reordered.begin(), reordered.end());
+                return {std::make_shared<const nt::schema::Document>(std::move(next)), {}};
+            });
+
+        const auto compareWithFreshLoad = [](const TimelineModel& live) {
+            const auto freshParsed = nt::parseTimelineJson(live.documentJson());
+            QVERIFY2(freshParsed.timeline.has_value(), qPrintable(freshParsed.error));
+            TimelineModel fresh;
+            fresh.setTimeline(*freshParsed.timeline);
+            QCOMPARE(live.timeline().tracks.size(), fresh.timeline().tracks.size());
+            for (std::size_t i = 0; i < live.timeline().tracks.size(); ++i) {
+                QCOMPARE(live.timeline().tracks[i].id, fresh.timeline().tracks[i].id);
+                QCOMPARE(live.timeline().tracks[i].index, fresh.timeline().tracks[i].index);
+            }
+            QCOMPARE(live.tracks()->rowCount(), fresh.tracks()->rowCount());
+            for (int row = 0; row < live.tracks()->rowCount(); ++row) {
+                QCOMPARE(live.tracks()->trackAt(row)->id, fresh.tracks()->trackAt(row)->id);
+                QCOMPARE(live.tracks()->trackAt(row)->index, fresh.tracks()->trackAt(row)->index);
+            }
+        };
+
+        QVERIFY(model.applyEdit(QStringLiteral("reorderTracks"), {}, reorderTracks) != 0);
+        compareWithFreshLoad(model);
+        QCOMPARE(model.timeline().tracks[0].id, std::string("t2"));
+        QCOMPARE(model.timeline().tracks[0].index, 0);
+        QCOMPARE(model.timeline().tracks[1].index, 1);
+        QCOMPARE(model.timeline().tracks[2].index, 2);
+
+        model.undoStack()->undo();
+        compareWithFreshLoad(model);
+        QCOMPARE(model.timeline().tracks[0].id, std::string("t0"));
+        QCOMPARE(model.timeline().tracks[0].index, 0);
+        QCOMPARE(model.timeline().tracks[1].index, 1);
+        QCOMPARE(model.timeline().tracks[2].index, 2);
+    }
+
+    void runtimeMediaInvalidationKeepsRootPointerD19() {
+        auto raw = document();
+        auto clips = raw.value("clips").toArray();
+        auto c0 = clips[0].toObject();
+        c0.insert("currentAssetId", "asset-42");
+        clips[0] = c0;
+        raw.insert("clips", clips);
+        const auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(*parsed.timeline);
+
+        const auto rootBefore = model.root();
+        QSignalSpy changedSpy(&model, &TimelineModel::changed);
+        nt::Clip media;
+        media.raw = c0;
+        media.mediaPath = "/tmp/resolved.mp4";
+        model.registerMedia(media);
+        QCOMPARE(model.root().get(), rootBefore.get());
+        QCOMPARE(changedSpy.size(), 1);
+        const auto delta = qvariant_cast<ChangeSet>(changedSpy[0][0]);
+        QVERIFY(delta.clips.value(QStringLiteral("clip-0-0")).contains(QStringLiteral("mediaPath")));
     }
 };
 

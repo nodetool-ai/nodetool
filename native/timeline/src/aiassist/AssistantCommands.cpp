@@ -911,23 +911,23 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
         bool validNoop = false;
         const auto edit = app::findEdit(id);
         if (!edit) { return disabled("The edit is unavailable."); }
-        // Keep the registry callable intact so typed edits reach the snapshot path.
+        // Keep the registry callable intact so typed edits reach the typed root path.
         const auto payload = editPayload(*command, prepared, *editor, m_model);
-        if (const auto* typed = edit.target<app::RegisteredTypedEdit>()) {
-            const app::Edit checked = app::RegisteredTypedEdit{typed->json,
-                [&editError, &validNoop, typed](const nt::Timeline& before, const QJsonObject& input) {
+        if (edit.isTyped()) {
+            const app::Edit checked(app::TypedEdit(
+                [&editError, &validNoop, &edit](const schema::Root& before, const QJsonObject& input) -> app::EditResult {
                     try {
-                        auto result = typed->typed(before, input);
-                        validNoop = !result.snapshot;
+                        auto result = edit(before, input);
+                        validNoop = !result.root || result.root == before;
                         return result;
                     } catch (const std::exception& error) {
                         editError = QString::fromUtf8(error.what());
                         throw;
                     }
-                }};
+                }));
             ran = m_model.applyEdit(id, payload, checked) != 0;
         } else {
-            // The transform runs synchronously. Undo retains its JSON result, not these references.
+            // The transform runs synchronously. Undo retains its root result, not these references.
             ran = m_model.applyEdit(id, payload,
                 [&editError, &edit, &validNoop, &id](QJsonObject raw, const QJsonObject& payload) {
                     try {

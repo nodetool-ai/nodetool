@@ -5,6 +5,8 @@
 #include "midi/WavetablePresets.h"
 #include "midi/modal/ModalPresets.h"
 #include "motion/gesture/ClipDelta.h"
+#include "model/DocumentDiff.h"
+#include "model/DocumentEdit.h"
 #include "model/TimelineModel.h"
 #include "audio/automation/AutomationRecorder.h"
 
@@ -23,104 +25,13 @@
 #include <atomic>
 #include <cmath>
 #include <exception>
+#include <limits>
 #include <memory>
 #include <string_view>
-#include <unordered_set>
 
 namespace {
 
-// The media identity of a clip: every field that decides which files a
-// loader resolves (the picture, the sound and the asset).
-QString mediaKey(const QJsonObject& raw) {
-    return raw.value(u"mediaType").toString() + QChar(0x1f) + raw.value(u"mediaPath").toString() + QChar(0x1f) +
-           raw.value(u"originalMediaPath").toString() + QChar(0x1f) + raw.value(u"audioPath").toString() +
-           QChar(0x1f) + raw.value(u"currentAssetId").toString();
-}
-
-// The top-level keys whose values differ between two documents, in one pass.
-QSet<QString> differingKeys(const QJsonObject& a, const QJsonObject& b, const QString& ignored = {}) {
-    QSet<QString> keys;
-    for (auto it = a.begin(); it != a.end(); ++it) {
-        if (!ignored.isEmpty() && it.key() == ignored) { continue; }
-        if (b.value(it.key()) != it.value()) keys.insert(it.key());
-    }
-    for (auto it = b.begin(); it != b.end(); ++it) {
-        if (!ignored.isEmpty() && it.key() == ignored) { continue; }
-        if (!a.contains(it.key())) keys.insert(it.key());
-    }
-    return keys;
-}
-
-void entityChanges(const QJsonArray& before, const QJsonArray& after,
-                   QHash<QString, QSet<QString>>& changes, bool& structural) {
-    QHash<QString, QJsonObject> previous;
-    QStringList oldIds, newIds;
-    for (const auto& value : before) {
-        const auto object = value.toObject();
-        const auto id = object.value("id").toString();
-        previous.insert(id, object);
-        oldIds.append(id);
-    }
-    for (const auto& value : after) {
-        const auto object = value.toObject();
-        const auto id = object.value("id").toString();
-        newIds.append(id);
-        const auto fields = differingKeys(previous.take(id), object);
-        if (!fields.isEmpty()) { changes.insert(id, fields); }
-    }
-    for (auto it = previous.cbegin(); it != previous.cend(); ++it) {
-        changes.insert(it.key(), differingKeys(it.value(), {}));
-    }
-    structural = oldIds != newIds;
-}
-
-bool onlyKey(const QSet<QString>& keys, const QString& key) {
-    return keys.size() == 1 && keys.contains(key);
-}
-
-// Top-level keys read or validated by nt::parseTimeline other than `clips`.
-bool isParsedNonClipKey(const QString& key) {
-    return key == u"workingColorSpaceVersion" || key == u"id" || key == u"name" || key == u"fps" ||
-           key == u"dropFrame" || key == u"width" || key == u"height" || key == u"durationMs" ||
-           key == u"master" || key == u"tracks" || key == u"camera2d";
-}
-
-bool touchesParsedNonClip(const QSet<QString>& keys) {
-    return std::any_of(keys.cbegin(), keys.cend(), isParsedNonClipKey);
-}
-
-bool tracksCoverClips(const std::vector<nt::Track>& tracks, const std::vector<nt::Clip>& clips) {
-    if (clips.empty()) { return true; }
-    std::unordered_set<std::string_view> trackIds;
-    trackIds.reserve(tracks.size());
-    for (const auto& track : tracks) { trackIds.insert(track.id); }
-    for (const auto& clip : clips) {
-        if (!trackIds.contains(clip.trackId)) { return false; }
-    }
-    return true;
-}
-
-// Every field of `t` but the clips, which the caller sets.
-nt::Timeline copyWithoutClips(const nt::Timeline& t) {
-    nt::Timeline next;
-    next.id = t.id;
-    next.name = t.name;
-    next.fps = t.fps;
-    next.dropFrame = t.dropFrame;
-    next.width = t.width;
-    next.height = t.height;
-    next.durationMs = t.durationMs;
-    next.masterVolumeDb = t.masterVolumeDb;
-    next.tracks = t.tracks;
-    next.scene = t.scene;
-    next.raw = t.raw;
-    next.revision = t.revision;
-    next.clipIndex = t.clipIndex;
-    next.matteClipId = t.matteClipId;
-    next.matteEffectId = t.matteEffectId;
-    next.sourcePath = t.sourcePath;
-    return next;
-}
+using namespace nt::schema;
 
 quint64 nextCommandToken() {
     // native-rules #14: static mutable revision counter
@@ -128,207 +39,324 @@ quint64 nextCommandToken() {
     return next.fetch_add(1, std::memory_order_relaxed);
 }
 
-qint64 retainedHistoryBytes(const QJsonObject& beforeDocument, const QJsonObject& afterDocument) {
-    const auto size = [](const QJsonValue& value) -> qint64 {
-        if (value.isUndefined()) { return 0; }
-        return QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact).size() - 2;
-    };
-    qint64 bytes = 0;
-    QSet<QString> keys;
-    for (auto it = beforeDocument.begin(); it != beforeDocument.end(); ++it) { keys.insert(it.key()); }
-    for (auto it = afterDocument.begin(); it != afterDocument.end(); ++it) { keys.insert(it.key()); }
-    for (const auto& key : std::as_const(keys)) {
-        const auto before = beforeDocument.value(key), after = afterDocument.value(key);
-        if (before == after) { continue; }
-        if ((key == "clips" || key == "tracks" || key == "markers") && before.isArray() && after.isArray()) {
-            QHash<QString, QJsonValue> entities;
-            qsizetype index = 0;
-            for (const auto& value : before.toArray()) {
-                const auto id = value.toObject().value("id").toString(QString::number(index++));
-                entities.insert(id, value);
-            }
-            index = 0;
-            for (const auto& value : after.toArray()) {
-                const auto id = value.toObject().value("id").toString(QString::number(index++));
-                const auto old = entities.contains(id) ? entities.take(id) : QJsonValue(QJsonValue::Undefined);
-                if (old != value) { bytes += size(old) + size(value); }
-            }
-            for (const auto& value : std::as_const(entities)) { bytes += size(value); }
-        } else { bytes += size(before) + size(after); }
+// Estimates the unshared persistent tree bytes retained by one DocumentCommand (D4, D7).
+qint64 retainedTreeBytes(const Root& before, const Root& after) {
+    if (!before || !after || before == after) { return 0; }
+    nt::app::DiffStats stats{};
+    const ChangeSet changes = nt::app::diff(before, after, &stats);
+    qint64 bytes = static_cast<qint64>(sizeof(Document));
+    bytes += static_cast<qint64>(changes.clips.size()) * static_cast<qint64>(sizeof(TimelineClip));
+    bytes += static_cast<qint64>(changes.tracks.size()) * static_cast<qint64>(sizeof(TimelineTrack));
+    bytes += static_cast<qint64>(changes.markers.size()) * static_cast<qint64>(sizeof(TimelineMarker));
+    qint64 changedNotes = 0;
+    for (auto it = changes.noteRanges.cbegin(); it != changes.noteRanges.cend(); ++it) {
+        for (const auto& [first, last] : it.value()) {
+            changedNotes += std::max<qint64>(1, static_cast<qint64>(last - first + 1));
+        }
     }
+    if (changedNotes > 0) {
+        // Round up to the immer leaf size (2 notes/leaf at BL=1).
+        constexpr qint64 kLeaf = qint64{1} << List<MidiNote>::bits_leaf;
+        const qint64 leaves = (changedNotes + kLeaf - 1) / kLeaf;
+        bytes += leaves * kLeaf * static_cast<qint64>(sizeof(MidiNote));
+    }
+    bytes += static_cast<qint64>(stats.innerNodesVisited) * 272;
     return bytes;
 }
 
-// One edit of the `markers` array.
-class MarkersCommand : public QUndoCommand {
-public:
-    MarkersCommand(TimelineModel* model, QJsonArray before, QJsonArray after, const QString& text)
-        : QUndoCommand(text), m_model(model), m_before(std::move(before)), m_after(std::move(after)) {}
-    qint64 retainedEntityBytes() const {
-        return retainedHistoryBytes(QJsonObject{{"markers", m_before}}, QJsonObject{{"markers", m_after}});
+TimelineTrackType toSchemaTrackType(nt::TrackType type) {
+    switch (type) {
+    case nt::TrackType::Video: return TimelineTrackType::Video;
+    case nt::TrackType::Audio: return TimelineTrackType::Audio;
+    case nt::TrackType::Overlay: return TimelineTrackType::Overlay;
+    case nt::TrackType::Subtitle: return TimelineTrackType::Subtitle;
+    case nt::TrackType::Midi: return TimelineTrackType::Midi;
+    case nt::TrackType::Chord: return TimelineTrackType::Chord;
     }
-    void redo() override { m_model->replaceMarkers(m_after); }
-    void undo() override { m_model->replaceMarkers(m_before); }
-    void rebase(const TimelineModel::HistoryRebase& rebase) {
-        m_before = rebase(QJsonObject{{"markers", m_before}}).value("markers").toArray();
-        m_after = rebase(QJsonObject{{"markers", m_after}}).value("markers").toArray();
+    return TimelineTrackType::Video;
+}
+
+TimelineClipMediaType toSchemaMediaType(nt::MediaType type) {
+    switch (type) {
+    case nt::MediaType::Image: return TimelineClipMediaType::Image;
+    case nt::MediaType::Video: return TimelineClipMediaType::Video;
+    case nt::MediaType::Audio: return TimelineClipMediaType::Audio;
+    case nt::MediaType::Overlay: return TimelineClipMediaType::Overlay;
+    case nt::MediaType::Text: return TimelineClipMediaType::Text;
+    case nt::MediaType::Shape: return TimelineClipMediaType::Shape;
+    case nt::MediaType::Model3d: return TimelineClipMediaType::Model3d;
+    case nt::MediaType::Group: return TimelineClipMediaType::Group;
+    case nt::MediaType::Adjustment: return TimelineClipMediaType::Adjustment;
+    case nt::MediaType::Midi: return TimelineClipMediaType::Midi;
+    }
+    return TimelineClipMediaType::Video;
+}
+
+TimelineTrack trackFromInMemory(const nt::Track& t) {
+    if (!t.raw.isEmpty()) {
+        QJsonObject rawTrack = t.raw;
+        if (rawTrack.value(u"instrument").isObject()) {
+            rawTrack.insert(QStringLiteral("instrument"),
+                            nt::normalizeMidiInstrument(rawTrack.value(u"instrument").toObject()));
+        }
+        return TimelineTrack::fromJson(rawTrack);
+    }
+    TimelineTrack row;
+    row.omittedFields_.set();
+    row = row.withId(QString::fromStdString(t.id))
+             .withName(QString::fromStdString(t.name))
+             .withType(toSchemaTrackType(t.type))
+             .withIndex(t.index)
+             .withVisible(t.visible)
+             .withLocked(t.locked);
+    if (t.muted) { row.muted = true; }
+    if (t.solo) { row.solo = true; }
+    if (t.volumeDb != 0.0) { row.volumeDb = t.volumeDb; }
+    if (t.pan != 0.0) { row.pan = t.pan; }
+    return row;
+}
+
+TimelineClip clipFromInMemory(const nt::Clip& c) {
+    if (!c.raw.isEmpty()) {
+        QJsonObject rawClip = c.raw;
+        if (rawClip.value(u"startMs").toDouble() != c.startMs) {
+            rawClip.insert(QStringLiteral("startMs"), c.startMs);
+        }
+        if (rawClip.value(u"durationMs").toDouble() != c.durationMs) {
+            rawClip.insert(QStringLiteral("durationMs"), c.durationMs);
+        }
+        const QString expectedType = toJsonString(toSchemaMediaType(c.mediaType));
+        if (rawClip.contains(u"mediaType") && rawClip.value(u"mediaType").toString() != expectedType) {
+            rawClip.insert(QStringLiteral("mediaType"), expectedType);
+        }
+        TimelineClip row = TimelineClip::fromJson(rawClip);
+        if (row.omittedFields_.test(6) || row.extras.contains(QStringLiteral("sourceType"))) {
+            row.extras.remove(QStringLiteral("sourceType"));
+            row = row.withSourceType(row.workflowId.has_value()
+                ? TimelineClipSourceType::Generated : TimelineClipSourceType::Imported);
+        }
+        if (row.omittedFields_.test(7) || row.extras.contains(QStringLiteral("status"))) {
+            row.extras.remove(QStringLiteral("status"));
+            const bool isGenerated = row.sourceType == TimelineClipSourceType::Imported ||
+                (!row.omittedFields_.test(5) && row.mediaType == TimelineClipMediaType::Midi) ||
+                row.currentAssetId.has_value();
+            row = row.withStatus(isGenerated ? TimelineClipStatus::Generated : TimelineClipStatus::Draft);
+        }
+        if (row.omittedFields_.test(9) || row.extras.contains(QStringLiteral("versions"))) {
+            row.extras.remove(QStringLiteral("versions"));
+            row = row.withVersions({});
+        }
+        return row;
     }
 
-private:
-    TimelineModel* m_model;
-    QJsonArray m_before;
-    QJsonArray m_after;
-};
+    TimelineClip row;
+    row.omittedFields_.set();
+    row = row.withId(QString::fromStdString(c.id))
+             .withTrackId(QString::fromStdString(c.trackId))
+             .withName(QString::fromStdString(c.name))
+             .withStartMs(c.startMs)
+             .withDurationMs(c.durationMs)
+             .withMediaType(toSchemaMediaType(c.mediaType))
+             .withSourceType(TimelineClipSourceType::Imported)
+             .withLocked(false)
+             .withVersions({});
+    if (!c.status.empty()) {
+        if (const auto st = fromJsonString_TimelineClipStatus(QString::fromStdString(c.status))) {
+            row = row.withStatus(*st);
+        } else {
+            row = row.withStatus(TimelineClipStatus::Generated);
+        }
+    } else {
+        row = row.withStatus(TimelineClipStatus::Generated);
+    }
+    if (c.inPointMs != 0.0) { row.inPointMs = c.inPointMs; }
+    if (c.width) { row.width = static_cast<double>(*c.width); }
+    if (c.height) { row.height = static_cast<double>(*c.height); }
+    if (c.hidden) { row.hidden = true; }
+    if (c.muted) { row.muted = true; }
+    if (c.opacity != 1.0) { row.opacity = c.opacity; }
+    if (c.hasFadeInMs || c.fadeInMs != 0.0) { row.fadeInMs = c.fadeInMs; }
+    if (c.hasFadeOutMs || c.fadeOutMs != 0.0) { row.fadeOutMs = c.fadeOutMs; }
+    if (!c.fadeInShape.empty()) {
+        if (const auto s = fromJsonString_ClipFadeShapeEnum(QString::fromStdString(c.fadeInShape))) {
+            row.fadeInShape = *s;
+        }
+    }
+    if (!c.fadeOutShape.empty()) {
+        if (const auto s = fromJsonString_ClipFadeShapeEnum(QString::fromStdString(c.fadeOutShape))) {
+            row.fadeOutShape = *s;
+        }
+    }
+    if (c.speedMultiplier != 1.0) { row.speedMultiplier = c.speedMultiplier; }
+    if (c.speedBaked) { row.speedBaked = true; }
+    if (c.volumeDb != 0.0) { row.volumeDb = c.volumeDb; }
+    if (!c.linkId.empty()) { row.linkId = QString::fromStdString(c.linkId); }
+    if (c.transform) {
+        ClipTransform xf;
+        xf.omittedFields_.set();
+        ClipTransformPosition pos;
+        pos.omittedFields_.set();
+        pos = pos.withX(c.transform->position.x).withY(c.transform->position.y);
+        ClipTransformScale sc;
+        sc.omittedFields_.set();
+        sc = sc.withX(c.transform->scale.x).withY(c.transform->scale.y);
+        ClipTransformAnchor anc;
+        anc.omittedFields_.set();
+        anc = anc.withX(c.transform->anchor.x).withY(c.transform->anchor.y);
+        xf = xf.withPosition(std::move(pos))
+               .withScale(std::move(sc))
+               .withRotation(c.transform->rotation)
+               .withAnchor(std::move(anc));
+        xf.rotationX = c.transform->rotationX;
+        xf.rotationY = c.transform->rotationY;
+        xf.perspective = c.transform->perspective;
+        xf.depthPx = c.transform->depthPx;
+        row.transform = Box<ClipTransform>(std::move(xf));
+    }
+    if (c.transitionIn) {
+        QJsonObject tr{
+            {QStringLiteral("type"), QString::fromStdString(c.transitionIn->type)},
+            {QStringLiteral("durationMs"), c.transitionIn->durationMs},
+        };
+        if (!c.transitionIn->easing.empty()) {
+            tr.insert(QStringLiteral("easing"), QString::fromStdString(c.transitionIn->easing));
+        }
+        row.transitionIn = Box<ClipTransition>(fromJson_ClipTransition(tr));
+    }
+    if (c.timeRemap) {
+        std::vector<ClipTimeRemapKeyframesItem> kfs;
+        kfs.reserve(c.timeRemap->keyframes.size());
+        for (const auto& kf : c.timeRemap->keyframes) {
+            ClipTimeRemapKeyframesItem item;
+            item.omittedFields_.set();
+            item = item.withT(kf.t).withSourceMs(kf.sourceMs);
+            if (!kf.easing.empty()) { item.easing = QString::fromStdString(kf.easing); }
+            kfs.push_back(std::move(item));
+        }
+        ClipTimeRemap remap;
+        remap.omittedFields_.set();
+        remap = remap.withKeyframes(List<ClipTimeRemapKeyframesItem>(kfs.begin(), kfs.end()));
+        row.timeRemap = Box<ClipTimeRemap>(std::move(remap));
+    }
+    if (!c.mediaPath.empty()) {
+        row.extras.insert(QStringLiteral("mediaPath"), QString::fromStdString(c.mediaPath));
+    }
+    if (!c.originalMediaPath.empty()) {
+        row.extras.insert(QStringLiteral("originalMediaPath"), QString::fromStdString(c.originalMediaPath));
+    }
+    if (!c.audioPath.empty()) {
+        row.extras.insert(QStringLiteral("audioPath"), QString::fromStdString(c.audioPath));
+    }
+    return row;
+}
 
-// UI-thread command. Immutable checkpoints are shared with render readers.
+Root rootFromInMemoryTimeline(const nt::Timeline& tl) {
+    Document doc;
+    doc.omittedFields_.set();
+    if (!tl.id.empty()) { doc = doc.withId(QString::fromStdString(tl.id)); }
+    if (!tl.name.empty()) { doc = doc.withName(QString::fromStdString(tl.name)); }
+    std::vector<Box<TimelineTrack>> tracks;
+    tracks.reserve(tl.tracks.size());
+    for (const auto& t : tl.tracks) {
+        tracks.emplace_back(trackFromInMemory(t));
+    }
+    std::vector<Box<TimelineClip>> clips;
+    clips.reserve(tl.clips.size());
+    for (const auto& c : tl.clips) {
+        clips.emplace_back(clipFromInMemory(c));
+    }
+    doc = doc.withFps(tl.fps > 0.0 ? tl.fps : 30.0)
+             .withWidth(tl.width > 0 ? tl.width : 1920)
+             .withHeight(tl.height > 0 ? tl.height : 1080)
+             .withDurationMs(tl.durationMs)
+             .withTracks(Rows<TimelineTrack>(tracks.begin(), tracks.end()))
+             .withClips(Rows<TimelineClip>(clips.begin(), clips.end()))
+             .withMarkers({});
+    if (tl.dropFrame) { doc.dropFrame = true; }
+    if (tl.masterVolumeDb != 0.0) {
+        TimelineMasterChannel master;
+        master.omittedFields_.set();
+        master = master.withVolumeDb(tl.masterVolumeDb);
+        doc.master = Box<TimelineMasterChannel>(std::move(master));
+    }
+    return std::make_shared<const Document>(std::move(doc));
+}
+
+QString mediaKeyFromJson(const QJsonObject& raw) {
+    return raw.value(u"mediaType").toString() + QChar(0x1f) + raw.value(u"mediaPath").toString() + QChar(0x1f) +
+           raw.value(u"originalMediaPath").toString() + QChar(0x1f) + raw.value(u"audioPath").toString() +
+           QChar(0x1f) + raw.value(u"currentAssetId").toString();
+}
+
+// D4, D6, D10: QUndoCommand storing two immutable Root pointers.
+// Undo and redo simply swap the root; no JSON and no replay function are held.
 class DocumentCommand : public QUndoCommand {
 public:
-    DocumentCommand(QString name, QJsonObject before, QJsonObject after,
-                    std::function<void(const QJsonObject&)> replace, quint64 token,
+    DocumentCommand(QString name, Root before, Root after,
+                    std::function<void(const Root&)> install, quint64 token,
                     int mergeId = 0, bool continuation = false)
-        : QUndoCommand(name), m_before(std::move(before)), m_after(std::move(after)),
-          m_replace(std::move(replace)), m_token(token), m_id(mergeId > 0 ? mergeId : -1),
+        : QUndoCommand(std::move(name)),
+          m_before(std::move(before)),
+          m_after(std::move(after)),
+          m_install(std::move(install)),
+          m_token(token),
+          m_id(mergeId > 0 ? mergeId : -1),
           m_continuation(continuation) {}
-    using Snapshot = std::shared_ptr<const nt::Timeline>;
-    using SnapshotReplace = std::function<void(const QJsonObject&, const Snapshot&, const Snapshot&, quint64,
-                                               const std::vector<nt::app::ClipNoteDelta>&)>;
-    DocumentCommand(QString name, Snapshot before, Snapshot after, SnapshotReplace replace, quint64 token,
-                    const ChangeSet& changes, quint64 structureEpoch, std::vector<nt::app::ClipNoteDelta> noteDeltas)
-        : QUndoCommand(name), m_before(before->raw), m_after(after->raw),
-          m_token(token), m_id(-1), m_continuation(false),
-          m_notesOnly(notesOnly(changes)),
-          m_structureEpoch(structureEpoch),
-          m_noteDeltas(std::move(noteDeltas)),
-          m_beforeSnapshot(checkpoint(before, changes)), m_afterSnapshot(checkpoint(after, changes)),
-          m_replaceSnapshot(std::move(replace)) {}
-    qsizetype retainedSnapshotClips() const {
-        return (m_beforeSnapshot ? static_cast<qsizetype>(m_beforeSnapshot->clips.size()) : 0)
-            + (m_afterSnapshot ? static_cast<qsizetype>(m_afterSnapshot->clips.size()) : 0);
-    }
-    qint64 retainedEntityBytes() const { return retainedHistoryBytes(m_before, m_after); }
-    void redo() override { replace(m_after, m_afterSnapshot, m_beforeSnapshot); }
-    void undo() override { replace(m_before, m_beforeSnapshot, m_afterSnapshot); }
+
+    qsizetype retainedSnapshotClips() const { return 0; }
+    qint64 retainedEntityBytes() const { return retainedTreeBytes(m_before, m_after); }
+    const Root& beforeRoot() const { return m_before; }
+    const Root& afterRoot() const { return m_after; }
+
+    void redo() override { m_install(m_after); }
+    void undo() override { m_install(m_before); }
     int id() const override { return m_id; }
+
     bool mergeWith(const QUndoCommand* other) override {
         const auto* next = dynamic_cast<const DocumentCommand*>(other);
         if (!next || !next->m_continuation) { return false; }
         m_after = next->m_after;
-        m_afterSnapshot = next->m_afterSnapshot;
-        m_structureEpoch = 0;
-        m_noteDeltas.clear();
         m_token = next->m_token;
         return true;
     }
+
     quint64 token() const { return m_token; }
-    void settle(const QJsonObject& document) {
-        m_after = document;
-        m_afterSnapshot.reset();
-        m_structureEpoch = 0;
-        m_noteDeltas.clear();
+
+    void settle(Root settled) {
+        m_after = std::move(settled);
     }
-    void rebase(const TimelineModel::HistoryRebase& rebase) {
-        const auto before = rebase(m_before);
-        const auto after = rebase(m_after);
-        m_beforeSnapshot = rebaseSnapshot(m_beforeSnapshot, before, m_notesOnly);
-        m_afterSnapshot = rebaseSnapshot(m_afterSnapshot, after, m_notesOnly);
-        m_before = before;
-        m_after = after;
-        m_structureEpoch = 0;
-        m_noteDeltas.clear();
+
+    void rebase(const TimelineModel::HistoryRebase& rebaseFn) {
+        if (m_before) {
+            const QJsonObject beforeRaw = m_before->toJson();
+            const QJsonObject rebased = rebaseFn(beforeRaw);
+            m_before = nt::app::parseAndReconcileFromRaw(m_before, beforeRaw, rebased);
+        }
+        if (m_after) {
+            const QJsonObject afterRaw = m_after->toJson();
+            const QJsonObject rebased = rebaseFn(afterRaw);
+            m_after = nt::app::parseAndReconcileFromRaw(m_after, afterRaw, rebased);
+        }
     }
+
 private:
-    static bool notesOnly(const ChangeSet& changes) {
-        return !changes.fullReplacement && !changes.clips.isEmpty() && !changes.clipsStructural
-            && !changes.tracksStructural && !changes.markersStructural && changes.tracks.isEmpty()
-            && changes.markers.isEmpty() && changes.documentFields == QSet<QString>{QStringLiteral("clips")}
-            && std::all_of(changes.clips.cbegin(), changes.clips.cend(), [](const auto& fields) {
-                return fields.size() == 1 && fields.contains("notes");
-            });
-    }
-    static Snapshot checkpoint(const Snapshot& snapshot, const ChangeSet& changes) {
-        if (!notesOnly(changes)) { return snapshot; }
-        nt::Timeline compact;
-        compact.raw = snapshot->raw;
-        for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
-            if (const auto* clip = snapshot->findClip(it.key().toStdString())) { compact.clips.push_back(*clip); }
-        }
-        compact.indexClips();
-        return std::make_shared<const nt::Timeline>(std::move(compact));
-    }
-    static Snapshot rebaseSnapshot(const Snapshot& previous, const QJsonObject& raw, bool compact) {
-        if (!previous || previous->raw == raw) { return previous; }
-        // Keep the JSON rebaser as the oracle. Decode only changed clips, and
-        // reuse typed notes and resolved media for every unchanged entity.
-        auto part = raw;
-        QJsonArray clips;
-        for (const auto& value : raw.value("clips").toArray()) {
-            if (!compact || previous->findClip(value.toObject().value("id").toString().toStdString())) {
-                clips.append(value);
-            }
-        }
-        QJsonArray changed;
-        for (const auto& value : clips) {
-            const auto clip = value.toObject();
-            const auto* old = previous->findClip(clip.value("id").toString().toStdString());
-            if (!old || old->raw != clip) { changed.append(clip); }
-        }
-        part.insert("clips", changed);
-        auto parsed = nt::parseTimeline(part);
-        if (!parsed.timeline || parsed.timeline->clips.size() != static_cast<std::size_t>(changed.size())) {
-            return {}; // Retain the JSON replay fallback.
-        }
-        auto next = std::move(*parsed.timeline);
-        auto replacements = std::move(next.clips);
-        next.clips.clear();
-        next.clips.reserve(static_cast<std::size_t>(clips.size()));
-        std::size_t replacement = 0;
-        for (const auto& value : clips) {
-            const auto clip = value.toObject();
-            const auto* old = previous->findClip(clip.value("id").toString().toStdString());
-            if (old && old->raw == clip) { next.clips.push_back(*old); }
-            else {
-                auto edited = std::move(replacements[replacement++]);
-                if (old && mediaKey(old->raw) == mediaKey(clip)) {
-                    edited.mediaPath = old->mediaPath;
-                    edited.originalMediaPath = old->originalMediaPath;
-                    edited.audioPath = old->audioPath;
-                    edited.generatedMattePath = old->generatedMattePath;
-                }
-                next.clips.push_back(std::move(edited));
-            }
-        }
-        next.raw = raw;
-        if (compact) { next.tracks = std::vector<nt::Track>{}; }
-        next.sourcePath = previous->sourcePath;
-        next.masterMixerOverride = previous->masterMixerOverride;
-        next.indexClips();
-        return std::make_shared<const nt::Timeline>(std::move(next));
-    }
-    void replace(const QJsonObject& raw, const Snapshot& snapshot, const Snapshot& opposite) {
-        if (m_replaceSnapshot) { m_replaceSnapshot(raw, snapshot, opposite, m_structureEpoch, m_noteDeltas); }
-        else { m_replace(raw); }
-    }
-    QJsonObject m_before;
-    QJsonObject m_after;
-    std::function<void(const QJsonObject&)> m_replace;
+    Root m_before;
+    Root m_after;
+    std::function<void(const Root&)> m_install;
     quint64 m_token;
     int m_id;
     bool m_continuation;
-    bool m_notesOnly = false;
-    quint64 m_structureEpoch = 0;
-    std::vector<nt::app::ClipNoteDelta> m_noteDeltas;
-    Snapshot m_beforeSnapshot;
-    Snapshot m_afterSnapshot;
-    SnapshotReplace m_replaceSnapshot;
 };
 
 }  // namespace
 
 TimelineModel::TimelineModel(QObject* parent)
     : TimelineSource(parent),
+      m_root(rootFromInMemoryTimeline(nt::Timeline{})),
       m_timeline(std::make_shared<const nt::Timeline>()),
       m_tracks(new TrackListModel(this)),
       m_undo(new QUndoStack(this)) {
+    m_docIndex.update(m_root);
     connect(m_undo, &QUndoStack::indexChanged, this, [this] {
         if (!pushingCommand()) { clearMixerOverrides(); }
     });
@@ -336,22 +364,25 @@ TimelineModel::TimelineModel(QObject* parent)
 }
 
 void TimelineModel::setEffectMattePreview(const QString& clipId, const QString& effectId) {
-    auto nextClip=clipId.toStdString(), nextEffect=effectId.toStdString();
-    const auto* clip=m_timeline->findClip(nextClip);
-    bool valid=false;
-    if (clip) {
-        for (const auto& value : clip->raw.value("effects").toArray()) {
-            const auto effect=value.toObject();
-            valid |= effect.value("id")==effectId && effect.value("type")=="secondaryColor" && effect.value("enabled").toBool();
+    auto nextClip = clipId.toStdString(), nextEffect = effectId.toStdString();
+    const auto* clip = findSchemaClip(clipId);
+    bool valid = false;
+    if (clip && clip->effects) {
+        for (const auto& eff : *clip->effects) {
+            if (const auto* known = std::get_if<ClipEffectOption0>(&eff)) {
+                if (const auto* sec = std::get_if<ClipSecondaryColorEffect>(known)) {
+                    if (sec->id == effectId && sec->enabled) { valid = true; break; }
+                }
+            }
         }
     }
     if (!valid) { nextClip.clear(); nextEffect.clear(); }
-    if (m_timeline->matteClipId==nextClip && m_timeline->matteEffectId==nextEffect) { return; }
-    auto next=std::make_shared<nt::Timeline>(*m_timeline);
-    next->matteClipId=std::move(nextClip);
-    next->matteEffectId=std::move(nextEffect);
-    next->revision=nt::nextTimelineRevision();
-    m_timeline=std::move(next);
+    if (m_timeline->matteClipId == nextClip && m_timeline->matteEffectId == nextEffect) { return; }
+    auto next = std::make_shared<nt::Timeline>(*m_timeline);
+    next->matteClipId = std::move(nextClip);
+    next->matteEffectId = std::move(nextEffect);
+    next->revision = nt::nextTimelineRevision();
+    m_timeline = std::move(next);
     m_tracks->rebind(m_timeline.get());
     emit effectMatteChanged();
     emit previewChanged();
@@ -365,13 +396,19 @@ void TimelineModel::adoptExternalTimeline(nt::Timeline timeline, const HistoryRe
     installTimeline(std::move(timeline), &rebase);
 }
 
+const nt::schema::TimelineClip* TimelineModel::findSchemaClip(const QString& clipId) const {
+    return m_docIndex.findClip(clipId);
+}
+
+const nt::schema::TimelineTrack* TimelineModel::findSchemaTrack(const QString& trackId) const {
+    return m_docIndex.findTrack(trackId);
+}
+
 qint64 TimelineModel::undoRetainedEntityBytes() const {
     qint64 maximum = 0;
     for (int i = 0; i < m_undo->count(); ++i) {
         if (const auto* command = dynamic_cast<const DocumentCommand*>(m_undo->command(i))) {
             maximum = std::max(maximum, command->retainedEntityBytes());
-        } else if (const auto* marker = dynamic_cast<const MarkersCommand*>(m_undo->command(i))) {
-            maximum = std::max(maximum, marker->retainedEntityBytes());
         }
     }
     return maximum;
@@ -388,19 +425,18 @@ qsizetype TimelineModel::undoRetainedSnapshotClips() const {
 }
 
 bool TimelineModel::rebaseHistory(const HistoryRebase& rebase) {
-    QList<QUndoCommand*> commands;
+    QList<DocumentCommand*> commands;
     for (int i = 0; i < m_undo->count(); ++i) {
-        // QUndoStack exposes commands as const, but owns the mutable command.
+        // QUndoStack exposes commands as const, but owns the mutable command (D10).
         auto* command = const_cast<QUndoCommand*>(m_undo->command(i));
-        if (command->childCount() > 0
-            || (!dynamic_cast<DocumentCommand*>(command) && !dynamic_cast<MarkersCommand*>(command))) {
+        auto* docCmd = dynamic_cast<DocumentCommand*>(command);
+        if (command->childCount() > 0 || !docCmd) {
             return false;
         }
-        commands.append(command);
+        commands.append(docCmd);
     }
-    for (auto* command : commands) {
-        if (auto* document = dynamic_cast<DocumentCommand*>(command)) { document->rebase(rebase); }
-        else { static_cast<MarkersCommand*>(command)->rebase(rebase); }
+    for (auto* docCmd : commands) {
+        docCmd->rebase(rebase);
     }
     return true;
 }
@@ -409,43 +445,275 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
     clearMixerOverrides();
     timeline.matteClipId.clear();
     timeline.matteEffectId.clear();
+
+    // Build authoritative schema::Root (R1 + D16).
+    // If the caller mutated in-memory nt::Clip fields (e.g. startMs, durationMs, mediaType, or clip.raw)
+    // without rebuilding timeline.raw["clips"], sync those changes into the root before projection.
+    Root nextRoot;
+    if (timeline.raw.isEmpty()) {
+        nextRoot = rootFromInMemoryTimeline(timeline);
+    } else {
+        QJsonObject effectiveRaw = timeline.raw;
+        const QJsonArray rawClips = effectiveRaw.value(u"clips").toArray();
+        if (timeline.clips.size() == static_cast<std::size_t>(rawClips.size())) {
+            QJsonArray syncedClips = rawClips;
+            bool clipsPatched = false;
+            for (std::size_t i = 0; i < timeline.clips.size(); ++i) {
+                const auto& c = timeline.clips[i];
+                QJsonObject cObj = rawClips[static_cast<qsizetype>(i)].toObject();
+                bool clipChanged = false;
+                if (!c.raw.isEmpty() && c.raw != cObj) {
+                    cObj = c.raw;
+                    clipChanged = true;
+                }
+                if (cObj.value(u"startMs").toDouble() != c.startMs) {
+                    cObj.insert(QStringLiteral("startMs"), c.startMs);
+                    clipChanged = true;
+                }
+                if (cObj.value(u"durationMs").toDouble() != c.durationMs) {
+                    cObj.insert(QStringLiteral("durationMs"), c.durationMs);
+                    clipChanged = true;
+                }
+                const QString expectedType = toJsonString(toSchemaMediaType(c.mediaType));
+                if (cObj.contains(u"mediaType") && cObj.value(u"mediaType").toString() != expectedType) {
+                    cObj.insert(QStringLiteral("mediaType"), expectedType);
+                    clipChanged = true;
+                }
+                if (clipChanged) {
+                    syncedClips[static_cast<qsizetype>(i)] = cObj;
+                    clipsPatched = true;
+                }
+            }
+            if (clipsPatched) {
+                effectiveRaw.insert(QStringLiteral("clips"), syncedClips);
+            }
+        }
+        nextRoot = std::make_shared<const Document>(nt::app::parseAndNormalizeDocument(effectiveRaw));
+    }
+
+    // Populate runtime media maps keyed by typed mediaKey(schema::TimelineClip) (D13).
     m_media.clear();
     m_mattes.clear();
-    for (const auto& c : timeline.clips) {
-        if (!c.generatedMattePath.empty()) m_mattes.insert(c.raw.value("generatedMatte").toObject().value("assetId").toString(), c.generatedMattePath);
-        if (!c.mediaPath.empty() || !c.originalMediaPath.empty() || !c.audioPath.empty())
-            m_media.insert(mediaKey(c.raw), {c.mediaPath, c.originalMediaPath, c.audioPath});
+    for (std::size_t i = 0; i < timeline.clips.size(); ++i) {
+        const auto& c = timeline.clips[i];
+        const QString matteId = c.raw.value(u"generatedMatte").toObject().value(u"assetId").toString();
+        if (!c.generatedMattePath.empty() && !matteId.isEmpty()) {
+            m_mattes.insert(matteId, c.generatedMattePath);
+        }
+        if (!c.mediaPath.empty() || !c.originalMediaPath.empty() || !c.audioPath.empty()) {
+            const QString key = (i < nextRoot->clips.size() && nextRoot->clips[i].get().id.toStdString() == c.id)
+                ? nt::app::mediaKey(nextRoot->clips[i].get())
+                : mediaKeyFromJson(c.raw);
+            m_media.insert(key, {c.mediaPath, c.originalMediaPath, c.audioPath});
+        }
     }
-    timeline.revision = nt::nextTimelineRevision();
-    timeline.indexClips();
-    m_timeline = std::make_shared<const nt::Timeline>(std::move(timeline));
-    ++m_rawStructureEpoch;
-    m_validatedClips.clear();
-    m_validatedNonClip.reset();
-    markAllChanged();
+
+    const QString sourcePath = timeline.sourcePath;
+    m_root = std::move(nextRoot);
+    auto projected = nt::app::projectTimeline(m_root, nullptr, nullptr, nullptr, m_media, m_mattes);
+    if (!sourcePath.isEmpty()) {
+        auto mutableProj = std::make_shared<nt::Timeline>(*projected);
+        mutableProj->sourcePath = sourcePath;
+        projected = std::move(mutableProj);
+    }
+    m_timeline = std::move(projected);
+    m_docIndex.clear();
+    m_docIndex.update(m_root);
+    m_runtimeClipChanges.clear();
+    m_runtimeChangedTracks.clear();
+    m_hasTransient = false;
+    ++m_takesRevision;
     ++m_generation;
-    // The track rows point into the document just freed, so they move to the
-    // new one before any signal lets QML read them.
+
     m_tracks->reset(m_timeline.get());
     emit effectMatteChanged();
     emit documentReplaced();
-    // An external change keeps undo when every checkpoint can take its delta
-    // (web useTimelineExternalSync rebases the zundo history the same way).
     if (!rebase || !rebaseHistory(*rebase)) { m_undo->clear(); }
-    // A new document replaces the clips too: lane models that outlive the
-    // reset must drop the old snapshot.
     {
         const Measurement measurement(*this, "signal_fanout");
-        notifyChanges();
+        notifyChanges(true);
         emit markersChanged();
         emit sourceChanged();
     }
 }
 
+bool TimelineModel::installRoot(const Root& nextRoot, bool fullReplacement, bool transient) {
+    if (!nextRoot) { return false; }
+    if (!fullReplacement && nextRoot == m_root) { return false; }
+
+    const Root prevRoot = m_root;
+    const auto prevTimeline = m_timeline;
+    const ChangeSet stepChanges = fullReplacement ? ChangeSet{} : nt::app::diff(prevRoot, nextRoot);
+    if (!fullReplacement && stepChanges.documentFields.isEmpty() && stepChanges.clips.isEmpty() &&
+        stepChanges.tracks.isEmpty() && stepChanges.markers.isEmpty() &&
+        !stepChanges.clipsStructural && !stepChanges.tracksStructural && !stepChanges.markersStructural) {
+        return false;
+    }
+
+    const Measurement projectionScope(*this, "snapshot_and_rows");
+    auto nextTimeline = nt::app::projectTimeline(
+        nextRoot, fullReplacement ? nullptr : &stepChanges, prevRoot, prevTimeline, m_media, m_mattes);
+
+    m_root = nextRoot;
+    m_timeline = std::move(nextTimeline);
+    m_docIndex.update(m_root, fullReplacement ? nullptr : &stepChanges);
+
+    if (fullReplacement) {
+        m_tracks->reset(m_timeline.get());
+    } else if (stepChanges.tracksStructural || !stepChanges.tracks.isEmpty()) {
+        if (!m_tracks->refresh(m_timeline.get(), stepChanges)) {
+            m_tracks->reset(m_timeline.get());
+        }
+    } else {
+        m_tracks->rebind(m_timeline.get());
+    }
+
+    if (transient) {
+        m_hasTransient = true;
+        emit previewChanged();
+        return true;
+    }
+
+    m_hasTransient = false;
+    {
+        const Measurement measurement(*this, "signal_fanout");
+        notifyChanges(fullReplacement);
+        if (fullReplacement || m_lastChangeSet.documentFields.contains(QStringLiteral("markers"))) {
+            emit markersChanged();
+        }
+        emit sourceChanged();
+    }
+    return true;
+}
+
+bool TimelineModel::installFromHistory(const Root& targetRoot, bool notifyBefore) {
+    if (!targetRoot) { return false; }
+    if (notifyBefore) {
+        const Measurement measurement(*this, "before_command_fanout");
+        emit beforeCommand();
+    }
+    // D4: undo and redo keep the current `projectId`.
+    Root effective = targetRoot;
+    if (m_root) {
+        const bool curOmitted = m_root->omittedFields_.test(1);
+        const bool tgtOmitted = targetRoot->omittedFields_.test(1);
+        if (curOmitted != tgtOmitted || (!curOmitted && m_root->projectId != targetRoot->projectId)) {
+            Document copy = *targetRoot;
+            if (curOmitted) {
+                copy.projectId.clear();
+                copy.omittedFields_.set(1);
+            } else {
+                copy = copy.withProjectId(m_root->projectId);
+            }
+            effective = std::make_shared<const Document>(std::move(copy));
+        }
+    }
+    return installRoot(effective, false, false);
+}
+
+void TimelineModel::notifyChanges(bool forceFullReplacement) {
+    const bool isFull = forceFullReplacement || !m_notifiedRoot || m_notifiedGeneration != m_generation;
+    ChangeSet changes = isFull ? ChangeSet{} : nt::app::diff(m_notifiedRoot, m_root);
+    changes.fullReplacement = isFull;
+
+    // D19: union runtime media path invalidations into ChangeSet.
+    if (!m_runtimeClipChanges.isEmpty()) {
+        for (auto it = m_runtimeClipChanges.cbegin(); it != m_runtimeClipChanges.cend(); ++it) {
+            changes.clips[it.key()].unite(it.value());
+        }
+        m_runtimeClipChanges.clear();
+    }
+
+    if (changes.fullReplacement || changes.clipsStructural ||
+        changes.clipFieldsChanged({QStringLiteral("versions")})) {
+        ++m_takesRevision;
+    }
+
+    // Track which clips/lanes were touched by the last ChangeSet.
+    // A marker-only edit leaves the prior clip change state intact (F12).
+    const bool markerOnly = !changes.fullReplacement && !changes.clipsStructural &&
+        !changes.tracksStructural && changes.clips.isEmpty() && changes.tracks.isEmpty() &&
+        changes.documentFields == QSet<QString>{QStringLiteral("markers")};
+    if (!markerOnly) {
+        if (changes.fullReplacement || changes.clipsStructural) {
+            m_allClipsTouched = true;
+            m_lastTouchedClips.clear();
+            m_lastTouchedTracks.clear();
+        } else {
+            m_allClipsTouched = false;
+            m_lastTouchedClips.clear();
+            m_lastTouchedTracks.clear();
+            for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
+                m_lastTouchedClips.insert(it.key());
+                if (const auto* prevClip = m_notifiedRoot ? nt::app::findClip(m_notifiedRoot, it.key()) : nullptr) {
+                    m_lastTouchedTracks.insert(prevClip->trackId);
+                }
+                if (const auto* curClip = m_docIndex.findClip(it.key())) {
+                    m_lastTouchedTracks.insert(curClip->trackId);
+                }
+            }
+        }
+    }
+
+    const bool sourcePathChangedValue = changes.fullReplacement ||
+        (m_notifiedSnapshot && m_notifiedSnapshot->sourcePath != m_timeline->sourcePath);
+    const bool clipCountChangedValue = changes.fullReplacement || !m_notifiedRoot ||
+        m_notifiedRoot->clips.size() != m_root->clips.size();
+
+    const auto contentEnd = [this](const Document& doc) {
+        double end = doc.omittedFields_.test(6) ? 0.0 : doc.durationMs;
+        for (std::size_t i = 0; i < doc.clips.size(); ++i) {
+            ++m_notificationClipVisits;
+            const auto& c = doc.clips[i].get();
+            end = std::max(end, c.startMs + c.durationMs);
+        }
+        return end;
+    };
+    const bool clipEndsChanged = std::any_of(changes.clips.cbegin(), changes.clips.cend(), [](const auto& fields) {
+        return fields.contains(QStringLiteral("startMs")) || fields.contains(QStringLiteral("durationMs"));
+    });
+    const bool recomputeEnd = changes.fullReplacement || changes.clipsStructural || clipEndsChanged ||
+        changes.documentFields.contains(QStringLiteral("durationMs"));
+    const double nextEnd = recomputeEnd ? contentEnd(*m_root) : m_notifiedContentEnd;
+    const bool contentEndChangedValue = changes.fullReplacement || nextEnd != m_notifiedContentEnd;
+    m_notifiedContentEnd = nextEnd;
+
+    // Publish baseline and ChangeSet before scalar slots can trigger nested edits.
+    m_lastChangeSet = changes;
+    m_notifiedRoot = m_root;
+    m_notifiedSnapshot = m_timeline;
+    m_notifiedGeneration = m_generation;
+
+    emit changed(changes);
+    m_runtimeChangedTracks.clear();
+
+    if (changes.fullReplacement || changes.documentFields.contains(QStringLiteral("id"))) { emit timelineIdChanged(); }
+    if (changes.fullReplacement || changes.documentFields.contains(QStringLiteral("projectId"))) { emit projectIdChanged(); }
+    if (sourcePathChangedValue) { emit sourcePathChanged(); }
+    if (changes.fullReplacement || changes.documentFields.contains(QStringLiteral("name"))) { emit nameChanged(); }
+    if (changes.fullReplacement || changes.documentFields.contains(QStringLiteral("fps"))) { emit fpsChanged(); }
+    if (changes.fullReplacement || changes.documentFields.contains(QStringLiteral("dropFrame"))) { emit dropFrameChanged(); }
+    if (changes.fullReplacement || changes.documentFields.contains(QStringLiteral("durationMs"))) { emit durationMsChanged(); }
+    if (changes.fullReplacement || changes.documentFields.contains(QStringLiteral("width"))) { emit canvasWidthChanged(); }
+    if (changes.fullReplacement || changes.documentFields.contains(QStringLiteral("height"))) { emit canvasHeightChanged(); }
+    if (clipCountChangedValue) { emit clipCountChanged(); }
+    if (contentEndChangedValue) { emit contentEndMsChanged(); }
+    notifyCompatibility(changes);
+}
+
+void TimelineModel::notifyCompatibility(const ChangeSet& changes) {
+    if (changes.fullReplacement || m_debugCoarseNotifications) {
+        emit clipsChanged();
+        emit timelineChanged();
+    }
+}
+
 double TimelineModel::contentEndMs() const {
     double end = m_timeline->durationMs;
-    for (const auto& c : m_timeline->clips) {
-        end = std::max(end, c.endMs());
+    if (!m_root) { return end; }
+    for (std::size_t i = 0; i < m_root->clips.size(); ++i) {
+        const auto& c = m_root->clips[i].get();
+        end = std::max(end, c.startMs + c.durationMs);
     }
     return end;
 }
@@ -460,32 +728,13 @@ QByteArray TimelineModel::documentJson() const {
 
 bool TimelineModel::replaceClips(const QJsonArray& clips) {
     const Measurement measurement(*this, "clip_diff");
-    // Incremental: a clip whose JSON did not change keeps its typed copy, and
-    // only the changed clips are parsed. An unchanged clip shares its JSON
-    // with the old one, so the comparison is a pointer check.
-    const nt::Timeline& old = *m_timeline;
-    std::vector<int> reuse(static_cast<size_t>(clips.size()), -1);
-    bool sameIds = clips.size() == static_cast<int>(old.clips.size());
-    bool same = sameIds;
-    for (int i = 0; i < clips.size(); ++i) {
-        const QJsonObject c = clips.at(i).toObject();
-        // Most clips keep their place: compare at the same index first.
-        if (static_cast<size_t>(i) < old.clips.size() && old.clips[static_cast<size_t>(i)].raw == c) {
-            reuse[static_cast<size_t>(i)] = i;
-            continue;
-        }
-        const nt::Clip* prev = old.findClip(c.value(u"id").toString().toStdString());
-        const int j = prev ? static_cast<int>(prev - old.clips.data()) : -1;
-        sameIds = sameIds && j == i;
-        if (j >= 0 && prev->raw == c) {
-            reuse[static_cast<size_t>(i)] = j;
-            same = same && j == i;
-        } else {
-            same = false;
-        }
-    }
-    if (same) return false;
-    return applyClips(clips, reuse, sameIds);
+    QJsonObject nextRaw = m_timeline->raw;
+    nextRaw.insert(QStringLiteral("clips"), clips);
+    const Root nextRoot = nt::app::parseAndReconcileFromRaw(m_root, m_timeline->raw, nextRaw);
+    if (nextRoot == m_root) { return false; }
+    const ChangeSet pending = nt::app::diff(m_root, nextRoot);
+    if (!nt::app::validate(*nextRoot, &pending).isEmpty()) { return false; }
+    return installRoot(nextRoot, false, false);
 }
 
 bool TimelineModel::patchClips(const QJsonArray& changed) {
@@ -496,341 +745,109 @@ bool TimelineModel::previewClips(const QJsonArray& changed) {
     return patch(changed, true);
 }
 
+bool TimelineModel::patch(const QJsonArray& changed, bool transient) {
+    if (!m_root || changed.isEmpty()) { return false; }
+    Document next = *m_root;
+    bool any = false;
+    for (const auto& value : changed) {
+        const QJsonObject cObj = value.toObject();
+        const QString id = cObj.value(u"id").toString();
+        const auto idx = m_docIndex.clipIndexOf(id);
+        if (!idx || *idx >= next.clips.size()) { return false; }
+        const nt::Clip* prevClip = m_timeline->findClip(id.toStdString());
+        if (prevClip && prevClip->raw == cObj) { continue; }
+
+        TimelineClip parsed = TimelineClip::fromJson(cObj);
+        if (parsed.omittedFields_.test(6) || parsed.extras.contains(QStringLiteral("sourceType"))) {
+            parsed.extras.remove(QStringLiteral("sourceType"));
+            parsed = parsed.withSourceType(parsed.workflowId.has_value()
+                ? TimelineClipSourceType::Generated : TimelineClipSourceType::Imported);
+        }
+        if (parsed.omittedFields_.test(7) || parsed.extras.contains(QStringLiteral("status"))) {
+            parsed.extras.remove(QStringLiteral("status"));
+            const bool isGen = parsed.sourceType == TimelineClipSourceType::Imported ||
+                (!parsed.omittedFields_.test(5) && parsed.mediaType == TimelineClipMediaType::Midi) ||
+                parsed.currentAssetId.has_value();
+            parsed = parsed.withStatus(isGen ? TimelineClipStatus::Generated : TimelineClipStatus::Draft);
+        }
+        if (parsed.omittedFields_.test(9) || parsed.extras.contains(QStringLiteral("versions"))) {
+            parsed.extras.remove(QStringLiteral("versions"));
+            parsed = parsed.withVersions({});
+        }
+        const auto& oldClip = next.clips[*idx].get();
+        if (parsed == oldClip) { continue; }
+        // Preserve unchanged persistent lists (notes, effects, etc.) from oldClip if equal.
+        if (oldClip.notes && parsed.notes && *oldClip.notes == *parsed.notes) { parsed.notes = oldClip.notes; }
+        if (oldClip.effects && parsed.effects && *oldClip.effects == *parsed.effects) { parsed.effects = oldClip.effects; }
+        if (oldClip.versions == parsed.versions) { parsed.versions = oldClip.versions; }
+        next.clips = next.clips.set(*idx, Box<TimelineClip>(std::move(parsed)));
+        next.omittedFields_.reset(8);
+        any = true;
+    }
+    if (!any) { return false; }
+    const Root nextRoot = std::make_shared<const Document>(std::move(next));
+    const ChangeSet pending = nt::app::diff(m_root, nextRoot);
+    if (!nt::app::validate(*nextRoot, &pending).isEmpty()) { return false; }
+    return installRoot(nextRoot, false, transient);
+}
+
 bool TimelineModel::previewTrackEffects(const QJsonArray& tracks) {
-    if (tracks == m_timeline->raw.value("tracks").toArray() || tracks.size() != qsizetype(m_timeline->tracks.size())) {
+    if (tracks == m_timeline->raw.value(u"tracks").toArray() ||
+        tracks.size() != qsizetype(m_root->tracks.size())) {
         return false;
     }
-    auto next = *m_timeline;
-    for (qsizetype i = 0; i < tracks.size(); ++i) {
-        const auto raw = tracks[i].toObject();
-        auto before = next.tracks[size_t(i)].raw;
-        auto after = raw;
-        before.remove("effects"); after.remove("effects");
-        if (before != after) { return false; }
-        next.tracks[size_t(i)].raw = raw;
+    QJsonObject nextRaw = m_timeline->raw;
+    nextRaw.insert(QStringLiteral("tracks"), tracks);
+    const Root nextRoot = nt::app::parseAndReconcileFromRaw(m_root, m_timeline->raw, nextRaw);
+    if (nextRoot == m_root) { return false; }
+    const ChangeSet changes = nt::app::diff(m_root, nextRoot);
+    if (changes.tracksStructural) { return false; }
+    for (auto it = changes.tracks.cbegin(); it != changes.tracks.cend(); ++it) {
+        if (it.value() != QSet<QString>{QStringLiteral("effects")}) { return false; }
     }
-    next.raw.insert("tracks", tracks);
-    next.revision = nt::nextTimelineRevision();
-    m_timeline = std::make_shared<const nt::Timeline>(std::move(next));
-    ++m_rawStructureEpoch;
-    m_tracks->rebind(m_timeline.get());
-    emit previewChanged();
-    return true;
+    return installRoot(nextRoot, false, true);
 }
 
 bool TimelineModel::previewTrackHeight(const QString& trackId, double heightPx) {
-    auto next = *m_timeline;
-    auto tracks = next.raw.value("tracks").toArray();
-    bool found = false;
-    for (qsizetype i = 0; i < tracks.size(); ++i) {
-        auto track = tracks[i].toObject();
-        if (track.value("id").toString() != trackId) { continue; }
-        if (track.value("heightPx").toDouble(64) == heightPx) { return false; }
-        track.insert("heightPx", heightPx);
-        tracks[i] = track;
-        found = true;
+    const auto* track = findSchemaTrack(trackId);
+    if (!track) { return false; }
+    if (track->heightPx.value_or(64.0) == heightPx) { return false; }
+    const Root nextRoot = nt::app::updateTrack(m_root, trackId, [heightPx](TimelineTrack t) {
+        t.heightPx = heightPx;
+        return t;
+    });
+    if (nextRoot == m_root) { return false; }
+    const ChangeSet stepChanges = nt::app::diff(m_root, nextRoot);
+    auto nextTimeline = nt::app::projectTimeline(nextRoot, &stepChanges, m_root, m_timeline, m_media, m_mattes);
+    m_root = nextRoot;
+    m_timeline = std::move(nextTimeline);
+    m_docIndex.update(m_root, &stepChanges);
+    if (!m_tracks->refresh(m_timeline.get(), stepChanges)) {
+        m_tracks->reset(m_timeline.get());
     }
-    if (!found) { return false; }
-    for (auto& track : next.tracks) {
-        if (QString::fromStdString(track.id) == trackId) { track.raw.insert("heightPx", heightPx); }
-    }
-    next.raw.insert("tracks", tracks);
-    next.revision = nt::nextTimelineRevision();
-    // The track rows point into the old snapshot until refresh compares them.
-    const auto previous = std::exchange(m_timeline, std::make_shared<const nt::Timeline>(std::move(next)));
-    ++m_rawStructureEpoch;
-    if (!m_tracks->refresh(m_timeline.get())) { m_tracks->reset(m_timeline.get()); }
     return true;
 }
 
 void TimelineModel::settleTransient() {
-    if (!m_transient) return;
-    Transient pending = std::move(*m_transient);
-    m_transient.reset();
-    m_changedClipIds = std::move(pending.clipIds);
-    m_changedTrackIds = std::move(pending.trackIds);
-    if (pending.takesChanged) ++m_takesRevision;
+    if (!m_hasTransient) { return; }
+    m_hasTransient = false;
     {
         const Measurement measurement(*this, "signal_fanout");
-        notifyChanges();
+        notifyChanges(false);
         emit sourceChanged();
     }
-}
-
-void TimelineModel::notifyChanges() {
-    ChangeSet changes;
-    changes.fullReplacement = !m_notifiedSnapshot || m_notifiedGeneration != m_generation;
-    const auto before = m_notifiedSnapshot ? m_notifiedSnapshot->raw : QJsonObject{};
-    const auto& after = m_timeline->raw;
-    // Clip-only application already recorded the exact IDs. Avoid comparing
-    // the whole clip array again before diffing those clips.
-    changes.documentFields = differingKeys(before, after, QStringLiteral("clips"));
-    const auto collect = [&](const QString& key, auto& entities, bool& structural) {
-        if (changes.documentFields.contains(key)) {
-            entityChanges(before.value(key).toArray(), after.value(key).toArray(), entities, structural);
-        }
-    };
-    if (!changes.fullReplacement && m_changedClipIds && m_notifiedSnapshot) {
-        auto ids = *m_changedClipIds;
-        if (m_transient) { ids.unite(m_transient->clipIds); }
-        for (const auto& id : ids) {
-            const auto* old = m_notifiedSnapshot->findClip(id.toStdString());
-            const auto* next = m_timeline->findClip(id.toStdString());
-            const auto fields = differingKeys(old ? old->raw : QJsonObject{}, next ? next->raw : QJsonObject{});
-            if (!fields.isEmpty()) { changes.clips.insert(id, fields); }
-            changes.clipsStructural = changes.clipsStructural || !old || !next;
-        }
-        if (!changes.clips.isEmpty() || changes.clipsStructural) { changes.documentFields.insert("clips"); }
-    } else {
-        if (before.value("clips") != after.value("clips")) { changes.documentFields.insert("clips"); }
-        collect("clips", changes.clips, changes.clipsStructural);
-    }
-    collect("tracks", changes.tracks, changes.tracksStructural);
-    collect("markers", changes.markers, changes.markersStructural);
-    for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
-        if (it.value().contains("notes")) {
-            changes.noteClipIds.insert(it.key());
-            const auto* old = m_notifiedSnapshot ? m_notifiedSnapshot->findClip(it.key().toStdString()) : nullptr;
-            const auto* next = m_timeline->findClip(it.key().toStdString());
-            changes.recordNoteRanges(it.key(), old ? old->raw.value("notes").toArray() : QJsonArray{},
-                next ? next->raw.value("notes").toArray() : QJsonArray{});
-        }
-    }
-    // Resolved media may change without changing the persisted document.
-    if (m_changedClipIds) {
-        for (const auto& id : *m_changedClipIds) {
-            const auto* old = m_notifiedSnapshot ? m_notifiedSnapshot->findClip(id.toStdString()) : nullptr;
-            const auto* next = m_timeline->findClip(id.toStdString());
-            if (!old || !next) { continue; }
-            if (old->mediaPath != next->mediaPath) { changes.clips[id].insert("mediaPath"); }
-            if (old->audioPath != next->audioPath) { changes.clips[id].insert("audioPath"); }
-            if (old->originalMediaPath != next->originalMediaPath) { changes.clips[id].insert("originalMediaPath"); }
-            if (old->generatedMattePath != next->generatedMattePath) { changes.clips[id].insert("generatedMattePath"); }
-        }
-    }
-    const bool sourcePathChangedValue = changes.fullReplacement ||
-        (m_notifiedSnapshot && m_notifiedSnapshot->sourcePath != m_timeline->sourcePath);
-    const bool clipCountChangedValue = changes.fullReplacement || !m_notifiedSnapshot ||
-        m_notifiedSnapshot->clips.size() != m_timeline->clips.size();
-    const auto contentEnd = [this](const nt::Timeline& timeline) {
-        double end = timeline.durationMs;
-        for (const auto& clip : timeline.clips) { ++m_notificationClipVisits; end = std::max(end, clip.endMs()); }
-        return end;
-    };
-    const bool clipEndsChanged = std::any_of(changes.clips.cbegin(), changes.clips.cend(), [](const auto& fields) {
-        return fields.contains("startMs") || fields.contains("durationMs");
-    });
-    const bool recomputeEnd = changes.fullReplacement || changes.clipsStructural || clipEndsChanged ||
-        changes.documentFields.contains("durationMs");
-    const double nextEnd = recomputeEnd ? contentEnd(*m_timeline) : m_notifiedContentEnd;
-    const bool contentEndChangedValue = changes.fullReplacement || nextEnd != m_notifiedContentEnd;
-    m_notifiedContentEnd = nextEnd;
-    // Publish the baseline and delta before scalar slots can make a nested edit.
-    m_notifiedSnapshot = m_timeline;
-    m_notifiedGeneration = m_generation;
-    emit changed(changes);
-    if (changes.fullReplacement || changes.documentFields.contains("id")) { emit timelineIdChanged(); }
-    if (changes.fullReplacement || changes.documentFields.contains("projectId")) { emit projectIdChanged(); }
-    if (sourcePathChangedValue) { emit sourcePathChanged(); }
-    if (changes.fullReplacement || changes.documentFields.contains("name")) { emit nameChanged(); }
-    if (changes.fullReplacement || changes.documentFields.contains("fps")) { emit fpsChanged(); }
-    if (changes.fullReplacement || changes.documentFields.contains("dropFrame")) { emit dropFrameChanged(); }
-    if (changes.fullReplacement || changes.documentFields.contains("durationMs")) { emit durationMsChanged(); }
-    if (changes.fullReplacement || changes.documentFields.contains("width")) { emit canvasWidthChanged(); }
-    if (changes.fullReplacement || changes.documentFields.contains("height")) { emit canvasHeightChanged(); }
-    if (clipCountChangedValue) { emit clipCountChanged(); }
-    if (contentEndChangedValue) { emit contentEndMsChanged(); }
-    notifyCompatibility(changes);
-}
-
-void TimelineModel::notifyCompatibility(const ChangeSet& changes) {
-    if (changes.fullReplacement || m_debugCoarseNotifications) {
-        emit clipsChanged();
-        emit timelineChanged();
-    }
-}
-
-bool TimelineModel::patch(const QJsonArray& changed, bool transient) {
-    const nt::Timeline& old = *m_timeline;
-    QJsonArray clips = old.raw.value(u"clips").toArray();
-    std::vector<int> reuse(old.clips.size());
-    for (size_t i = 0; i < reuse.size(); ++i) reuse[i] = static_cast<int>(i);
-    bool any = false;
-    for (const auto& value : changed) {
-        const QJsonObject c = value.toObject();
-        const nt::Clip* prev = old.findClip(c.value(u"id").toString().toStdString());
-        if (!prev) return false;
-        if (prev->raw == c) continue;
-        const auto i = static_cast<size_t>(prev - old.clips.data());
-        clips.replace(static_cast<int>(i), c);
-        reuse[i] = -1;
-        any = true;
-    }
-    return any && applyClips(clips, reuse, true, transient);
-}
-
-bool TimelineModel::applyClips(const QJsonArray& clips, const std::vector<int>& reuse, bool sameIds, bool transient) {
-    const Measurement measurement(*this, "snapshot_and_rows");
-    const nt::Timeline& old = *m_timeline;
-    QJsonObject raw = old.raw;
-    raw.insert(QStringLiteral("clips"), clips);
-    QJsonArray changed;
-    for (size_t i = 0; i < reuse.size(); ++i) {
-        if (reuse[i] < 0) changed.append(clips.at(static_cast<int>(i)));
-    }
-    std::vector<nt::Clip> parsedClips;
-    if (!changed.isEmpty()) {
-        // The changed clips parse in a document of their own with the
-        // sequence's fields and tracks.
-        QJsonObject part = raw;
-        part.insert(QStringLiteral("clips"), changed);
-        bool cached = true;
-        for (const auto& value : changed) {
-            const auto object = value.toObject();
-            const auto it = m_validatedClips.constFind(object.value("id").toString());
-            if (it == m_validatedClips.cend() || it->raw != object) { cached = false; break; }
-        }
-        if (cached) {
-            for (const auto& value : changed) {
-                parsedClips.push_back(m_validatedClips.value(value.toObject().value("id").toString()));
-            }
-        } else {
-            nt::ParseResult parsed = [&] {
-                const Measurement measurement(*this, "parse");
-                return nt::parseTimeline(part);
-            }();
-            if (!parsed.timeline || parsed.timeline->clips.size() != static_cast<size_t>(changed.size())) { return false; }
-            parsedClips = std::move(parsed.timeline->clips);
-        }
-        m_validatedClips.clear();
-        m_validatedNonClip.reset();
-        // The parse knows neither the load's base folder nor the server's
-        // asset cache: take the media the document's load resolved.
-        for (auto& c : parsedClips) {
-            c.generatedMattePath = m_mattes.value(c.raw.value("generatedMatte").toObject().value("assetId").toString());
-            const auto it = m_media.constFind(mediaKey(c.raw));
-            if (it != m_media.constEnd()) {
-                c.mediaPath = it->picture;
-                c.originalMediaPath = it->originalPicture;
-                c.audioPath = it->audio;
-            }
-        }
-    }
-    auto normalizedClips = clips;
-    QSet<QString> changedIds;
-    QSet<QString> changedTracks;
-    bool takesChanged = !sameIds;
-    std::vector<nt::Clip> nextClips;
-    nextClips.reserve(reuse.size());
-    size_t k = 0;
-    for (size_t i = 0; i < reuse.size(); ++i) {
-        if (reuse[i] >= 0) {
-            nextClips.push_back(old.clips[static_cast<size_t>(reuse[i])]);
-            continue;
-        }
-        nt::Clip& next = parsedClips[k++];
-        if (!takesChanged) {
-            const nt::Clip* prev = old.findClip(next.id);
-            takesChanged = !prev || prev->raw.value(u"versions") != next.raw.value(u"versions");
-        }
-        changedIds.insert(QString::fromStdString(next.id));
-        if (const nt::Clip* prev = old.findClip(next.id)) changedTracks.insert(QString::fromStdString(prev->trackId));
-        changedTracks.insert(QString::fromStdString(next.trackId));
-        normalizedClips[static_cast<qsizetype>(i)] = next.raw;
-        nextClips.push_back(std::move(next));
-    }
-    // Every other field (the sequence's and the tracks') stays as loaded.
-    nt::Timeline full = copyWithoutClips(old);
-    raw.insert("clips", normalizedClips);
-    full.raw = std::move(raw);
-    full.clips = std::move(nextClips);
-    full.revision = nt::nextTimelineRevision();
-    if (!sameIds) full.indexClips();
-    // In-place patches retain clip offsets. Update only the affected lanes.
-    const bool incrementalIndex = sameIds && m_trackIndexSource == m_timeline;
-    m_timeline = std::make_shared<const nt::Timeline>(std::move(full));
-    ++m_rawStructureEpoch;
-    if (incrementalIndex) {
-        m_indexChangedTracks = changedTracks;
-        if (m_transient) { m_indexChangedTracks.unite(m_transient->trackIds); }
-        for (size_t i=0; i<reuse.size(); ++i) {
-            if (reuse[i]>=0) { continue; }
-            const auto& before=m_trackIndexSource->clips[i];
-            const auto& after=m_timeline->clips[i];
-            if (before.trackId==after.trackId) { continue; }
-            auto& source=m_trackClipIndices[QString::fromStdString(before.trackId)];
-            std::erase(source,i);
-            m_trackClipIndices[QString::fromStdString(after.trackId)].push_back(i);
-        }
-        for (const auto& track : changedTracks) {
-            auto& indices=m_trackClipIndices[track];
-            m_trackIndexVisits+=indices.size();
-            std::stable_sort(indices.begin(),indices.end(),[this](size_t a,size_t b) {
-                return m_timeline->clips[a].startMs<m_timeline->clips[b].startMs;
-            });
-            auto& ends=m_trackMaxEnds[track];
-            ends.clear();
-            double end=-std::numeric_limits<double>::infinity();
-            for (const auto i : indices) { end=std::max(end,m_timeline->clips[i].endMs()); ends.push_back(end); }
-        }
-        m_trackIndexSource=m_timeline;
-    }
-
-    m_tracks->rebind(m_timeline.get());
-    if (transient) {
-        if (!m_transient) m_transient.emplace(Transient{});
-        m_transient->clipIds.unite(changedIds);
-        m_transient->trackIds.unite(changedTracks);
-        m_transient->takesChanged = m_transient->takesChanged || takesChanged;
-        emit previewChanged();
-        return true;
-    }
-    if (m_transient) {
-        // A full change also carries the transient ones before it.
-        changedIds.unite(m_transient->clipIds);
-        changedTracks.unite(m_transient->trackIds);
-        takesChanged = takesChanged || m_transient->takesChanged;
-        m_transient.reset();
-    }
-    m_changedClipIds = sameIds ? std::optional<QSet<QString>>(std::move(changedIds)) : std::nullopt;
-    m_changedTrackIds = std::move(changedTracks);
-    if (takesChanged) ++m_takesRevision;
-    {
-        const Measurement measurement(*this, "signal_fanout");
-        notifyChanges();
-        emit sourceChanged();
-    }
-    return true;
 }
 
 bool TimelineModel::trackTouched(const QString& trackId) const {
-    return !m_changedClipIds || m_changedTrackIds.contains(trackId);
+    return m_allClipsTouched || m_lastTouchedTracks.contains(trackId);
 }
 
 bool TimelineModel::clipTouched(const QString& clipId) const {
-    return !m_changedClipIds || m_changedClipIds->contains(clipId);
+    return m_allClipsTouched || m_lastTouchedClips.contains(clipId);
 }
 
 const nt::Clip* TimelineModel::findClip(const QString& clipId) const {
     return m_timeline->findClip(clipId.toStdString());
-}
-
-void TimelineModel::markAllChanged() {
-    m_transient.reset();
-    m_changedClipIds.reset();
-    ++m_takesRevision;
-}
-
-void TimelineModel::markClipsChanged(QSet<QString> clipIds, QSet<QString> trackIds) {
-    if (m_transient) {
-        // The notification also carries the transient changes before it.
-        clipIds.unite(m_transient->clipIds);
-        trackIds.unite(m_transient->trackIds);
-        if (m_transient->takesChanged) ++m_takesRevision;
-        m_transient.reset();
-    }
-    m_changedClipIds = std::move(clipIds);
-    m_changedTrackIds = std::move(trackIds);
 }
 
 void TimelineModel::pushCommand(std::unique_ptr<QUndoCommand> command) {
@@ -841,45 +858,71 @@ void TimelineModel::pushCommand(std::unique_ptr<QUndoCommand> command) {
 }
 
 quint64 TimelineModel::commitEdit(const QString& text, const QJsonArray& before, const QJsonArray& after, int mergeId,
-                               bool continuation) {
+                                  bool continuation) {
     const QJsonArray savedBefore = before;
     const QJsonArray savedAfter = after;
-    if (m_readOnly || savedBefore == savedAfter) return false;
+    if (m_readOnly || savedBefore == savedAfter) { return 0; }
     const Measurement measurement(*this, "commit_edit");
     const auto liveBefore = clipsJson();
-    { const Measurement measurement(*this, "before_command_fanout"); emit beforeCommand(); }
+    { const Measurement fanout(*this, "before_command_fanout"); emit beforeCommand(); }
     const auto restored = clipsJson();
     // An external command may have been computed against a transient preview.
-    // Apply only its observable changes to the restored committed clips.
     const bool rebased = liveBefore != restored;
     const auto commandBefore = rebased ? restored : savedBefore;
     const auto commandAfter = rebased ? nt::motion::rebaseClipDelta(restored, savedBefore, savedAfter) : savedAfter;
-    if (rebased && commandBefore == commandAfter) return false;
-    auto beforeDocument = m_timeline->raw;
-    beforeDocument.insert("clips", commandBefore);
-    auto afterDocument = m_timeline->raw;
-    afterDocument.insert("clips", commandAfter);
+    if (rebased && commandBefore == commandAfter) { return 0; }
+
+    QJsonObject beforeRaw = m_timeline->raw;
+    beforeRaw.insert(QStringLiteral("clips"), commandBefore);
+    QJsonObject afterRaw = m_timeline->raw;
+    afterRaw.insert(QStringLiteral("clips"), commandAfter);
+
+    const Root beforeRoot = nt::app::parseAndReconcileFromRaw(m_root, m_timeline->raw, beforeRaw);
+    const Root afterRoot = nt::app::parseAndReconcileFromRaw(beforeRoot, beforeRaw, afterRaw);
+    if (beforeRoot == afterRoot) { return 0; }
+
+    const ChangeSet pending = nt::app::diff(beforeRoot, afterRoot);
+    if (!nt::app::validate(*afterRoot, &pending).isEmpty()) { return 0; }
+
     const auto token = nextCommandToken();
-    auto command = std::make_unique<DocumentCommand>(text, std::move(beforeDocument), std::move(afterDocument),
-        [this](const QJsonObject& raw) { replaceFromHistory(raw); }, token, mergeId, continuation);
+    const QPointer<TimelineModel> owner(this);
+    auto command = std::make_unique<DocumentCommand>(
+        text, beforeRoot, afterRoot,
+        [owner](const Root& root) { if (owner) owner->installFromHistory(root); },
+        token, mergeId, continuation);
     pushCommand(std::move(command));
-    m_validatedClips.clear();
-    m_validatedNonClip.reset();
     return token;
 }
 
 bool TimelineModel::moveClip(const QString& clipId, double startMs) {
-    const nt::Clip* clip = findClip(clipId);
-    if (!clip) return false;
-    const QJsonArray before = clipsJson();
-    // The typed clips keep the raw array's order.
-    const auto i = static_cast<int>(clip - m_timeline->clips.data());
-    if (i >= before.size() || before.at(i).toObject().value(u"id").toString() != clipId) return false;
-    QJsonObject c = clip->raw;
-    c.insert(QStringLiteral("startMs"), std::max(0.0, startMs));
-    QJsonArray clips = before;
-    clips.replace(i, c);
-    return commitEdit(QStringLiteral("Move clip"), before, clips);
+    if (m_readOnly) { return false; }
+    const auto* clip = findSchemaClip(clipId);
+    if (!clip) { return false; }
+    const double clamped = std::max(0.0, startMs);
+    if (clip->startMs == clamped) { return false; }
+    const Root beforeRoot = m_root;
+    const Root afterRoot = nt::app::updateClip(beforeRoot, clipId, [clamped](TimelineClip c) {
+        return c.withStartMs(clamped);
+    });
+    if (afterRoot == beforeRoot) { return false; }
+
+    const QPointer<TimelineModel> owner(this);
+    { const Measurement fanout(*this, "before_command_fanout"); emit beforeCommand(); }
+    if (!owner || m_readOnly) { return false; }
+
+    Root cmdBefore = m_root;
+    Root cmdAfter = (m_root == beforeRoot) ? afterRoot : nt::app::updateClip(m_root, clipId, [clamped](TimelineClip c) {
+        return c.withStartMs(clamped);
+    });
+    if (cmdAfter == cmdBefore) { return false; }
+
+    const auto token = nextCommandToken();
+    auto command = std::make_unique<DocumentCommand>(
+        QStringLiteral("Move clip"), cmdBefore, cmdAfter,
+        [owner](const Root& root) { if (owner) owner->installFromHistory(root); },
+        token);
+    pushCommand(std::move(command));
+    return true;
 }
 
 QJsonArray TimelineModel::markersJson() const {
@@ -895,45 +938,65 @@ QVariantList TimelineModel::markers() const {
 bool TimelineModel::replaceMarkers(const QJsonArray& incoming) {
     const Measurement measurement(*this, "marker_replace");
     const QJsonArray markers = incoming;
-    { const Measurement measurement(*this, "before_command_fanout"); emit beforeCommand(); }
-    if (markers == markersJson()) return false;
-    nt::Timeline next = *m_timeline;
-    next.raw.insert(QStringLiteral("markers"), markers);
-    next.revision = nt::nextTimelineRevision();
-    m_timeline = std::make_shared<const nt::Timeline>(std::move(next));
-    ++m_rawStructureEpoch;
-    // No clip changed: the clip change state and the takes stay.
-    m_tracks->rebind(m_timeline.get());
-    {
-        const Measurement measurement(*this, "signal_fanout");
-        notifyChanges();
-        emit markersChanged();
-        emit sourceChanged();
+    { const Measurement fanout(*this, "before_command_fanout"); emit beforeCommand(); }
+    if (markers == markersJson()) { return false; }
+    std::vector<TimelineMarker> list;
+    list.reserve(static_cast<std::size_t>(markers.size()));
+    for (const auto& val : markers) {
+        list.push_back(TimelineMarker::fromJson(val.toObject()));
     }
-    return true;
+    const Root nextRoot = nt::app::updateRoot(m_root, [&](Document doc) {
+        return doc.withMarkers(List<TimelineMarker>(list.begin(), list.end()));
+    });
+    return installRoot(nextRoot, false, false);
 }
 
 QString TimelineModel::addMarker(double timeMs, const QString& label) {
-    if (m_readOnly) return {};
-    // makeMarker: a fresh id, the time rounded to whole ms and not negative.
+    if (m_readOnly) { return {}; }
     const QString id = QUuid::createUuid().toString(QUuid::Id128);
-    QJsonArray after = markersJson();
-    after.append(QJsonObject{{QStringLiteral("id"), id},
-                             {QStringLiteral("timeMs"), std::max(0.0, std::round(timeMs))},
-                             {QStringLiteral("label"), label}});
-    pushCommand(std::make_unique<MarkersCommand>(this, markersJson(), after, QStringLiteral("Add marker")));
+    TimelineMarker mk;
+    mk = mk.withId(id)
+           .withTimeMs(std::max(0.0, std::round(timeMs)))
+           .withLabel(label);
+    const Root beforeRoot = m_root;
+    const QPointer<TimelineModel> owner(this);
+    { const Measurement fanout(*this, "before_command_fanout"); emit beforeCommand(); }
+    if (!owner || m_readOnly) { return {}; }
+    const Root cmdBefore = m_root;
+    const Root cmdAfter = nt::app::updateRoot(cmdBefore, [&mk](Document doc) {
+        return doc.withMarkers(doc.markers.push_back(mk));
+    });
+    const auto token = nextCommandToken();
+    pushCommand(std::make_unique<DocumentCommand>(
+        QStringLiteral("Add marker"), cmdBefore, cmdAfter,
+        [owner](const Root& root) { if (owner) owner->installFromHistory(root); },
+        token));
     return id;
 }
 
 bool TimelineModel::deleteMarker(const QString& markerId) {
-    if (m_readOnly) return false;
-    QJsonArray after;
-    const QJsonArray before = markersJson();
-    for (const QJsonValue& m : before) {
-        if (m.toObject().value(u"id").toString() != markerId) after.append(m);
-    }
-    if (after.size() == before.size()) return false;
-    pushCommand(std::make_unique<MarkersCommand>(this, before, after, QStringLiteral("Delete marker")));
+    if (m_readOnly || !m_root) { return false; }
+    const auto findIdx = [&](const Root& r) -> std::optional<std::size_t> {
+        for (std::size_t i = 0; i < r->markers.size(); ++i) {
+            if (r->markers[i].id == markerId) { return i; }
+        }
+        return std::nullopt;
+    };
+    if (!findIdx(m_root)) { return false; }
+    const QPointer<TimelineModel> owner(this);
+    { const Measurement fanout(*this, "before_command_fanout"); emit beforeCommand(); }
+    if (!owner || m_readOnly) { return false; }
+    const Root cmdBefore = m_root;
+    const auto idx = findIdx(cmdBefore);
+    if (!idx) { return false; }
+    const Root cmdAfter = nt::app::updateRoot(cmdBefore, [idx](Document doc) {
+        return doc.withMarkers(doc.markers.erase(*idx));
+    });
+    const auto token = nextCommandToken();
+    pushCommand(std::make_unique<DocumentCommand>(
+        QStringLiteral("Delete marker"), cmdBefore, cmdAfter,
+        [owner](const Root& root) { if (owner) owner->installFromHistory(root); },
+        token));
     return true;
 }
 
@@ -947,9 +1010,9 @@ void TimelineModel::close() {
 }
 
 void TimelineModel::setReadOnly(bool readOnly) {
-    if (m_readOnly == readOnly) return;
+    if (m_readOnly == readOnly) { return; }
     m_readOnly = readOnly;
-    if (readOnly) m_undo->clear();
+    if (readOnly) { m_undo->clear(); }
     emit readOnlyChanged();
 }
 
@@ -958,418 +1021,134 @@ quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload
 }
 
 quint64 TimelineModel::applyEdit(const QString& name, const QJsonObject& payload,
-                                const std::function<QJsonObject(QJsonObject, const QJsonObject&)>& edit) {
-    if (m_readOnly || !edit) {
-        return false;
-    }
+                                 const nt::app::Edit& edit) {
+    if (m_readOnly || !edit) { return 0; }
     const Measurement measurement(*this, "apply_edit");
-    if (const auto* typed = edit.target<nt::app::RegisteredTypedEdit>()) {
-        const auto runTyped = [&](const nt::Timeline& snapshot) {
-            try { return typed->typed(snapshot, payload); }
-            catch (const std::exception& error) {
-                qWarning("edit %s failed: %s", qPrintable(name), error.what());
-                return nt::app::TypedEditResult{};
-            }
-        };
-        auto before = m_timeline;
-        auto result = runTyped(*before);
-        if (!result.snapshot) { return 0; }
-        const QPointer<TimelineModel> owner(this);
-        emit beforeCommand();
-        if (!owner || m_readOnly) { return 0; }
-        if (m_timeline != before) {
-            before = m_timeline;
-            result = runTyped(*before);
-            if (!result.snapshot) { return 0; }
-        }
-        const auto token = nextCommandToken();
-        const auto after = result.snapshot;
-        const auto changes = result.changes;
-        const auto structureEpoch = m_rawStructureEpoch;
-        const bool notesOnly = !changes.fullReplacement && !changes.clips.isEmpty() && !changes.clipsStructural &&
-            !changes.tracksStructural && !changes.markersStructural && changes.tracks.isEmpty() && changes.markers.isEmpty() &&
-            changes.documentFields == QSet<QString>{QStringLiteral("clips")} &&
-            std::all_of(changes.clips.cbegin(), changes.clips.cend(), [](const auto& fields) {
-                return fields.size() == 1 && fields.contains("notes");
-            });
-        auto command = std::make_unique<DocumentCommand>(name, before, after,
-            [owner, changes, notesOnly](const QJsonObject& raw, const DocumentCommand::Snapshot& snapshot,
-                                        const DocumentCommand::Snapshot& opposite, quint64 commandEpoch,
-                                        const std::vector<nt::app::ClipNoteDelta>& noteDeltas) {
-                if (!owner) { return; }
-                if (!snapshot) { owner->replaceFromHistory(raw); return; }
-                emit owner->beforeCommand();
-                if (!owner) { return; }
-                const auto previous = owner->m_timeline;
-                const bool epochMatches = notesOnly && commandEpoch != 0 && commandEpoch == owner->m_rawStructureEpoch;
-                auto next = notesOnly ? *previous : *snapshot;
-                auto notification = changes;
-                bool verifiedNotesFastPath = false;
-                if (notesOnly) {
-                    auto clips = next.raw.value("clips").toArray();
-                    if (epochMatches && !noteDeltas.empty() && opposite) {
-                        bool allMatch = true;
-                        bool anyChanged = false;
-                        for (const auto& delta : noteDeltas) {
-                            const auto key = delta.clipId.toStdString();
-                            const auto* current = previous->findClip(key);
-                            const auto* target = snapshot->findClip(key);
-                            const auto* expectedFrom = opposite->findClip(key);
-                            if (!current || !target || !expectedFrom || !current->notes ||
-                                current->notes != expectedFrom->notes) {
-                                allMatch = false;
-                                break;
-                            }
-                            const auto index = static_cast<std::size_t>(current - previous->clips.data());
-                            auto& clip = next.clips[index];
-                            if (target->notes != current->notes) {
-                                clip.notes = target->notes;
-                                clip.raw.insert("notes", target->raw.value("notes"));
-                                clips.replace(static_cast<qsizetype>(index), clip.raw);
-                                anyChanged = true;
-                            }
-                        }
-                        if (allMatch) {
-                            if (!anyChanged) { return; }
-                            next.raw.insert("clips", clips);
-                            verifiedNotesFastPath = true;
-                        } else {
-                            next = *previous;
-                            clips = next.raw.value("clips").toArray();
-                        }
-                    }
-                    if (!verifiedNotesFastPath) {
-                        ++owner->m_noteHistoryScans;
-                        notification.noteRanges.clear();
-                        // Runtime media paths and live mixer handoffs can change between
-                        // checkpoints. A note undo replaces only the cached note arrays.
-                        for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
-                            const auto* target = snapshot->findClip(it.key().toStdString());
-                            const auto* current = previous->findClip(it.key().toStdString());
-                            if (!target || !current) { owner->replaceFromHistory(raw, false); return; }
-                            notification.recordNoteRanges(it.key(), current->raw.value("notes").toArray(), target->raw.value("notes").toArray());
-                            const auto index = static_cast<std::size_t>(current - previous->clips.data());
-                            auto& clip = next.clips[index];
-                            clip.notes = target->notes;
-                            clip.raw.insert("notes", target->raw.value("notes"));
-                            clips.replace(static_cast<qsizetype>(index), clip.raw);
-                        }
-                        next.raw.insert("clips", clips);
-                    }
-                }
-                if (!verifiedNotesFastPath) {
-                    const auto project = previous->raw.value("projectId");
-                    if (project.isUndefined()) { next.raw.remove("projectId"); }
-                    else { next.raw.insert("projectId", project); }
-                    auto expected = raw;
-                    if (project.isUndefined()) { expected.remove("projectId"); }
-                    else { expected.insert("projectId", project); }
-                    if (notesOnly && next.raw != expected) {
-                        // Settlement can change fields beyond the original note
-                        // patch. Replay the complete checkpoint through the codec.
-                        owner->replaceFromHistory(raw, false);
-                        return;
-                    }
-                    if (next.raw == previous->raw) { return; }
-                }
-                if (!notesOnly) { ++owner->m_rawStructureEpoch; }
-                next.revision = nt::nextTimelineRevision();
-                owner->m_timeline = std::make_shared<const nt::Timeline>(std::move(next));
-                if (notesOnly && owner->m_trackIndexSource == previous) {
-                    // Note patches keep track membership, clip offsets and prefix ends.
-                    owner->m_trackIndexSource = owner->m_timeline;
-                    owner->m_indexChangedTracks.clear();
-                    for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
-                        const auto* clip = owner->findClip(it.key());
-                        if (clip) { owner->m_indexChangedTracks.insert(QString::fromStdString(clip->trackId)); }
-                    }
-                }
-                owner->m_changedClipIds = QSet<QString>{};
-                owner->m_changedTrackIds = QSet<QString>{};
-                for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) { owner->m_changedClipIds->insert(it.key()); }
-                owner->m_tracks->rebind(owner->m_timeline.get());
-                const Measurement fanout(*owner, "signal_fanout");
-                {
-                    const Measurement notify(*owner, "typed_change_notification");
-                    if (notesOnly && owner->m_notifiedSnapshot == previous && owner->m_notifiedGeneration == owner->m_generation && !owner->m_transient) {
-                        // The registry already computed the exact note ranges. No
-                        // scalar document property changes in a note-only patch.
-                        owner->m_notifiedSnapshot = owner->m_timeline;
-                        emit owner->changed(notification);
-                        if (owner) { owner->notifyCompatibility(notification); }
-                    } else { owner->notifyChanges(); }
-                }
-                if (!owner) { return; }
-                { const Measurement source(*owner, "source_notification"); emit owner->sourceChanged(); }
-            }, token, changes, structureEpoch, std::move(result.noteDeltas));
-        pushCommand(std::move(command));
-        return token;
-    }
-    // False when nothing changed or `after` is not a valid document. `before` is the current document.
-    m_validatedClips.clear();
-    m_validatedNonClip.reset();
-    // An edit that cannot apply to this document throws (ClipOps' OpError).
-    // That leaves the document as it was instead of ending the process.
-    const auto run = [&](const QJsonObject& raw) -> std::optional<QJsonObject> {
+
+    const auto runEdit = [&](const Root& currentRoot, const QJsonObject& currentRaw) -> Root {
         try {
-            const Measurement measurement(*this, "edit_function");
-            return edit(raw, payload);
+            nt::app::EditResult res;
+            if (edit.isTyped()) {
+                const Measurement fnScope(*this, "edit_function");
+                res = edit(currentRoot, payload);
+            } else {
+                QJsonObject afterRaw;
+                {
+                    const Measurement fnScope(*this, "edit_function");
+                    afterRaw = edit.runJson(currentRaw, payload);
+                }
+                if (afterRaw == currentRaw) { return {}; }
+                const bool clipsChanged = afterRaw.value(u"clips") != currentRaw.value(u"clips");
+                const bool structuralParse = clipsChanged ||
+                    afterRaw.value(u"tracks") != currentRaw.value(u"tracks") ||
+                    afterRaw.value(u"master") != currentRaw.value(u"master");
+                if (clipsChanged) { ++m_clipValidationParses; }
+                if (structuralParse) {
+                    const Measurement parseScope(*this, "parse");
+                    res.root = nt::app::parseAndReconcileFromRaw(currentRoot, currentRaw, afterRaw);
+                } else {
+                    res.root = nt::app::parseAndReconcileFromRaw(currentRoot, currentRaw, afterRaw);
+                }
+            }
+            if (!res.root || res.root == currentRoot) { return {}; }
+            const ChangeSet pending = nt::app::diff(currentRoot, res.root);
+            if (!nt::app::validate(*res.root, &pending).isEmpty()) { return {}; }
+            return res.root;
         } catch (const std::exception& error) {
             qWarning("edit %s failed: %s", qPrintable(name), error.what());
-            return std::nullopt;
+            return {};
         }
     };
-    const auto snapshot = m_timeline;
-    auto before = snapshot->raw;
-    auto after = run(before);
-    if (!after || !validateDocument(before, *after)) { return false; }
-    { const Measurement measurement(*this, "before_command_fanout"); emit beforeCommand(); }
-    if (m_timeline != snapshot && m_timeline->raw != before) {
-        before = m_timeline->raw;
-        after = run(before);
-        if (!after || !validateDocument(before, *after)) { return false; }
-    }
-    const auto token = nextCommandToken();
+
+    Root before = m_root;
+    Root after = runEdit(before, m_timeline->raw);
+    if (!after) { return 0; }
+
     const QPointer<TimelineModel> owner(this);
+    { const Measurement fanout(*this, "before_command_fanout"); emit beforeCommand(); }
+    if (!owner || m_readOnly) { return 0; }
+
+    if (m_root != before) {
+        before = m_root;
+        after = runEdit(before, m_timeline->raw);
+        if (!after) { return 0; }
+    }
+
+    const auto token = nextCommandToken();
     const QHash<QString, QString> musicLabels{
-        {QStringLiteral("insert_time"), tr("Insert silence")}, {QStringLiteral("delete_time"), tr("Delete section")},
-        {QStringLiteral("duplicate_range"), tr("Duplicate section")}, {QStringLiteral("paste_range"), tr("Paste section")},
-        {QStringLiteral("music.setAutoCrossfade"), tr("Set automatic crossfade")}, {QStringLiteral("set_clip_params"), tr("Set clip parameters")}, {QStringLiteral("join_clips"), tr("Join clips")}, {QStringLiteral("loop_clip"), tr("Loop clip")}, {QStringLiteral("duplicate_clip"), tr("Repeat clip")},
-        {QStringLiteral("move_clip"), tr("Move clip")}, {QStringLiteral("split_clip"), tr("Split clip")},
-        {QStringLiteral("trim_clip"), tr("Trim clip")}, {QStringLiteral("add_media_clip"), tr("Add media clip")}};
-    auto command = std::make_unique<DocumentCommand>(musicLabels.value(name, name), before, *after,
-        [owner](const QJsonObject& raw) { if (owner) owner->replaceFromHistory(raw); }, token);
+        {QStringLiteral("insert_time"), tr("Insert silence")},
+        {QStringLiteral("delete_time"), tr("Delete section")},
+        {QStringLiteral("duplicate_range"), tr("Duplicate section")},
+        {QStringLiteral("paste_range"), tr("Paste section")},
+        {QStringLiteral("music.setAutoCrossfade"), tr("Set automatic crossfade")},
+        {QStringLiteral("set_clip_params"), tr("Set clip parameters")},
+        {QStringLiteral("join_clips"), tr("Join clips")},
+        {QStringLiteral("loop_clip"), tr("Loop clip")},
+        {QStringLiteral("duplicate_clip"), tr("Repeat clip")},
+        {QStringLiteral("move_clip"), tr("Move clip")},
+        {QStringLiteral("split_clip"), tr("Split clip")},
+        {QStringLiteral("trim_clip"), tr("Trim clip")},
+        {QStringLiteral("add_media_clip"), tr("Add media clip")}};
+
+    auto command = std::make_unique<DocumentCommand>(
+        musicLabels.value(name, name), before, after,
+        [owner](const Root& root) { if (owner) owner->installFromHistory(root); },
+        token);
     pushCommand(std::move(command));
-    m_validatedClips.clear();
-    m_validatedNonClip.reset();
     return token;
 }
 
-bool TimelineModel::validateDocument(const QJsonObject& before, const QJsonObject& after, bool allowNoop) {
-    const Measurement measurement(*this, "validation");
-    m_validatedClips.clear();
-    m_validatedNonClip.reset();
-    const auto keys = differingKeys(before, after);
-    if (keys.isEmpty()) {
-        return allowNoop;
-    }
-    if (onlyKey(keys, QStringLiteral("clips"))) {
-        if (!after.value("clips").isArray()) {
-            return false;
-        }
-        QJsonArray changed;
-        for (const auto& value : after.value("clips").toArray()) {
-            if (!value.isObject()) {
-                return false;
-            }
-            const auto clip = value.toObject();
-            const nt::Clip* existing = m_timeline->findClip(clip.value("id").toString().toStdString());
-            if (!existing || existing->raw != clip) {
-                changed.append(clip);
-            }
-        }
-        if (!changed.isEmpty()) {
-            auto part = after;
-            part.insert("clips", changed);
-            ++m_clipValidationParses;
-            auto parsed = [&] {
-                const Measurement parseScope(*this, "parse");
-                return nt::parseTimeline(part);
-            }();
-            if (!parsed.timeline || parsed.timeline->clips.size() != static_cast<size_t>(changed.size())) {
-                return false;
-            }
-            for (auto& clip : parsed.timeline->clips) {
-                m_validatedClips.insert(QString::fromStdString(clip.id), std::move(clip));
-            }
-        }
-        return true;
-    }
-    if (onlyKey(keys, QStringLiteral("markers"))) {
-        return after.value("markers").isArray();
-    }
-    if (!keys.contains(QStringLiteral("clips"))) {
-        if (keys.contains(QStringLiteral("markers")) && after.contains(QStringLiteral("markers")) &&
-            !after.value(QStringLiteral("markers")).isArray()) {
-            return false;
-        }
-        if (!touchesParsedNonClip(keys)) {
-            return true;
-        }
-        auto part = after;
-        part.remove(QStringLiteral("clips"));
-        auto parsed = [&] {
-            const Measurement parseScope(*this, "parse");
-            return nt::parseTimeline(part);
-        }();
-        if (!parsed.timeline) {
-            return false;
-        }
-        if (keys.contains(QStringLiteral("tracks")) && !tracksCoverClips(parsed.timeline->tracks, m_timeline->clips)) {
-            return false;
-        }
-        m_validatedNonClip = ValidatedNonClip{std::move(part), std::move(*parsed.timeline), m_timeline->revision};
-        return true;
-    }
-    ++m_clipValidationParses;
-    const Measurement parseScope(*this, "parse");
-    return nt::parseTimeline(after).timeline.has_value();
-}
-
-bool TimelineModel::replaceFromHistory(QJsonObject raw, bool notifyBefore) {
-    // No edit changes the project. The server can move the timeline to another
-    // project while it is open (setProjectId), and undo must not move it back.
-    const auto project = m_timeline->raw.value(QStringLiteral("projectId"));
-    if (project.isUndefined()) { raw.remove(QStringLiteral("projectId")); }
-    else { raw.insert(QStringLiteral("projectId"), project); }
-    return replaceDocument(raw, notifyBefore);
-}
-
 bool TimelineModel::setProjectId(const QString& projectId) {
-    if (projectId.isEmpty() || m_timeline->raw.value(QStringLiteral("projectId")).toString() == projectId) { return false; }
-    auto raw = m_timeline->raw;
-    raw.insert(QStringLiteral("projectId"), projectId);
-    return replaceDocument(raw);
-}
-
-bool TimelineModel::replaceDocument(const QJsonObject& incoming, bool notifyBefore) {
-    const Measurement measurement(*this, "document_replace");
-    const QJsonObject raw = incoming;
-    if (notifyBefore) { const Measurement measurement(*this, "before_command_fanout"); emit beforeCommand(); }
-    const auto keys = differingKeys(m_timeline->raw, raw);
-    if (keys.isEmpty()) {
-        return false;
-    }
-    if (onlyKey(keys, QStringLiteral("clips")) && raw.contains("clips")) {
-        return replaceClips(raw.value("clips").toArray());
-    }
-    if (onlyKey(keys, QStringLiteral("markers")) && raw.contains("markers")) {
-        return replaceMarkers(raw.value("markers").toArray());
-    }
-    const bool clipsSame = !keys.contains(QStringLiteral("clips"));
-    const bool tracksChanged = keys.contains(QStringLiteral("tracks"));
-    const bool markersChangedValue = keys.contains(QStringLiteral("markers"));
-    // Keeps the old snapshot alive: the track rows compare against it.
-    const auto previous = m_timeline;
-    nt::Timeline next;
-    if (clipsSame) {
-        if (!touchesParsedNonClip(keys)) {
-            m_validatedNonClip.reset();
-            next = *previous;
-            next.raw = raw;
-        } else {
-            // Only the sequence's fields or the tracks changed: parse them alone and keep the typed clips.
-            auto part = raw;
-            part.remove(QStringLiteral("clips"));
-            if (m_validatedNonClip && m_validatedNonClip->sourceRevision == previous->revision &&
-                m_validatedNonClip->part == part) {
-                next = std::move(m_validatedNonClip->timeline);
-                m_validatedNonClip.reset();
-            } else {
-                m_validatedNonClip.reset();
-                auto parsed = [&] {
-                    const Measurement measurement(*this, "parse");
-                    return nt::parseTimeline(part);
-                }();
-                if (!parsed.timeline) {
-                    return false;
-                }
-                if (tracksChanged && !tracksCoverClips(parsed.timeline->tracks, previous->clips)) {
-                    return false;
-                }
-                next = std::move(*parsed.timeline);
-            }
-            next.raw = raw;
-            next.clips = previous->clips;
-            next.clipIndex = previous->clipIndex;
-        }
-    } else {
-        m_validatedNonClip.reset();
-        ++m_clipValidationParses;
-        auto parsed = [&] {
-            const Measurement measurement(*this, "parse");
-            return nt::parseTimeline(raw);
-        }();
-        if (!parsed.timeline) {
-            return false;
-        }
-        next = std::move(*parsed.timeline);
-        for (auto& clip : next.clips) {
-            clip.generatedMattePath = m_mattes.value(clip.raw.value("generatedMatte").toObject().value("assetId").toString());
-            const auto media = m_media.constFind(mediaKey(clip.raw));
-            if (media != m_media.constEnd()) {
-                clip.mediaPath = media->picture;
-                clip.originalMediaPath = media->originalPicture;
-                clip.audioPath = media->audio;
-            }
-        }
-    }
-    next.matteClipId = previous->matteClipId;
-    next.matteEffectId = previous->matteEffectId;
-    next.sourcePath = previous->sourcePath;
-    next.revision = nt::nextTimelineRevision();
-    m_timeline = std::make_shared<const nt::Timeline>(std::move(next));
-    if (!onlyKey(keys, QStringLiteral("projectId"))) { ++m_rawStructureEpoch; }
-    if (clipsSame) {
-        // No clip changed: every lane keeps its rows and rebases.
-        markClipsChanged({}, {});
-    } else {
-        markAllChanged();
-    }
-    if (!tracksChanged) {
-        m_tracks->rebind(m_timeline.get());
-    } else if (!m_tracks->refresh(m_timeline.get())) {
-        m_tracks->reset(m_timeline.get());
-    }
-    {
-        const Measurement measurement(*this, "signal_fanout");
-        notifyChanges();
-        if (markersChangedValue) { emit markersChanged(); }
-        emit sourceChanged();
-    }
-    return true;
+    if (projectId.isEmpty() || this->projectId() == projectId) { return false; }
+    const QPointer<TimelineModel> owner(this);
+    { const Measurement fanout(*this, "before_command_fanout"); emit beforeCommand(); }
+    if (!owner || this->projectId() == projectId) { return false; }
+    const Root nextRoot = nt::app::updateRoot(m_root, [&projectId](Document doc) {
+        return doc.withProjectId(projectId);
+    });
+    return installRoot(nextRoot, false, false);
 }
 
 void TimelineModel::registerMedia(const nt::Clip& media) {
-    const auto key = mediaKey(media.raw);
+    const QString key = mediaKeyFromJson(media.raw);
     m_media.insert(key, {media.mediaPath, media.originalMediaPath, media.audioPath});
-    const QString matteId = media.raw.value("generatedMatte").toObject().value("assetId").toString();
+    const QString matteId = media.raw.value(u"generatedMatte").toObject().value(u"assetId").toString();
     if (!matteId.isEmpty() && !media.generatedMattePath.empty()) {
         m_mattes.insert(matteId, media.generatedMattePath);
     }
-    auto next = *m_timeline;
-    QSet<QString> changedIds;
-    QSet<QString> changedTracks;
-    for (auto& clip : next.clips) {
-        bool changed = false;
-        if (mediaKey(clip.raw) == key &&
-            (clip.mediaPath != media.mediaPath || clip.originalMediaPath != media.originalMediaPath ||
-             clip.audioPath != media.audioPath)) {
-            clip.mediaPath = media.mediaPath;
-            clip.originalMediaPath = media.originalMediaPath;
-            clip.audioPath = media.audioPath;
-            changed = true;
+    // D19: update resolved media paths on m_timeline without changing m_root.
+    auto next = std::make_shared<nt::Timeline>(*m_timeline);
+    bool anyChanged = false;
+    for (std::size_t i = 0; i < next->clips.size() && i < m_root->clips.size(); ++i) {
+        auto& clip = next->clips[i];
+        const auto& sc = m_root->clips[i].get();
+        QSet<QString> fields;
+        if (nt::app::mediaKey(sc) == key) {
+            if (clip.mediaPath != media.mediaPath) { clip.mediaPath = media.mediaPath; fields.insert(QStringLiteral("mediaPath")); }
+            if (clip.originalMediaPath != media.originalMediaPath) { clip.originalMediaPath = media.originalMediaPath; fields.insert(QStringLiteral("originalMediaPath")); }
+            if (clip.audioPath != media.audioPath) { clip.audioPath = media.audioPath; fields.insert(QStringLiteral("audioPath")); }
         }
+        const QString clipMatteId = sc.generatedMatte
+            ? sc.generatedMatte->get().assetId
+            : sc.extras.value(u"generatedMatte").toObject().value(u"assetId").toString();
         if (!matteId.isEmpty() && !media.generatedMattePath.empty() &&
-            clip.raw.value("generatedMatte").toObject().value("assetId").toString() == matteId &&
-            clip.generatedMattePath != media.generatedMattePath) {
+            clipMatteId == matteId && clip.generatedMattePath != media.generatedMattePath) {
             clip.generatedMattePath = media.generatedMattePath;
-            changed = true;
+            fields.insert(QStringLiteral("generatedMattePath"));
         }
-        if (changed) {
-            changedIds.insert(QString::fromStdString(clip.id));
-            changedTracks.insert(QString::fromStdString(clip.trackId));
+        if (!fields.isEmpty()) {
+            m_runtimeClipChanges[sc.id].unite(fields);
+            m_runtimeChangedTracks.insert(sc.trackId);
+            anyChanged = true;
         }
     }
-    if (changedIds.isEmpty()) { return; }
-    next.revision = nt::nextTimelineRevision();
-    m_timeline = std::make_shared<const nt::Timeline>(std::move(next));
-    // Only the matching clips changed, and no take did.
-    markClipsChanged(std::move(changedIds), std::move(changedTracks));
+    if (!anyChanged) { return; }
+    next->revision = nt::nextTimelineRevision();
+    m_timeline = std::move(next);
     m_tracks->rebind(m_timeline.get());
     {
         const Measurement measurement(*this, "signal_fanout");
-        notifyChanges();
+        notifyChanges(false);
         emit sourceChanged();
     }
 }
@@ -1390,75 +1169,126 @@ QSet<QString> TimelineModel::resolvedMediaPaths() const {
 void TimelineModel::registerMatteMedia(const QString& assetId, const std::string& path) {
     if (assetId.isEmpty()) { return; }
     m_mattes.insert(assetId, path);
-    auto next = *m_timeline;
-    QSet<QString> changedIds;
-    QSet<QString> changedTracks;
-    for (auto& clip : next.clips) {
-        if (clip.raw.value("generatedMatte").toObject().value("assetId").toString() == assetId &&
-            clip.generatedMattePath != path) {
+    // D19: update matte path without changing m_root.
+    auto next = std::make_shared<nt::Timeline>(*m_timeline);
+    bool anyChanged = false;
+    for (std::size_t i = 0; i < next->clips.size() && i < m_root->clips.size(); ++i) {
+        auto& clip = next->clips[i];
+        const auto& sc = m_root->clips[i].get();
+        const QString clipMatteId = sc.generatedMatte
+            ? sc.generatedMatte->get().assetId
+            : sc.extras.value(u"generatedMatte").toObject().value(u"assetId").toString();
+        if (clipMatteId == assetId && clip.generatedMattePath != path) {
             clip.generatedMattePath = path;
-            changedIds.insert(QString::fromStdString(clip.id));
-            changedTracks.insert(QString::fromStdString(clip.trackId));
+            m_runtimeClipChanges[sc.id].insert(QStringLiteral("generatedMattePath"));
+            m_runtimeChangedTracks.insert(sc.trackId);
+            anyChanged = true;
         }
     }
-    if (changedIds.isEmpty()) { return; }
-    next.revision = nt::nextTimelineRevision();
-    m_timeline = std::make_shared<const nt::Timeline>(std::move(next));
-    // Only the matching clips changed, and no take did.
-    markClipsChanged(std::move(changedIds), std::move(changedTracks));
+    if (!anyChanged) { return; }
+    next->revision = nt::nextTimelineRevision();
+    m_timeline = std::move(next);
     m_tracks->rebind(m_timeline.get());
     {
         const Measurement measurement(*this, "signal_fanout");
-        notifyChanges();
+        notifyChanges(false);
         emit sourceChanged();
     }
 }
 
 bool TimelineModel::settleDocument(const QJsonObject& document) {
+    // Step 2: fromJson + validate
+    Document parsedDoc;
     {
         const Measurement measurement(*this, "parse");
-        if (!nt::parseTimeline(document).timeline) { return false; }
+        parsedDoc = nt::app::parseAndNormalizeDocument(document);
+        if (!nt::app::validate(parsedDoc).isEmpty()) { return false; }
     }
-    const auto before = m_timeline->raw;
+    const Root beforeRoot = m_root;
+    const QJsonObject beforeRaw = m_timeline->raw;
     const QJsonObject incoming = document;
-    { const Measurement measurement(*this, "before_command_fanout"); emit beforeCommand(); }
-    const auto restored = m_timeline->raw;
-    const auto after = before == restored ? incoming : nt::motion::rebaseDocumentDelta(restored, before, incoming);
-    if (!replaceDocument(after)) { return false; }
+    // Step 3: emit beforeCommand
+    { const Measurement fanout(*this, "before_command_fanout"); emit beforeCommand(); }
+    // Step 5: rebase if listener changed root in beforeCommand (D20)
+    Root freshRoot;
+    if (m_root == beforeRoot) {
+        freshRoot = std::make_shared<const Document>(std::move(parsedDoc));
+    } else {
+        const QJsonObject rebased = nt::motion::rebaseDocumentDelta(m_timeline->raw, beforeRaw, incoming);
+        Document rebasedDoc = nt::app::parseAndNormalizeDocument(rebased);
+        if (!nt::app::validate(rebasedDoc).isEmpty()) { return false; }
+        freshRoot = std::make_shared<const Document>(std::move(rebasedDoc));
+    }
+    // Step 6: reconcile with current root
+    const Root settledRoot = nt::app::reconcile(m_root, freshRoot);
+    // Step 8: install and emit commandSettled
+    if (!installRoot(settledRoot, false, false)) { return false; }
     emit commandSettled();
     return true;
 }
 
 bool TimelineModel::settleCommand(quint64 token, const QJsonObject& document) {
     if (token == 0) { return false; }
-    for (int i = 0; i < m_undo->count(); ++i) {
-        const auto* command = dynamic_cast<const DocumentCommand*>(m_undo->command(i));
-        if (!command || command->token() != token) { continue; }
-        if (i + 1 != m_undo->count()) { return false; }
-        {
-            const Measurement measurement(*this, "parse");
-            if (!nt::parseTimeline(document).timeline) { return false; }
-        }
-        QJsonObject settled = document;
-        const bool current = m_undo->index() == i + 1;
-        if (current) {
-            const auto before = m_timeline->raw;
-            { const Measurement measurement(*this, "before_command_fanout"); emit beforeCommand(); }
-            // A listener can put its running edit on the stack, and then this token is stale.
-            if (i + 1 != m_undo->count()) { return false; }
-            const auto restored = m_timeline->raw;
-            if (before != restored) { settled = nt::motion::rebaseDocumentDelta(restored, before, settled); }
-        }
-        {
-            const Measurement measurement(*this, "parse");
-            if (!nt::parseTimeline(settled).timeline) { return false; }
-        }
-        // QUndoStack exposes commands as const, but owns the mutable command.
-        const_cast<DocumentCommand*>(command)->settle(settled);
-        if (current && replaceDocument(settled)) { emit commandSettled(); }
-        return true;
+    const auto findLastCommand = [&]() -> const DocumentCommand* {
+        const int count = m_undo->count();
+        if (count <= 0) { return nullptr; }
+        const auto* cmd = dynamic_cast<const DocumentCommand*>(m_undo->command(count - 1));
+        return (cmd && cmd->token() == token) ? cmd : nullptr;
+    };
+
+    // Step 1: must be the last entry on the stack
+    const DocumentCommand* command = findLastCommand();
+    if (!command) { return false; }
+
+    // Step 2: fromJson + validate
+    Document parsedDoc;
+    {
+        const Measurement measurement(*this, "parse");
+        parsedDoc = nt::app::parseAndNormalizeDocument(document);
+        if (!nt::app::validate(parsedDoc).isEmpty()) { return false; }
     }
-    return false;
+
+    bool current = m_undo->index() == m_undo->count();
+    Root freshRoot;
+    if (current) {
+        const Root beforeRoot = m_root;
+        const QJsonObject beforeRaw = m_timeline->raw;
+        const QPointer<TimelineModel> owner(this);
+        // Step 3: emit beforeCommand
+        { const Measurement fanout(*this, "before_command_fanout"); emit beforeCommand(); }
+        if (!owner) { return false; }
+        // Step 4: reacquire the command by token as the last entry and recheck cursor (R12)
+        command = findLastCommand();
+        if (!command) { return false; }
+        current = m_undo->index() == m_undo->count();
+        if (current) {
+            // Step 5: rebase if listener changed root during beforeCommand (D20)
+            if (m_root != beforeRoot) {
+                const QJsonObject rebased = nt::motion::rebaseDocumentDelta(m_timeline->raw, beforeRaw, document);
+                const Measurement measurement(*this, "parse");
+                Document rebasedDoc = nt::app::parseAndNormalizeDocument(rebased);
+                if (!nt::app::validate(rebasedDoc).isEmpty()) { return false; }
+                freshRoot = std::make_shared<const Document>(std::move(rebasedDoc));
+            } else {
+                freshRoot = std::make_shared<const Document>(std::move(parsedDoc));
+            }
+        } else {
+            // Listener undid during beforeCommand; settle redo state without rebasing onto the undone root.
+            freshRoot = std::make_shared<const Document>(std::move(parsedDoc));
+        }
+    } else {
+        freshRoot = std::make_shared<const Document>(std::move(parsedDoc));
+    }
+
+    // Step 6: reconcile with command's after root (preserves unchanged blobs/samples/clips)
+    const Root settledRoot = nt::app::reconcile(command->afterRoot(), freshRoot);
+    // Step 7: replace after root of the command (D10 const_cast)
+    const_cast<DocumentCommand*>(command)->settle(settledRoot);
+    // Step 8: if at undo cursor, install and emit commandSettled
+    if (current && installRoot(settledRoot, false, false)) {
+        emit commandSettled();
+    }
+    return true;
 }
 
 namespace {
@@ -1686,89 +1516,46 @@ std::optional<double> TimelineModel::mixerOverrideValue(const QString& trackId, 
 }
 
 const std::vector<size_t>& TimelineModel::trackClipIndices(const QString& trackId) const {
-    if (m_trackIndexSource != m_timeline) {
-        m_indexChangedTracks.clear();
-        auto previousIndices=std::move(m_trackClipIndices);
-        m_trackClipIndices.clear();
-        auto previousEnds=std::move(m_trackMaxEnds);
-        m_trackMaxEnds.clear();
-        for (size_t i=0; i<m_timeline->clips.size(); ++i) {
-            ++m_trackIndexVisits;
-            m_trackClipIndices[QString::fromStdString(m_timeline->clips[i].trackId)].push_back(i);
-        }
-        QSet<QString> unchangedTracks;
-        for (auto it=m_trackClipIndices.begin(); it!=m_trackClipIndices.end(); ++it) {
-            auto& indices=it.value();
-            const auto previous=previousIndices.constFind(it.key());
-            bool same=m_trackIndexSource && previous!=previousIndices.cend() && previous->size()==indices.size();
-            if (same) {
-                for (const auto i : indices) {
-                    if (i>=m_trackIndexSource->clips.size()) { same=false; break; }
-                    const auto& a=m_trackIndexSource->clips[i];
-                    const auto& b=m_timeline->clips[i];
-                    if (a.id!=b.id || a.trackId!=b.trackId || a.startMs!=b.startMs || a.durationMs!=b.durationMs || a.raw!=b.raw || a.mediaPath!=b.mediaPath || a.audioPath!=b.audioPath) { same=false; break; }
-                }
-            }
-            if (same) {
-                // Stable clip offsets let untouched tracks retain their sorted index and prefix ends.
-                unchangedTracks.insert(it.key());
-                indices=*previous;
-                m_trackMaxEnds[it.key()]=std::move(previousEnds[it.key()]);
-                continue;
-            }
-            std::stable_sort(indices.begin(),indices.end(),[this](size_t a,size_t b) { return m_timeline->clips[a].startMs<m_timeline->clips[b].startMs; });
-            auto& ends=m_trackMaxEnds[it.key()];
-            double end=-std::numeric_limits<double>::infinity();
-            for (const auto i : indices) { end=std::max(end,m_timeline->clips[i].endMs()); ends.push_back(end); }
-        }
-        for (auto it=m_trackClipIndices.cbegin(); it!=m_trackClipIndices.cend(); ++it) {
-            if (unchangedTracks.contains(it.key())) { continue; }
-            const auto previous=previousIndices.constFind(it.key());
-            bool changed=!m_trackIndexSource || previous==previousIndices.cend() || previous->size()!=it->size();
-            if (!changed) {
-                for (size_t p=0; p<it->size(); ++p) {
-                    const auto& a=m_trackIndexSource->clips[(*previous)[p]];
-                    const auto& b=m_timeline->clips[(*it)[p]];
-                    if (a.id!=b.id || a.trackId!=b.trackId || a.startMs!=b.startMs || a.durationMs!=b.durationMs || a.raw!=b.raw || a.mediaPath!=b.mediaPath || a.audioPath!=b.audioPath) { changed=true; break; }
-                }
-            }
-            if (changed) { m_indexChangedTracks.insert(it.key()); }
-        }
-        for (auto it=previousIndices.cbegin(); it!=previousIndices.cend(); ++it) {
-            if (!m_trackClipIndices.contains(it.key())) { m_indexChangedTracks.insert(it.key()); }
-        }
-        m_trackIndexSource=m_timeline;
-    }
-    static const std::vector<size_t> empty;
-    const auto found=m_trackClipIndices.constFind(trackId);
-    return found==m_trackClipIndices.cend() ? empty : found.value();
+    return m_docIndex.trackClipIndices(trackId);
+}
+
+bool TimelineModel::trackClipIndexChanged(const QString& trackId) const {
+    return m_docIndex.trackChanged(trackId) || m_runtimeChangedTracks.contains(trackId);
 }
 
 namespace {
-QVariantMap effectClip(const nt::Clip& c, const nt::Timeline& timeline) {
-    const auto* track=timeline.findTrack(c.trackId);
-    return {{"id",QString::fromStdString(c.id)}, {"name",QString::fromStdString(c.name)},
-            {"trackId",QString::fromStdString(c.trackId)}, {"mediaType",c.raw.value("mediaType").toString()},
-            {"locked",c.raw.value("locked").toBool() || (track && track->locked)}};
+QVariantMap effectClip(const TimelineClip& c, const TimelineModel& model) {
+    const auto* track = model.findSchemaTrack(c.trackId);
+    const QString mediaType = c.omittedFields_.test(5)
+        ? c.extras.value(u"mediaType").toString()
+        : toJsonString(c.mediaType);
+    return {{QStringLiteral("id"), c.id},
+            {QStringLiteral("name"), c.name},
+            {QStringLiteral("trackId"), c.trackId},
+            {QStringLiteral("mediaType"), mediaType},
+            {QStringLiteral("locked"), (!c.omittedFields_.test(8) && c.locked) || (track && !track->omittedFields_.test(5) && track->locked)}};
 }
-}
+}  // namespace
+
 QVariantMap TimelineModel::clipAt(const QString& trackId, double ms) const {
-    const auto& indices=trackClipIndices(trackId);
-    static const std::vector<double> empty;
-    const auto foundEnds=m_trackMaxEnds.constFind(trackId);
-    const auto& ends=foundEnds==m_trackMaxEnds.cend() ? empty : foundEnds.value();
-    const auto first=std::upper_bound(ends.begin(),ends.end(),ms,[this](double value,double end) { ++m_clipQueryVisits; return value<end; });
-    size_t found=m_timeline->clips.size();
-    for (size_t pos=static_cast<size_t>(first-ends.begin()); pos<indices.size(); ++pos) {
+    const auto& indices = m_docIndex.trackClipIndices(trackId);
+    const auto& ends = m_docIndex.trackMaxEnds(trackId);
+    const auto first = std::upper_bound(ends.begin(), ends.end(), ms, [this](double value, double end) {
         ++m_clipQueryVisits;
-        const auto i=indices[pos];
-        const auto& c=m_timeline->clips[i];
-        if (c.startMs>ms) { break; }
-        if (ms>=c.startMs && ms<c.endMs()) { found=std::min(found,i); }
+        return value < end;
+    });
+    size_t found = m_root->clips.size();
+    for (size_t pos = static_cast<size_t>(first - ends.begin()); pos < indices.size(); ++pos) {
+        ++m_clipQueryVisits;
+        const auto i = indices[pos];
+        const auto& c = m_root->clips[i].get();
+        if (c.startMs > ms) { break; }
+        if (ms >= c.startMs && ms < c.startMs + c.durationMs) { found = std::min(found, i); }
     }
-    if (found<m_timeline->clips.size()) { return effectClip(m_timeline->clips[found],*m_timeline); }
+    if (found < m_root->clips.size()) { return effectClip(m_root->clips[found].get(), *this); }
     return {};
 }
+
 QVariantList TimelineModel::effectClips(const QStringList& ids) const {
     std::vector<size_t> selected;
     QSet<QString> seen;
@@ -1776,17 +1563,11 @@ QVariantList TimelineModel::effectClips(const QStringList& ids) const {
         if (seen.contains(id)) { continue; }
         seen.insert(id);
         ++m_effectClipReads;
-        if (const auto* c=findClip(id)) { selected.push_back(static_cast<size_t>(c-m_timeline->clips.data())); }
+        if (const auto idx = m_docIndex.clipIndexOf(id)) { selected.push_back(*idx); }
     }
-    // Match document order and select each clip once, as the original document filter did.
-    std::sort(selected.begin(),selected.end());
+    std::sort(selected.begin(), selected.end());
     QVariantList result;
     result.reserve(static_cast<qsizetype>(selected.size()));
-    for (const auto i : selected) { result.append(effectClip(m_timeline->clips[i],*m_timeline)); }
+    for (const auto i : selected) { result.append(effectClip(m_root->clips[i].get(), *this)); }
     return result;
-}
-
-bool TimelineModel::trackClipIndexChanged(const QString& trackId) const {
-    trackClipIndices(trackId);
-    return m_indexChangedTracks.contains(trackId);
 }

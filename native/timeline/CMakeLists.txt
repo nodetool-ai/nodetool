@@ -262,10 +262,11 @@ if(NOT TARGET nodetool_script)
     add_subdirectory(../script ${CMAKE_CURRENT_BINARY_DIR}/script)
 endif()
 # The timeline's Core-only code, shared by the app, timeline-ops and the tests.
+include(../cmake/Immer.cmake)
 add_library(timeline_core STATIC ${NT_core})
 qt_extract_metatypes(timeline_core)
 target_include_directories(timeline_core PUBLIC src)
-target_link_libraries(timeline_core PUBLIC nodetool_timeline_scene Qt6::Core nodetool_script_authoring)
+target_link_libraries(timeline_core PUBLIC nodetool_timeline_scene immer Qt6::Core nodetool_script_authoring)
 target_compile_options(timeline_core PRIVATE ${NT_WARNINGS})
 
 # The timeline's decode code over nodetool_timeline_decode: export
@@ -477,7 +478,8 @@ if(BUILD_TESTING)
         "-DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
         "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
         "-DQt6_DIR=${Qt6_DIR}"
-        "-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=${nlohmann_json_SOURCE_DIR}")
+        "-DFETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON=${nlohmann_json_SOURCE_DIR}"
+        "-DFETCHCONTENT_SOURCE_DIR_IMMER=${immer_SOURCE_DIR}")
 endif()
 nt_sanitizer_test_checks()
 # Visual Studio does not emit compile_commands.json.

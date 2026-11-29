@@ -29,6 +29,66 @@ QString mediaTypeName(nt::MediaType type) {
     return QStringLiteral("video");
 }
 
+QList<int> laneRolesForClipFields(const QSet<QString>& fields) {
+    QList<int> roles;
+    auto add = [&](int role) {
+        if (!roles.contains(role)) { roles.append(role); }
+    };
+    if (fields.contains(QStringLiteral("id"))) add(LaneClipModel::ClipIdRole);
+    if (fields.contains(QStringLiteral("name"))) add(LaneClipModel::NameRole);
+    if (fields.contains(QStringLiteral("startMs"))) add(LaneClipModel::StartMsRole);
+    if (fields.contains(QStringLiteral("durationMs"))) {
+        add(LaneClipModel::DurationMsRole);
+        add(LaneClipModel::SourceOutMsRole);
+    }
+    if (fields.contains(QStringLiteral("mediaType"))) {
+        add(LaneClipModel::MediaTypeRole);
+        add(LaneClipModel::MediaSourceRole);
+    }
+    if (fields.contains(QStringLiteral("hidden"))) add(LaneClipModel::HiddenRole);
+    if (fields.contains(QStringLiteral("locked"))) add(LaneClipModel::LockedRole);
+    if (fields.contains(QStringLiteral("status"))) add(LaneClipModel::StatusRole);
+    if (fields.contains(QStringLiteral("fadeInMs"))) add(LaneClipModel::FadeInMsRole);
+    if (fields.contains(QStringLiteral("fadeOutMs"))) add(LaneClipModel::FadeOutMsRole);
+    if (fields.contains(QStringLiteral("fadeInShape"))) add(LaneClipModel::FadeInShapeRole);
+    if (fields.contains(QStringLiteral("fadeOutShape"))) add(LaneClipModel::FadeOutShapeRole);
+    if (fields.contains(QStringLiteral("transitionIn"))) {
+        add(LaneClipModel::TransitionTypeRole);
+        add(LaneClipModel::TransitionMsRole);
+    }
+    if (fields.contains(QStringLiteral("mediaPath")) || fields.contains(QStringLiteral("audioPath"))) {
+        add(LaneClipModel::MediaSourceRole);
+    }
+    if (fields.contains(QStringLiteral("inPointMs"))) {
+        add(LaneClipModel::InPointMsRole);
+        add(LaneClipModel::SourceOutMsRole);
+    }
+    if (fields.contains(QStringLiteral("outPointMs"))) add(LaneClipModel::SourceOutMsRole);
+    if (fields.contains(QStringLiteral("labelColor"))) add(LaneClipModel::LabelColorRole);
+    if (fields.contains(QStringLiteral("loopLengthMs"))) add(LaneClipModel::LoopLengthMsRole);
+    if (fields.contains(QStringLiteral("speedMultiplier"))) {
+        add(LaneClipModel::SpeedMultiplierRole);
+        add(LaneClipModel::SourceOutMsRole);
+    }
+    if (fields.contains(QStringLiteral("speedBaked"))) {
+        add(LaneClipModel::SpeedBakedRole);
+        add(LaneClipModel::SourceOutMsRole);
+    }
+    if (fields.contains(QStringLiteral("effects"))) add(LaneClipModel::HasEffectsRole);
+    if (fields.contains(QStringLiteral("animations"))) add(LaneClipModel::HasAnimationsRole);
+    if (fields.contains(QStringLiteral("timeRemap"))) add(LaneClipModel::HasTimeRemapRole);
+    if (fields.contains(QStringLiteral("audioRole"))) add(LaneClipModel::AudioRoleRole);
+    if (fields.contains(QStringLiteral("versions")) ||
+        fields.contains(QStringLiteral("currentAssetId")) ||
+        fields.contains(QStringLiteral("activeTakeId"))) {
+        add(LaneClipModel::TakeBadgeRole);
+        add(LaneClipModel::ActiveTakeLabelRole);
+        add(LaneClipModel::HasActiveTakeRole);
+        add(LaneClipModel::ActiveTakeDriftingRole);
+    }
+    return roles;
+}
+
 }  // namespace
 
 LaneClipModel::LaneClipModel(QObject* parent) : QAbstractListModel(parent) {}
@@ -44,6 +104,15 @@ void LaneClipModel::setTimeline(TimelineModel* timeline) {
                 return;
             }
             if (!m_timeline->trackClipIndexChanged(m_trackId) && rebase()) { return; }
+            if (!m_pendingChanges || changes.fullReplacement) {
+                m_pendingChanges = changes;
+            } else {
+                m_pendingChanges->fullReplacement = m_pendingChanges->fullReplacement || changes.fullReplacement;
+                m_pendingChanges->clipsStructural = m_pendingChanges->clipsStructural || changes.clipsStructural;
+                for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
+                    m_pendingChanges->clips[it.key()].unite(it.value());
+                }
+            }
             rebuildClips();
             recompute();
         });
@@ -121,20 +190,30 @@ void LaneClipModel::updatePool(const std::vector<const nt::Clip*>& next, bool ne
             continue;
         }
         const auto* clip = found->second;
-        if (newSnapshot && (previous->raw != clip->raw || previous->mediaPath != clip->mediaPath ||
-                            previous->audioPath != clip->audioPath || restacked.contains(clip->id))) {
-            QList<int> roles;
-            for (const auto role : allRoles) {
-                const auto before = data(index(static_cast<int>(row)), role);
-                m_rows[row] = clip;
-                const auto after = data(index(static_cast<int>(row)), role);
-                m_rows[row] = previous;
-                if (before != after) { roles.append(role); }
-            }
-            if (restacked.contains(clip->id) && !roles.contains(StackingIndexRole)) { roles.append(StackingIndexRole); }
-            if (!roles.isEmpty()) {
-                changed.insert(static_cast<int>(row), roles);
-                ++m_dataChangedRows;
+        if (newSnapshot) {
+            const QString qid = QString::fromStdString(clip->id);
+            const bool runtimeMedia = previous->mediaPath != clip->mediaPath || previous->audioPath != clip->audioPath;
+            const bool isRestacked = restacked.contains(clip->id);
+            const bool fullCheck = !m_pendingChanges || m_pendingChanges->fullReplacement;
+            const auto docIt = m_pendingChanges ? m_pendingChanges->clips.constFind(qid) : QHash<QString, QSet<QString>>::const_iterator{};
+            const bool hasDocChange = fullCheck || (m_pendingChanges && docIt != m_pendingChanges->clips.cend());
+            if (hasDocChange || runtimeMedia || isRestacked) {
+                QList<int> candidateRoles = fullCheck ? allRoles
+                    : (hasDocChange ? laneRolesForClipFields(docIt.value()) : QList<int>{});
+                if (runtimeMedia && !candidateRoles.contains(MediaSourceRole)) { candidateRoles.append(MediaSourceRole); }
+                QList<int> roles;
+                for (const auto role : candidateRoles) {
+                    const auto before = data(index(static_cast<int>(row)), role);
+                    m_rows[row] = clip;
+                    const auto after = data(index(static_cast<int>(row)), role);
+                    m_rows[row] = previous;
+                    if (before != after) { roles.append(role); }
+                }
+                if (isRestacked && !roles.contains(StackingIndexRole)) { roles.append(StackingIndexRole); }
+                if (!roles.isEmpty()) {
+                    changed.insert(static_cast<int>(row), roles);
+                    ++m_dataChangedRows;
+                }
             }
         }
         m_rows[row] = clip;
@@ -231,6 +310,8 @@ void LaneClipModel::recomputeRows() {
     // snapshot until every notification for its rows has finished.
     const auto incomingSnapshot = m_snapshotNext;
     const auto restacked = std::exchange(m_restackedIds, {});
+    const auto pendingChanges = std::exchange(m_pendingChanges, std::nullopt);
+    m_pendingChanges = pendingChanges;
     // The clips to show, in start order.
     std::vector<const nt::Clip*> next;
     if (m_view) {
@@ -272,6 +353,7 @@ void LaneClipModel::recomputeRows() {
 
     if (m_reuseDelegates) {
         updatePool(next, newSnapshot, restacked);
+        m_pendingChanges.reset();
         m_snapshot = incomingSnapshot;
         if (rowCount() != before) { emit countChanged(); }
         emit recomputed();
@@ -297,28 +379,37 @@ void LaneClipModel::recomputeRows() {
     m_snapshot = incomingSnapshot;
 
     // 2. Walk the new order: keep, move, or insert each clip. A kept clip
-    // whose JSON or resolved media changed sends dataChanged; an unchanged
-    // clip sends nothing, so its delegate does no work.
+    // whose ChangeSet fields or resolved media changed sends dataChanged; an
+    // unchanged clip sends nothing, so its delegate does no work.
     QHash<int, QList<int>> changedRows;
-    const auto compareRoles = [this, &changedRows, &restacked](int row, const nt::Clip* next, int destination) {
+    const auto allRoles = roleNames().keys();
+    const auto compareRoles = [this, &changedRows, &restacked, &allRoles](int row, const nt::Clip* nextClip, int destination) {
         const auto* previous = m_rows[static_cast<size_t>(row)];
+        const QString qid = QString::fromStdString(nextClip->id);
+        const bool runtimeMedia = previous->mediaPath != nextClip->mediaPath || previous->audioPath != nextClip->audioPath;
+        const bool isRestacked = restacked.contains(nextClip->id);
+        const bool fullCheck = !m_pendingChanges || m_pendingChanges->fullReplacement;
+        const auto docIt = m_pendingChanges ? m_pendingChanges->clips.constFind(qid) : QHash<QString, QSet<QString>>::const_iterator{};
+        const bool hasDocChange = fullCheck || (m_pendingChanges && docIt != m_pendingChanges->clips.cend());
+        if (!hasDocChange && !runtimeMedia && !isRestacked) { return; }
+        QList<int> candidateRoles = fullCheck ? allRoles
+            : (hasDocChange ? laneRolesForClipFields(docIt.value()) : QList<int>{});
+        if (runtimeMedia && !candidateRoles.contains(MediaSourceRole)) { candidateRoles.append(MediaSourceRole); }
         QList<int> roles;
-        const auto names = roleNames();
-        for (auto it = names.cbegin(); it != names.cend(); ++it) {
-            const auto before = data(index(row), it.key());
-            m_rows[static_cast<size_t>(row)] = next;
-            const auto after = data(index(row), it.key());
+        for (const auto role : candidateRoles) {
+            const auto before = data(index(row), role);
+            m_rows[static_cast<size_t>(row)] = nextClip;
+            const auto after = data(index(row), role);
             m_rows[static_cast<size_t>(row)] = previous;
-            if (before != after) { roles.append(it.key()); }
+            if (before != after) { roles.append(role); }
         }
-        if (restacked.contains(next->id)) { roles.append(StackingIndexRole); }
+        if (isRestacked && !roles.contains(StackingIndexRole)) { roles.append(StackingIndexRole); }
         if (!roles.isEmpty()) { changedRows.insert(destination, roles); }
     };
     for (size_t pos = 0; pos < next.size(); ++pos) {
         const nt::Clip* c = next[pos];
         if (pos < m_rows.size() && m_rows[pos]->id == c->id) {
-            if (newSnapshot && (m_rows[pos]->raw != c->raw || m_rows[pos]->mediaPath != c->mediaPath ||
-                                m_rows[pos]->audioPath != c->audioPath || restacked.contains(c->id))) {
+            if (newSnapshot) {
                 compareRoles(static_cast<int>(pos), c, static_cast<int>(pos));
             }
             m_rows[pos] = c;
@@ -328,8 +419,7 @@ void LaneClipModel::recomputeRows() {
                                [&](const nt::Clip* r) { return r->id == c->id; });
         if (it != m_rows.end()) {
             const int from = static_cast<int>(it - m_rows.begin());
-            if (newSnapshot && ((*it)->raw != c->raw || (*it)->mediaPath != c->mediaPath ||
-                                (*it)->audioPath != c->audioPath || restacked.contains(c->id))) {
+            if (newSnapshot) {
                 compareRoles(from, c, static_cast<int>(pos));
             }
             beginMoveRows({}, from, from, {}, static_cast<int>(pos));
@@ -342,6 +432,7 @@ void LaneClipModel::recomputeRows() {
         m_rows.insert(m_rows.begin() + static_cast<long>(pos), c);
         endInsertRows();
     }
+    m_pendingChanges.reset();
     for (auto it = changedRows.cbegin(); it != changedRows.cend(); ++it) {
         emit dataChanged(index(it.key()), index(it.key()), it.value());
     }

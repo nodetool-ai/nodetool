@@ -298,11 +298,11 @@ Item {
         QVERIFY(velocityVisits > 0); QVERIFY(velocityVisits <= 4);
         auto* controller = panel->findChild<PianoRollController*>();
         const auto snapshot = controller->noteStorage();
-        QVERIFY(snapshot);
-        QCOMPARE(snapshot.get(), model.findClip("c")->notes.get());
+        QVERIFY(!snapshot.empty());
+        QCOMPARE(snapshot.identity(), model.findSchemaClip("c")->notes->identity());
         QVERIFY(model.applyEdit("midi.moveNotes", {{"clipId", "c"}, {"notes", QJsonArray{QJsonObject{{"id", "0"}, {"startTick", 20}}}}}));
-        QCOMPARE(snapshot->front().startTick, 0.0);
-        QCOMPARE(controller->noteStorage()->front().startTick, 20.0);
+        QCOMPARE(snapshot.front().startTick, int64_t{0});
+        QCOMPARE(controller->noteStorage().front().startTick, int64_t{20});
     }
 
     void marqueeIncludesBottomRightCorner() {
@@ -545,7 +545,7 @@ Item {
         auto* noteController = panel->findChild<PianoRollController*>();
         QVERIFY(noteController);
         QList<int> pitches;
-        for (const auto& n : noteController->typedNotes()) { if (!pitches.contains(n.pitch)) { pitches.append(n.pitch); } }
+        for (const auto& n : noteController->typedNotes()) { if (!pitches.contains(static_cast<int>(n.pitch))) { pitches.append(static_cast<int>(n.pitch)); } }
         std::sort(pitches.begin(),pitches.end(),std::greater<>());
         const double rh = panel->property("rowHeight").toDouble();
         const auto addBounds = [&](int pitch,double tick,double duration) {
@@ -559,7 +559,7 @@ Item {
             if (noteController->noteDragIds().contains(n.id)) {
                 const auto preview = noteController->previewNote(n.id);
                 addBounds(preview.pitch,preview.startTick,preview.durationTick);
-            } else { addBounds(n.pitch,n.startTick,n.durationTick); }
+            } else { addBounds(static_cast<int>(n.pitch),static_cast<double>(n.startTick),static_cast<double>(n.durationTick)); }
         }
         if (mode == "duplicate") {
             for (const auto& id : noteController->noteDragIds()) {

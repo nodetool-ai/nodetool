@@ -143,8 +143,7 @@ private slots:
         QVERIFY2(err.isEmpty(), qPrintable(err));
 
         const nt::schema::TimelineDocument parsed = nt::schema::TimelineDocument::fromJson(input);
-        QVERIFY(parsed.tracks && !parsed.tracks->empty());
-        QVERIFY(parsed.clips != nullptr);
+        QVERIFY(!parsed.tracks.empty());
 
         const QJsonObject output = parsed.toJson();
         const QString diff = describeJsonDiff(output, input);
@@ -161,12 +160,25 @@ private slots:
 
         const nt::schema::TimelineDocument doc = nt::schema::TimelineDocument::fromJson(withExtras);
         const nt::schema::TimelineDocument copy = doc;
-        QVERIFY(doc.tracks != nullptr);
-        QVERIFY(doc.clips != nullptr);
-        QCOMPARE(doc.tracks.get(), copy.tracks.get());
-        QCOMPARE(doc.clips.get(), copy.clips.get());
+        QCOMPARE(doc.tracks.identity(), copy.tracks.identity());
+        QCOMPARE(doc.clips.identity(), copy.clips.identity());
+        if (!doc.tracks.empty()) {
+            QCOMPARE(&doc.tracks[0].get(), &copy.tracks[0].get());
+        }
+        if (!doc.clips.empty()) {
+            QCOMPARE(&doc.clips[0].get(), &copy.clips[0].get());
+        }
         QCOMPARE(doc.extras.value(QStringLiteral("futureTopLevelFlag")).toBool(), true);
         QCOMPARE(doc.toJson(), withExtras);
+
+        // Boxed blob setter preserves box address when content is equal (D18).
+        nt::schema::JuceMidiInstrument inst;
+        inst = inst.withState(QStringLiteral("AAAA"));
+        const QString* addrBefore = &inst.state.get();
+        const auto sameInst = inst.withState(QStringLiteral("AAAA"));
+        QCOMPARE(&sameInst.state.get(), addrBefore);
+        const auto diffInst = inst.withState(QStringLiteral("BBBB"));
+        QVERIFY(&diffInst.state.get() != addrBefore);
     }
 
     void preservesNullVsOmitted() {
@@ -271,14 +283,14 @@ private slots:
             QCOMPARE(err.error, QJsonParseError::NoError);
 
             const auto parsed = nt::schema::TimelineDocument::fromJson(input);
-            QVERIFY(parsed.clips && parsed.clips->size() == 1);
-            const auto& clip = parsed.clips->at(0);
+            QCOMPARE(parsed.clips.size(), size_t(1));
+            const auto& clip = parsed.clips[0].get();
             QCOMPARE(clip.versions.size(), size_t(1));
-            const auto& version = clip.versions.at(0);
+            const auto& version = clip.versions[0];
             QVERIFY(version.candidateId.has_value());
             QCOMPARE(*version.candidateId, QStringLiteral("  cand-42  "));
             QVERIFY(version.productionSnapshot.has_value());
-            const auto& snap = *version.productionSnapshot;
+            const auto& snap = version.productionSnapshot->get();
             QVERIFY(snap.references.has_value() && snap.references->size() == 1);
             QCOMPARE(snap.references->at(0).descriptor, QStringLiteral("  voice  "));
             QVERIFY(snap.entityIds.has_value() && snap.entityIds->size() == 2);

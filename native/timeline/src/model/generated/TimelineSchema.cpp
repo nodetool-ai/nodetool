@@ -2689,7 +2689,7 @@ TrackVstEffect TrackVstEffect::fromJson(const QJsonObject& obj) {
                 out.omittedFields_.reset(3);
             } else {
                 if (val.isObject()) {
-                    out.plugin = VstPluginRef::fromJson(val.toObject());
+                    out.plugin = Box<VstPluginRef>(VstPluginRef::fromJson(val.toObject()));
                     out.omittedFields_.reset(3);
                 } else {
                     out.extras.insert(key, val);
@@ -2702,7 +2702,7 @@ TrackVstEffect TrackVstEffect::fromJson(const QJsonObject& obj) {
                 out.omittedFields_.reset(4);
             } else {
                 if (val.isString()) {
-                    out.state = val.toString();
+                    out.state = Box<QString>(val.toString());
                     out.omittedFields_.reset(4);
                 } else {
                     out.extras.insert(key, val);
@@ -2737,14 +2737,14 @@ QJsonObject TrackVstEffect::toJson() const {
     }
     if (!omittedFields_.test(3)) {
         if (plugin.has_value()) {
-            obj.insert(QStringLiteral("plugin"), QJsonValue((*plugin).toJson()));
+            obj.insert(QStringLiteral("plugin"), QJsonValue(((plugin->get())).toJson()));
         } else {
             obj.insert(QStringLiteral("plugin"), QJsonValue(QJsonValue::Null));
         }
     }
     if (!omittedFields_.test(4)) {
         if (state.has_value()) {
-            obj.insert(QStringLiteral("state"), QJsonValue(*state));
+            obj.insert(QStringLiteral("state"), QJsonValue((*state).get()));
         } else {
             obj.insert(QStringLiteral("state"), QJsonValue(QJsonValue::Null));
         }
@@ -3380,7 +3380,7 @@ JuceMidiInstrument JuceMidiInstrument::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("state")) {
             if (val.isString()) {
-                out.state = val.toString();
+                out.state = Box<QString>(val.toString());
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -3410,7 +3410,7 @@ QJsonObject JuceMidiInstrument::toJson() const {
         obj.insert(QStringLiteral("device"), QJsonValue(toJsonString(device)));
     }
     if (!omittedFields_.test(2)) {
-        obj.insert(QStringLiteral("state"), QJsonValue(state));
+        obj.insert(QStringLiteral("state"), QJsonValue((state).get()));
     }
     if (!omittedFields_.test(3)) {
         obj.insert(QStringLiteral("gainDb"), QJsonValue(gainDb));
@@ -3653,7 +3653,7 @@ SamplerMidiInstrument SamplerMidiInstrument::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("zones")) {
             if (val.isArray()) {
-                out.zones = [&]() { std::vector<SamplerZone> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(SamplerZone::fromJson(el.toObject())); } return v; }();
+                out.zones = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<SamplerZone>{}; std::vector<SamplerZone> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(SamplerZone::fromJson(el.toObject())); } return List<SamplerZone>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(1);
             } else {
                 out.extras.insert(key, val);
@@ -4600,7 +4600,7 @@ VstMidiInstrument VstMidiInstrument::fromJson(const QJsonObject& obj) {
                 out.omittedFields_.reset(1);
             } else {
                 if (val.isObject()) {
-                    out.plugin = VstPluginRef::fromJson(val.toObject());
+                    out.plugin = Box<VstPluginRef>(VstPluginRef::fromJson(val.toObject()));
                     out.omittedFields_.reset(1);
                 } else {
                     out.extras.insert(key, val);
@@ -4613,7 +4613,7 @@ VstMidiInstrument VstMidiInstrument::fromJson(const QJsonObject& obj) {
                 out.omittedFields_.reset(2);
             } else {
                 if (val.isString()) {
-                    out.state = val.toString();
+                    out.state = Box<QString>(val.toString());
                     out.omittedFields_.reset(2);
                 } else {
                     out.extras.insert(key, val);
@@ -4642,14 +4642,14 @@ QJsonObject VstMidiInstrument::toJson() const {
     }
     if (!omittedFields_.test(1)) {
         if (plugin.has_value()) {
-            obj.insert(QStringLiteral("plugin"), QJsonValue((*plugin).toJson()));
+            obj.insert(QStringLiteral("plugin"), QJsonValue(((plugin->get())).toJson()));
         } else {
             obj.insert(QStringLiteral("plugin"), QJsonValue(QJsonValue::Null));
         }
     }
     if (!omittedFields_.test(2)) {
         if (state.has_value()) {
-            obj.insert(QStringLiteral("state"), QJsonValue(*state));
+            obj.insert(QStringLiteral("state"), QJsonValue((*state).get()));
         } else {
             obj.insert(QStringLiteral("state"), QJsonValue(QJsonValue::Null));
         }
@@ -5235,7 +5235,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         }
         else if (key == QStringLiteral("lfo")) {
             if (val.isObject()) {
-                out.lfo = MidiInstrumentWavetableLfo::fromJson(val.toObject());
+                out.lfo = Box<MidiInstrumentWavetableLfo>(MidiInstrumentWavetableLfo::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -5414,7 +5414,7 @@ QJsonObject MidiInstrumentWavetable::toJson() const {
         obj.insert(QStringLiteral("masterVolume"), QJsonValue(*masterVolume));
     }
     if (lfo.has_value()) {
-        obj.insert(QStringLiteral("lfo"), QJsonValue((*lfo).toJson()));
+        obj.insert(QStringLiteral("lfo"), QJsonValue(((lfo->get())).toJson()));
     }
     if (fableParams.has_value()) {
         obj.insert(QStringLiteral("fableParams"), *fableParams);
@@ -6077,7 +6077,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
                 out.omittedFields_.reset(14);
             } else {
                 if (val.isObject()) {
-                    out.filter = DrumPadFilter::fromJson(val.toObject());
+                    out.filter = Box<DrumPadFilter>(DrumPadFilter::fromJson(val.toObject()));
                     out.omittedFields_.reset(14);
                 } else {
                     out.extras.insert(key, val);
@@ -6165,7 +6165,7 @@ QJsonObject DrumPad::toJson() const {
     }
     if (!omittedFields_.test(14)) {
         if (filter.has_value()) {
-            obj.insert(QStringLiteral("filter"), QJsonValue((*filter).toJson()));
+            obj.insert(QStringLiteral("filter"), QJsonValue(((filter->get())).toJson()));
         } else {
             obj.insert(QStringLiteral("filter"), QJsonValue(QJsonValue::Null));
         }
@@ -6242,7 +6242,7 @@ MidiInstrumentDrum MidiInstrumentDrum::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("pads")) {
             if (val.isArray()) {
-                out.pads = [&]() { std::vector<DrumPad> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(DrumPad::fromJson(el.toObject())); } return v; }();
+                out.pads = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<DrumPad>{}; std::vector<DrumPad> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(DrumPad::fromJson(el.toObject())); } return List<DrumPad>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -6690,7 +6690,7 @@ AutomationLane AutomationLane::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("points")) {
             if (val.isArray()) {
-                out.points = [&]() { std::vector<AutomationLanePointsItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AutomationLanePointsItem::fromJson(el.toObject())); } return v; }();
+                out.points = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<AutomationLanePointsItem>{}; std::vector<AutomationLanePointsItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AutomationLanePointsItem::fromJson(el.toObject())); } return List<AutomationLanePointsItem>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -7495,7 +7495,7 @@ StepCell StepCell::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("condition")) {
-            out.condition = fromJson_StepCondition(val);
+            out.condition = Box<StepCondition>(fromJson_StepCondition(val));
         }
         else if (key == QStringLiteral("midiChannel")) {
             if (val.isDouble()) {
@@ -7578,7 +7578,7 @@ QJsonObject StepCell::toJson() const {
         obj.insert(QStringLiteral("value"), QJsonValue(*value));
     }
     if (condition.has_value()) {
-        obj.insert(QStringLiteral("condition"), toJson_StepCondition(*condition));
+        obj.insert(QStringLiteral("condition"), toJson_StepCondition((condition->get())));
     }
     if (midiChannel.has_value()) {
         obj.insert(QStringLiteral("midiChannel"), QJsonValue(static_cast<qint64>(*midiChannel)));
@@ -7731,7 +7731,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("steps")) {
             if (val.isArray()) {
-                out.steps = [&]() { std::vector<StepCell> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(StepCell::fromJson(el.toObject())); } return v; }();
+                out.steps = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<StepCell>{}; std::vector<StepCell> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(StepCell::fromJson(el.toObject())); } return List<StepCell>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(12);
             } else {
                 out.extras.insert(key, val);
@@ -7893,7 +7893,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("key")) {
             if (val.isObject()) {
-                out.key = StepKey::fromJson(val.toObject());
+                out.key = Box<StepKey>(StepKey::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -7975,7 +7975,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("rows")) {
             if (val.isArray()) {
-                out.rows = [&]() { std::vector<StepRow> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(StepRow::fromJson(el.toObject())); } return v; }();
+                out.rows = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<StepRow>{}; std::vector<StepRow> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(StepRow::fromJson(el.toObject())); } return List<StepRow>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(16);
             } else {
                 out.extras.insert(key, val);
@@ -8018,7 +8018,7 @@ QJsonObject StepPattern::toJson() const {
         obj.insert(QStringLiteral("pitchSource"), QJsonValue(toJsonString(pitchSource)));
     }
     if (key.has_value()) {
-        obj.insert(QStringLiteral("key"), QJsonValue((*key).toJson()));
+        obj.insert(QStringLiteral("key"), QJsonValue(((key->get())).toJson()));
     }
     if (!omittedFields_.test(9)) {
         obj.insert(QStringLiteral("scale"), QJsonValue(toJsonString(scale)));
@@ -8138,13 +8138,13 @@ TimelineTrack TimelineTrack::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("effects")) {
             if (val.isArray()) {
-                out.effects = [&]() { std::vector<TrackEffect> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_TrackEffect(el)); } return v; }();
+                out.effects = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TrackEffect>{}; std::vector<TrackEffect> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_TrackEffect(el)); } return List<TrackEffect>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("instrument")) {
-            out.instrument = fromJson_MidiInstrument(val);
+            out.instrument = Box<MidiInstrument>(fromJson_MidiInstrument(val));
         }
         else if (key == QStringLiteral("volumeDb")) {
             if (val.isDouble()) {
@@ -8162,14 +8162,14 @@ TimelineTrack TimelineTrack::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("chords")) {
             if (val.isArray()) {
-                out.chords = [&]() { std::vector<TimelineChord> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineChord::fromJson(el.toObject())); } return v; }();
+                out.chords = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineChord>{}; std::vector<TimelineChord> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineChord::fromJson(el.toObject())); } return List<TimelineChord>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("automation")) {
             if (val.isArray()) {
-                out.automation = [&]() { std::vector<AutomationLane> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AutomationLane::fromJson(el.toObject())); } return v; }();
+                out.automation = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<AutomationLane>{}; std::vector<AutomationLane> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AutomationLane::fromJson(el.toObject())); } return List<AutomationLane>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -8198,7 +8198,7 @@ TimelineTrack TimelineTrack::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("stepTemplate")) {
             if (val.isObject()) {
-                out.stepTemplate = StepPattern::fromJson(val.toObject());
+                out.stepTemplate = Box<StepPattern>(StepPattern::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -8246,7 +8246,7 @@ QJsonObject TimelineTrack::toJson() const {
         obj.insert(QStringLiteral("effects"), [&]() { QJsonArray a; for (const auto& el : (*effects)) { a.append(toJson_TrackEffect(el)); } return QJsonValue(a); }());
     }
     if (instrument.has_value()) {
-        obj.insert(QStringLiteral("instrument"), toJson_MidiInstrument(*instrument));
+        obj.insert(QStringLiteral("instrument"), toJson_MidiInstrument((instrument->get())));
     }
     if (volumeDb.has_value()) {
         obj.insert(QStringLiteral("volumeDb"), QJsonValue(*volumeDb));
@@ -8267,7 +8267,7 @@ QJsonObject TimelineTrack::toJson() const {
         obj.insert(QStringLiteral("musicRole"), QJsonValue(toJsonString(*musicRole)));
     }
     if (stepTemplate.has_value()) {
-        obj.insert(QStringLiteral("stepTemplate"), QJsonValue((*stepTemplate).toJson()));
+        obj.insert(QStringLiteral("stepTemplate"), QJsonValue(((stepTemplate->get())).toJson()));
     }
     return obj;
 }
@@ -8841,7 +8841,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("references")) {
             if (val.isArray()) {
-                out.references = [&]() { std::vector<ProductionGenerationSnapshotReferencesItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ProductionGenerationSnapshotReferencesItem::fromJson(el.toObject())); } return v; }();
+                out.references = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ProductionGenerationSnapshotReferencesItem>{}; std::vector<ProductionGenerationSnapshotReferencesItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ProductionGenerationSnapshotReferencesItem::fromJson(el.toObject())); } return List<ProductionGenerationSnapshotReferencesItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -8869,7 +8869,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("speech")) {
             if (val.isObject()) {
-                out.speech = ProductionGenerationSnapshotSpeech::fromJson(val.toObject());
+                out.speech = Box<ProductionGenerationSnapshotSpeech>(ProductionGenerationSnapshotSpeech::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -8907,7 +8907,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("playableWindow")) {
             if (val.isObject()) {
-                out.playableWindow = ProductionPlayableWindow::fromJson(val.toObject());
+                out.playableWindow = Box<ProductionPlayableWindow>(ProductionPlayableWindow::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -8921,7 +8921,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("sourceContext")) {
             if (val.isObject()) {
-                out.sourceContext = ProductionGenerationSnapshotSourceContext::fromJson(val.toObject());
+                out.sourceContext = Box<ProductionGenerationSnapshotSourceContext>(ProductionGenerationSnapshotSourceContext::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -9002,7 +9002,7 @@ QJsonObject ProductionGenerationSnapshot::toJson() const {
         obj.insert(QStringLiteral("prompt"), QJsonValue(*prompt));
     }
     if (speech.has_value()) {
-        obj.insert(QStringLiteral("speech"), QJsonValue((*speech).toJson()));
+        obj.insert(QStringLiteral("speech"), QJsonValue(((speech->get())).toJson()));
     }
     if (provider.has_value()) {
         obj.insert(QStringLiteral("provider"), QJsonValue(*provider));
@@ -9020,13 +9020,13 @@ QJsonObject ProductionGenerationSnapshot::toJson() const {
         obj.insert(QStringLiteral("requestedDurationMs"), QJsonValue(static_cast<qint64>(*requestedDurationMs)));
     }
     if (playableWindow.has_value()) {
-        obj.insert(QStringLiteral("playableWindow"), QJsonValue((*playableWindow).toJson()));
+        obj.insert(QStringLiteral("playableWindow"), QJsonValue(((playableWindow->get())).toJson()));
     }
     if (parentTakeId.has_value()) {
         obj.insert(QStringLiteral("parentTakeId"), QJsonValue(*parentTakeId));
     }
     if (sourceContext.has_value()) {
-        obj.insert(QStringLiteral("sourceContext"), QJsonValue((*sourceContext).toJson()));
+        obj.insert(QStringLiteral("sourceContext"), QJsonValue(((sourceContext->get())).toJson()));
     }
     return obj;
 }
@@ -9156,7 +9156,7 @@ ProductionCandidateResultAudio ProductionCandidateResultAudio::fromJson(const QJ
         }
         else if (key == QStringLiteral("words")) {
             if (val.isArray()) {
-                out.words = [&]() { std::vector<CaptionWord> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CaptionWord::fromJson(el.toObject())); } return v; }();
+                out.words = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<CaptionWord>{}; std::vector<CaptionWord> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CaptionWord::fromJson(el.toObject())); } return List<CaptionWord>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(3);
             } else {
                 out.extras.insert(key, val);
@@ -9210,7 +9210,7 @@ ProductionCandidateResult ProductionCandidateResult::fromJson(const QJsonObject&
         }
         else if (key == QStringLiteral("audio")) {
             if (val.isObject()) {
-                out.audio = ProductionCandidateResultAudio::fromJson(val.toObject());
+                out.audio = Box<ProductionCandidateResultAudio>(ProductionCandidateResultAudio::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -9231,7 +9231,7 @@ QJsonObject ProductionCandidateResult::toJson() const {
         obj.insert(QStringLiteral("playableWindow"), QJsonValue((playableWindow).toJson()));
     }
     if (audio.has_value()) {
-        obj.insert(QStringLiteral("audio"), QJsonValue((*audio).toJson()));
+        obj.insert(QStringLiteral("audio"), QJsonValue(((audio->get())).toJson()));
     }
     return obj;
 }
@@ -10239,7 +10239,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("key")) {
             if (val.isObject()) {
-                out.key = MusicKey::fromJson(val.toObject());
+                out.key = Box<MusicKey>(MusicKey::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -10338,14 +10338,14 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("splice")) {
             if (val.isObject()) {
-                out.splice = MusicGenerationRecordSplice::fromJson(val.toObject());
+                out.splice = Box<MusicGenerationRecordSplice>(MusicGenerationRecordSplice::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("alignment")) {
             if (val.isObject()) {
-                out.alignment = MusicGenerationRecordAlignment::fromJson(val.toObject());
+                out.alignment = Box<MusicGenerationRecordAlignment>(MusicGenerationRecordAlignment::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -10388,7 +10388,7 @@ QJsonObject MusicGenerationRecord::toJson() const {
         obj.insert(QStringLiteral("bpm"), QJsonValue(bpm));
     }
     if (key.has_value()) {
-        obj.insert(QStringLiteral("key"), QJsonValue((*key).toJson()));
+        obj.insert(QStringLiteral("key"), QJsonValue(((key->get())).toJson()));
     }
     if (!omittedFields_.test(4)) {
         obj.insert(QStringLiteral("beatsPerBar"), QJsonValue(static_cast<qint64>(beatsPerBar)));
@@ -10427,10 +10427,10 @@ QJsonObject MusicGenerationRecord::toJson() const {
         obj.insert(QStringLiteral("requestFrames"), QJsonValue(static_cast<qint64>(requestFrames)));
     }
     if (splice.has_value()) {
-        obj.insert(QStringLiteral("splice"), QJsonValue((*splice).toJson()));
+        obj.insert(QStringLiteral("splice"), QJsonValue(((splice->get())).toJson()));
     }
     if (alignment.has_value()) {
-        obj.insert(QStringLiteral("alignment"), QJsonValue((*alignment).toJson()));
+        obj.insert(QStringLiteral("alignment"), QJsonValue(((alignment->get())).toJson()));
     }
     if (gainDb.has_value()) {
         obj.insert(QStringLiteral("gainDb"), QJsonValue(*gainDb));
@@ -10619,49 +10619,49 @@ ClipVersion ClipVersion::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("productionSnapshot")) {
             if (val.isObject()) {
-                out.productionSnapshot = ProductionGenerationSnapshot::fromJson(val.toObject());
+                out.productionSnapshot = Box<ProductionGenerationSnapshot>(ProductionGenerationSnapshot::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("productionResult")) {
             if (val.isObject()) {
-                out.productionResult = ProductionCandidateResult::fromJson(val.toObject());
+                out.productionResult = Box<ProductionCandidateResult>(ProductionCandidateResult::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("generationRecipe")) {
             if (val.isObject()) {
-                out.generationRecipe = ClipVersionGenerationRecipe::fromJson(val.toObject());
+                out.generationRecipe = Box<ClipVersionGenerationRecipe>(ClipVersionGenerationRecipe::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("lineDelivery")) {
             if (val.isObject()) {
-                out.lineDelivery = ClipVersionLineDelivery::fromJson(val.toObject());
+                out.lineDelivery = Box<ClipVersionLineDelivery>(ClipVersionLineDelivery::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("sourceMapping")) {
             if (val.isObject()) {
-                out.sourceMapping = ClipVersionSourceMapping::fromJson(val.toObject());
+                out.sourceMapping = Box<ClipVersionSourceMapping>(ClipVersionSourceMapping::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("mediaEdit")) {
             if (val.isObject()) {
-                out.mediaEdit = ClipVersionMediaEdit::fromJson(val.toObject());
+                out.mediaEdit = Box<ClipVersionMediaEdit>(ClipVersionMediaEdit::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("musicGeneration")) {
             if (val.isObject()) {
-                out.musicGeneration = MusicGenerationRecord::fromJson(val.toObject());
+                out.musicGeneration = Box<MusicGenerationRecord>(MusicGenerationRecord::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -10745,25 +10745,25 @@ QJsonObject ClipVersion::toJson() const {
         obj.insert(QStringLiteral("variationIndex"), QJsonValue(static_cast<qint64>(*variationIndex)));
     }
     if (productionSnapshot.has_value()) {
-        obj.insert(QStringLiteral("productionSnapshot"), QJsonValue((*productionSnapshot).toJson()));
+        obj.insert(QStringLiteral("productionSnapshot"), QJsonValue(((productionSnapshot->get())).toJson()));
     }
     if (productionResult.has_value()) {
-        obj.insert(QStringLiteral("productionResult"), QJsonValue((*productionResult).toJson()));
+        obj.insert(QStringLiteral("productionResult"), QJsonValue(((productionResult->get())).toJson()));
     }
     if (generationRecipe.has_value()) {
-        obj.insert(QStringLiteral("generationRecipe"), QJsonValue((*generationRecipe).toJson()));
+        obj.insert(QStringLiteral("generationRecipe"), QJsonValue(((generationRecipe->get())).toJson()));
     }
     if (lineDelivery.has_value()) {
-        obj.insert(QStringLiteral("lineDelivery"), QJsonValue((*lineDelivery).toJson()));
+        obj.insert(QStringLiteral("lineDelivery"), QJsonValue(((lineDelivery->get())).toJson()));
     }
     if (sourceMapping.has_value()) {
-        obj.insert(QStringLiteral("sourceMapping"), QJsonValue((*sourceMapping).toJson()));
+        obj.insert(QStringLiteral("sourceMapping"), QJsonValue(((sourceMapping->get())).toJson()));
     }
     if (mediaEdit.has_value()) {
-        obj.insert(QStringLiteral("mediaEdit"), QJsonValue((*mediaEdit).toJson()));
+        obj.insert(QStringLiteral("mediaEdit"), QJsonValue(((mediaEdit->get())).toJson()));
     }
     if (musicGeneration.has_value()) {
-        obj.insert(QStringLiteral("musicGeneration"), QJsonValue((*musicGeneration).toJson()));
+        obj.insert(QStringLiteral("musicGeneration"), QJsonValue(((musicGeneration->get())).toJson()));
     }
     return obj;
 }
@@ -11356,7 +11356,7 @@ AnimationPropertyCurve AnimationPropertyCurve::fromJson(const QJsonObject& obj) 
         }
         else if (key == QStringLiteral("keyframes")) {
             if (val.isArray()) {
-                out.keyframes = [&]() { std::vector<AnimationKeyframe> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationKeyframe::fromJson(el.toObject())); } return v; }();
+                out.keyframes = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<AnimationKeyframe>{}; std::vector<AnimationKeyframe> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationKeyframe::fromJson(el.toObject())); } return List<AnimationKeyframe>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(1);
             } else {
                 out.extras.insert(key, val);
@@ -11387,14 +11387,14 @@ ClipBypassedFixedEffectsMotion ClipBypassedFixedEffectsMotion::fromJson(const QJ
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("transform")) {
             if (val.isObject()) {
-                out.transform = ClipTransform::fromJson(val.toObject());
+                out.transform = Box<ClipTransform>(ClipTransform::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("curves")) {
             if (val.isArray()) {
-                out.curves = [&]() { std::vector<AnimationPropertyCurve> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationPropertyCurve::fromJson(el.toObject())); } return v; }();
+                out.curves = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<AnimationPropertyCurve>{}; std::vector<AnimationPropertyCurve> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationPropertyCurve::fromJson(el.toObject())); } return List<AnimationPropertyCurve>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -11409,7 +11409,7 @@ ClipBypassedFixedEffectsMotion ClipBypassedFixedEffectsMotion::fromJson(const QJ
 QJsonObject ClipBypassedFixedEffectsMotion::toJson() const {
     QJsonObject obj = extras;
     if (transform.has_value()) {
-        obj.insert(QStringLiteral("transform"), QJsonValue((*transform).toJson()));
+        obj.insert(QStringLiteral("transform"), QJsonValue(((transform->get())).toJson()));
     }
     if (curves.has_value()) {
         obj.insert(QStringLiteral("curves"), [&]() { QJsonArray a; for (const auto& el : (*curves)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
@@ -11431,7 +11431,7 @@ ClipBypassedFixedEffectsOpacity ClipBypassedFixedEffectsOpacity::fromJson(const 
         }
         else if (key == QStringLiteral("curves")) {
             if (val.isArray()) {
-                out.curves = [&]() { std::vector<AnimationPropertyCurve> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationPropertyCurve::fromJson(el.toObject())); } return v; }();
+                out.curves = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<AnimationPropertyCurve>{}; std::vector<AnimationPropertyCurve> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationPropertyCurve::fromJson(el.toObject())); } return List<AnimationPropertyCurve>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -11468,7 +11468,7 @@ ClipBypassedFixedEffectsVolume ClipBypassedFixedEffectsVolume::fromJson(const QJ
         }
         else if (key == QStringLiteral("curves")) {
             if (val.isArray()) {
-                out.curves = [&]() { std::vector<AnimationPropertyCurve> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationPropertyCurve::fromJson(el.toObject())); } return v; }();
+                out.curves = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<AnimationPropertyCurve>{}; std::vector<AnimationPropertyCurve> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationPropertyCurve::fromJson(el.toObject())); } return List<AnimationPropertyCurve>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -11498,21 +11498,21 @@ ClipBypassedFixedEffects ClipBypassedFixedEffects::fromJson(const QJsonObject& o
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("motion")) {
             if (val.isObject()) {
-                out.motion = ClipBypassedFixedEffectsMotion::fromJson(val.toObject());
+                out.motion = Box<ClipBypassedFixedEffectsMotion>(ClipBypassedFixedEffectsMotion::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("opacity")) {
             if (val.isObject()) {
-                out.opacity = ClipBypassedFixedEffectsOpacity::fromJson(val.toObject());
+                out.opacity = Box<ClipBypassedFixedEffectsOpacity>(ClipBypassedFixedEffectsOpacity::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("volume")) {
             if (val.isObject()) {
-                out.volume = ClipBypassedFixedEffectsVolume::fromJson(val.toObject());
+                out.volume = Box<ClipBypassedFixedEffectsVolume>(ClipBypassedFixedEffectsVolume::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -11527,13 +11527,13 @@ ClipBypassedFixedEffects ClipBypassedFixedEffects::fromJson(const QJsonObject& o
 QJsonObject ClipBypassedFixedEffects::toJson() const {
     QJsonObject obj = extras;
     if (motion.has_value()) {
-        obj.insert(QStringLiteral("motion"), QJsonValue((*motion).toJson()));
+        obj.insert(QStringLiteral("motion"), QJsonValue(((motion->get())).toJson()));
     }
     if (opacity.has_value()) {
-        obj.insert(QStringLiteral("opacity"), QJsonValue((*opacity).toJson()));
+        obj.insert(QStringLiteral("opacity"), QJsonValue(((opacity->get())).toJson()));
     }
     if (volume.has_value()) {
-        obj.insert(QStringLiteral("volume"), QJsonValue((*volume).toJson()));
+        obj.insert(QStringLiteral("volume"), QJsonValue(((volume->get())).toJson()));
     }
     return obj;
 }
@@ -11730,25 +11730,25 @@ ClipLayout ClipLayout::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("padding")) {
-            out.padding = fromJson_ClipLayoutPadding(val);
+            out.padding = Box<ClipLayoutPadding>(fromJson_ClipLayoutPadding(val));
         }
         else if (key == QStringLiteral("width")) {
-            out.width = fromJson_ClipLayoutWidth(val);
+            out.width = Box<ClipLayoutWidth>(fromJson_ClipLayoutWidth(val));
         }
         else if (key == QStringLiteral("height")) {
-            out.height = fromJson_ClipLayoutWidth(val);
+            out.height = Box<ClipLayoutWidth>(fromJson_ClipLayoutWidth(val));
         }
         else if (key == QStringLiteral("minWidth")) {
-            out.minWidth = fromJson_ClipLayoutWidth(val);
+            out.minWidth = Box<ClipLayoutWidth>(fromJson_ClipLayoutWidth(val));
         }
         else if (key == QStringLiteral("maxWidth")) {
-            out.maxWidth = fromJson_ClipLayoutWidth(val);
+            out.maxWidth = Box<ClipLayoutWidth>(fromJson_ClipLayoutWidth(val));
         }
         else if (key == QStringLiteral("minHeight")) {
-            out.minHeight = fromJson_ClipLayoutWidth(val);
+            out.minHeight = Box<ClipLayoutWidth>(fromJson_ClipLayoutWidth(val));
         }
         else if (key == QStringLiteral("maxHeight")) {
-            out.maxHeight = fromJson_ClipLayoutWidth(val);
+            out.maxHeight = Box<ClipLayoutWidth>(fromJson_ClipLayoutWidth(val));
         }
         else {
             out.extras.insert(key, val);
@@ -11787,25 +11787,25 @@ QJsonObject ClipLayout::toJson() const {
         obj.insert(QStringLiteral("columnGap"), QJsonValue(*columnGap));
     }
     if (padding.has_value()) {
-        obj.insert(QStringLiteral("padding"), toJson_ClipLayoutPadding(*padding));
+        obj.insert(QStringLiteral("padding"), toJson_ClipLayoutPadding((padding->get())));
     }
     if (width.has_value()) {
-        obj.insert(QStringLiteral("width"), toJson_ClipLayoutWidth(*width));
+        obj.insert(QStringLiteral("width"), toJson_ClipLayoutWidth((width->get())));
     }
     if (height.has_value()) {
-        obj.insert(QStringLiteral("height"), toJson_ClipLayoutWidth(*height));
+        obj.insert(QStringLiteral("height"), toJson_ClipLayoutWidth((height->get())));
     }
     if (minWidth.has_value()) {
-        obj.insert(QStringLiteral("minWidth"), toJson_ClipLayoutWidth(*minWidth));
+        obj.insert(QStringLiteral("minWidth"), toJson_ClipLayoutWidth((minWidth->get())));
     }
     if (maxWidth.has_value()) {
-        obj.insert(QStringLiteral("maxWidth"), toJson_ClipLayoutWidth(*maxWidth));
+        obj.insert(QStringLiteral("maxWidth"), toJson_ClipLayoutWidth((maxWidth->get())));
     }
     if (minHeight.has_value()) {
-        obj.insert(QStringLiteral("minHeight"), toJson_ClipLayoutWidth(*minHeight));
+        obj.insert(QStringLiteral("minHeight"), toJson_ClipLayoutWidth((minHeight->get())));
     }
     if (maxHeight.has_value()) {
-        obj.insert(QStringLiteral("maxHeight"), toJson_ClipLayoutWidth(*maxHeight));
+        obj.insert(QStringLiteral("maxHeight"), toJson_ClipLayoutWidth((maxHeight->get())));
     }
     return obj;
 }
@@ -11874,7 +11874,7 @@ ClipFlexItem ClipFlexItem::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("basis")) {
-            out.basis = fromJson_ClipLayoutWidth(val);
+            out.basis = Box<ClipLayoutWidth>(fromJson_ClipLayoutWidth(val));
         }
         else if (key == QStringLiteral("alignSelf")) {
             if (val.isString()) {
@@ -11888,13 +11888,13 @@ ClipFlexItem ClipFlexItem::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("width")) {
-            out.width = fromJson_ClipLayoutWidth(val);
+            out.width = Box<ClipLayoutWidth>(fromJson_ClipLayoutWidth(val));
         }
         else if (key == QStringLiteral("height")) {
-            out.height = fromJson_ClipLayoutWidth(val);
+            out.height = Box<ClipLayoutWidth>(fromJson_ClipLayoutWidth(val));
         }
         else if (key == QStringLiteral("margin")) {
-            out.margin = fromJson_ClipFlexItemMargin(val);
+            out.margin = Box<ClipFlexItemMargin>(fromJson_ClipFlexItemMargin(val));
         }
         else if (key == QStringLiteral("position")) {
             if (val.isString()) {
@@ -11908,7 +11908,7 @@ ClipFlexItem ClipFlexItem::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("inset")) {
-            out.inset = fromJson_ClipFlexItemInset(val);
+            out.inset = Box<ClipFlexItemInset>(fromJson_ClipFlexItemInset(val));
         }
         else {
             out.extras.insert(key, val);
@@ -11926,25 +11926,25 @@ QJsonObject ClipFlexItem::toJson() const {
         obj.insert(QStringLiteral("shrink"), QJsonValue(*shrink));
     }
     if (basis.has_value()) {
-        obj.insert(QStringLiteral("basis"), toJson_ClipLayoutWidth(*basis));
+        obj.insert(QStringLiteral("basis"), toJson_ClipLayoutWidth((basis->get())));
     }
     if (alignSelf.has_value()) {
         obj.insert(QStringLiteral("alignSelf"), QJsonValue(toJsonString(*alignSelf)));
     }
     if (width.has_value()) {
-        obj.insert(QStringLiteral("width"), toJson_ClipLayoutWidth(*width));
+        obj.insert(QStringLiteral("width"), toJson_ClipLayoutWidth((width->get())));
     }
     if (height.has_value()) {
-        obj.insert(QStringLiteral("height"), toJson_ClipLayoutWidth(*height));
+        obj.insert(QStringLiteral("height"), toJson_ClipLayoutWidth((height->get())));
     }
     if (margin.has_value()) {
-        obj.insert(QStringLiteral("margin"), toJson_ClipFlexItemMargin(*margin));
+        obj.insert(QStringLiteral("margin"), toJson_ClipFlexItemMargin((margin->get())));
     }
     if (position.has_value()) {
         obj.insert(QStringLiteral("position"), QJsonValue(toJsonString(*position)));
     }
     if (inset.has_value()) {
-        obj.insert(QStringLiteral("inset"), toJson_ClipFlexItemInset(*inset));
+        obj.insert(QStringLiteral("inset"), toJson_ClipFlexItemInset((inset->get())));
     }
     return obj;
 }
@@ -12099,7 +12099,7 @@ ClipRepeater ClipRepeater::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("rowStep")) {
             if (val.isObject()) {
-                out.rowStep = ClipRepeaterRowStep::fromJson(val.toObject());
+                out.rowStep = Box<ClipRepeaterRowStep>(ClipRepeaterRowStep::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -12114,7 +12114,7 @@ ClipRepeater ClipRepeater::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("colorStep")) {
             if (val.isObject()) {
-                out.colorStep = ClipRepeaterColorStep::fromJson(val.toObject());
+                out.colorStep = Box<ClipRepeaterColorStep>(ClipRepeaterColorStep::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -12138,13 +12138,13 @@ QJsonObject ClipRepeater::toJson() const {
         obj.insert(QStringLiteral("columns"), QJsonValue(static_cast<qint64>(*columns)));
     }
     if (rowStep.has_value()) {
-        obj.insert(QStringLiteral("rowStep"), QJsonValue((*rowStep).toJson()));
+        obj.insert(QStringLiteral("rowStep"), QJsonValue(((rowStep->get())).toJson()));
     }
     if (!omittedFields_.test(2)) {
         obj.insert(QStringLiteral("timeStepMs"), QJsonValue(timeStepMs));
     }
     if (colorStep.has_value()) {
-        obj.insert(QStringLiteral("colorStep"), QJsonValue((*colorStep).toJson()));
+        obj.insert(QStringLiteral("colorStep"), QJsonValue(((colorStep->get())).toJson()));
     }
     return obj;
 }
@@ -12631,7 +12631,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("samples")) {
             if (val.isArray()) {
-                out.samples = [&]() { std::vector<ClipStabilizeAnalysisSamplesItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipStabilizeAnalysisSamplesItem::fromJson(el.toObject())); } return v; }();
+                out.samples = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipStabilizeAnalysisSamplesItem>{}; std::vector<ClipStabilizeAnalysisSamplesItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipStabilizeAnalysisSamplesItem::fromJson(el.toObject())); } return List<ClipStabilizeAnalysisSamplesItem>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(11);
             } else {
                 out.extras.insert(key, val);
@@ -12738,7 +12738,7 @@ ClipStabilizeEffect ClipStabilizeEffect::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("analysis")) {
             if (val.isObject()) {
-                out.analysis = ClipStabilizeAnalysis::fromJson(val.toObject());
+                out.analysis = Box<ClipStabilizeAnalysis>(ClipStabilizeAnalysis::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -12771,7 +12771,7 @@ QJsonObject ClipStabilizeEffect::toJson() const {
         obj.insert(QStringLiteral("maxZoom"), QJsonValue(*maxZoom));
     }
     if (analysis.has_value()) {
-        obj.insert(QStringLiteral("analysis"), QJsonValue((*analysis).toJson()));
+        obj.insert(QStringLiteral("analysis"), QJsonValue(((analysis->get())).toJson()));
     }
     return obj;
 }
@@ -12920,7 +12920,7 @@ ClipDeflickerAnalysis ClipDeflickerAnalysis::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("samples")) {
             if (val.isArray()) {
-                out.samples = [&]() { std::vector<ClipDeflickerAnalysisSamplesItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipDeflickerAnalysisSamplesItem::fromJson(el.toObject())); } return v; }();
+                out.samples = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipDeflickerAnalysisSamplesItem>{}; std::vector<ClipDeflickerAnalysisSamplesItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipDeflickerAnalysisSamplesItem::fromJson(el.toObject())); } return List<ClipDeflickerAnalysisSamplesItem>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(7);
             } else {
                 out.extras.insert(key, val);
@@ -13015,7 +13015,7 @@ ClipDeflickerEffect ClipDeflickerEffect::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("analysis")) {
             if (val.isObject()) {
-                out.analysis = ClipDeflickerAnalysis::fromJson(val.toObject());
+                out.analysis = Box<ClipDeflickerAnalysis>(ClipDeflickerAnalysis::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -13048,7 +13048,7 @@ QJsonObject ClipDeflickerEffect::toJson() const {
         obj.insert(QStringLiteral("maxCorrection"), QJsonValue(*maxCorrection));
     }
     if (analysis.has_value()) {
-        obj.insert(QStringLiteral("analysis"), QJsonValue((*analysis).toJson()));
+        obj.insert(QStringLiteral("analysis"), QJsonValue(((analysis->get())).toJson()));
     }
     return obj;
 }
@@ -13248,7 +13248,7 @@ EffectMask EffectMask::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("vertices")) {
             if (val.isArray()) {
-                out.vertices = [&]() { std::vector<EffectMaskVertex> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMaskVertex::fromJson(el.toObject())); } return v; }();
+                out.vertices = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<EffectMaskVertex>{}; std::vector<EffectMaskVertex> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMaskVertex::fromJson(el.toObject())); } return List<EffectMaskVertex>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -13397,7 +13397,7 @@ ClipSecondaryColorEffect ClipSecondaryColorEffect::fromJson(const QJsonObject& o
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("masks")) {
             if (val.isArray()) {
-                out.masks = [&]() { std::vector<EffectMask> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return v; }();
+                out.masks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<EffectMask>{}; std::vector<EffectMask> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return List<EffectMask>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -13505,14 +13505,14 @@ ClipSecondaryColorEffect ClipSecondaryColorEffect::fromJson(const QJsonObject& o
         }
         else if (key == QStringLiteral("hueCurve")) {
             if (val.isArray()) {
-                out.hueCurve = [&]() { std::vector<ClipSecondaryColorEffectHueCurveItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return v; }();
+                out.hueCurve = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipSecondaryColorEffectHueCurveItem>{}; std::vector<ClipSecondaryColorEffectHueCurveItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return List<ClipSecondaryColorEffectHueCurveItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("saturationCurve")) {
             if (val.isArray()) {
-                out.saturationCurve = [&]() { std::vector<ClipSecondaryColorEffectHueCurveItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return v; }();
+                out.saturationCurve = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipSecondaryColorEffectHueCurveItem>{}; std::vector<ClipSecondaryColorEffectHueCurveItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return List<ClipSecondaryColorEffectHueCurveItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -13588,7 +13588,7 @@ ClipExposureEffect ClipExposureEffect::fromJson(const QJsonObject& obj) {
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("masks")) {
             if (val.isArray()) {
-                out.masks = [&]() { std::vector<EffectMask> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return v; }();
+                out.masks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<EffectMask>{}; std::vector<EffectMask> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return List<EffectMask>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -13689,7 +13689,7 @@ ClipHueSatCurvesEffect ClipHueSatCurvesEffect::fromJson(const QJsonObject& obj) 
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("masks")) {
             if (val.isArray()) {
-                out.masks = [&]() { std::vector<EffectMask> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return v; }();
+                out.masks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<EffectMask>{}; std::vector<EffectMask> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return List<EffectMask>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -13720,35 +13720,35 @@ ClipHueSatCurvesEffect ClipHueSatCurvesEffect::fromJson(const QJsonObject& obj) 
         }
         else if (key == QStringLiteral("hueVsSat")) {
             if (val.isArray()) {
-                out.hueVsSat = [&]() { std::vector<ClipSecondaryColorEffectHueCurveItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return v; }();
+                out.hueVsSat = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipSecondaryColorEffectHueCurveItem>{}; std::vector<ClipSecondaryColorEffectHueCurveItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return List<ClipSecondaryColorEffectHueCurveItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("hueVsHue")) {
             if (val.isArray()) {
-                out.hueVsHue = [&]() { std::vector<ClipSecondaryColorEffectHueCurveItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return v; }();
+                out.hueVsHue = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipSecondaryColorEffectHueCurveItem>{}; std::vector<ClipSecondaryColorEffectHueCurveItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return List<ClipSecondaryColorEffectHueCurveItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("hueVsLuma")) {
             if (val.isArray()) {
-                out.hueVsLuma = [&]() { std::vector<ClipSecondaryColorEffectHueCurveItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return v; }();
+                out.hueVsLuma = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipSecondaryColorEffectHueCurveItem>{}; std::vector<ClipSecondaryColorEffectHueCurveItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return List<ClipSecondaryColorEffectHueCurveItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("lumaVsSat")) {
             if (val.isArray()) {
-                out.lumaVsSat = [&]() { std::vector<ClipSecondaryColorEffectHueCurveItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return v; }();
+                out.lumaVsSat = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipSecondaryColorEffectHueCurveItem>{}; std::vector<ClipSecondaryColorEffectHueCurveItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return List<ClipSecondaryColorEffectHueCurveItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("satVsSat")) {
             if (val.isArray()) {
-                out.satVsSat = [&]() { std::vector<ClipSecondaryColorEffectHueCurveItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return v; }();
+                out.satVsSat = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipSecondaryColorEffectHueCurveItem>{}; std::vector<ClipSecondaryColorEffectHueCurveItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipSecondaryColorEffectHueCurveItem::fromJson(el.toObject())); } return List<ClipSecondaryColorEffectHueCurveItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -13800,7 +13800,7 @@ ClipColorEffect ClipColorEffect::fromJson(const QJsonObject& obj) {
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("masks")) {
             if (val.isArray()) {
-                out.masks = [&]() { std::vector<EffectMask> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return v; }();
+                out.masks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<EffectMask>{}; std::vector<EffectMask> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return List<EffectMask>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -13941,7 +13941,7 @@ ClipBlurEffect ClipBlurEffect::fromJson(const QJsonObject& obj) {
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("masks")) {
             if (val.isArray()) {
-                out.masks = [&]() { std::vector<EffectMask> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return v; }();
+                out.masks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<EffectMask>{}; std::vector<EffectMask> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return List<EffectMask>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -14835,7 +14835,7 @@ ClipVignetteEffect ClipVignetteEffect::fromJson(const QJsonObject& obj) {
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("masks")) {
             if (val.isArray()) {
-                out.masks = [&]() { std::vector<EffectMask> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return v; }();
+                out.masks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<EffectMask>{}; std::vector<EffectMask> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return List<EffectMask>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -14958,7 +14958,7 @@ ClipSharpenEffect ClipSharpenEffect::fromJson(const QJsonObject& obj) {
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("masks")) {
             if (val.isArray()) {
-                out.masks = [&]() { std::vector<EffectMask> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return v; }();
+                out.masks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<EffectMask>{}; std::vector<EffectMask> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return List<EffectMask>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -15184,7 +15184,7 @@ ClipCurvesEffect ClipCurvesEffect::fromJson(const QJsonObject& obj) {
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("masks")) {
             if (val.isArray()) {
-                out.masks = [&]() { std::vector<EffectMask> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return v; }();
+                out.masks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<EffectMask>{}; std::vector<EffectMask> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return List<EffectMask>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -15215,7 +15215,7 @@ ClipCurvesEffect ClipCurvesEffect::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("master")) {
             if (val.isArray()) {
-                out.master = [&]() { std::vector<CurvePoint> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CurvePoint::fromJson(el.toObject())); } return v; }();
+                out.master = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<CurvePoint>{}; std::vector<CurvePoint> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CurvePoint::fromJson(el.toObject())); } return List<CurvePoint>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(3);
             } else {
                 out.extras.insert(key, val);
@@ -15223,21 +15223,21 @@ ClipCurvesEffect ClipCurvesEffect::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("r")) {
             if (val.isArray()) {
-                out.r = [&]() { std::vector<CurvePoint> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CurvePoint::fromJson(el.toObject())); } return v; }();
+                out.r = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<CurvePoint>{}; std::vector<CurvePoint> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CurvePoint::fromJson(el.toObject())); } return List<CurvePoint>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("g")) {
             if (val.isArray()) {
-                out.g = [&]() { std::vector<CurvePoint> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CurvePoint::fromJson(el.toObject())); } return v; }();
+                out.g = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<CurvePoint>{}; std::vector<CurvePoint> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CurvePoint::fromJson(el.toObject())); } return List<CurvePoint>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("b")) {
             if (val.isArray()) {
-                out.b = [&]() { std::vector<CurvePoint> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CurvePoint::fromJson(el.toObject())); } return v; }();
+                out.b = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<CurvePoint>{}; std::vector<CurvePoint> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CurvePoint::fromJson(el.toObject())); } return List<CurvePoint>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -15392,7 +15392,7 @@ ClipLiftGammaGainEffect ClipLiftGammaGainEffect::fromJson(const QJsonObject& obj
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("masks")) {
             if (val.isArray()) {
-                out.masks = [&]() { std::vector<EffectMask> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return v; }();
+                out.masks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<EffectMask>{}; std::vector<EffectMask> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMask::fromJson(el.toObject())); } return List<EffectMask>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -17059,7 +17059,7 @@ ShapeFillLinear ShapeFillLinear::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("stops")) {
             if (val.isArray()) {
-                out.stops = [&]() { std::vector<ShapeFillLinearStopsItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ShapeFillLinearStopsItem::fromJson(el.toObject())); } return v; }();
+                out.stops = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ShapeFillLinearStopsItem>{}; std::vector<ShapeFillLinearStopsItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ShapeFillLinearStopsItem::fromJson(el.toObject())); } return List<ShapeFillLinearStopsItem>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -17142,7 +17142,7 @@ ShapeFillRadial ShapeFillRadial::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("stops")) {
             if (val.isArray()) {
-                out.stops = [&]() { std::vector<ShapeFillRadialStopsItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ShapeFillRadialStopsItem::fromJson(el.toObject())); } return v; }();
+                out.stops = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ShapeFillRadialStopsItem>{}; std::vector<ShapeFillRadialStopsItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ShapeFillRadialStopsItem::fromJson(el.toObject())); } return List<ShapeFillRadialStopsItem>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(1);
             } else {
                 out.extras.insert(key, val);
@@ -17308,27 +17308,27 @@ ClipTextStyle ClipTextStyle::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("stroke")) {
             if (val.isObject()) {
-                out.stroke = ClipTextStyleStroke::fromJson(val.toObject());
+                out.stroke = Box<ClipTextStyleStroke>(ClipTextStyleStroke::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("shadow")) {
             if (val.isObject()) {
-                out.shadow = ClipTextStyleShadow::fromJson(val.toObject());
+                out.shadow = Box<ClipTextStyleShadow>(ClipTextStyleShadow::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("background")) {
             if (val.isObject()) {
-                out.background = ClipTextStyleBackground::fromJson(val.toObject());
+                out.background = Box<ClipTextStyleBackground>(ClipTextStyleBackground::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("fill")) {
-            out.fill = fromJson_ShapeFill(val);
+            out.fill = Box<ShapeFill>(fromJson_ShapeFill(val));
         }
         else {
             out.extras.insert(key, val);
@@ -17379,16 +17379,16 @@ QJsonObject ClipTextStyle::toJson() const {
         obj.insert(QStringLiteral("strikethrough"), QJsonValue(*strikethrough));
     }
     if (stroke.has_value()) {
-        obj.insert(QStringLiteral("stroke"), QJsonValue((*stroke).toJson()));
+        obj.insert(QStringLiteral("stroke"), QJsonValue(((stroke->get())).toJson()));
     }
     if (shadow.has_value()) {
-        obj.insert(QStringLiteral("shadow"), QJsonValue((*shadow).toJson()));
+        obj.insert(QStringLiteral("shadow"), QJsonValue(((shadow->get())).toJson()));
     }
     if (background.has_value()) {
-        obj.insert(QStringLiteral("background"), QJsonValue((*background).toJson()));
+        obj.insert(QStringLiteral("background"), QJsonValue(((background->get())).toJson()));
     }
     if (fill.has_value()) {
-        obj.insert(QStringLiteral("fill"), toJson_ShapeFill(*fill));
+        obj.insert(QStringLiteral("fill"), toJson_ShapeFill((fill->get())));
     }
     return obj;
 }
@@ -17435,7 +17435,7 @@ ClipShapeStyle ClipShapeStyle::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("fill")) {
-            out.fill = fromJson_ClipShapeStyleFill(val);
+            out.fill = Box<ClipShapeStyleFill>(fromJson_ClipShapeStyleFill(val));
         }
         else if (key == QStringLiteral("stroke")) {
             if (val.isString()) {
@@ -17522,7 +17522,7 @@ ClipShapeStyle ClipShapeStyle::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("fillStyle")) {
-            out.fillStyle = fromJson_ShapeFill(val);
+            out.fillStyle = Box<ShapeFill>(fromJson_ShapeFill(val));
         }
         else if (key == QStringLiteral("dash")) {
             if (val.isArray()) {
@@ -17572,7 +17572,7 @@ QJsonObject ClipShapeStyle::toJson() const {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
     if (fill.has_value()) {
-        obj.insert(QStringLiteral("fill"), toJson_ClipShapeStyleFill(*fill));
+        obj.insert(QStringLiteral("fill"), toJson_ClipShapeStyleFill((fill->get())));
     }
     if (stroke.has_value()) {
         obj.insert(QStringLiteral("stroke"), QJsonValue(*stroke));
@@ -17611,7 +17611,7 @@ QJsonObject ClipShapeStyle::toJson() const {
         obj.insert(QStringLiteral("cornerRadius"), QJsonValue(*cornerRadius));
     }
     if (fillStyle.has_value()) {
-        obj.insert(QStringLiteral("fillStyle"), toJson_ShapeFill(*fillStyle));
+        obj.insert(QStringLiteral("fillStyle"), toJson_ShapeFill((fillStyle->get())));
     }
     if (dash.has_value()) {
         obj.insert(QStringLiteral("dash"), [&]() { QJsonArray a; for (const auto& el : (*dash)) { a.append(QJsonValue(el)); } return QJsonValue(a); }());
@@ -18060,14 +18060,14 @@ ClipModel3DStyle ClipModel3DStyle::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("bake")) {
             if (val.isObject()) {
-                out.bake = ClipModel3DStyleBake::fromJson(val.toObject());
+                out.bake = Box<ClipModel3DStyleBake>(ClipModel3DStyleBake::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("reference")) {
             if (val.isObject()) {
-                out.reference = ClipModel3DStyleReference::fromJson(val.toObject());
+                out.reference = Box<ClipModel3DStyleReference>(ClipModel3DStyleReference::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -18097,10 +18097,10 @@ QJsonObject ClipModel3DStyle::toJson() const {
         obj.insert(QStringLiteral("background"), toJson_ClipModel3DStyleBackground(background));
     }
     if (bake.has_value()) {
-        obj.insert(QStringLiteral("bake"), QJsonValue((*bake).toJson()));
+        obj.insert(QStringLiteral("bake"), QJsonValue(((bake->get())).toJson()));
     }
     if (reference.has_value()) {
-        obj.insert(QStringLiteral("reference"), QJsonValue((*reference).toJson()));
+        obj.insert(QStringLiteral("reference"), QJsonValue(((reference->get())).toJson()));
     }
     return obj;
 }
@@ -18230,7 +18230,7 @@ CaptionStyle CaptionStyle::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("outline")) {
             if (val.isObject()) {
-                out.outline = CaptionStyleOutline::fromJson(val.toObject());
+                out.outline = Box<CaptionStyleOutline>(CaptionStyleOutline::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -18244,7 +18244,7 @@ CaptionStyle CaptionStyle::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("background")) {
             if (val.isObject()) {
-                out.background = CaptionStyleBackground::fromJson(val.toObject());
+                out.background = Box<CaptionStyleBackground>(CaptionStyleBackground::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -18271,13 +18271,13 @@ QJsonObject CaptionStyle::toJson() const {
         obj.insert(QStringLiteral("activeColor"), QJsonValue(*activeColor));
     }
     if (outline.has_value()) {
-        obj.insert(QStringLiteral("outline"), QJsonValue((*outline).toJson()));
+        obj.insert(QStringLiteral("outline"), QJsonValue(((outline->get())).toJson()));
     }
     if (bottomMarginFrac.has_value()) {
         obj.insert(QStringLiteral("bottomMarginFrac"), QJsonValue(*bottomMarginFrac));
     }
     if (background.has_value()) {
-        obj.insert(QStringLiteral("background"), QJsonValue((*background).toJson()));
+        obj.insert(QStringLiteral("background"), QJsonValue(((background->get())).toJson()));
     }
     return obj;
 }
@@ -18290,7 +18290,7 @@ ClipCaption ClipCaption::fromJson(const QJsonObject& obj) {
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("words")) {
             if (val.isArray()) {
-                out.words = [&]() { std::vector<CaptionWord> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CaptionWord::fromJson(el.toObject())); } return v; }();
+                out.words = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<CaptionWord>{}; std::vector<CaptionWord> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CaptionWord::fromJson(el.toObject())); } return List<CaptionWord>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(0);
             } else {
                 out.extras.insert(key, val);
@@ -18298,7 +18298,7 @@ ClipCaption ClipCaption::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("style")) {
             if (val.isObject()) {
-                out.style = CaptionStyle::fromJson(val.toObject());
+                out.style = Box<CaptionStyle>(CaptionStyle::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -18316,7 +18316,7 @@ QJsonObject ClipCaption::toJson() const {
         obj.insert(QStringLiteral("words"), [&]() { QJsonArray a; for (const auto& el : (words)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (style.has_value()) {
-        obj.insert(QStringLiteral("style"), QJsonValue((*style).toJson()));
+        obj.insert(QStringLiteral("style"), QJsonValue(((style->get())).toJson()));
     }
     return obj;
 }
@@ -18562,7 +18562,7 @@ CustomClipAnimation CustomClipAnimation::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("curves")) {
             if (val.isArray()) {
-                out.curves = [&]() { std::vector<AnimationPropertyCurve> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationPropertyCurve::fromJson(el.toObject())); } return v; }();
+                out.curves = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<AnimationPropertyCurve>{}; std::vector<AnimationPropertyCurve> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationPropertyCurve::fromJson(el.toObject())); } return List<AnimationPropertyCurve>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(0);
             } else {
                 out.extras.insert(key, val);
@@ -18570,14 +18570,14 @@ CustomClipAnimation CustomClipAnimation::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("mask")) {
             if (val.isObject()) {
-                out.mask = CustomClipAnimationMask::fromJson(val.toObject());
+                out.mask = Box<CustomClipAnimationMask>(CustomClipAnimationMask::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("bakedFrom")) {
             if (val.isObject()) {
-                out.bakedFrom = CustomClipAnimationBakedFrom::fromJson(val.toObject());
+                out.bakedFrom = Box<CustomClipAnimationBakedFrom>(CustomClipAnimationBakedFrom::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -18607,10 +18607,10 @@ QJsonObject CustomClipAnimation::toJson() const {
         obj.insert(QStringLiteral("curves"), [&]() { QJsonArray a; for (const auto& el : (curves)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (mask.has_value()) {
-        obj.insert(QStringLiteral("mask"), QJsonValue((*mask).toJson()));
+        obj.insert(QStringLiteral("mask"), QJsonValue(((mask->get())).toJson()));
     }
     if (bakedFrom.has_value()) {
-        obj.insert(QStringLiteral("bakedFrom"), QJsonValue((*bakedFrom).toJson()));
+        obj.insert(QStringLiteral("bakedFrom"), QJsonValue(((bakedFrom->get())).toJson()));
     }
     return obj;
 }
@@ -18699,7 +18699,7 @@ ClipAnimationStyleTracksItem ClipAnimationStyleTracksItem::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("keyframes")) {
             if (val.isArray()) {
-                out.keyframes = [&]() { std::vector<ClipAnimationStyleTracksItemKeyframesItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipAnimationStyleTracksItemKeyframesItem::fromJson(el.toObject())); } return v; }();
+                out.keyframes = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipAnimationStyleTracksItemKeyframesItem>{}; std::vector<ClipAnimationStyleTracksItemKeyframesItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipAnimationStyleTracksItemKeyframesItem::fromJson(el.toObject())); } return List<ClipAnimationStyleTracksItemKeyframesItem>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(1);
             } else {
                 out.extras.insert(key, val);
@@ -19061,7 +19061,7 @@ ClipAnimation ClipAnimation::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("beat")) {
             if (val.isObject()) {
-                out.beat = ClipAnimationBeat::fromJson(val.toObject());
+                out.beat = Box<ClipAnimationBeat>(ClipAnimationBeat::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -19085,31 +19085,31 @@ ClipAnimation ClipAnimation::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("custom")) {
             if (val.isObject()) {
-                out.custom = CustomClipAnimation::fromJson(val.toObject());
+                out.custom = Box<CustomClipAnimation>(CustomClipAnimation::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("styleTracks")) {
             if (val.isArray()) {
-                out.styleTracks = [&]() { std::vector<ClipAnimationStyleTracksItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipAnimationStyleTracksItem::fromJson(el.toObject())); } return v; }();
+                out.styleTracks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipAnimationStyleTracksItem>{}; std::vector<ClipAnimationStyleTracksItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipAnimationStyleTracksItem::fromJson(el.toObject())); } return List<ClipAnimationStyleTracksItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("textAnimator")) {
-            out.textAnimator = fromJson_ClipAnimationTextAnimator(val);
+            out.textAnimator = Box<ClipAnimationTextAnimator>(fromJson_ClipAnimationTextAnimator(val));
         }
         else if (key == QStringLiteral("stagger")) {
             if (val.isObject()) {
-                out.stagger = ClipAnimationStagger::fromJson(val.toObject());
+                out.stagger = Box<ClipAnimationStagger>(ClipAnimationStagger::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("caret")) {
             if (val.isObject()) {
-                out.caret = ClipAnimationCaret::fromJson(val.toObject());
+                out.caret = Box<ClipAnimationCaret>(ClipAnimationCaret::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -19139,7 +19139,7 @@ QJsonObject ClipAnimation::toJson() const {
         obj.insert(QStringLiteral("delayMs"), QJsonValue(*delayMs));
     }
     if (beat.has_value()) {
-        obj.insert(QStringLiteral("beat"), QJsonValue((*beat).toJson()));
+        obj.insert(QStringLiteral("beat"), QJsonValue(((beat->get())).toJson()));
     }
     if (easing.has_value()) {
         obj.insert(QStringLiteral("easing"), QJsonValue(*easing));
@@ -19151,19 +19151,19 @@ QJsonObject ClipAnimation::toJson() const {
         obj.insert(QStringLiteral("params"), *params);
     }
     if (custom.has_value()) {
-        obj.insert(QStringLiteral("custom"), QJsonValue((*custom).toJson()));
+        obj.insert(QStringLiteral("custom"), QJsonValue(((custom->get())).toJson()));
     }
     if (styleTracks.has_value()) {
         obj.insert(QStringLiteral("styleTracks"), [&]() { QJsonArray a; for (const auto& el : (*styleTracks)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (textAnimator.has_value()) {
-        obj.insert(QStringLiteral("textAnimator"), toJson_ClipAnimationTextAnimator(*textAnimator));
+        obj.insert(QStringLiteral("textAnimator"), toJson_ClipAnimationTextAnimator((textAnimator->get())));
     }
     if (stagger.has_value()) {
-        obj.insert(QStringLiteral("stagger"), QJsonValue((*stagger).toJson()));
+        obj.insert(QStringLiteral("stagger"), QJsonValue(((stagger->get())).toJson()));
     }
     if (caret.has_value()) {
-        obj.insert(QStringLiteral("caret"), QJsonValue((*caret).toJson()));
+        obj.insert(QStringLiteral("caret"), QJsonValue(((caret->get())).toJson()));
     }
     return obj;
 }
@@ -19343,7 +19343,7 @@ TimelineClipAnimationLinksItemOption1 TimelineClipAnimationLinksItemOption1::fro
         }
         else if (key == QStringLiteral("amplitudeKeyframes")) {
             if (val.isArray()) {
-                out.amplitudeKeyframes = [&]() { std::vector<TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem::fromJson(el.toObject())); } return v; }();
+                out.amplitudeKeyframes = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem>{}; std::vector<TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem::fromJson(el.toObject())); } return List<TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -19770,7 +19770,7 @@ ClipGeneratedMatte ClipGeneratedMatte::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("versions")) {
             if (val.isArray()) {
-                out.versions = [&]() { std::vector<ClipGeneratedMatteVersionsItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipGeneratedMatteVersionsItem::fromJson(el.toObject())); } return v; }();
+                out.versions = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipGeneratedMatteVersionsItem>{}; std::vector<ClipGeneratedMatteVersionsItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipGeneratedMatteVersionsItem::fromJson(el.toObject())); } return List<ClipGeneratedMatteVersionsItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -19903,7 +19903,7 @@ TrackBinding TrackBinding::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("offset")) {
             if (val.isObject()) {
-                out.offset = TrackBindingOffset::fromJson(val.toObject());
+                out.offset = Box<TrackBindingOffset>(TrackBindingOffset::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -19945,7 +19945,7 @@ QJsonObject TrackBinding::toJson() const {
         obj.insert(QStringLiteral("mode"), QJsonValue(toJsonString(mode)));
     }
     if (offset.has_value()) {
-        obj.insert(QStringLiteral("offset"), QJsonValue((*offset).toJson()));
+        obj.insert(QStringLiteral("offset"), QJsonValue(((offset->get())).toJson()));
     }
     if (scale.has_value()) {
         obj.insert(QStringLiteral("scale"), QJsonValue(*scale));
@@ -20142,14 +20142,14 @@ ClipReframe ClipReframe::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("samples")) {
             if (val.isArray()) {
-                out.samples = [&]() { std::vector<ReframeSample> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ReframeSample::fromJson(el.toObject())); } return v; }();
+                out.samples = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ReframeSample>{}; std::vector<ReframeSample> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ReframeSample::fromJson(el.toObject())); } return List<ReframeSample>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("keyframes")) {
             if (val.isArray()) {
-                out.keyframes = [&]() { std::vector<ReframeKeyframe> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ReframeKeyframe::fromJson(el.toObject())); } return v; }();
+                out.keyframes = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ReframeKeyframe>{}; std::vector<ReframeKeyframe> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ReframeKeyframe::fromJson(el.toObject())); } return List<ReframeKeyframe>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -20272,7 +20272,7 @@ ClipTimeRemap ClipTimeRemap::fromJson(const QJsonObject& obj) {
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("keyframes")) {
             if (val.isArray()) {
-                out.keyframes = [&]() { std::vector<ClipTimeRemapKeyframesItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipTimeRemapKeyframesItem::fromJson(el.toObject())); } return v; }();
+                out.keyframes = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipTimeRemapKeyframesItem>{}; std::vector<ClipTimeRemapKeyframesItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipTimeRemapKeyframesItem::fromJson(el.toObject())); } return List<ClipTimeRemapKeyframesItem>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(0);
             } else {
                 out.extras.insert(key, val);
@@ -20366,28 +20366,28 @@ MidiNoteExpression MidiNoteExpression::fromJson(const QJsonObject& obj) {
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("pitch")) {
             if (val.isArray()) {
-                out.pitch = [&]() { std::vector<MidiExpressionPoint> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiExpressionPoint::fromJson(el.toObject())); } return v; }();
+                out.pitch = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MidiExpressionPoint>{}; std::vector<MidiExpressionPoint> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiExpressionPoint::fromJson(el.toObject())); } return List<MidiExpressionPoint>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("volume")) {
             if (val.isArray()) {
-                out.volume = [&]() { std::vector<MidiExpressionPoint> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiExpressionPoint::fromJson(el.toObject())); } return v; }();
+                out.volume = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MidiExpressionPoint>{}; std::vector<MidiExpressionPoint> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiExpressionPoint::fromJson(el.toObject())); } return List<MidiExpressionPoint>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("pan")) {
             if (val.isArray()) {
-                out.pan = [&]() { std::vector<MidiExpressionPoint> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiExpressionPoint::fromJson(el.toObject())); } return v; }();
+                out.pan = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MidiExpressionPoint>{}; std::vector<MidiExpressionPoint> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiExpressionPoint::fromJson(el.toObject())); } return List<MidiExpressionPoint>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("brightness")) {
             if (val.isArray()) {
-                out.brightness = [&]() { std::vector<MidiExpressionPoint> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiExpressionPoint::fromJson(el.toObject())); } return v; }();
+                out.brightness = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MidiExpressionPoint>{}; std::vector<MidiExpressionPoint> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiExpressionPoint::fromJson(el.toObject())); } return List<MidiExpressionPoint>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -20485,7 +20485,7 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("expression")) {
             if (val.isObject()) {
-                out.expression = MidiNoteExpression::fromJson(val.toObject());
+                out.expression = Box<MidiNoteExpression>(MidiNoteExpression::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -20524,7 +20524,7 @@ QJsonObject MidiNote::toJson() const {
         obj.insert(QStringLiteral("releaseVelocity"), QJsonValue(static_cast<qint64>(*releaseVelocity)));
     }
     if (expression.has_value()) {
-        obj.insert(QStringLiteral("expression"), QJsonValue((*expression).toJson()));
+        obj.insert(QStringLiteral("expression"), QJsonValue(((expression->get())).toJson()));
     }
     return obj;
 }
@@ -20640,7 +20640,7 @@ MidiControllerLane MidiControllerLane::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("points")) {
             if (val.isArray()) {
-                out.points = [&]() { std::vector<MidiControllerPoint> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiControllerPoint::fromJson(el.toObject())); } return v; }();
+                out.points = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MidiControllerPoint>{}; std::vector<MidiControllerPoint> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiControllerPoint::fromJson(el.toObject())); } return List<MidiControllerPoint>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -21049,7 +21049,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("quantize")) {
             if (val.isObject()) {
-                out.quantize = TimelineClipQuantize::fromJson(val.toObject());
+                out.quantize = Box<TimelineClipQuantize>(TimelineClipQuantize::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -21356,7 +21356,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("versions")) {
             if (val.isArray()) {
-                out.versions = [&]() { std::vector<ClipVersion> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipVersion::fromJson(el.toObject())); } return v; }();
+                out.versions = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipVersion>{}; std::vector<ClipVersion> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipVersion::fromJson(el.toObject())); } return List<ClipVersion>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(9);
             } else {
                 out.extras.insert(key, val);
@@ -21439,7 +21439,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("audioEffects")) {
             if (val.isArray()) {
-                out.audioEffects = [&]() { std::vector<ClipAudioEffect> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_ClipAudioEffect(el)); } return v; }();
+                out.audioEffects = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipAudioEffect>{}; std::vector<ClipAudioEffect> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_ClipAudioEffect(el)); } return List<ClipAudioEffect>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -21457,56 +21457,56 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("bypassedFixedEffects")) {
             if (val.isObject()) {
-                out.bypassedFixedEffects = ClipBypassedFixedEffects::fromJson(val.toObject());
+                out.bypassedFixedEffects = Box<ClipBypassedFixedEffects>(ClipBypassedFixedEffects::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("transform")) {
             if (val.isObject()) {
-                out.transform = ClipTransform::fromJson(val.toObject());
+                out.transform = Box<ClipTransform>(ClipTransform::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("layout")) {
             if (val.isObject()) {
-                out.layout = ClipLayout::fromJson(val.toObject());
+                out.layout = Box<ClipLayout>(ClipLayout::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("flexItem")) {
             if (val.isObject()) {
-                out.flexItem = ClipFlexItem::fromJson(val.toObject());
+                out.flexItem = Box<ClipFlexItem>(ClipFlexItem::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("repeater")) {
             if (val.isObject()) {
-                out.repeater = ClipRepeater::fromJson(val.toObject());
+                out.repeater = Box<ClipRepeater>(ClipRepeater::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("motionBlur")) {
             if (val.isObject()) {
-                out.motionBlur = TimelineClipMotionBlur::fromJson(val.toObject());
+                out.motionBlur = Box<TimelineClipMotionBlur>(TimelineClipMotionBlur::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("steppedTime")) {
             if (val.isObject()) {
-                out.steppedTime = TimelineClipSteppedTime::fromJson(val.toObject());
+                out.steppedTime = Box<TimelineClipSteppedTime>(TimelineClipSteppedTime::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("temporalEcho")) {
             if (val.isObject()) {
-                out.temporalEcho = TimelineClipTemporalEcho::fromJson(val.toObject());
+                out.temporalEcho = Box<TimelineClipTemporalEcho>(TimelineClipTemporalEcho::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -21520,45 +21520,45 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("crop")) {
             if (val.isObject()) {
-                out.crop = ClipCrop::fromJson(val.toObject());
+                out.crop = Box<ClipCrop>(ClipCrop::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("effects")) {
             if (val.isArray()) {
-                out.effects = [&]() { std::vector<ClipEffect> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_ClipEffect(el)); } return v; }();
+                out.effects = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipEffect>{}; std::vector<ClipEffect> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_ClipEffect(el)); } return List<ClipEffect>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("transitionIn")) {
-            out.transitionIn = fromJson_ClipTransition(val);
+            out.transitionIn = Box<ClipTransition>(fromJson_ClipTransition(val));
         }
         else if (key == QStringLiteral("textStyle")) {
             if (val.isObject()) {
-                out.textStyle = ClipTextStyle::fromJson(val.toObject());
+                out.textStyle = Box<ClipTextStyle>(ClipTextStyle::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("shapeStyle")) {
             if (val.isObject()) {
-                out.shapeStyle = ClipShapeStyle::fromJson(val.toObject());
+                out.shapeStyle = Box<ClipShapeStyle>(ClipShapeStyle::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("model3dStyle")) {
             if (val.isObject()) {
-                out.model3dStyle = ClipModel3DStyle::fromJson(val.toObject());
+                out.model3dStyle = Box<ClipModel3DStyle>(ClipModel3DStyle::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("caption")) {
             if (val.isObject()) {
-                out.caption = ClipCaption::fromJson(val.toObject());
+                out.caption = Box<ClipCaption>(ClipCaption::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -21586,21 +21586,21 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("animations")) {
             if (val.isArray()) {
-                out.animations = [&]() { std::vector<ClipAnimation> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipAnimation::fromJson(el.toObject())); } return v; }();
+                out.animations = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipAnimation>{}; std::vector<ClipAnimation> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipAnimation::fromJson(el.toObject())); } return List<ClipAnimation>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("paramCurves")) {
             if (val.isArray()) {
-                out.paramCurves = [&]() { std::vector<AnimationPropertyCurve> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationPropertyCurve::fromJson(el.toObject())); } return v; }();
+                out.paramCurves = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<AnimationPropertyCurve>{}; std::vector<AnimationPropertyCurve> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationPropertyCurve::fromJson(el.toObject())); } return List<AnimationPropertyCurve>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("animationLinks")) {
             if (val.isArray()) {
-                out.animationLinks = [&]() { std::vector<TimelineClipAnimationLinksItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_TimelineClipAnimationLinksItem(el)); } return v; }();
+                out.animationLinks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineClipAnimationLinksItem>{}; std::vector<TimelineClipAnimationLinksItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_TimelineClipAnimationLinksItem(el)); } return List<TimelineClipAnimationLinksItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -21621,42 +21621,42 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("mask")) {
             if (val.isObject()) {
-                out.mask = ClipMask::fromJson(val.toObject());
+                out.mask = Box<ClipMask>(ClipMask::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("matte")) {
             if (val.isObject()) {
-                out.matte = ClipMatte::fromJson(val.toObject());
+                out.matte = Box<ClipMatte>(ClipMatte::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("generatedMatte")) {
             if (val.isObject()) {
-                out.generatedMatte = ClipGeneratedMatte::fromJson(val.toObject());
+                out.generatedMatte = Box<ClipGeneratedMatte>(ClipGeneratedMatte::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("trackBinding")) {
             if (val.isObject()) {
-                out.trackBinding = TrackBinding::fromJson(val.toObject());
+                out.trackBinding = Box<TrackBinding>(TrackBinding::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("reframe")) {
             if (val.isObject()) {
-                out.reframe = ClipReframe::fromJson(val.toObject());
+                out.reframe = Box<ClipReframe>(ClipReframe::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("timeRemap")) {
             if (val.isObject()) {
-                out.timeRemap = ClipTimeRemap::fromJson(val.toObject());
+                out.timeRemap = Box<ClipTimeRemap>(ClipTimeRemap::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -21673,28 +21673,28 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("notes")) {
             if (val.isArray()) {
-                out.notes = std::make_shared<const std::vector<MidiNote>>([&]() { std::vector<MidiNote> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiNote::fromJson(el.toObject())); } return v; }());
+                out.notes = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MidiNote>{}; std::vector<MidiNote> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiNote::fromJson(el.toObject())); } return List<MidiNote>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("controllers")) {
             if (val.isArray()) {
-                out.controllers = [&]() { std::vector<MidiControllerLane> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiControllerLane::fromJson(el.toObject())); } return v; }();
+                out.controllers = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MidiControllerLane>{}; std::vector<MidiControllerLane> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiControllerLane::fromJson(el.toObject())); } return List<MidiControllerLane>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("harmony")) {
             if (val.isObject()) {
-                out.harmony = ClipHarmony::fromJson(val.toObject());
+                out.harmony = Box<ClipHarmony>(ClipHarmony::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("pattern")) {
             if (val.isObject()) {
-                out.pattern = StepPattern::fromJson(val.toObject());
+                out.pattern = Box<StepPattern>(StepPattern::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -21749,7 +21749,7 @@ QJsonObject TimelineClip::toJson() const {
         obj.insert(QStringLiteral("velocityOffset"), QJsonValue(static_cast<qint64>(*velocityOffset)));
     }
     if (quantize.has_value()) {
-        obj.insert(QStringLiteral("quantize"), QJsonValue((*quantize).toJson()));
+        obj.insert(QStringLiteral("quantize"), QJsonValue(((quantize->get())).toJson()));
     }
     if (!omittedFields_.test(5)) {
         obj.insert(QStringLiteral("mediaType"), QJsonValue(toJsonString(mediaType)));
@@ -21912,52 +21912,52 @@ QJsonObject TimelineClip::toJson() const {
         obj.insert(QStringLiteral("audioRole"), QJsonValue(toJsonString(*audioRole)));
     }
     if (bypassedFixedEffects.has_value()) {
-        obj.insert(QStringLiteral("bypassedFixedEffects"), QJsonValue((*bypassedFixedEffects).toJson()));
+        obj.insert(QStringLiteral("bypassedFixedEffects"), QJsonValue(((bypassedFixedEffects->get())).toJson()));
     }
     if (transform.has_value()) {
-        obj.insert(QStringLiteral("transform"), QJsonValue((*transform).toJson()));
+        obj.insert(QStringLiteral("transform"), QJsonValue(((transform->get())).toJson()));
     }
     if (layout.has_value()) {
-        obj.insert(QStringLiteral("layout"), QJsonValue((*layout).toJson()));
+        obj.insert(QStringLiteral("layout"), QJsonValue(((layout->get())).toJson()));
     }
     if (flexItem.has_value()) {
-        obj.insert(QStringLiteral("flexItem"), QJsonValue((*flexItem).toJson()));
+        obj.insert(QStringLiteral("flexItem"), QJsonValue(((flexItem->get())).toJson()));
     }
     if (repeater.has_value()) {
-        obj.insert(QStringLiteral("repeater"), QJsonValue((*repeater).toJson()));
+        obj.insert(QStringLiteral("repeater"), QJsonValue(((repeater->get())).toJson()));
     }
     if (motionBlur.has_value()) {
-        obj.insert(QStringLiteral("motionBlur"), QJsonValue((*motionBlur).toJson()));
+        obj.insert(QStringLiteral("motionBlur"), QJsonValue(((motionBlur->get())).toJson()));
     }
     if (steppedTime.has_value()) {
-        obj.insert(QStringLiteral("steppedTime"), QJsonValue((*steppedTime).toJson()));
+        obj.insert(QStringLiteral("steppedTime"), QJsonValue(((steppedTime->get())).toJson()));
     }
     if (temporalEcho.has_value()) {
-        obj.insert(QStringLiteral("temporalEcho"), QJsonValue((*temporalEcho).toJson()));
+        obj.insert(QStringLiteral("temporalEcho"), QJsonValue(((temporalEcho->get())).toJson()));
     }
     if (borderRadius.has_value()) {
         obj.insert(QStringLiteral("borderRadius"), QJsonValue(*borderRadius));
     }
     if (crop.has_value()) {
-        obj.insert(QStringLiteral("crop"), QJsonValue((*crop).toJson()));
+        obj.insert(QStringLiteral("crop"), QJsonValue(((crop->get())).toJson()));
     }
     if (effects.has_value()) {
         obj.insert(QStringLiteral("effects"), [&]() { QJsonArray a; for (const auto& el : (*effects)) { a.append(toJson_ClipEffect(el)); } return QJsonValue(a); }());
     }
     if (transitionIn.has_value()) {
-        obj.insert(QStringLiteral("transitionIn"), toJson_ClipTransition(*transitionIn));
+        obj.insert(QStringLiteral("transitionIn"), toJson_ClipTransition((transitionIn->get())));
     }
     if (textStyle.has_value()) {
-        obj.insert(QStringLiteral("textStyle"), QJsonValue((*textStyle).toJson()));
+        obj.insert(QStringLiteral("textStyle"), QJsonValue(((textStyle->get())).toJson()));
     }
     if (shapeStyle.has_value()) {
-        obj.insert(QStringLiteral("shapeStyle"), QJsonValue((*shapeStyle).toJson()));
+        obj.insert(QStringLiteral("shapeStyle"), QJsonValue(((shapeStyle->get())).toJson()));
     }
     if (model3dStyle.has_value()) {
-        obj.insert(QStringLiteral("model3dStyle"), QJsonValue((*model3dStyle).toJson()));
+        obj.insert(QStringLiteral("model3dStyle"), QJsonValue(((model3dStyle->get())).toJson()));
     }
     if (caption.has_value()) {
-        obj.insert(QStringLiteral("caption"), QJsonValue((*caption).toJson()));
+        obj.insert(QStringLiteral("caption"), QJsonValue(((caption->get())).toJson()));
     }
     if (speaker.has_value()) {
         obj.insert(QStringLiteral("speaker"), QJsonValue(*speaker));
@@ -21984,22 +21984,22 @@ QJsonObject TimelineClip::toJson() const {
         obj.insert(QStringLiteral("sourceScene"), QJsonValue(*sourceScene));
     }
     if (mask.has_value()) {
-        obj.insert(QStringLiteral("mask"), QJsonValue((*mask).toJson()));
+        obj.insert(QStringLiteral("mask"), QJsonValue(((mask->get())).toJson()));
     }
     if (matte.has_value()) {
-        obj.insert(QStringLiteral("matte"), QJsonValue((*matte).toJson()));
+        obj.insert(QStringLiteral("matte"), QJsonValue(((matte->get())).toJson()));
     }
     if (generatedMatte.has_value()) {
-        obj.insert(QStringLiteral("generatedMatte"), QJsonValue((*generatedMatte).toJson()));
+        obj.insert(QStringLiteral("generatedMatte"), QJsonValue(((generatedMatte->get())).toJson()));
     }
     if (trackBinding.has_value()) {
-        obj.insert(QStringLiteral("trackBinding"), QJsonValue((*trackBinding).toJson()));
+        obj.insert(QStringLiteral("trackBinding"), QJsonValue(((trackBinding->get())).toJson()));
     }
     if (reframe.has_value()) {
-        obj.insert(QStringLiteral("reframe"), QJsonValue((*reframe).toJson()));
+        obj.insert(QStringLiteral("reframe"), QJsonValue(((reframe->get())).toJson()));
     }
     if (timeRemap.has_value()) {
-        obj.insert(QStringLiteral("timeRemap"), QJsonValue((*timeRemap).toJson()));
+        obj.insert(QStringLiteral("timeRemap"), QJsonValue(((timeRemap->get())).toJson()));
     }
     if (compositionId.has_value()) {
         obj.insert(QStringLiteral("compositionId"), QJsonValue(*compositionId));
@@ -22008,16 +22008,16 @@ QJsonObject TimelineClip::toJson() const {
         obj.insert(QStringLiteral("compositionParams"), *compositionParams);
     }
     if (notes.has_value()) {
-        obj.insert(QStringLiteral("notes"), [&]() { QJsonArray a; const auto& ptr = (*notes); if (ptr) { for (const auto& el : *ptr) { a.append(QJsonValue((el).toJson())); } } return QJsonValue(a); }());
+        obj.insert(QStringLiteral("notes"), [&]() { QJsonArray a; for (const auto& el : (*notes)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (controllers.has_value()) {
         obj.insert(QStringLiteral("controllers"), [&]() { QJsonArray a; for (const auto& el : (*controllers)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (harmony.has_value()) {
-        obj.insert(QStringLiteral("harmony"), QJsonValue((*harmony).toJson()));
+        obj.insert(QStringLiteral("harmony"), QJsonValue(((harmony->get())).toJson()));
     }
     if (pattern.has_value()) {
-        obj.insert(QStringLiteral("pattern"), QJsonValue((*pattern).toJson()));
+        obj.insert(QStringLiteral("pattern"), QJsonValue(((pattern->get())).toJson()));
     }
     if (patternPhaseTicks.has_value()) {
         obj.insert(QStringLiteral("patternPhaseTicks"), QJsonValue(static_cast<qint64>(*patternPhaseTicks)));
@@ -22307,7 +22307,7 @@ TimelineTempo TimelineTempo::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("key")) {
             if (val.isObject()) {
-                out.key = MusicKey::fromJson(val.toObject());
+                out.key = Box<MusicKey>(MusicKey::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -22331,7 +22331,7 @@ QJsonObject TimelineTempo::toJson() const {
         obj.insert(QStringLiteral("timeSignature"), QJsonValue((timeSignature).toJson()));
     }
     if (key.has_value()) {
-        obj.insert(QStringLiteral("key"), QJsonValue((*key).toJson()));
+        obj.insert(QStringLiteral("key"), QJsonValue(((key->get())).toJson()));
     }
     return obj;
 }
@@ -22359,7 +22359,7 @@ TimelineMasterChannel TimelineMasterChannel::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("effects")) {
             if (val.isArray()) {
-                out.effects = [&]() { std::vector<TrackEffect> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_TrackEffect(el)); } return v; }();
+                out.effects = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TrackEffect>{}; std::vector<TrackEffect> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_TrackEffect(el)); } return List<TrackEffect>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -22615,14 +22615,14 @@ CreativeContext CreativeContext::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("reference_bindings")) {
             if (val.isArray()) {
-                out.reference_bindings = [&]() { std::vector<ProductionReferenceBinding> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ProductionReferenceBinding::fromJson(el.toObject())); } return v; }();
+                out.reference_bindings = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ProductionReferenceBinding>{}; std::vector<ProductionReferenceBinding> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ProductionReferenceBinding::fromJson(el.toObject())); } return List<ProductionReferenceBinding>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("origin")) {
             if (val.isObject()) {
-                out.origin = CreativeContextOrigin::fromJson(val.toObject());
+                out.origin = Box<CreativeContextOrigin>(CreativeContextOrigin::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -22664,7 +22664,7 @@ QJsonObject CreativeContext::toJson() const {
         obj.insert(QStringLiteral("reference_bindings"), [&]() { QJsonArray a; for (const auto& el : (*reference_bindings)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (origin.has_value()) {
-        obj.insert(QStringLiteral("origin"), QJsonValue((*origin).toJson()));
+        obj.insert(QStringLiteral("origin"), QJsonValue(((origin->get())).toJson()));
     }
     return obj;
 }
@@ -22767,14 +22767,14 @@ TimelineSetupGenerationSettings TimelineSetupGenerationSettings::fromJson(const 
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("video")) {
             if (val.isObject()) {
-                out.video = TimelineSetupGenerationSettingsVideo::fromJson(val.toObject());
+                out.video = Box<TimelineSetupGenerationSettingsVideo>(TimelineSetupGenerationSettingsVideo::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("voice")) {
             if (val.isObject()) {
-                out.voice = TimelineSetupGenerationSettingsVoice::fromJson(val.toObject());
+                out.voice = Box<TimelineSetupGenerationSettingsVoice>(TimelineSetupGenerationSettingsVoice::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -22789,10 +22789,10 @@ TimelineSetupGenerationSettings TimelineSetupGenerationSettings::fromJson(const 
 QJsonObject TimelineSetupGenerationSettings::toJson() const {
     QJsonObject obj = extras;
     if (video.has_value()) {
-        obj.insert(QStringLiteral("video"), QJsonValue((*video).toJson()));
+        obj.insert(QStringLiteral("video"), QJsonValue(((video->get())).toJson()));
     }
     if (voice.has_value()) {
-        obj.insert(QStringLiteral("voice"), QJsonValue((*voice).toJson()));
+        obj.insert(QStringLiteral("voice"), QJsonValue(((voice->get())).toJson()));
     }
     return obj;
 }
@@ -22908,7 +22908,7 @@ TimelineSetupPreparedGeneration TimelineSetupPreparedGeneration::fromJson(const 
         }
         else if (key == QStringLiteral("requests")) {
             if (val.isArray()) {
-                out.requests = [&]() { std::vector<TimelineSetupPreparedGenerationRequestsItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineSetupPreparedGenerationRequestsItem::fromJson(el.toObject())); } return v; }();
+                out.requests = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineSetupPreparedGenerationRequestsItem>{}; std::vector<TimelineSetupPreparedGenerationRequestsItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineSetupPreparedGenerationRequestsItem::fromJson(el.toObject())); } return List<TimelineSetupPreparedGenerationRequestsItem>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(3);
             } else {
                 out.extras.insert(key, val);
@@ -23044,7 +23044,7 @@ ProductionSpeechBinding ProductionSpeechBinding::fromJson(const QJsonObject& obj
         }
         else if (key == QStringLiteral("voice")) {
             if (val.isObject()) {
-                out.voice = ProductionSpeechBindingVoice::fromJson(val.toObject());
+                out.voice = Box<ProductionSpeechBindingVoice>(ProductionSpeechBindingVoice::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -23077,7 +23077,7 @@ QJsonObject ProductionSpeechBinding::toJson() const {
         obj.insert(QStringLiteral("voice_id"), QJsonValue(*voice_id));
     }
     if (voice.has_value()) {
-        obj.insert(QStringLiteral("voice"), QJsonValue((*voice).toJson()));
+        obj.insert(QStringLiteral("voice"), QJsonValue(((voice->get())).toJson()));
     }
     return obj;
 }
@@ -23266,21 +23266,21 @@ Production Production::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("speech_binding")) {
             if (val.isObject()) {
-                out.speech_binding = ProductionSpeechBinding::fromJson(val.toObject());
+                out.speech_binding = Box<ProductionSpeechBinding>(ProductionSpeechBinding::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("reference_bindings")) {
             if (val.isArray()) {
-                out.reference_bindings = [&]() { std::vector<ProductionReferenceBinding> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ProductionReferenceBinding::fromJson(el.toObject())); } return v; }();
+                out.reference_bindings = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ProductionReferenceBinding>{}; std::vector<ProductionReferenceBinding> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ProductionReferenceBinding::fromJson(el.toObject())); } return List<ProductionReferenceBinding>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("references")) {
             if (val.isArray()) {
-                out.references = [&]() { std::vector<ProductionReference> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ProductionReference::fromJson(el.toObject())); } return v; }();
+                out.references = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ProductionReference>{}; std::vector<ProductionReference> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ProductionReference::fromJson(el.toObject())); } return List<ProductionReference>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -23298,7 +23298,7 @@ Production Production::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("protected_inputs")) {
             if (val.isArray()) {
-                out.protected_inputs = [&]() { std::vector<ProductionProtectedInput> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ProductionProtectedInput::fromJson(el.toObject())); } return v; }();
+                out.protected_inputs = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ProductionProtectedInput>{}; std::vector<ProductionProtectedInput> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ProductionProtectedInput::fromJson(el.toObject())); } return List<ProductionProtectedInput>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -23354,7 +23354,7 @@ QJsonObject Production::toJson() const {
         obj.insert(QStringLiteral("speech_mode"), QJsonValue(toJsonString(speech_mode)));
     }
     if (speech_binding.has_value()) {
-        obj.insert(QStringLiteral("speech_binding"), QJsonValue((*speech_binding).toJson()));
+        obj.insert(QStringLiteral("speech_binding"), QJsonValue(((speech_binding->get())).toJson()));
     }
     if (reference_bindings.has_value()) {
         obj.insert(QStringLiteral("reference_bindings"), [&]() { QJsonArray a; for (const auto& el : (*reference_bindings)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
@@ -23450,7 +23450,7 @@ TimelineBeat TimelineBeat::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("production")) {
             if (val.isObject()) {
-                out.production = Production::fromJson(val.toObject());
+                out.production = Box<Production>(Production::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -23489,7 +23489,7 @@ QJsonObject TimelineBeat::toJson() const {
         obj.insert(QStringLiteral("source_clip_id"), QJsonValue(*source_clip_id));
     }
     if (production.has_value()) {
-        obj.insert(QStringLiteral("production"), QJsonValue((*production).toJson()));
+        obj.insert(QStringLiteral("production"), QJsonValue(((production->get())).toJson()));
     }
     return obj;
 }
@@ -23586,7 +23586,7 @@ TimelineSetup TimelineSetup::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("creative_context")) {
             if (val.isObject()) {
-                out.creative_context = CreativeContext::fromJson(val.toObject());
+                out.creative_context = Box<CreativeContext>(CreativeContext::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -23600,28 +23600,28 @@ TimelineSetup TimelineSetup::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("generation_settings")) {
             if (val.isObject()) {
-                out.generation_settings = TimelineSetupGenerationSettings::fromJson(val.toObject());
+                out.generation_settings = Box<TimelineSetupGenerationSettings>(TimelineSetupGenerationSettings::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("prepared_generation")) {
             if (val.isObject()) {
-                out.prepared_generation = TimelineSetupPreparedGeneration::fromJson(val.toObject());
+                out.prepared_generation = Box<TimelineSetupPreparedGeneration>(TimelineSetupPreparedGeneration::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("beats")) {
             if (val.isArray()) {
-                out.beats = [&]() { std::vector<TimelineBeat> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineBeat::fromJson(el.toObject())); } return v; }();
+                out.beats = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineBeat>{}; std::vector<TimelineBeat> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineBeat::fromJson(el.toObject())); } return List<TimelineBeat>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("directorModel")) {
             if (val.isObject()) {
-                out.directorModel = TimelineSetupDirectorModel::fromJson(val.toObject());
+                out.directorModel = Box<TimelineSetupDirectorModel>(TimelineSetupDirectorModel::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -23648,22 +23648,22 @@ QJsonObject TimelineSetup::toJson() const {
         obj.insert(QStringLiteral("voiceover"), QJsonValue(*voiceover));
     }
     if (creative_context.has_value()) {
-        obj.insert(QStringLiteral("creative_context"), QJsonValue((*creative_context).toJson()));
+        obj.insert(QStringLiteral("creative_context"), QJsonValue(((creative_context->get())).toJson()));
     }
     if (production_review_fingerprint.has_value()) {
         obj.insert(QStringLiteral("production_review_fingerprint"), QJsonValue(*production_review_fingerprint));
     }
     if (generation_settings.has_value()) {
-        obj.insert(QStringLiteral("generation_settings"), QJsonValue((*generation_settings).toJson()));
+        obj.insert(QStringLiteral("generation_settings"), QJsonValue(((generation_settings->get())).toJson()));
     }
     if (prepared_generation.has_value()) {
-        obj.insert(QStringLiteral("prepared_generation"), QJsonValue((*prepared_generation).toJson()));
+        obj.insert(QStringLiteral("prepared_generation"), QJsonValue(((prepared_generation->get())).toJson()));
     }
     if (beats.has_value()) {
         obj.insert(QStringLiteral("beats"), [&]() { QJsonArray a; for (const auto& el : (*beats)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (directorModel.has_value()) {
-        obj.insert(QStringLiteral("directorModel"), QJsonValue((*directorModel).toJson()));
+        obj.insert(QStringLiteral("directorModel"), QJsonValue(((directorModel->get())).toJson()));
     }
     return obj;
 }
@@ -23986,7 +23986,7 @@ MediaTrack MediaTrack::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("samples")) {
             if (val.isArray()) {
-                out.samples = [&]() { std::vector<MediaTrackSample> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MediaTrackSample::fromJson(el.toObject())); } return v; }();
+                out.samples = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MediaTrackSample>{}; std::vector<MediaTrackSample> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MediaTrackSample::fromJson(el.toObject())); } return List<MediaTrackSample>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(7);
             } else {
                 out.extras.insert(key, val);
@@ -24013,7 +24013,7 @@ MediaTrack MediaTrack::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("provenance")) {
             if (val.isObject()) {
-                out.provenance = MediaTrackProvenance::fromJson(val.toObject());
+                out.provenance = Box<MediaTrackProvenance>(MediaTrackProvenance::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -24058,7 +24058,7 @@ QJsonObject MediaTrack::toJson() const {
         obj.insert(QStringLiteral("status"), QJsonValue(toJsonString(status)));
     }
     if (provenance.has_value()) {
-        obj.insert(QStringLiteral("provenance"), QJsonValue((*provenance).toJson()));
+        obj.insert(QStringLiteral("provenance"), QJsonValue(((provenance->get())).toJson()));
     }
     return obj;
 }
@@ -24260,7 +24260,7 @@ TimelineCamera2d TimelineCamera2d::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("keyframes")) {
             if (val.isArray()) {
-                out.keyframes = [&]() { std::vector<TimelineCamera2dKeyframesItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineCamera2dKeyframesItem::fromJson(el.toObject())); } return v; }();
+                out.keyframes = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineCamera2dKeyframesItem>{}; std::vector<TimelineCamera2dKeyframesItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineCamera2dKeyframesItem::fromJson(el.toObject())); } return List<TimelineCamera2dKeyframesItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -24317,7 +24317,7 @@ TimelineDocument TimelineDocument::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("tracks")) {
             if (val.isArray()) {
-                out.tracks = std::make_shared<const std::vector<TimelineTrack>>([&]() { std::vector<TimelineTrack> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineTrack::fromJson(el.toObject())); } return v; }());
+                out.tracks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return Rows<TimelineTrack>{}; std::vector<Box<TimelineTrack>> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(Box<TimelineTrack>(TimelineTrack::fromJson(el.toObject()))); } return Rows<TimelineTrack>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(0);
             } else {
                 out.extras.insert(key, val);
@@ -24325,14 +24325,14 @@ TimelineDocument TimelineDocument::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("trackFolders")) {
             if (val.isArray()) {
-                out.trackFolders = [&]() { std::vector<TimelineTrackFolder> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineTrackFolder::fromJson(el.toObject())); } return v; }();
+                out.trackFolders = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineTrackFolder>{}; std::vector<TimelineTrackFolder> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineTrackFolder::fromJson(el.toObject())); } return List<TimelineTrackFolder>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("clips")) {
             if (val.isArray()) {
-                out.clips = std::make_shared<const std::vector<TimelineClip>>([&]() { std::vector<TimelineClip> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineClip::fromJson(el.toObject())); } return v; }());
+                out.clips = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return Rows<TimelineClip>{}; std::vector<Box<TimelineClip>> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(Box<TimelineClip>(TimelineClip::fromJson(el.toObject()))); } return Rows<TimelineClip>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(1);
             } else {
                 out.extras.insert(key, val);
@@ -24340,7 +24340,7 @@ TimelineDocument TimelineDocument::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("markers")) {
             if (val.isArray()) {
-                out.markers = [&]() { std::vector<TimelineMarker> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineMarker::fromJson(el.toObject())); } return v; }();
+                out.markers = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineMarker>{}; std::vector<TimelineMarker> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineMarker::fromJson(el.toObject())); } return List<TimelineMarker>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -24348,14 +24348,14 @@ TimelineDocument TimelineDocument::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("storyboardMaterializations")) {
             if (val.isArray()) {
-                out.storyboardMaterializations = [&]() { std::vector<TimelineDocumentStoryboardMaterializationsItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineDocumentStoryboardMaterializationsItem::fromJson(el.toObject())); } return v; }();
+                out.storyboardMaterializations = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineDocumentStoryboardMaterializationsItem>{}; std::vector<TimelineDocumentStoryboardMaterializationsItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineDocumentStoryboardMaterializationsItem::fromJson(el.toObject())); } return List<TimelineDocumentStoryboardMaterializationsItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("transcript")) {
             if (val.isArray()) {
-                out.transcript = [&]() { std::vector<TranscriptLine> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TranscriptLine::fromJson(el.toObject())); } return v; }();
+                out.transcript = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TranscriptLine>{}; std::vector<TranscriptLine> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TranscriptLine::fromJson(el.toObject())); } return List<TranscriptLine>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -24369,28 +24369,28 @@ TimelineDocument TimelineDocument::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("tempo")) {
             if (val.isObject()) {
-                out.tempo = TimelineTempo::fromJson(val.toObject());
+                out.tempo = Box<TimelineTempo>(TimelineTempo::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("master")) {
             if (val.isObject()) {
-                out.master = TimelineMasterChannel::fromJson(val.toObject());
+                out.master = Box<TimelineMasterChannel>(TimelineMasterChannel::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("music")) {
             if (val.isObject()) {
-                out.music = TimelineMusic::fromJson(val.toObject());
+                out.music = Box<TimelineMusic>(TimelineMusic::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("setup")) {
             if (val.isObject()) {
-                out.setup = TimelineSetup::fromJson(val.toObject());
+                out.setup = Box<TimelineSetup>(TimelineSetup::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -24408,10 +24408,10 @@ TimelineDocument TimelineDocument::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("source")) {
             if (val.isNull()) {
-                out.source = Nullable<TimelineSource>{std::nullopt};
+                out.source = Nullable<Box<TimelineSource>>{std::nullopt};
             } else {
                 if (val.isObject()) {
-                    out.source = Nullable<TimelineSource>{TimelineSource::fromJson(val.toObject())};
+                    out.source = Nullable<Box<TimelineSource>>{Box<TimelineSource>(TimelineSource::fromJson(val.toObject()))};
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -24419,17 +24419,17 @@ TimelineDocument TimelineDocument::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("mediaTracks")) {
             if (val.isArray()) {
-                out.mediaTracks = [&]() { std::vector<MediaTrack> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MediaTrack::fromJson(el.toObject())); } return v; }();
+                out.mediaTracks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MediaTrack>{}; std::vector<MediaTrack> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MediaTrack::fromJson(el.toObject())); } return List<MediaTrack>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("camera2d")) {
             if (val.isNull()) {
-                out.camera2d = Nullable<TimelineCamera2d>{std::nullopt};
+                out.camera2d = Nullable<Box<TimelineCamera2d>>{std::nullopt};
             } else {
                 if (val.isObject()) {
-                    out.camera2d = Nullable<TimelineCamera2d>{TimelineCamera2d::fromJson(val.toObject())};
+                    out.camera2d = Nullable<Box<TimelineCamera2d>>{Box<TimelineCamera2d>(TimelineCamera2d::fromJson(val.toObject()))};
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -24451,13 +24451,13 @@ QJsonObject TimelineDocument::toJson() const {
         obj.insert(QStringLiteral("dropFrame"), QJsonValue(*dropFrame));
     }
     if (!omittedFields_.test(0)) {
-        obj.insert(QStringLiteral("tracks"), [&]() { QJsonArray a; const auto& ptr = (tracks); if (ptr) { for (const auto& el : *ptr) { a.append(QJsonValue((el).toJson())); } } return QJsonValue(a); }());
+        obj.insert(QStringLiteral("tracks"), [&]() { QJsonArray a; for (const auto& el : (tracks)) { a.append(QJsonValue((el.get()).toJson())); } return QJsonValue(a); }());
     }
     if (trackFolders.has_value()) {
         obj.insert(QStringLiteral("trackFolders"), [&]() { QJsonArray a; for (const auto& el : (*trackFolders)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (!omittedFields_.test(1)) {
-        obj.insert(QStringLiteral("clips"), [&]() { QJsonArray a; const auto& ptr = (clips); if (ptr) { for (const auto& el : *ptr) { a.append(QJsonValue((el).toJson())); } } return QJsonValue(a); }());
+        obj.insert(QStringLiteral("clips"), [&]() { QJsonArray a; for (const auto& el : (clips)) { a.append(QJsonValue((el.get()).toJson())); } return QJsonValue(a); }());
     }
     if (!omittedFields_.test(2)) {
         obj.insert(QStringLiteral("markers"), [&]() { QJsonArray a; for (const auto& el : (markers)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
@@ -24472,16 +24472,16 @@ QJsonObject TimelineDocument::toJson() const {
         obj.insert(QStringLiteral("scriptEnabled"), QJsonValue(*scriptEnabled));
     }
     if (tempo.has_value()) {
-        obj.insert(QStringLiteral("tempo"), QJsonValue((*tempo).toJson()));
+        obj.insert(QStringLiteral("tempo"), QJsonValue(((tempo->get())).toJson()));
     }
     if (master.has_value()) {
-        obj.insert(QStringLiteral("master"), QJsonValue((*master).toJson()));
+        obj.insert(QStringLiteral("master"), QJsonValue(((master->get())).toJson()));
     }
     if (music.has_value()) {
-        obj.insert(QStringLiteral("music"), QJsonValue((*music).toJson()));
+        obj.insert(QStringLiteral("music"), QJsonValue(((music->get())).toJson()));
     }
     if (setup.has_value()) {
-        obj.insert(QStringLiteral("setup"), QJsonValue((*setup).toJson()));
+        obj.insert(QStringLiteral("setup"), QJsonValue(((setup->get())).toJson()));
     }
     if (templateId.has_value()) {
         if (templateId->value.has_value()) {
@@ -24492,7 +24492,7 @@ QJsonObject TimelineDocument::toJson() const {
     }
     if (source.has_value()) {
         if (source->value.has_value()) {
-            obj.insert(QStringLiteral("source"), QJsonValue((*source->value).toJson()));
+            obj.insert(QStringLiteral("source"), QJsonValue(((source->value->get())).toJson()));
         } else {
             obj.insert(QStringLiteral("source"), QJsonValue(QJsonValue::Null));
         }
@@ -24502,7 +24502,7 @@ QJsonObject TimelineDocument::toJson() const {
     }
     if (camera2d.has_value()) {
         if (camera2d->value.has_value()) {
-            obj.insert(QStringLiteral("camera2d"), QJsonValue((*camera2d->value).toJson()));
+            obj.insert(QStringLiteral("camera2d"), QJsonValue(((camera2d->value->get())).toJson()));
         } else {
             obj.insert(QStringLiteral("camera2d"), QJsonValue(QJsonValue::Null));
         }
@@ -24649,7 +24649,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         }
         else if (key == QStringLiteral("tracks")) {
             if (val.isArray()) {
-                out.tracks = std::make_shared<const std::vector<TimelineTrack>>([&]() { std::vector<TimelineTrack> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineTrack::fromJson(el.toObject())); } return v; }());
+                out.tracks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return Rows<TimelineTrack>{}; std::vector<Box<TimelineTrack>> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(Box<TimelineTrack>(TimelineTrack::fromJson(el.toObject()))); } return Rows<TimelineTrack>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(7);
             } else {
                 out.extras.insert(key, val);
@@ -24657,14 +24657,14 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         }
         else if (key == QStringLiteral("trackFolders")) {
             if (val.isArray()) {
-                out.trackFolders = [&]() { std::vector<TimelineTrackFolder> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineTrackFolder::fromJson(el.toObject())); } return v; }();
+                out.trackFolders = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineTrackFolder>{}; std::vector<TimelineTrackFolder> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineTrackFolder::fromJson(el.toObject())); } return List<TimelineTrackFolder>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("clips")) {
             if (val.isArray()) {
-                out.clips = std::make_shared<const std::vector<TimelineClip>>([&]() { std::vector<TimelineClip> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineClip::fromJson(el.toObject())); } return v; }());
+                out.clips = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return Rows<TimelineClip>{}; std::vector<Box<TimelineClip>> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(Box<TimelineClip>(TimelineClip::fromJson(el.toObject()))); } return Rows<TimelineClip>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(8);
             } else {
                 out.extras.insert(key, val);
@@ -24672,7 +24672,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         }
         else if (key == QStringLiteral("markers")) {
             if (val.isArray()) {
-                out.markers = [&]() { std::vector<TimelineMarker> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineMarker::fromJson(el.toObject())); } return v; }();
+                out.markers = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineMarker>{}; std::vector<TimelineMarker> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineMarker::fromJson(el.toObject())); } return List<TimelineMarker>(v.begin(), v.end()); }();
                 out.omittedFields_.reset(9);
             } else {
                 out.extras.insert(key, val);
@@ -24680,14 +24680,14 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         }
         else if (key == QStringLiteral("storyboardMaterializations")) {
             if (val.isArray()) {
-                out.storyboardMaterializations = [&]() { std::vector<TimelineSequenceResponseStoryboardMaterializationsItem> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineSequenceResponseStoryboardMaterializationsItem::fromJson(el.toObject())); } return v; }();
+                out.storyboardMaterializations = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineSequenceResponseStoryboardMaterializationsItem>{}; std::vector<TimelineSequenceResponseStoryboardMaterializationsItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineSequenceResponseStoryboardMaterializationsItem::fromJson(el.toObject())); } return List<TimelineSequenceResponseStoryboardMaterializationsItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("transcript")) {
             if (val.isArray()) {
-                out.transcript = [&]() { std::vector<TranscriptLine> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TranscriptLine::fromJson(el.toObject())); } return v; }();
+                out.transcript = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TranscriptLine>{}; std::vector<TranscriptLine> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TranscriptLine::fromJson(el.toObject())); } return List<TranscriptLine>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -24701,28 +24701,28 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         }
         else if (key == QStringLiteral("tempo")) {
             if (val.isObject()) {
-                out.tempo = TimelineTempo::fromJson(val.toObject());
+                out.tempo = Box<TimelineTempo>(TimelineTempo::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("master")) {
             if (val.isObject()) {
-                out.master = TimelineMasterChannel::fromJson(val.toObject());
+                out.master = Box<TimelineMasterChannel>(TimelineMasterChannel::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("music")) {
             if (val.isObject()) {
-                out.music = TimelineMusic::fromJson(val.toObject());
+                out.music = Box<TimelineMusic>(TimelineMusic::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("setup")) {
             if (val.isObject()) {
-                out.setup = TimelineSetup::fromJson(val.toObject());
+                out.setup = Box<TimelineSetup>(TimelineSetup::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -24740,10 +24740,10 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         }
         else if (key == QStringLiteral("source")) {
             if (val.isNull()) {
-                out.source = Nullable<TimelineSource>{std::nullopt};
+                out.source = Nullable<Box<TimelineSource>>{std::nullopt};
             } else {
                 if (val.isObject()) {
-                    out.source = Nullable<TimelineSource>{TimelineSource::fromJson(val.toObject())};
+                    out.source = Nullable<Box<TimelineSource>>{Box<TimelineSource>(TimelineSource::fromJson(val.toObject()))};
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -24751,17 +24751,17 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         }
         else if (key == QStringLiteral("mediaTracks")) {
             if (val.isArray()) {
-                out.mediaTracks = [&]() { std::vector<MediaTrack> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MediaTrack::fromJson(el.toObject())); } return v; }();
+                out.mediaTracks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MediaTrack>{}; std::vector<MediaTrack> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MediaTrack::fromJson(el.toObject())); } return List<MediaTrack>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("camera2d")) {
             if (val.isNull()) {
-                out.camera2d = Nullable<TimelineCamera2d>{std::nullopt};
+                out.camera2d = Nullable<Box<TimelineCamera2d>>{std::nullopt};
             } else {
                 if (val.isObject()) {
-                    out.camera2d = Nullable<TimelineCamera2d>{TimelineCamera2d::fromJson(val.toObject())};
+                    out.camera2d = Nullable<Box<TimelineCamera2d>>{Box<TimelineCamera2d>(TimelineCamera2d::fromJson(val.toObject()))};
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -24830,13 +24830,13 @@ QJsonObject TimelineSequenceResponse::toJson() const {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
     if (!omittedFields_.test(7)) {
-        obj.insert(QStringLiteral("tracks"), [&]() { QJsonArray a; const auto& ptr = (tracks); if (ptr) { for (const auto& el : *ptr) { a.append(QJsonValue((el).toJson())); } } return QJsonValue(a); }());
+        obj.insert(QStringLiteral("tracks"), [&]() { QJsonArray a; for (const auto& el : (tracks)) { a.append(QJsonValue((el.get()).toJson())); } return QJsonValue(a); }());
     }
     if (trackFolders.has_value()) {
         obj.insert(QStringLiteral("trackFolders"), [&]() { QJsonArray a; for (const auto& el : (*trackFolders)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (!omittedFields_.test(8)) {
-        obj.insert(QStringLiteral("clips"), [&]() { QJsonArray a; const auto& ptr = (clips); if (ptr) { for (const auto& el : *ptr) { a.append(QJsonValue((el).toJson())); } } return QJsonValue(a); }());
+        obj.insert(QStringLiteral("clips"), [&]() { QJsonArray a; for (const auto& el : (clips)) { a.append(QJsonValue((el.get()).toJson())); } return QJsonValue(a); }());
     }
     if (!omittedFields_.test(9)) {
         obj.insert(QStringLiteral("markers"), [&]() { QJsonArray a; for (const auto& el : (markers)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
@@ -24851,16 +24851,16 @@ QJsonObject TimelineSequenceResponse::toJson() const {
         obj.insert(QStringLiteral("scriptEnabled"), QJsonValue(*scriptEnabled));
     }
     if (tempo.has_value()) {
-        obj.insert(QStringLiteral("tempo"), QJsonValue((*tempo).toJson()));
+        obj.insert(QStringLiteral("tempo"), QJsonValue(((tempo->get())).toJson()));
     }
     if (master.has_value()) {
-        obj.insert(QStringLiteral("master"), QJsonValue((*master).toJson()));
+        obj.insert(QStringLiteral("master"), QJsonValue(((master->get())).toJson()));
     }
     if (music.has_value()) {
-        obj.insert(QStringLiteral("music"), QJsonValue((*music).toJson()));
+        obj.insert(QStringLiteral("music"), QJsonValue(((music->get())).toJson()));
     }
     if (setup.has_value()) {
-        obj.insert(QStringLiteral("setup"), QJsonValue((*setup).toJson()));
+        obj.insert(QStringLiteral("setup"), QJsonValue(((setup->get())).toJson()));
     }
     if (templateId.has_value()) {
         if (templateId->value.has_value()) {
@@ -24871,7 +24871,7 @@ QJsonObject TimelineSequenceResponse::toJson() const {
     }
     if (source.has_value()) {
         if (source->value.has_value()) {
-            obj.insert(QStringLiteral("source"), QJsonValue((*source->value).toJson()));
+            obj.insert(QStringLiteral("source"), QJsonValue(((source->value->get())).toJson()));
         } else {
             obj.insert(QStringLiteral("source"), QJsonValue(QJsonValue::Null));
         }
@@ -24881,7 +24881,7 @@ QJsonObject TimelineSequenceResponse::toJson() const {
     }
     if (camera2d.has_value()) {
         if (camera2d->value.has_value()) {
-            obj.insert(QStringLiteral("camera2d"), QJsonValue((*camera2d->value).toJson()));
+            obj.insert(QStringLiteral("camera2d"), QJsonValue(((camera2d->value->get())).toJson()));
         } else {
             obj.insert(QStringLiteral("camera2d"), QJsonValue(QJsonValue::Null));
         }

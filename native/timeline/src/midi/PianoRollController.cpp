@@ -27,16 +27,27 @@ double roundGestureValue(double value) noexcept {
 bool registerNotePatches() noexcept {
     for (const auto* key : {"midi.moveNotes", "midi.resizeNotes", "midi.setNoteVelocities", "midi.addNotes", "midi.removeNotes", "midi.patchNotes"}) {
         const QString name(key);
-        nt::app::registerEdit(name, nt::app::RegisteredTypedEdit{
-            [name](QJsonObject raw, const QJsonObject& payload) { return nt::midi::patchClipNotes(name, std::move(raw), payload); },
-            [name](const nt::Timeline& before, const QJsonObject& payload) { return nt::midi::patchTypedNotes(name, before, payload); }});
+        nt::app::registerEdit(name, nt::app::TypedEdit(
+            [name](const nt::schema::Root& before, const QJsonObject& payload) {
+                return nt::midi::patchTypedNotes(name, before, payload);
+            }));
     }
     return true;
 }
 const bool patchesRegistered = registerNotePatches();
-const bool setNotesRegistered = nt::app::registerEdit("midi.setNotes", nt::midi::setClipNotes);
-const bool setControllersRegistered = nt::app::registerEdit("midi.setControllers", nt::midi::setClipControllers);
-const bool setEventsRegistered = nt::app::registerEdit("midi.setEvents", nt::midi::setClipEvents);
+const bool setNotesRegistered = nt::app::registerEdit("midi.setNotes", nt::app::TypedEdit(&nt::midi::setTypedClipNotes));
+const bool setControllersRegistered = nt::app::registerEdit("midi.setControllers", nt::app::TypedEdit(&nt::midi::setTypedClipControllers));
+const bool setEventsRegistered = nt::app::registerEdit("midi.setEvents", nt::app::TypedEdit(&nt::midi::setTypedClipEvents));
+
+bool noteOnlyCoreFieldsDiffer(const nt::schema::MidiNote& a, const nt::schema::MidiNote& b) {
+    return a.id == b.id &&
+           a.muted == b.muted &&
+           a.channel == b.channel &&
+           a.releaseVelocity == b.releaseVelocity &&
+           a.expression == b.expression &&
+           a.extras == b.extras &&
+           a.omittedFields_ == b.omittedFields_;
+}
 }  // namespace
 
 void PianoRollController::setTimeline(TimelineModel* timeline) {
@@ -49,12 +60,13 @@ void PianoRollController::setTimeline(TimelineModel* timeline) {
     cancelNoteDrag(); cancelTool();
     m_timeline = timeline;
     m_reloadInputs = {};
-    m_previousNotes.reset();
+    m_previousNotes = {};
+    m_hasPreviousNotes = false;
     m_noteOnsetsValid = false;
     if (m_timeline) {
         connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
-            const auto* clip = m_timeline->findClip(m_clipId);
-            const bool trackChanged = clip && changes.trackChanged(QString::fromStdString(clip->trackId));
+            const auto* clip = m_timeline->findSchemaClip(m_clipId);
+            const bool trackChanged = clip && changes.trackChanged(clip->trackId);
             const bool tempoChanged = changes.documentFields.contains("tempo");
             if (!changes.clipChanged(m_clipId) && !trackChanged && !tempoChanged) { return; }
             cancelNoteDrag();
@@ -80,22 +92,24 @@ void PianoRollController::setClipId(const QString& clipId) {
     cancelNoteDrag(); cancelTool();
     m_clipId = clipId;
     m_reloadInputs = {};
-    m_previousNotes.reset();
+    m_previousNotes = {};
+    m_hasPreviousNotes = false;
     m_noteOnsetsValid = false;
     emit clipIdChanged();
     reload();
 }
 
 bool PianoRollController::applyNotesOnlyChange(const ChangeSet& changes) {
-    if (!m_valid || !m_timeline || m_clipId.isEmpty() || !m_previousNotes) { return false; }
-    const nt::Clip* clip = m_timeline->findClip(m_clipId);
-    if (!clip || !clip->notes || clip->mediaType != nt::MediaType::Midi) { return false; }
-    const auto nextNotes = clip->notes;
-    if (nextNotes == m_previousNotes) { return true; }
+    if (!m_valid || !m_timeline || m_clipId.isEmpty() || !m_hasPreviousNotes) { return false; }
+    const auto* clip = m_timeline->findSchemaClip(m_clipId);
+    if (!clip || clip->omittedFields_.test(5) || clip->mediaType != nt::schema::TimelineClipMediaType::Midi) { return false; }
+    static const nt::schema::List<nt::schema::MidiNote> empty;
+    const auto& nextNotes = clip->notes ? *clip->notes : empty;
+    if (nextNotes.identity() == m_previousNotes.identity()) { return true; }
     const auto rangesIt = changes.noteRanges.constFind(m_clipId);
     if (rangesIt == changes.noteRanges.cend() || rangesIt->isEmpty()) { return false; }
-    const auto& oldNotes = *m_previousNotes;
-    const auto& newNotes = *nextNotes;
+    const auto& oldNotes = m_previousNotes;
+    const auto& newNotes = nextNotes;
     const std::size_t oldSize = oldNotes.size();
     const std::size_t newSize = newNotes.size();
     const std::size_t maxSize = std::max(oldSize, newSize);
@@ -109,15 +123,11 @@ bool PianoRollController::applyNotesOnlyChange(const ChangeSet& changes) {
             const auto idx = static_cast<std::size_t>(i);
             const auto& oldNote = oldNotes[idx];
             const auto& newNote = newNotes[idx];
-            if (oldNote.raw == newNote.raw) { continue; }
-            if (newNote.id.isEmpty() || oldNote.id != newNote.id) { incrementalNotes = false; break; }
-            auto oldRest = oldNote.raw;
-            auto newRest = newNote.raw;
-            for (const auto* field : {"pitch", "velocity", "startTick", "durationTick"}) {
-                oldRest.remove(field);
-                newRest.remove(field);
+            if (oldNote == newNote) { continue; }
+            if (newNote.id.isEmpty() || !noteOnlyCoreFieldsDiffer(oldNote, newNote)) {
+                incrementalNotes = false;
+                break;
             }
-            if (oldRest != newRest) { incrementalNotes = false; break; }
             patchedIds.append(newNote.id);
         }
     }
@@ -138,13 +148,9 @@ bool PianoRollController::applyNotesOnlyChange(const ChangeSet& changes) {
         }
     }
 
-    const auto noteData = clip->raw.value(u"notes").toArray();
-    auto cachedClip = m_reloadInputs.value(QStringLiteral("clip")).toObject();
-    cachedClip.insert(QStringLiteral("notes"), noteData);
-    m_reloadInputs.insert(QStringLiteral("clip"), cachedClip);
     ++m_noteRevision;
-    m_noteData = noteData;
     m_previousNotes = nextNotes;
+    m_hasPreviousNotes = true;
     m_notesValid = false;
     m_noteOnsetsValid = false;
 
@@ -168,28 +174,37 @@ int PianoRollController::maxNotes() const { return nt::midi::MAX_NOTES_PER_CLIP;
 
 void PianoRollController::reload() {
     const nt::Clip* clip = m_timeline && !m_clipId.isEmpty() ? m_timeline->findClip(m_clipId) : nullptr;
-    const auto raw = clip ? clip->raw : QJsonObject{};
+    const auto* schemaClip = m_timeline && !m_clipId.isEmpty() ? m_timeline->findSchemaClip(m_clipId) : nullptr;
+    auto raw = clip ? clip->raw : QJsonObject{};
+    // Notes are tracked directly via persistent `List<MidiNote>` identity rather than QJsonArray.
+    raw.remove(QStringLiteral("notes"));
     const auto document = m_timeline ? m_timeline->timeline().raw : QJsonObject{};
     QJsonObject trackData;
-    if (clip) {
-        for (const auto& entry : document.value(u"tracks").toArray()) {
-            const auto track = entry.toObject();
-            if (track.value(u"id") == raw.value(u"trackId")) {
-                trackData = QJsonObject{{"name", track.value(u"name")}, {"color", track.value(u"color")},
-                                        {"locked", track.value(u"locked")}};
-                break;
-            }
+    if (schemaClip) {
+        if (const auto* track = m_timeline->findSchemaTrack(schemaClip->trackId)) {
+            trackData = QJsonObject{
+                {QStringLiteral("name"), track->name},
+                {QStringLiteral("color"), track->extras.value(u"color")},
+                {QStringLiteral("locked"), !track->omittedFields_.test(5) && track->locked}};
         }
     }
-    const QJsonObject inputs{{"clip", raw}, {"track", trackData},
-                             {"tempo", nt::tempo::json::resolveTempo(document)}};
-    if (inputs == m_reloadInputs) {
+    const QJsonObject inputs{{QStringLiteral("clip"), raw}, {QStringLiteral("track"), trackData},
+                             {QStringLiteral("tempo"), nt::tempo::json::resolveTempo(document)}};
+
+    static const nt::schema::List<nt::schema::MidiNote> emptyNotes;
+    const auto& nextNotes = (schemaClip && schemaClip->notes) ? *schemaClip->notes : emptyNotes;
+    const bool notesDiffer = !m_hasPreviousNotes
+        ? !nextNotes.empty()
+        : (nextNotes.identity() != m_previousNotes.identity() && nextNotes != m_previousNotes);
+
+    if (inputs == m_reloadInputs && !notesDiffer) {
         return;
     }
+
     auto previousMetadata = m_reloadInputs.value("clip").toObject();
     auto metadata = raw;
-    previousMetadata.remove("notes"); previousMetadata.remove("controllers");
-    metadata.remove("notes"); metadata.remove("controllers");
+    previousMetadata.remove("controllers");
+    metadata.remove("controllers");
     for (const auto* field : {"startMs", "inPointMs", "durationMs"}) {
         previousMetadata.remove(QLatin1String(field)); metadata.remove(QLatin1String(field));
     }
@@ -199,52 +214,53 @@ void PianoRollController::reload() {
     const bool metadataDiffer = previousMetadata != metadata ||
         inputs.value("track") != m_reloadInputs.value("track") || inputs.value("tempo") != m_reloadInputs.value("tempo");
     m_reloadInputs = inputs;
-    const auto noteData = raw.value(u"notes").toArray();
     const auto controllerData = raw.value(u"controllers").toArray();
-    const bool notesDiffer = noteData != m_noteData;
     const bool controllersDiffer = controllerData != m_controllerData;
-    m_valid = clip && raw.value(u"mediaType").toString() == u"midi";
+    m_valid = schemaClip && !schemaClip->omittedFields_.test(5) &&
+              schemaClip->mediaType == nt::schema::TimelineClipMediaType::Midi;
     m_regionParams.clear();
     for (const auto* key : {"transpose", "velocityOffset", "quantize"}) {
         if (raw.contains(QLatin1String(key))) { m_regionParams.insert(QLatin1String(key), raw.value(QLatin1String(key)).toVariant()); }
     }
-    m_clipName = raw.value(u"name").toString();
+    m_clipName = schemaClip ? schemaClip->name : QString();
     QStringList patchedIds;
-    bool incrementalNotes = notesDiffer && noteData.size() == m_noteData.size();
+    bool incrementalNotes = notesDiffer && m_hasPreviousNotes && nextNotes.size() == m_previousNotes.size();
     if (incrementalNotes) {
-        for (qsizetype i = 0; i < noteData.size(); ++i) {
-            if (noteData.at(i) == m_noteData.at(i)) { continue; }
-            auto old = m_noteData.at(i).toObject();
-            auto next = noteData.at(i).toObject();
-            const auto id = next.value("id").toString();
-            if (id.isEmpty() || old.value("id") != id) { incrementalNotes = false; break; }
-            for (const auto* field : {"pitch", "velocity", "startTick", "durationTick"}) { old.remove(field); next.remove(field); }
-            if (old != next) { incrementalNotes = false; break; }
-            patchedIds.append(id);
+        for (std::size_t i = 0; i < nextNotes.size(); ++i) {
+            if (nextNotes[i] == m_previousNotes[i]) { continue; }
+            if (nextNotes[i].id.isEmpty() || !noteOnlyCoreFieldsDiffer(m_previousNotes[i], nextNotes[i])) {
+                incrementalNotes = false;
+                break;
+            }
+            patchedIds.append(nextNotes[i].id);
         }
     }
     if (notesDiffer) {
         ++m_noteRevision;
-        m_noteData = noteData;
         m_notesValid = false;
         m_noteOnsetsValid = false;
         if (!incrementalNotes) {
             m_noteIndex.clear();
-            for (qsizetype i = 0; i < noteData.size(); ++i) {
-                m_noteIndex.insert(noteData.at(i).toObject().value("id").toString(), static_cast<std::size_t>(i));
+            for (std::size_t i = 0; i < nextNotes.size(); ++i) {
+                m_noteIndex.insert(nextNotes[i].id, i);
             }
         }
+    } else if (!m_hasPreviousNotes) {
+        m_noteIndex.clear();
     }
-    m_previousNotes = clip ? clip->notes : nullptr;
+    m_previousNotes = nextNotes;
+    m_hasPreviousNotes = (schemaClip != nullptr);
     if (controllersDiffer) {
         m_controllerData = controllerData;
         m_controllers = controllerData.toVariantList();
     }
-    m_startMs = raw.value(u"startMs").toDouble();
-    m_inPointMs = raw.value(u"inPointMs").toDouble();
-    m_durationMs = raw.value(u"durationMs").toDouble();
-    m_locked = raw.value(u"locked").toBool();
-    m_clipColor = raw.value(u"labelColor").toString(raw.value(u"color").toString());
+    m_startMs = schemaClip ? schemaClip->startMs : 0.0;
+    m_inPointMs = schemaClip ? schemaClip->inPointMs.value_or(0.0) : 0.0;
+    m_durationMs = schemaClip ? schemaClip->durationMs : 0.0;
+    m_locked = schemaClip && !schemaClip->omittedFields_.test(8) && schemaClip->locked;
+    m_clipColor = schemaClip
+        ? schemaClip->labelColor.value_or(schemaClip->extras.value(u"color").toString())
+        : QString();
     m_trackColor.clear();
     m_trackName.clear();
     m_keyTonic.clear();
@@ -261,7 +277,7 @@ void PianoRollController::reload() {
     m_beatsPerBar = std::isfinite(tempo.beatsPerBar) && tempo.beatsPerBar > 0 ? tempo.beatsPerBar : 4;
     m_beatUnit = std::isfinite(tempo.beatUnit) && tempo.beatUnit > 0 ? tempo.beatUnit : 4;
     const bool windowDiffer = windowFromTick() != oldFrom || windowToTick() != oldTo;
-    if (notesDiffer || metadataDiffer || (m_noteData.isEmpty() && windowDiffer)) {
+    if (notesDiffer || metadataDiffer || (nextNotes.empty() && windowDiffer)) {
         const auto summary = computeNoteSummary();
         if (summary != m_noteSummary) {
             m_noteSummary = summary;
@@ -288,11 +304,14 @@ void PianoRollController::reload() {
 
 QVariantList PianoRollController::notes() const {
     if (!m_notesValid) {
+        QJsonArray arr;
+        const auto& list = typedNotes();
+        for (const auto& n : list) { arr.append(n.toJson()); }
         if (m_timeline) {
             const TimelineModel::Measurement measurement(*m_timeline, "note_codec");
-            m_timeline->crossing("PianoRoll.reloadNotes", [this] { return m_noteData; });
-            m_notes = m_noteData.toVariantList();
-        } else { m_notes = m_noteData.toVariantList(); }
+            m_timeline->crossing("PianoRoll.reloadNotes", [&arr] { return arr; });
+            m_notes = arr.toVariantList();
+        } else { m_notes = arr.toVariantList(); }
         m_notesValid = true;
     }
     return m_notes;
@@ -368,18 +387,18 @@ bool PianoRollController::beginNoteDrag(const QStringList& ids, const QString& k
     cancelNoteDrag();
     if (!editable() || (kind != "move" && kind != "resize" && kind != "velocity" && kind != "duplicate")) { return false; }
     const QSet<QString> selected(ids.begin(), ids.end());
-    const auto* clip = m_timeline->findClip(m_clipId);
-    if (!clip || !clip->notes) { return false; }
-    for (std::size_t i = 0; i < clip->notes->size(); ++i) {
-        const auto& note = (*clip->notes)[i];
+    const auto& list = typedNotes();
+    if (list.empty()) { return false; }
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const auto& note = list[i];
         if (selected.contains(note.id)) {
-            m_dragNotes.push_back({note.id, static_cast<int>(i), note.startTick,
-                note.durationTick, note.pitch, note.velocity});
+            m_dragNotes.push_back({note.id, static_cast<int>(i), static_cast<double>(note.startTick),
+                static_cast<double>(note.durationTick), static_cast<int>(note.pitch), static_cast<int>(note.velocity)});
         }
     }
     if (m_dragNotes.empty() || m_dragNotes.size() != static_cast<std::size_t>(selected.size())) { m_dragNotes.clear(); return false; }
     if (kind == "duplicate") {
-        if (clip->notes->size() + m_dragNotes.size() > static_cast<std::size_t>(maxNotes())) { m_dragNotes.clear(); return false; }
+        if (list.size() + m_dragNotes.size() > static_cast<std::size_t>(maxNotes())) { m_dragNotes.clear(); return false; }
         for (auto& note : m_dragNotes) { note.id = newNoteId(); }
     }
     for (std::size_t i = 0; i < m_dragNotes.size(); ++i) { m_dragIndex.insert(m_dragNotes[i].id, i); }
@@ -415,9 +434,12 @@ void PianoRollController::updateNoteDrag(double ticks, double pitch, double mini
 
 QJsonArray PianoRollController::dragPatch() const {
     QJsonArray patch;
+    const auto& list = typedNotes();
     for (const auto& note : m_dragNotes) {
         const auto preview = previewNote(note.id);
-        QJsonObject value = m_dragKind == "duplicate" ? m_noteData.at(note.row).toObject() : QJsonObject{};
+        QJsonObject value = (m_dragKind == "duplicate" && note.row >= 0 && static_cast<std::size_t>(note.row) < list.size())
+            ? list[static_cast<std::size_t>(note.row)].toJson()
+            : QJsonObject{};
         value.insert("id", note.id);
         if (m_dragKind == "move" || m_dragKind == "duplicate") {
             value.insert("startTick", note.start + m_dragTicks);
@@ -446,11 +468,12 @@ int PianoRollController::noteDragRow(const QString& id) const {
 NoteDragValue PianoRollController::previewNote(const QString& id) const {
     const auto found = m_dragIndex.constFind(id);
     if (found == m_dragIndex.cend()) {
-        const auto* clip = m_timeline ? m_timeline->findClip(m_clipId) : nullptr;
+        const auto& list = typedNotes();
         const auto row = m_noteIndex.constFind(id);
-        if (!clip || !clip->notes || row == m_noteIndex.cend() || *row >= clip->notes->size()) { return {}; }
-        const auto& note = (*clip->notes)[*row];
-        return {note.startTick, note.durationTick, note.pitch, note.velocity};
+        if (row == m_noteIndex.cend() || *row >= list.size()) { return {}; }
+        const auto& note = list[*row];
+        return {static_cast<double>(note.startTick), static_cast<double>(note.durationTick),
+                static_cast<int>(note.pitch), static_cast<int>(note.velocity)};
     }
     const auto& note = m_dragNotes[*found];
     int pitch = note.pitch;
@@ -480,11 +503,10 @@ bool PianoRollController::commitNoteDrag(bool noOverlap) {
     if (!noteDragActive() || !editable()) { cancelNoteDrag(); return false; }
     auto patch = dragPatch();
     if (noOverlap && m_dragKind != "velocity") {
-        const auto* clip = m_timeline->findClip(m_clipId);
-        if (!clip || !clip->notes) { cancelNoteDrag(); return false; }
+        const auto& list = typedNotes();
         QHash<QString, QJsonObject> state;
         QSet<QString> moved, removed;
-        for (const auto& note : *clip->notes) { state.insert(note.id, note.raw); }
+        for (const auto& note : list) { state.insert(note.id, note.toJson()); }
         for (const auto& value : patch) {
             const auto fields = value.toObject();
             const auto id = fields.value("id").toString();
@@ -493,8 +515,8 @@ bool PianoRollController::commitNoteDrag(bool noOverlap) {
             for (auto it = fields.begin(); it != fields.end(); ++it) { note.insert(it.key(), it.value()); }
         }
         QHash<int, QStringList> untouched;
-        for (const auto& note : *clip->notes) {
-            if (!moved.contains(note.id)) { untouched[note.pitch * 16 + note.raw.value("channel").toInt()].append(note.id); }
+        for (const auto& note : list) {
+            if (!moved.contains(note.id)) { untouched[static_cast<int>(note.pitch) * 16 + static_cast<int>(note.channel.value_or(0))].append(note.id); }
         }
         for (const auto& dragged : m_dragNotes) {
             const auto current = state.value(dragged.id);
@@ -513,9 +535,9 @@ bool PianoRollController::commitNoteDrag(bool noOverlap) {
         }
         patch = {};
         QJsonArray deletions;
-        for (const auto& note : *clip->notes) {
+        for (const auto& note : list) {
             if (removed.contains(note.id)) { deletions.append(note.id); }
-            else if (state.value(note.id) != note.raw) { patch.append(state.value(note.id)); }
+            else if (state.value(note.id) != note.toJson()) { patch.append(state.value(note.id)); }
         }
         if (m_dragKind == "duplicate") {
             QJsonArray additions;
@@ -548,10 +570,10 @@ bool PianoRollController::patchNotes(const QVariantList& values) {
     if (!editable()) { return false; }
     const auto next = QJsonArray::fromVariantList(values);
     m_timeline->crossing("PianoRoll.patchNotes", [&next] { return next; });
+    const auto& list = typedNotes();
     QHash<QString, QJsonObject> previous;
-    for (const auto& value : m_noteData) {
-        const auto note = value.toObject();
-        previous.insert(note.value("id").toString(), note);
+    for (const auto& note : list) {
+        previous.insert(note.id, note.toJson());
     }
     QStringList requestedIds, patchOrder;
     QSet<QString> uniqueIds;
@@ -561,9 +583,8 @@ bool PianoRollController::patchNotes(const QVariantList& values) {
         uniqueIds.insert(id);
         requestedIds.append(id);
     }
-    for (const auto& value : m_noteData) {
-        const auto id = value.toObject().value("id").toString();
-        if (uniqueIds.contains(id)) { patchOrder.append(id); }
+    for (const auto& note : list) {
+        if (uniqueIds.contains(note.id)) { patchOrder.append(note.id); }
     }
     for (const auto& id : requestedIds) {
         if (!previous.contains(id)) { return setNotes(values); }
@@ -579,18 +600,17 @@ bool PianoRollController::patchNotes(const QVariantList& values) {
     return m_timeline->applyEdit("midi.patchNotes", {{"clipId", m_clipId}, {"notes", patches}, {"noteIds", removed}}) != 0;
 }
 
-const std::vector<nt::MidiNote>& PianoRollController::typedNotes() const {
-    const auto* clip = m_timeline ? m_timeline->findClip(m_clipId) : nullptr;
+const nt::schema::List<nt::schema::MidiNote>& PianoRollController::typedNotes() const {
+    const auto* clip = m_timeline ? m_timeline->findSchemaClip(m_clipId) : nullptr;
     // The empty value is immutable and has no thread-affine resources.
-    static const std::vector<nt::MidiNote> empty;
+    static const nt::schema::List<nt::schema::MidiNote> empty;
     return clip && clip->notes ? *clip->notes : empty;
 }
 
 TimelineModel* PianoRollController::timeline() const { return m_timeline; }
 
-std::shared_ptr<const std::vector<nt::MidiNote>> PianoRollController::noteStorage() const {
-    const auto* clip = m_timeline ? m_timeline->findClip(m_clipId) : nullptr;
-    return clip ? clip->notes : nullptr;
+nt::schema::List<nt::schema::MidiNote> PianoRollController::noteStorage() const {
+    return typedNotes();
 }
 
 QVariantMap PianoRollController::noteAtRow(int row) const {
@@ -599,12 +619,12 @@ QVariantMap PianoRollController::noteAtRow(int row) const {
     return noteById(notes[static_cast<std::size_t>(row)].id);
 }
 QVariantMap PianoRollController::noteById(const QString& id) const {
-    for (const auto& note : m_toolNotes) { if (note.id == id) { return note.raw.toVariantMap(); } }
+    for (const auto& note : m_toolNotes) { if (note.id == id) { return note.toJson().toVariantMap(); } }
     if (m_toolRemoved.contains(id)) { return {}; }
     const auto row = m_noteIndex.constFind(id);
     const auto& notes = typedNotes();
     if (row == m_noteIndex.cend() || *row >= notes.size()) { return {}; }
-    return notes[*row].raw.toVariantMap();
+    return notes[*row].toJson().toVariantMap();
 }
 QVariantList PianoRollController::selectedNotes(const QStringList& ids) const {
     QVariantList result;
@@ -628,10 +648,13 @@ QVariantMap PianoRollController::computeNoteSummary() const {
     std::array<bool, 128> seen{};
     QSet<int> extra;
     for (const auto& note : notes) {
-        low = std::min(low, note.pitch); high = std::max(high, note.pitch);
-        from = std::min(from, note.startTick); to = std::max(to, note.startTick + note.durationTick);
-        if (note.pitch >= 0 && note.pitch < 128) { seen[static_cast<std::size_t>(note.pitch)] = true; }
-        else { extra.insert(note.pitch); }
+        const int pitch = static_cast<int>(note.pitch);
+        const double start = static_cast<double>(note.startTick);
+        const double dur = static_cast<double>(note.durationTick);
+        low = std::min(low, pitch); high = std::max(high, pitch);
+        from = std::min(from, start); to = std::max(to, start + dur);
+        if (pitch >= 0 && pitch < 128) { seen[static_cast<std::size_t>(pitch)] = true; }
+        else { extra.insert(pitch); }
     }
     QList<int> rows;
     rows.reserve(128);
@@ -655,15 +678,16 @@ QStringList PianoRollController::selectNotes(const QString& action, const QStrin
     bool any = false;
     for (const auto& note : typedNotes()) {
         if (!chosen.contains(note.id)) { continue; }
-        tick = any ? std::min(tick, note.startTick) : note.startTick;
-        any = true; pitches.insert(note.pitch);
+        const double st = static_cast<double>(note.startTick);
+        tick = any ? std::min(tick, st) : st;
+        any = true; pitches.insert(static_cast<int>(note.pitch));
     }
     QStringList result;
     for (const auto& note : typedNotes()) {
-        if (action == "all" || (action == "following" && note.startTick >= tick) ||
-            (action == "samePitch" && pitches.contains(note.pitch)) ||
-            (action == "pitch" && note.pitch == static_cast<int>(tick)) ||
-            (action == "muted" && note.raw.value("muted").toBool()) ||
+        if (action == "all" || (action == "following" && static_cast<double>(note.startTick) >= tick) ||
+            (action == "samePitch" && pitches.contains(static_cast<int>(note.pitch))) ||
+            (action == "pitch" && static_cast<int>(note.pitch) == static_cast<int>(tick)) ||
+            (action == "muted" && note.muted.value_or(false)) ||
             (action == "invert" && !chosen.contains(note.id)) || (action == "keep" && chosen.contains(note.id))) { result.append(note.id); }
     }
     return result;
@@ -680,13 +704,14 @@ bool PianoRollController::removeNotes(const QStringList& ids) {
 bool PianoRollController::patchSelection(const QVariantList& values, const QStringList& replacedIds) {
     QSet<QString> remaining(replacedIds.begin(), replacedIds.end());
     QJsonArray updates, additions;
+    const auto& list = typedNotes();
     for (const auto& value : values) {
         const auto note = QJsonObject::fromVariantMap(value.toMap());
         const auto id = note.value("id").toString();
         remaining.remove(id);
         const auto row = m_noteIndex.constFind(id);
         if (row == m_noteIndex.cend()) { additions.append(note); }
-        else if (note != m_noteData.at(static_cast<qsizetype>(*row))) { updates.append(note); }
+        else if (*row < list.size() && note != list[*row].toJson()) { updates.append(note); }
     }
     if (updates.isEmpty() && remaining.isEmpty()) { return applyPatch("midi.addNotes", {{"notes", additions}}); }
     return applyPatch("midi.patchNotes", {{"notes", updates}, {"addedNotes", additions},
@@ -705,7 +730,9 @@ QString PianoRollController::previewAdd(int pitch, double tick, double duration,
     if (unique) {
         if (!m_noteOnsetsValid) {
             m_noteOnsets.clear();
-            for (const auto& note : typedNotes()) { m_noteOnsets.insert({note.pitch, note.startTick}); }
+            for (const auto& note : typedNotes()) {
+                m_noteOnsets.insert({static_cast<int>(note.pitch), static_cast<double>(note.startTick)});
+            }
             m_noteOnsetsValid = true;
         }
         if (m_noteOnsets.contains({pitch, tick}) || m_toolOnsets.contains({pitch, tick})) { return {}; }
@@ -713,8 +740,13 @@ QString PianoRollController::previewAdd(int pitch, double tick, double duration,
     if (typedNotes().size() + m_toolNotes.size() >= static_cast<std::size_t>(maxNotes())) { return {}; }
     const auto id = newNoteId();
     m_toolOnsets.insert({pitch, tick});
-    m_toolNotes.push_back({id, pitch, 100, tick, duration,
-        {{"id", id}, {"pitch", pitch}, {"velocity", 100}, {"startTick", tick}, {"durationTick", duration}}});
+    nt::schema::MidiNote n;
+    n = n.withId(id)
+         .withPitch(pitch)
+         .withVelocity(100)
+         .withStartTick(static_cast<int64_t>(tick))
+         .withDurationTick(static_cast<int64_t>(duration));
+    m_toolNotes.push_back(std::move(n));
     emit toolChanged();
     return id;
 }
@@ -722,8 +754,7 @@ void PianoRollController::previewLength(const QString& id, double duration) {
     if (!std::isfinite(duration)) { return; }
     for (auto& note : m_toolNotes) {
         if (note.id != id) { continue; }
-        note.durationTick = std::max(1.0, roundGestureValue(duration));
-        note.raw.insert("durationTick", note.durationTick);
+        note = note.withDurationTick(static_cast<int64_t>(std::max(1.0, roundGestureValue(duration))));
         emit toolChanged(); return;
     }
 }
@@ -743,8 +774,7 @@ void PianoRollController::previewExpression(const QString& id, const QString& ke
     }
     if (curve.isEmpty()) { expression.remove(key); } else { expression.insert(key, curve); }
     if (expression.isEmpty()) { raw.remove("expression"); } else { raw.insert("expression", expression); }
-    m_toolNotes = {{id, raw.value("pitch").toInt(), raw.value("velocity").toInt(),
-        raw.value("startTick").toDouble(), raw.value("durationTick").toDouble(), raw}};
+    m_toolNotes = {nt::schema::MidiNote::fromJson(raw)};
     emit toolChanged();
 }
 QStringList PianoRollController::toolHiddenIds() const {
@@ -756,7 +786,7 @@ bool PianoRollController::commitTool() {
     if (!toolActive()) { return false; }
     const auto kind = m_toolKind;
     QJsonArray notes;
-    for (const auto& note : m_toolNotes) { notes.append(note.raw); }
+    for (const auto& note : m_toolNotes) { notes.append(note.toJson()); }
     const auto removed = QJsonArray::fromStringList(QStringList(m_toolRemoved.begin(), m_toolRemoved.end()));
     cancelTool();
     if (kind == "erase") { return applyPatch("midi.removeNotes", {{"noteIds", removed}}); }
@@ -840,24 +870,26 @@ bool PianoRollController::finishNotes(const QString& action, const QStringList& 
     std::map<int, std::set<double>> starts;
     if (action != "deleteDuplicates") {
         for (const auto& note : typedNotes()) {
-            const int key = action == "forceLegato" ? 0 : note.pitch * 16 + note.raw.value("channel").toInt();
-            starts[key].insert(note.startTick);
+            const int key = action == "forceLegato" ? 0 : static_cast<int>(note.pitch) * 16 + static_cast<int>(note.channel.value_or(0));
+            starts[key].insert(static_cast<double>(note.startTick));
         }
     }
     for (const auto& note : typedNotes()) {
+        const double st = static_cast<double>(note.startTick);
+        const double dur = static_cast<double>(note.durationTick);
         if (action == "deleteDuplicates") {
-            const auto key = QString::number(note.pitch * 16 + note.raw.value("channel").toInt()) + ":" + QString::number(note.startTick, 'g', 17);
+            const auto key = QString::number(static_cast<int>(note.pitch) * 16 + static_cast<int>(note.channel.value_or(0))) + ":" + QString::number(st, 'g', 17);
             if (chosen.contains(note.id) && seen.contains(key)) { removed.append(note.id); }
             seen.insert(key); continue;
         }
         if (!chosen.contains(note.id)) { continue; }
-        const int key = action == "forceLegato" ? 0 : note.pitch * 16 + note.raw.value("channel").toInt();
+        const int key = action == "forceLegato" ? 0 : static_cast<int>(note.pitch) * 16 + static_cast<int>(note.channel.value_or(0));
         const auto& group = starts.at(key);
-        const auto next = group.upper_bound(note.startTick);
+        const auto next = group.upper_bound(st);
         if (next == group.end()) { continue; }
-        const double duration = *next - note.startTick;
-        if (action == "removeOverlaps" && duration >= note.durationTick) { continue; }
-        auto raw = note.raw; raw.insert("durationTick", duration); updates.append(raw);
+        const double duration = *next - st;
+        if (action == "removeOverlaps" && duration >= dur) { continue; }
+        auto raw = note.toJson(); raw.insert("durationTick", duration); updates.append(raw);
     }
     return applyPatch("midi.patchNotes", {{"notes", updates}, {"noteIds", removed}});
 }

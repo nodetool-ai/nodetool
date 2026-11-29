@@ -2,6 +2,8 @@
 #include <stdexcept>
 #include "app/EditRegistry.h"
 
+#include <immer/algorithm.hpp>
+
 #include <QSet>
 #include <QUuid>
 
@@ -499,176 +501,140 @@ QJsonObject patchClipNotes(const QString& name, QJsonObject raw, const QJsonObje
     return raw;
 }
 
-QList<QPair<qsizetype, qsizetype>> noteRangesFromDelta(const nt::app::ClipNoteDelta& delta) {
-    QList<QPair<qsizetype, qsizetype>> ranges;
-    const auto appendRange = [&ranges](qsizetype first, qsizetype last) {
-        if (first > last) { return; }
-        if (!ranges.isEmpty() && first <= ranges.last().second + 1) {
-            ranges.last().second = std::max(ranges.last().second, last);
-        } else {
-            ranges.append({first, last});
-        }
-    };
-    const std::size_t maxSize = std::max(delta.beforeCount, delta.afterCount);
-    const std::size_t tailStart = !delta.removed.empty()
-        ? delta.removed.front().index
-        : (!delta.added.empty() ? delta.beforeCount : maxSize);
-    for (const auto& entry : delta.updated) {
-        if (entry.index < tailStart) {
-            appendRange(static_cast<qsizetype>(entry.index), static_cast<qsizetype>(entry.index));
-        }
-    }
-    if (tailStart < maxSize) {
-        appendRange(static_cast<qsizetype>(tailStart), static_cast<qsizetype>(maxSize - 1));
-    }
-    return ranges;
-}
+namespace {
 
-bool applyClipNoteDelta(const std::vector<nt::MidiNote>& currentNotes, const QJsonArray& currentRaw,
-                        const nt::app::ClipNoteDelta& delta, bool reverse,
-                        std::shared_ptr<const std::vector<nt::MidiNote>>& outNotes, QJsonArray& outRaw) {
-    const std::size_t expectedSize = reverse ? delta.afterCount : delta.beforeCount;
-    if (currentNotes.size() != expectedSize || currentRaw.size() != static_cast<qsizetype>(expectedSize)) {
-        return false;
+bool isEditableTypedMidiClip(const schema::Root& root, const QString& clipId,
+                             bool rejectPattern, std::size_t& outIndex) {
+    if (!root || clipId.isEmpty()) { return false; }
+    const auto idx = app::findClipIndex(root, clipId);
+    if (!idx) { return false; }
+    const auto& clip = root->clips[*idx].get();
+    if (clip.omittedFields_.test(5) || clip.mediaType != schema::TimelineClipMediaType::Midi) { return false; }
+    if (!clip.omittedFields_.test(8) && clip.locked) { return false; }
+    if (rejectPattern && (clip.pattern.has_value() || clip.extras.contains(QStringLiteral("pattern")))) { return false; }
+    if (const auto* track = app::findTrack(root, clip.trackId)) {
+        if (!track->omittedFields_.test(5) && track->locked) { return false; }
     }
-    const bool tailOnlyRemoval = !delta.removed.empty()
-        && delta.removed.front().index == delta.beforeCount - delta.removed.size();
-    if (!reverse) {
-        for (const auto& entry : delta.updated) {
-            if (entry.index >= delta.beforeCount || currentNotes[entry.index].id != entry.before.id) { return false; }
-        }
-        for (const auto& entry : delta.removed) {
-            if (entry.index >= delta.beforeCount || currentNotes[entry.index].id != entry.note.id) { return false; }
-        }
-        if (delta.removed.empty() || tailOnlyRemoval) {
-            auto nextNotes = std::make_shared<std::vector<nt::MidiNote>>(currentNotes);
-            nextNotes->reserve(std::max(delta.beforeCount, delta.afterCount));
-            QJsonArray nextRaw = currentRaw;
-            for (const auto& entry : delta.updated) {
-                (*nextNotes)[entry.index] = entry.after;
-                nextRaw.replace(static_cast<qsizetype>(entry.index), entry.after.raw);
-            }
-            if (tailOnlyRemoval) {
-                nextNotes->resize(delta.beforeCount - delta.removed.size());
-                for (std::size_t k = 0; k < delta.removed.size(); ++k) { nextRaw.removeLast(); }
-            }
-            for (const auto& added : delta.added) {
-                nextNotes->push_back(added);
-                nextRaw.append(added.raw);
-            }
-            outNotes = std::move(nextNotes);
-            outRaw = std::move(nextRaw);
-            return true;
-        }
-        auto nextNotes = std::make_shared<std::vector<nt::MidiNote>>();
-        nextNotes->reserve(delta.afterCount);
-        QJsonArray nextRaw;
-        std::size_t uIdx = 0;
-        std::size_t rIdx = 0;
-        for (std::size_t i = 0; i < delta.beforeCount; ++i) {
-            if (rIdx < delta.removed.size() && delta.removed[rIdx].index == i) {
-                ++rIdx;
-                continue;
-            }
-            if (uIdx < delta.updated.size() && delta.updated[uIdx].index == i) {
-                nextNotes->push_back(delta.updated[uIdx].after);
-                nextRaw.append(delta.updated[uIdx].after.raw);
-                ++uIdx;
-            } else {
-                nextNotes->push_back(currentNotes[i]);
-                nextRaw.append(currentRaw.at(static_cast<qsizetype>(i)));
-            }
-        }
-        for (const auto& added : delta.added) {
-            nextNotes->push_back(added);
-            nextRaw.append(added.raw);
-        }
-        outNotes = std::move(nextNotes);
-        outRaw = std::move(nextRaw);
-        return true;
-    }
-
-    // Reverse: after -> before.
-    if (delta.afterCount < delta.added.size()) { return false; }
-    const std::size_t keptCount = delta.afterCount - delta.added.size();
-    for (std::size_t k = 0; k < delta.added.size(); ++k) {
-        if (currentNotes[keptCount + k].id != delta.added[k].id) { return false; }
-    }
-    if (delta.removed.empty() || tailOnlyRemoval) {
-        for (const auto& entry : delta.updated) {
-            if (entry.index >= keptCount || currentNotes[entry.index].id != entry.after.id) { return false; }
-        }
-        auto prevNotes = std::make_shared<std::vector<nt::MidiNote>>(currentNotes);
-        prevNotes->reserve(std::max(delta.beforeCount, delta.afterCount));
-        QJsonArray prevRaw = currentRaw;
-        if (!delta.added.empty()) {
-            prevNotes->resize(keptCount);
-            for (std::size_t k = 0; k < delta.added.size(); ++k) { prevRaw.removeLast(); }
-        }
-        for (const auto& entry : delta.updated) {
-            (*prevNotes)[entry.index] = entry.before;
-            prevRaw.replace(static_cast<qsizetype>(entry.index), entry.before.raw);
-        }
-        if (tailOnlyRemoval) {
-            for (const auto& removed : delta.removed) {
-                prevNotes->push_back(removed.note);
-                prevRaw.append(removed.note.raw);
-            }
-        }
-        outNotes = std::move(prevNotes);
-        outRaw = std::move(prevRaw);
-        return true;
-    }
-    auto prevNotes = std::make_shared<std::vector<nt::MidiNote>>();
-    prevNotes->reserve(delta.beforeCount);
-    QJsonArray prevRaw;
-    std::size_t rIdx = 0;
-    std::size_t uIdx = 0;
-    std::size_t srcIdx = 0;
-    for (std::size_t i = 0; i < delta.beforeCount; ++i) {
-        if (rIdx < delta.removed.size() && delta.removed[rIdx].index == i) {
-            prevNotes->push_back(delta.removed[rIdx].note);
-            prevRaw.append(delta.removed[rIdx].note.raw);
-            ++rIdx;
-            continue;
-        }
-        if (srcIdx >= keptCount) { return false; }
-        if (uIdx < delta.updated.size() && delta.updated[uIdx].index == i) {
-            if (currentNotes[srcIdx].id != delta.updated[uIdx].after.id) { return false; }
-            prevNotes->push_back(delta.updated[uIdx].before);
-            prevRaw.append(delta.updated[uIdx].before.raw);
-            ++uIdx;
-        } else {
-            prevNotes->push_back(currentNotes[srcIdx]);
-            prevRaw.append(currentRaw.at(static_cast<qsizetype>(srcIdx)));
-        }
-        ++srcIdx;
-    }
-    if (srcIdx != keptCount || rIdx != delta.removed.size() || uIdx != delta.updated.size()) { return false; }
-    outNotes = std::move(prevNotes);
-    outRaw = std::move(prevRaw);
+    outIndex = *idx;
     return true;
 }
 
-nt::app::TypedEditResult patchTypedNotes(const QString& name, const nt::Timeline& before, const QJsonObject& payload) {
-    const auto id = payload.value("clipId").toString();
-    const auto* old = before.findClip(id.toStdString());
-    const auto* track = old ? before.findTrack(old->trackId) : nullptr;
-    if (!old || old->mediaType != nt::MediaType::Midi || !old->notes || old->raw.value("locked").toBool() ||
-        old->raw.contains("pattern") || (track && track->locked)) { throw std::invalid_argument("Clip is missing, locked, non-MIDI or a pattern region."); }
-    const auto& oldNotes = *old->notes;
+schema::MidiNote noteFromCleanJson(const QJsonObject& clean) {
+    return schema::MidiNote::fromJson(clean);
+}
+
+schema::List<schema::MidiNote> noteListFromCleanArray(const QJsonArray& arr) {
+    std::vector<schema::MidiNote> vec;
+    vec.reserve(static_cast<std::size_t>(arr.size()));
+    for (const auto& entry : arr) {
+        vec.push_back(schema::MidiNote::fromJson(entry.toObject()));
+    }
+    return schema::List<schema::MidiNote>(vec.begin(), vec.end());
+}
+
+schema::List<schema::MidiControllerLane> controllerListFromCleanArray(const QJsonArray& arr) {
+    std::vector<schema::MidiControllerLane> vec;
+    vec.reserve(static_cast<std::size_t>(arr.size()));
+    for (const auto& entry : arr) {
+        vec.push_back(schema::MidiControllerLane::fromJson(entry.toObject()));
+    }
+    return schema::List<schema::MidiControllerLane>(vec.begin(), vec.end());
+}
+
+}  // namespace
+
+nt::app::EditResult setTypedClipNotes(const schema::Root& before, const QJsonObject& payload) {
+    const auto clipId = payload.value(u"clipId").toString();
+    QJsonArray cleanNotes;
+    if (clipId.isEmpty() || !payload.value(u"notes").isArray() ||
+        !sanitizeNotes(payload.value(u"notes").toArray(), cleanNotes)) {
+        return {};
+    }
+    std::size_t clipIdx = 0;
+    if (!isEditableTypedMidiClip(before, clipId, false, clipIdx)) { return {}; }
+    const auto nextList = noteListFromCleanArray(cleanNotes);
+    const auto nextRoot = app::updateClipAt(before, clipIdx, [&](schema::TimelineClip clip) {
+        clip.notes = nextList;
+        return clip;
+    });
+    if (nextRoot == before) { return {}; }
+    return {nextRoot, {}};
+}
+
+nt::app::EditResult setTypedClipControllers(const schema::Root& before, const QJsonObject& payload) {
+    const auto clipId = payload.value(u"clipId").toString();
+    QJsonArray cleanLanes;
+    if (clipId.isEmpty() || !payload.value(u"controllers").isArray() ||
+        !sanitizeControllers(payload.value(u"controllers").toArray(), cleanLanes)) {
+        return {};
+    }
+    std::size_t clipIdx = 0;
+    if (!isEditableTypedMidiClip(before, clipId, true, clipIdx)) { return {}; }
+    const auto nextRoot = app::updateClipAt(before, clipIdx, [&](schema::TimelineClip clip) {
+        if (cleanLanes.isEmpty()) {
+            clip.controllers.reset();
+        } else {
+            clip.controllers = controllerListFromCleanArray(cleanLanes);
+        }
+        return clip;
+    });
+    if (nextRoot == before) { return {}; }
+    return {nextRoot, {}};
+}
+
+nt::app::EditResult setTypedClipEvents(const schema::Root& before, const QJsonObject& payload) {
+    const auto clipId = payload.value(u"clipId").toString();
+    QJsonArray cleanNotes;
+    QJsonArray cleanLanes;
+    if (clipId.isEmpty() || !payload.value(u"notes").isArray() || !payload.value(u"controllers").isArray() ||
+        !sanitizeNotes(payload.value(u"notes").toArray(), cleanNotes) ||
+        !sanitizeControllers(payload.value(u"controllers").toArray(), cleanLanes)) {
+        return {};
+    }
+    std::size_t clipIdx = 0;
+    if (!isEditableTypedMidiClip(before, clipId, true, clipIdx)) { return {}; }
+    const auto nextNotes = noteListFromCleanArray(cleanNotes);
+    const auto nextRoot = app::updateClipAt(before, clipIdx, [&](schema::TimelineClip clip) {
+        clip.notes = nextNotes;
+        if (cleanLanes.isEmpty()) {
+            clip.controllers.reset();
+        } else {
+            clip.controllers = controllerListFromCleanArray(cleanLanes);
+        }
+        return clip;
+    });
+    if (nextRoot == before) { return {}; }
+    return {nextRoot, {}};
+}
+
+nt::app::EditResult patchTypedNotes(const QString& name, const schema::Root& before, const QJsonObject& payload) {
+    const auto id = payload.value(u"clipId").toString();
+    std::size_t clipIdx = 0;
+    if (!isEditableTypedMidiClip(before, id, true, clipIdx)) {
+        throw std::invalid_argument("Clip is missing, locked, non-MIDI or a pattern region.");
+    }
+    const auto& oldClip = before->clips[clipIdx].get();
+    static const schema::List<schema::MidiNote> emptyNotes;
+    const auto& oldNotes = oldClip.notes ? *oldClip.notes : emptyNotes;
+
     QHash<QString, std::size_t> positions;
     positions.reserve(static_cast<qsizetype>(oldNotes.size()));
-    for (std::size_t i = 0; i < oldNotes.size(); ++i) {
-        const auto& note = oldNotes[i];
-        if (note.id.isEmpty() || positions.contains(note.id)) { throw std::invalid_argument("Duplicate or missing note id in clip."); }
-        positions.insert(note.id, i);
-    }
+    std::size_t noteIdx = 0;
+    immer::for_each_chunk(oldNotes, [&](const schema::MidiNote* first, const schema::MidiNote* last) {
+        for (auto it = first; it != last; ++it, ++noteIdx) {
+            if (it->id.isEmpty() || positions.contains(it->id)) {
+                throw std::invalid_argument("Duplicate or missing note id in clip.");
+            }
+            positions.insert(it->id, noteIdx);
+        }
+    });
+
     QSet<QString> seen, removed;
-    std::vector<nt::app::ClipNoteDelta::Updated> updatedEntries;
+    std::vector<std::pair<std::size_t, schema::MidiNote>> updatedEntries;
     std::vector<std::size_t> removedIndices;
-    std::vector<nt::MidiNote> addedEntries;
-    const auto remove = [&](const QJsonValue& value) {
+    std::vector<schema::MidiNote> addedEntries;
+
+    const auto markRemoved = [&](const QJsonValue& value) {
         if (!value.isArray()) { return false; }
         for (const auto& entry : value.toArray()) {
             const auto noteId = resolveNoteId(positions, entry.toString());
@@ -678,78 +644,99 @@ nt::app::TypedEditResult patchTypedNotes(const QString& name, const nt::Timeline
         }
         return true;
     };
-    if (name == "midi.removeNotes") {
-        if (!remove(payload.value("noteIds"))) { throw std::invalid_argument("Invalid or duplicate removed note id."); }
+
+    if (name == u"midi.removeNotes") {
+        if (!markRemoved(payload.value(u"noteIds"))) {
+            throw std::invalid_argument("Invalid or duplicate removed note id.");
+        }
     } else {
-        if (!payload.value("notes").isArray()) { throw std::invalid_argument("Invalid notes array or note limit exceeded."); }
-        const auto updates = payload.value("notes").toArray();
-        if (updates.size() > MAX_NOTES_PER_CLIP) { throw std::invalid_argument("Invalid notes array or note limit exceeded."); }
+        if (!payload.value(u"notes").isArray()) {
+            throw std::invalid_argument("Invalid notes array or note limit exceeded.");
+        }
+        const auto updates = payload.value(u"notes").toArray();
+        if (updates.size() > MAX_NOTES_PER_CLIP) {
+            throw std::invalid_argument("Invalid notes array or note limit exceeded.");
+        }
         for (const auto& entry : updates) {
-            if (!entry.isObject()) { throw std::invalid_argument("Invalid notes array or note limit exceeded."); }
+            if (!entry.isObject()) {
+                throw std::invalid_argument("Invalid notes array or note limit exceeded.");
+            }
             auto patch = entry.toObject();
-            const bool adding = name == "midi.addNotes";
-            const auto noteId = adding ? patch.value("id").toString() : resolveNoteId(positions, patch.value("id").toString());
-            patch.insert("id", noteId);
+            const bool adding = (name == u"midi.addNotes");
+            const auto noteId = adding ? patch.value(u"id").toString()
+                                       : resolveNoteId(positions, patch.value(u"id").toString());
+            patch.insert(QStringLiteral("id"), noteId);
             const bool exists = positions.contains(noteId);
-            if (noteId.isEmpty() || seen.contains(noteId) || (adding ? exists : !exists)) { throw std::invalid_argument("Invalid or duplicate patch note id."); }
+            if (noteId.isEmpty() || seen.contains(noteId) || (adding ? exists : !exists)) {
+                throw std::invalid_argument("Invalid or duplicate patch note id.");
+            }
             seen.insert(noteId);
             const std::size_t pos = adding ? 0 : positions.value(noteId);
-            const auto updated = updatedNote(name, adding ? QJsonObject{} : oldNotes[pos].raw, patch, adding);
-            if (!updated) { throw std::invalid_argument("Invalid note patch fields, values or expression."); }
-            nt::MidiNote note{noteId, updated->value("pitch").toInt(), updated->value("velocity").toInt(),
-                updated->value("startTick").toDouble(), updated->value("durationTick").toDouble(), *updated};
-            if (adding) { addedEntries.push_back(std::move(note)); }
-            else if (oldNotes[pos].raw != *updated) { updatedEntries.push_back({pos, oldNotes[pos], std::move(note)}); }
+            const QJsonObject existingRaw = adding ? QJsonObject{} : oldNotes[pos].toJson();
+            const auto updated = updatedNote(name, existingRaw, patch, adding);
+            if (!updated) {
+                throw std::invalid_argument("Invalid note patch fields, values or expression.");
+            }
+            schema::MidiNote note = noteFromCleanJson(*updated);
+            if (adding) {
+                addedEntries.push_back(std::move(note));
+            } else if (oldNotes[pos] != note) {
+                updatedEntries.emplace_back(pos, std::move(note));
+            }
         }
-        if (name == "midi.patchNotes" && payload.contains("noteIds") && !remove(payload.value("noteIds"))) { throw std::invalid_argument("Invalid or duplicate removed note id."); }
+        if (name == u"midi.patchNotes" && payload.contains(u"noteIds") && !markRemoved(payload.value(u"noteIds"))) {
+            throw std::invalid_argument("Invalid or duplicate removed note id.");
+        }
     }
-    if (name == "midi.patchNotes" && payload.contains("addedNotes")) {
-        if (!payload.value("addedNotes").isArray()) { throw std::invalid_argument("Invalid added notes."); }
-        for (const auto& value : payload.value("addedNotes").toArray()) {
+
+    if (name == u"midi.patchNotes" && payload.contains(u"addedNotes")) {
+        if (!payload.value(u"addedNotes").isArray()) {
+            throw std::invalid_argument("Invalid added notes.");
+        }
+        for (const auto& value : payload.value(u"addedNotes").toArray()) {
             if (!value.isObject()) { throw std::invalid_argument("Invalid added note."); }
             const auto patch = value.toObject();
-            const auto noteId = patch.value("id").toString();
-            if (noteId.isEmpty() || positions.contains(noteId) || seen.contains(noteId)) { throw std::invalid_argument("Duplicate added note id."); }
-            const auto added = updatedNote("midi.addNotes", {}, patch, true);
+            const auto noteId = patch.value(u"id").toString();
+            if (noteId.isEmpty() || positions.contains(noteId) || seen.contains(noteId)) {
+                throw std::invalid_argument("Duplicate added note id.");
+            }
+            const auto added = updatedNote(QStringLiteral("midi.addNotes"), {}, patch, true);
             if (!added) { throw std::invalid_argument("Invalid added note."); }
             seen.insert(noteId);
-            addedEntries.push_back({noteId, added->value("pitch").toInt(), added->value("velocity").toInt(),
-                added->value("startTick").toDouble(), added->value("durationTick").toDouble(), *added});
+            addedEntries.push_back(noteFromCleanJson(*added));
         }
     }
+
     const std::size_t nextSize = oldNotes.size() - removedIndices.size() + addedEntries.size();
-    if (nextSize > static_cast<std::size_t>(MAX_NOTES_PER_CLIP)) { throw std::invalid_argument("Invalid notes array or note limit exceeded."); }
-    if (updatedEntries.empty() && removedIndices.empty() && addedEntries.empty()) { return {}; }
-    std::sort(updatedEntries.begin(), updatedEntries.end(),
-              [](const auto& a, const auto& b) { return a.index < b.index; });
-    std::sort(removedIndices.begin(), removedIndices.end());
-    std::vector<nt::app::ClipNoteDelta::Removed> removedEntries;
-    removedEntries.reserve(removedIndices.size());
-    for (const std::size_t idx : removedIndices) {
-        removedEntries.push_back({idx, oldNotes[idx]});
+    if (nextSize > static_cast<std::size_t>(MAX_NOTES_PER_CLIP)) {
+        throw std::invalid_argument("Invalid notes array or note limit exceeded.");
     }
-    nt::app::ClipNoteDelta delta{id, oldNotes.size(), nextSize, std::move(updatedEntries),
-                                 std::move(removedEntries), std::move(addedEntries)};
-    std::shared_ptr<const std::vector<nt::MidiNote>> notes;
-    QJsonArray encoded;
-    if (!applyClipNoteDelta(oldNotes, old->raw.value("notes").toArray(), delta, false, notes, encoded)) {
-        throw std::invalid_argument("Failed to apply typed note delta.");
+    if (updatedEntries.empty() && removedIndices.empty() && addedEntries.empty()) {
+        return {};
     }
-    auto next = std::make_shared<nt::Timeline>(before);
-    const auto index = static_cast<std::size_t>(old - before.clips.data());
-    auto& clip = next->clips[index];
-    clip.raw.insert("notes", encoded);
-    clip.notes = std::move(notes);
-    auto clips = before.raw.value("clips").toArray();
-    clips.replace(static_cast<qsizetype>(index), clip.raw);
-    next->raw.insert("clips", clips);
-    next->revision = nt::nextTimelineRevision();
-    ChangeSet changes;
-    changes.clips.insert(id, {QStringLiteral("notes")});
-    changes.noteClipIds.insert(id);
-    const auto ranges = noteRangesFromDelta(delta);
-    if (!ranges.isEmpty()) { changes.noteRanges.insert(id, ranges); }
-    changes.documentFields.insert("clips");
-    return {std::move(next), std::move(changes), {std::move(delta)}};
+
+    // Apply updates, removals (descending so earlier indices stay valid), and additions
+    // directly on the persistent flex_vector<MidiNote> (O(log N) per changed note!).
+    schema::List<schema::MidiNote> nextNotes = oldNotes;
+    for (auto& [pos, note] : updatedEntries) {
+        nextNotes = nextNotes.set(pos, std::move(note));
+    }
+    if (!removedIndices.empty()) {
+        std::sort(removedIndices.begin(), removedIndices.end(), std::greater<std::size_t>());
+        for (const std::size_t idx : removedIndices) {
+            nextNotes = nextNotes.erase(idx);
+        }
+    }
+    for (auto& added : addedEntries) {
+        nextNotes = nextNotes.push_back(std::move(added));
+    }
+
+    const schema::Root nextRoot = app::updateClipAt(before, clipIdx, [&](schema::TimelineClip clip) {
+        clip.notes = std::move(nextNotes);
+        return clip;
+    });
+    if (nextRoot == before) { return {}; }
+    return {nextRoot, {}};
 }
-} // namespace nt::midi
+
+}  // namespace nt::midi

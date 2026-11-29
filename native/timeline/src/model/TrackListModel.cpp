@@ -74,33 +74,55 @@ void TrackListModel::rebind(const nt::Timeline* timeline) {
     updateAnySolo();
 }
 
-bool TrackListModel::refresh(const nt::Timeline* timeline) {
-    auto rows = sortedTracks(timeline);
-    if (!timeline || !m_timeline || rows.size() != m_rows.size() ||
+bool TrackListModel::refresh(const nt::Timeline* timeline, const ChangeSet& changes) {
+    if (!timeline || !m_timeline || changes.fullReplacement || changes.tracksStructural ||
         timeline->tracks.size() != m_timeline->tracks.size()) {
         return false;
     }
+    auto rows = sortedTracks(timeline);
+    if (rows.size() != m_rows.size()) { return false; }
     // The typed index counts in document order: the document order must stay too.
     for (size_t i = 0; i < timeline->tracks.size(); ++i) {
         const auto& a = timeline->tracks[i];
         const auto& b = m_timeline->tracks[i];
         if (a.id != b.id || a.type != b.type) return false;
     }
-    std::vector<size_t> changed;
+    std::vector<std::pair<size_t, QSet<QString>>> changed;
     for (size_t i = 0; i < rows.size(); ++i) {
         if (rows[i]->id != m_rows[i]->id) return false;
-        if (rows[i]->raw != m_rows[i]->raw) changed.push_back(i);
+        const auto it = changes.tracks.constFind(QString::fromStdString(rows[i]->id));
+        if (it != changes.tracks.cend() && !it.value().isEmpty()) {
+            changed.emplace_back(i, it.value());
+        }
     }
+    const auto rolesForFields = [](const QSet<QString>& fields) {
+        QList<int> roles;
+        if (fields.contains(QStringLiteral("id"))) roles.append(TrackIdRole);
+        if (fields.contains(QStringLiteral("name"))) roles.append(NameRole);
+        if (fields.contains(QStringLiteral("type"))) { roles.append(TypeRole); roles.append(TypedIndexRole); }
+        if (fields.contains(QStringLiteral("index"))) roles.append(IndexRole);
+        if (fields.contains(QStringLiteral("visible"))) roles.append(VisibleRole);
+        if (fields.contains(QStringLiteral("locked"))) roles.append(LockedRole);
+        if (fields.contains(QStringLiteral("muted"))) roles.append(MutedRole);
+        if (fields.contains(QStringLiteral("solo"))) roles.append(SoloRole);
+        if (fields.contains(QStringLiteral("heightPx"))) roles.append(HeightPxRole);
+        if (fields.contains(QStringLiteral("color"))) roles.append(ColorRole);
+        if (fields.contains(QStringLiteral("volumeDb"))) roles.append(VolumeRole);
+        if (fields.contains(QStringLiteral("pan"))) roles.append(PanRole);
+        if (fields.contains(QStringLiteral("automationMode"))) roles.append(AutomationModeRole);
+        if (fields.contains(QStringLiteral("automation"))) roles.append(HasAutomationRole);
+        if (fields.contains(QStringLiteral("musicRole"))) roles.append(MusicRoleRole);
+        return roles;
+    };
     QHash<int, QHash<int, QVariant>> before;
-    const auto names = roleNames();
-    for (const auto row : changed) {
-        for (auto it = names.cbegin(); it != names.cend(); ++it) {
-            before[static_cast<int>(row)].insert(it.key(), data(index(static_cast<int>(row)), it.key()));
+    for (const auto& [row, fields] : changed) {
+        for (const int role : rolesForFields(fields)) {
+            before[static_cast<int>(row)].insert(role, data(index(static_cast<int>(row)), role));
         }
     }
     m_timeline = timeline;
     m_rows = std::move(rows);
-    for (const size_t i : changed) {
+    for (const auto& [i, fields] : changed) {
         const auto at = index(static_cast<int>(i));
         QList<int> roles;
         const auto values = before.value(static_cast<int>(i));
