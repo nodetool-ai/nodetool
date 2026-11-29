@@ -3,7 +3,12 @@
  * project file or an uploaded file, and its default caption. See
  * `document-embeds.ts` in protocol for what each `src` displays.
  */
-import { joinDirectory, parentDirectory, type Shot } from "@nodetool-ai/protocol";
+import {
+  joinDirectory,
+  parentDirectory,
+  parseResourceEmbedSrc,
+  type Shot
+} from "@nodetool-ai/protocol";
 
 import type { Asset } from "../../stores/ApiTypes";
 import { useAssetStore } from "../../stores/AssetStore";
@@ -15,6 +20,14 @@ export interface DocumentEmbedInsert {
   src: string;
   alt: string;
 }
+
+/**
+ * Whether `src` is a locator an embed resolves itself rather than a URL to
+ * fetch: an asset, or a project document a document can embed. A Markdown
+ * renderer that sanitises URLs must let these through or the embed vanishes.
+ */
+export const isEmbedLocator = (src: string): boolean =>
+  /^(?:asset|storyboard):\/\//i.test(src) || parseResourceEmbedSrc(src) !== null;
 
 /** The folder, beside the document, that uploaded embeds are saved to (PRD Q2). */
 export const EMBED_UPLOAD_FOLDER = "assets";
