@@ -186,6 +186,7 @@ many results, and how to check a graph before it spends.
 | Get a gallery of variations from one brief | [6 · Multiple variations]({{ '/cookbook/patterns' | relative_url }}#pattern-6-multiple-variations) | `Agent`, `ListGenerator`, `TextToImage`, `Collect` |
 | Ship one cut in every required shape | [7 · Derivatives]({{ '/cookbook/patterns' | relative_url }}#pattern-7-derivatives) | `Transcript`, `RetargetTimeline`, `RenderTimeline`, `AddSubtitles` |
 | Handle naming, packaging, and subtitle math | [8 · Code node]({{ '/cookbook/patterns' | relative_url }}#pattern-8-code-glue) | `Code` |
+| Check generated images or video against brand guidelines | [9 · Brand review]({{ '/cookbook/patterns' | relative_url }}#pattern-9-brand-review) | `Decision`, `TextToImage`, `Collect` |
 
 ### Start from a template
 

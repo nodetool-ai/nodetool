@@ -1,0 +1,258 @@
+{
+  "id": "",
+  "access": "private",
+  "created_at": "2026-11-29T12:00:00.000Z",
+  "updated_at": "2026-11-29T12:00:00.000Z",
+  "name": "Brand Review for an Ad Video",
+  "tool_name": null,
+  "description": "Generate a short ad clip, then have a language model check frames from the start, middle and end against your brand guidelines. Only an approved clip reaches the Approved output.",
+  "tags": [
+    "video",
+    "approval",
+    "review",
+    "brand",
+    "marketing",
+    "example"
+  ],
+  "thumbnail": null,
+  "thumbnail_url": null,
+  "graph": {
+    "nodes": [
+      {
+        "id": "intro-comment",
+        "type": "nodetool.workflows.base_node.Comment",
+        "data": {
+          "comment": "# Brand Review for an Ad Video\n\nGenerates a short ad clip and checks it against your brand guidelines before it counts as done. A clip that breaks a rule never reaches the Approved output.\n\n**How it works:** \"1 Brief\" describes the clip. \"3 Ad clip\" renders a 5-second video. \"4 Brand review\" shows the model four frames spread from start to end, together with \"2 Brand guidelines\", and asks whether every rule is followed. A yes sends the clip to \"5 Approved\", a no to \"6 Needs changes\", and \"7 Review note\" gives the reason.\n\n**Try this:** Add \"then the scene cuts to a crowded bar at night\" to the brief. The later frames break the rules, so the clip is rejected."
+        },
+        "ui_properties": {
+          "position": {
+            "x": 0,
+            "y": 0
+          },
+          "zIndex": 0,
+          "width": 620,
+          "selectable": true,
+          "height": 330
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "brief",
+        "type": "nodetool.input.StringInput",
+        "data": {
+          "name": "brief",
+          "value": "Slow push in on an Ember coffee cup on a café counter in morning light, steam curling up",
+          "description": "What the ad should show"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 0,
+            "y": 410
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "1  Brief"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "guidelines",
+        "type": "nodetool.input.StringInput",
+        "data": {
+          "name": "brand_guidelines",
+          "value": "Brand: Ember Coffee Co.\n- Palette: warm browns, cream and burnt orange. No neon, no cold blue casts.\n- Light: soft natural daylight. No harsh flash, no dark moody scenes.\n- Product: one Ember cup or bag, clearly visible and in focus.\n- People: adults only, relaxed and genuine. No alcohol, no smoking.\n- Text: no text, logos or watermarks inside the image.\n- Tone: calm, inviting, everyday. No luxury or party imagery.",
+          "description": "The rules every result must follow. Paste your own.",
+          "line_mode": "multi_line"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 0,
+            "y": 600
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "2  Brand guidelines"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "clip",
+        "type": "nodetool.video.TextToVideo",
+        "data": {
+          "model": {
+            "type": "video_model",
+            "provider": "",
+            "id": "",
+            "name": "",
+            "path": null,
+            "supported_tasks": []
+          },
+          "prompt": "",
+          "negative_prompt": "",
+          "entities": [],
+          "aspect_ratio": "9:16",
+          "resolution": "720p",
+          "duration": 5,
+          "timeout_seconds": 0
+        },
+        "ui_properties": {
+          "position": {
+            "x": 400,
+            "y": 410
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "3  Ad clip"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "review",
+        "type": "nodetool.agents.Decision",
+        "data": {
+          "model": {
+            "type": "language_model",
+            "provider": "",
+            "id": "",
+            "name": "",
+            "path": null,
+            "supported_tasks": []
+          },
+          "prompt": "Does this follow every rule in the brand guidelines? Answer no if any rule is broken or you cannot tell.",
+          "value": null
+        },
+        "ui_properties": {
+          "position": {
+            "x": 800,
+            "y": 410
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "4  Brand review"
+        },
+        "dynamic_properties": {
+          "brand_guidelines": ""
+        },
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "approved",
+        "type": "nodetool.output.Output",
+        "data": {
+          "name": "approved_video",
+          "description": "The clip, only when the review approved it"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 1200,
+            "y": 360
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "5  Approved"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "rejected",
+        "type": "nodetool.output.Output",
+        "data": {
+          "name": "rejected_video",
+          "description": "The clip, only when the review rejected it"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 1200,
+            "y": 520
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "6  Needs changes"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      },
+      {
+        "id": "note",
+        "type": "nodetool.output.Output",
+        "data": {
+          "name": "review_note",
+          "description": "Why the clip was approved or rejected"
+        },
+        "ui_properties": {
+          "position": {
+            "x": 1200,
+            "y": 680
+          },
+          "zIndex": 0,
+          "width": 300,
+          "selectable": true,
+          "title": "7  Review note"
+        },
+        "dynamic_properties": {},
+        "dynamic_outputs": {}
+      }
+    ],
+    "edges": [
+      {
+        "id": "e1",
+        "source": "brief",
+        "sourceHandle": "output",
+        "target": "clip",
+        "targetHandle": "prompt"
+      },
+      {
+        "id": "e2",
+        "source": "clip",
+        "sourceHandle": "output",
+        "target": "review",
+        "targetHandle": "value"
+      },
+      {
+        "id": "e3",
+        "source": "guidelines",
+        "sourceHandle": "output",
+        "target": "review",
+        "targetHandle": "brand_guidelines"
+      },
+      {
+        "id": "e4",
+        "source": "review",
+        "sourceHandle": "if_true",
+        "target": "approved",
+        "targetHandle": "value"
+      },
+      {
+        "id": "e5",
+        "source": "review",
+        "sourceHandle": "if_false",
+        "target": "rejected",
+        "targetHandle": "value"
+      },
+      {
+        "id": "e6",
+        "source": "review",
+        "sourceHandle": "reason",
+        "target": "note",
+        "targetHandle": "value"
+      }
+    ]
+  },
+  "input_schema": null,
+  "output_schema": null,
+  "settings": null,
+  "package_name": "nodetool-base",
+  "path": null,
+  "run_mode": null
+}
