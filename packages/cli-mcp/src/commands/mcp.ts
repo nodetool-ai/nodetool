@@ -73,7 +73,7 @@ function printNextSteps(labels: string[], launch: McpLaunch): void {
   console.log(`  1. Restart ${labels.join(", ")} to load the server.`);
   console.log('  2. Ask the agent: "Use NodeTool to list my workflows."');
   console.log(
-    "  3. Store provider keys once: nodetool secrets store OPENAI_API_KEY"
+    "  3. Add provider keys to ~/.nodetool/.env, one per line: OPENAI_API_KEY=sk-…"
   );
   if (launch.transport === "http") {
     console.log(

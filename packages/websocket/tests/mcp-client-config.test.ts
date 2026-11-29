@@ -256,6 +256,14 @@ describe.skipIf(process.platform === "win32")("hasNodetoolCli", () => {
     expect(hasNodetoolCli({ PATH: bin })).toBe(false);
   });
 
+  it("rejects the temporary copy that npx puts on PATH", () => {
+    const bin = putOnPath(
+      join("npm-cache", "_npx", "1ff7effe1d3ba08b", "node_modules", ".bin"),
+      "#!/usr/bin/env node\nimport './x.js';\n"
+    );
+    expect(hasNodetoolCli({ PATH: bin })).toBe(false);
+  });
+
   it("is false when the MCP binary is absent from PATH", () => {
     expect(hasNodetoolCli({ PATH: home })).toBe(false);
   });

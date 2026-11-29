@@ -40,7 +40,8 @@ try {
   const npx = process.platform === "win32" ? "npx.cmd" : "npx";
   const invoke = (...args) => run(npx, ["-y", "@nodetool-ai/cli-mcp", ...args], consumer, env);
   assert.match(invoke("install", "--help"), /--no-verify/);
-  invoke("install", "--claude", "--npx", "--no-verify");
+  // Without --npx: npx puts a temporary nodetool-mcp on PATH, which must not end up in the config.
+  invoke("install", "--claude", "--no-verify");
   const config = JSON.parse(readFileSync(join(home, ".claude.json")));
   assert.deepEqual(config.mcpServers.nodetool, { type: "stdio", command: "npx", args: ["-y", "@nodetool-ai/cli-mcp", "serve"], env: {} });
   assert.match(invoke("status"), /nodetool|Claude/i);
