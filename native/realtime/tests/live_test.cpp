@@ -336,6 +336,31 @@ void sessionParamsAndEvents() {
     require(stats.syncedParamsApplied >= 1 && stats.paramReadFailures == 0, "unexpected param counters");
 }
 
+void sessionPredictAudioSecondsAndMissingDeviceName() {
+    LiveConfig config;
+    config.backend = nt::audio::PlaybackDevice::Backend::Null;
+    config.sampleRate = 48000;
+    config.periodFrames = 256;
+    config.requestRealtimeClass = false;
+    std::string error;
+    auto session = LiveSession::open(config, &error);
+    require(session != nullptr, "null session failed: " + error);
+    session->update(tonePlan(1, 0.25));
+    require(session->waitForRevision(1, 5s), "plan did not start");
+    std::this_thread::sleep_for(40ms);
+    const double nowSec = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const double t0 = session->predictAudioSeconds(nowSec);
+    const double t1 = session->predictAudioSeconds(nowSec + 0.05);
+    require(t1 > t0 + 0.04, "predictAudioSeconds did not interpolate forward with presentation time");
+
+    LiveConfig badDevice = config;
+    badDevice.backend = nt::audio::PlaybackDevice::Backend::System;
+    badDevice.deviceName = "nonexistent-nodetool-audio-device-wp15";
+    error.clear();
+    auto rejected = LiveSession::open(badDevice, &error);
+    require(rejected == nullptr && !error.empty(), "missing requested audio device must fail instead of falling back");
+}
+
 int main() {
     try {
 #ifndef NT_SANITIZED
@@ -346,6 +371,7 @@ int main() {
         slotValueSharedByTwoDomains();
         sessionOnNullDevice();
         sessionParamsAndEvents();
+        sessionPredictAudioSecondsAndMissingDeviceName();
         std::cout << "realtime-live: all checks passed\n";
         return 0;
     } catch (const std::exception& failure) {

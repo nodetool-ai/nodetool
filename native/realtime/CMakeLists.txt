@@ -28,9 +28,6 @@ target_link_libraries(nodetool_realtime_offline PUBLIC nodetool_realtime)
 add_executable(nodetool-realtime src/offline_main.cpp)
 target_link_libraries(nodetool-realtime PRIVATE nodetool_realtime_offline)
 option(NT_REALTIME_OFFLINE_GPU "Build the provisional private-device offline renderer" OFF)
-if(NT_REALTIME_OFFLINE_GPU)
-  include(cmake/offline-gpu.cmake)
-endif()
 add_executable(realtime-plan-test tests/plan_test.cpp)
 target_link_libraries(realtime-plan-test PRIVATE nodetool_realtime)
 target_compile_definitions(realtime-plan-test PRIVATE NT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
@@ -77,21 +74,32 @@ endif()
 # `live bench` in the CLI (WP15).
 target_link_libraries(nodetool-realtime PRIVATE nodetool_realtime_live)
 target_compile_definitions(nodetool-realtime PRIVATE NT_REALTIME_LIVE_BENCH=1)
+if(NT_REALTIME_OFFLINE_GPU)
+  include(cmake/offline-gpu.cmake)
+endif()
 # Section 15 stall test: the worker sleeps 500 ms during a null-device
-# session, and the run meets the section 13 audio budget.
+# session, and the run meets the section 13 audio and frame budgets.
 add_test(NAME realtime-live-stall COMMAND nodetool-realtime live bench
-  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile stall --seconds 6 --null-audio
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile stall --seconds 6 --null-audio --null-gpu
   --budget ${CMAKE_CURRENT_SOURCE_DIR}/budgets/live-null.json)
 add_test(NAME realtime-live-bench-swap COMMAND nodetool-realtime live bench
-  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile swap --seconds 3 --null-audio
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile swap --seconds 3 --null-audio --null-gpu
   --budget ${CMAKE_CURRENT_SOURCE_DIR}/budgets/live-null.json)
-# The budget check fails on a budget no run meets.
+add_test(NAME realtime-live-bench-gpu-null COMMAND nodetool-realtime live bench
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile gpu --seconds 2 --null-audio --null-gpu
+  --budget ${CMAKE_CURRENT_SOURCE_DIR}/budgets/live-null.json)
+# The budget check fails on a budget no run meets (audio and frame proof).
 add_test(NAME realtime-live-bench-budget-check COMMAND nodetool-realtime live bench
-  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile idle --seconds 1 --null-audio
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile idle --seconds 1 --null-audio --null-gpu
   --budget ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/budget-unreachable.json)
-set_tests_properties(realtime-live-stall realtime-live-bench-swap PROPERTIES TIMEOUT 60)
+add_test(NAME realtime-live-bench-frame-budget-check COMMAND nodetool-realtime live bench
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile idle --seconds 1 --null-audio --null-gpu
+  --budget ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/budget-frame-unreachable.json)
+set_tests_properties(realtime-live-stall realtime-live-bench-swap realtime-live-bench-gpu-null PROPERTIES TIMEOUT 60)
 set_tests_properties(realtime-live-bench-budget-check PROPERTIES TIMEOUT 60
   PASS_REGULAR_EXPRESSION "budget miss: minimum ring fill")
+set_tests_properties(realtime-live-bench-frame-budget-check PROPERTIES TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "budget miss: mean frame interval")
 add_executable(realtime-live-test tests/live_test.cpp)
 target_link_libraries(realtime-live-test PRIVATE nodetool_realtime_live nodetool_audio_io_test_support)
 add_test(NAME realtime-live COMMAND realtime-live-test)

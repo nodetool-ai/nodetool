@@ -126,26 +126,37 @@ WP15 adds `live bench` to `nodetool-realtime` and to graph-runner builds with
 `NODETOOL_GRAPH_RUNNER_REALTIME=ON`:
 
 ```sh
-nodetool-realtime live bench plan.json --profile stall --seconds 600 --null-audio \
+nodetool-realtime live bench plan.json --profile stall --seconds 600 --null-audio --null-gpu \
   --budget native/realtime/budgets/live-null.json --json result.json
 ```
 
-It runs a live session under one load profile of design section 13 and prints
-worst values: mean, maximum and 99.9th percentile render time per quantum, the
-quanta over one quantum of audio and the longest run of them, underruns, and
-the minimum ring fill once the ring first held a device period. A worker
-thread writes the plan's first param at 60 Hz. `busy` adds one spinning thread
-per core, `stall` makes the worker sleep 500 ms every 5 s from 2 s on, and
-`swap` republishes the plan once a second. `gpu` exits 2 until the live session
-has a render device (WP14). Frame statistics are `null` for the same reason.
-Without `--null-audio` the session plays on the system device.
+It runs a live audio session and `RenderLoop` under one load profile of design
+section 13 and prints worst values for both audio and frames: mean, maximum and
+99.9th percentile quantum render time, quanta over one quantum of audio,
+longest over-budget run, underruns, minimum ring fill once the ring first held
+a device period, mean/p99.9/maximum frame interval, missed refreshes,
+`SubmitGate` batch counts and `maxBatchesAheadOfFrame`. A worker thread writes
+the plan's first param at 60 Hz. `busy` adds one spinning thread per core,
+`stall` makes the worker sleep 500 ms every 5 s from 2 s on, `swap`
+republishes the plan once a second, and `gpu` submits continuous compute
+batches through `SubmitGate` on an offscreen `WgpuHeadlessBackend` (requires
+`NT_REALTIME_OFFLINE_GPU=ON` or `--null-gpu`). `--fps N` selects the target
+refresh rate, `--null-audio` uses the null audio device, and
+`--audio-device NAME` selects a specific system output device (failing if
+absent instead of falling back to default speakers).
 
 With `--budget` the command exits 1 and prints each miss. A run also misses
-when it rendered nothing, or when a `stall` or `swap` run was too short to
-stall or swap. [budgets/live-null.json](budgets/live-null.json) holds the
-section 13 audio budget. The ctest tests `realtime-live-stall` (the section 15
-stall test) and `realtime-live-bench-swap` run it on the null device, and
-`realtime-live-bench-budget-check` checks that an unreachable budget misses.
+when it rendered no quanta or no frames, when the GPU device is lost, or when a
+`stall`, `swap`, or `gpu` run was too short to stall, swap, or complete a batch
+unit. [budgets/live-null.json](budgets/live-null.json) holds the headless CI
+budget and [budgets/live-reference.json](budgets/live-reference.json) holds the
+reference-machine section 13 budget (10-minute macOS arm64 results live in
+[wp15-macos-arm64.json](../../docs/plans/graph-runner-realtime-bench/wp15-macos-arm64.json)).
+The ctest tests `realtime-live-stall` (the section 15 stall test),
+`realtime-live-bench-swap`, `realtime-live-bench-gpu-null`, and (in GPU builds)
+`realtime-live-bench-gpu` exercise the profiles, while
+`realtime-live-bench-budget-check` and `realtime-live-bench-frame-budget-check`
+prove unreachable audio and frame budgets fail.
 
 ## Build and test
 

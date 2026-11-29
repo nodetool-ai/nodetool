@@ -1,0 +1,248 @@
+{
+  "workPackage": "WP15",
+  "issue": 7406,
+  "planFixture": "native/realtime/tests/fixtures/offline-audio.json",
+  "budgetFile": "native/realtime/budgets/live-reference.json",
+  "recordedAtUtc": "2026-11-29T14:27:54.839Z",
+  "environment": {
+    "os": "macOS 27.0 arm64",
+    "kernel": "Darwin 27.0.0",
+    "cpu": "Apple M4 Pro",
+    "cpuCores": 12,
+    "memoryGiB": 24,
+    "audioDevice": "BlackHole 2ch (CoreAudio HAL, silent virtual loopback, 48 kHz, 256-frame period)",
+    "gpuBackend": "wgpu-native v29.0.1.1 Metal 4 offscreen WgpuHeadlessBackend (120 Hz pacing, zero visible windows)"
+  },
+  "profiles": {
+    "idle": {
+      "audio": {
+        "devicePeriodFrames": 256,
+        "longestOverBudgetRun": 0,
+        "maxRenderMs": 0.163583,
+        "meanRenderMs": 0.002387,
+        "minRingFillFrames": 768,
+        "missingFrames": 0,
+        "nonFiniteSamples": 0,
+        "p999RenderMs": 0.01,
+        "planSwaps": 1,
+        "quanta": 225022,
+        "quantaOverBudget": 0,
+        "renderedQuanta": 225014,
+        "underruns": 0
+      },
+      "budget": {
+        "file": "native/realtime/budgets/live-reference.json",
+        "misses": []
+      },
+      "frames": {
+        "adapter": "Apple M4 Pro",
+        "batchUnitsCompleted": 0,
+        "batchUnitsSubmitted": 0,
+        "deviceLost": false,
+        "framesRendered": 72000,
+        "maxBatchesAheadOfFrame": 0,
+        "maxIntervalMs": 20.121207,
+        "meanIntervalMs": 8.33349,
+        "measuredRefreshPeriodMs": 8.134356,
+        "missedRefreshes": 22,
+        "p999IntervalMs": 11,
+        "pollCycles": 1864276,
+        "renderScale": 1,
+        "scaleStepDowns": 1,
+        "scaleStepUps": 1,
+        "targetFps": 120,
+        "visualClockCorrections": 4683
+      },
+      "profile": "idle",
+      "seconds": 600.004893541,
+      "worker": {
+        "planUpdates": 0,
+        "stalls": 0
+      }
+    },
+    "busy": {
+      "audio": {
+        "devicePeriodFrames": 256,
+        "longestOverBudgetRun": 0,
+        "maxRenderMs": 0.00775,
+        "meanRenderMs": 0.00203,
+        "minRingFillFrames": 768,
+        "missingFrames": 0,
+        "nonFiniteSamples": 0,
+        "p999RenderMs": 0.01,
+        "planSwaps": 1,
+        "quanta": 225020,
+        "quantaOverBudget": 0,
+        "renderedQuanta": 225012,
+        "underruns": 0
+      },
+      "budget": {
+        "file": "native/realtime/budgets/live-reference.json",
+        "misses": []
+      },
+      "frames": {
+        "adapter": "Apple M4 Pro",
+        "batchUnitsCompleted": 0,
+        "batchUnitsSubmitted": 0,
+        "deviceLost": false,
+        "framesRendered": 72001,
+        "maxBatchesAheadOfFrame": 0,
+        "maxIntervalMs": 16.987084,
+        "meanIntervalMs": 8.33338,
+        "measuredRefreshPeriodMs": 8.335056,
+        "missedRefreshes": 12,
+        "p999IntervalMs": 10.5,
+        "pollCycles": 1893779,
+        "renderScale": 1,
+        "scaleStepDowns": 0,
+        "scaleStepUps": 0,
+        "targetFps": 120,
+        "visualClockCorrections": 4238
+      },
+      "profile": "busy",
+      "seconds": 600.004989875,
+      "worker": {
+        "planUpdates": 0,
+        "stalls": 0
+      }
+    },
+    "stall": {
+      "audio": {
+        "devicePeriodFrames": 256,
+        "longestOverBudgetRun": 0,
+        "maxRenderMs": 0.008083,
+        "meanRenderMs": 0.002222,
+        "minRingFillFrames": 768,
+        "missingFrames": 0,
+        "nonFiniteSamples": 0,
+        "p999RenderMs": 0.01,
+        "planSwaps": 1,
+        "quanta": 225122,
+        "quantaOverBudget": 0,
+        "renderedQuanta": 225114,
+        "underruns": 0
+      },
+      "budget": {
+        "file": "native/realtime/budgets/live-reference.json",
+        "misses": []
+      },
+      "frames": {
+        "adapter": "Apple M4 Pro",
+        "batchUnitsCompleted": 0,
+        "batchUnitsSubmitted": 0,
+        "deviceLost": false,
+        "framesRendered": 72001,
+        "maxBatchesAheadOfFrame": 0,
+        "maxIntervalMs": 15.167249,
+        "meanIntervalMs": 8.333352,
+        "measuredRefreshPeriodMs": 8.394924,
+        "missedRefreshes": 14,
+        "p999IntervalMs": 10.4,
+        "pollCycles": 1899149,
+        "renderScale": 1,
+        "scaleStepDowns": 0,
+        "scaleStepUps": 0,
+        "targetFps": 120,
+        "visualClockCorrections": 4362
+      },
+      "profile": "stall",
+      "seconds": 600.002703416,
+      "worker": {
+        "planUpdates": 0,
+        "stalls": 120
+      }
+    },
+    "gpu": {
+      "audio": {
+        "devicePeriodFrames": 256,
+        "longestOverBudgetRun": 0,
+        "maxRenderMs": 0.010208,
+        "meanRenderMs": 0.001731,
+        "minRingFillFrames": 768,
+        "missingFrames": 0,
+        "nonFiniteSamples": 0,
+        "p999RenderMs": 0.01,
+        "planSwaps": 1,
+        "quanta": 225016,
+        "quantaOverBudget": 0,
+        "renderedQuanta": 225008,
+        "underruns": 0
+      },
+      "budget": {
+        "file": "native/realtime/budgets/live-reference.json",
+        "misses": []
+      },
+      "frames": {
+        "adapter": "Apple M4 Pro",
+        "batchUnitsCompleted": 71808,
+        "batchUnitsSubmitted": 71809,
+        "deviceLost": false,
+        "framesRendered": 72000,
+        "maxBatchesAheadOfFrame": 1,
+        "maxIntervalMs": 18.317833,
+        "meanIntervalMs": 8.333464,
+        "measuredRefreshPeriodMs": 8.32664,
+        "missedRefreshes": 30,
+        "p999IntervalMs": 12.5,
+        "pollCycles": 1868831,
+        "renderScale": 1,
+        "scaleStepDowns": 0,
+        "scaleStepUps": 0,
+        "targetFps": 120,
+        "visualClockCorrections": 4021
+      },
+      "profile": "gpu",
+      "seconds": 600.004140167,
+      "worker": {
+        "planUpdates": 0,
+        "stalls": 0
+      }
+    },
+    "swap": {
+      "audio": {
+        "devicePeriodFrames": 256,
+        "longestOverBudgetRun": 0,
+        "maxRenderMs": 0.008708,
+        "meanRenderMs": 0.001936,
+        "minRingFillFrames": 768,
+        "missingFrames": 0,
+        "nonFiniteSamples": 0,
+        "p999RenderMs": 0.01,
+        "planSwaps": 600,
+        "quanta": 225016,
+        "quantaOverBudget": 0,
+        "renderedQuanta": 225008,
+        "underruns": 0
+      },
+      "budget": {
+        "file": "native/realtime/budgets/live-reference.json",
+        "misses": []
+      },
+      "frames": {
+        "adapter": "Apple M4 Pro",
+        "batchUnitsCompleted": 0,
+        "batchUnitsSubmitted": 0,
+        "deviceLost": false,
+        "framesRendered": 72002,
+        "maxBatchesAheadOfFrame": 0,
+        "maxIntervalMs": 14.77475,
+        "meanIntervalMs": 8.333339,
+        "measuredRefreshPeriodMs": 8.304617,
+        "missedRefreshes": 82,
+        "p999IntervalMs": 12.5,
+        "pollCycles": 1793141,
+        "renderScale": 1,
+        "scaleStepDowns": 1,
+        "scaleStepUps": 1,
+        "targetFps": 120,
+        "visualClockCorrections": 5179
+      },
+      "profile": "swap",
+      "seconds": 600.009190667,
+      "worker": {
+        "planUpdates": 599,
+        "stalls": 0
+      }
+    }
+  }
+}
