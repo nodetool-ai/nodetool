@@ -281,12 +281,38 @@ async function runGraph(...terminals: DslNode<never>[]): Promise<WorkflowResult>
 | `registry` | A `NodeRegistry` consulted first. Use it for custom pack nodes. |
 | `secretResolver` | `(key, userId) => string \| null`. Without it, secrets come from environment variables only and a node with `requiredSettings` warns that its secret is missing. |
 | `bridgeOptions` | Python worker bridge options (`wsUrl`, `workerToken`). Otherwise `NODETOOL_WORKER_URL` and `NODETOOL_WORKER_TOKEN` apply. Graphs with Python nodes connect the bridge automatically. |
+| `providerResolver` | `(providerId) => BaseProvider`. Serves every provider the run asks for, so no installed provider or credential is read. Pass a `ScriptedProvider` from `@nodetool-ai/runtime` to run AI nodes offline in a test. |
 
 ### Running from the CLI
 
 `nodetool run <file.ts>` imports a TypeScript or JavaScript file, finds every exported `Workflow` (or workflow definition), runs each with `run()` and no `params`, and prints the outputs per export name. It fails with `No Workflow exports found` when the file exports none. It accepts `--json` and `--install-missing`. A definition whose schema has required parameters fails that run, so give it a parameter-less wrapper export.
 
 `nodetool validate <file.ts>` checks the graph without running it. `nodetool debug <file.ts>` and `nodetool workflows run <file.ts>` also accept a `.ts` file. These three commands load the file differently from `nodetool run`: they need exactly one exported workflow and fail with `Multiple Workflow exports found` otherwise. When the file exports none, they fall back to JSON the file prints with `console.log`. `nodetool workflows export-dsl <id_or_file> [-o file]` writes a saved workflow as DSL source. See the [CLI reference](../cli.md).
+
+### A local TypeScript project
+
+`nodetool workflows init "<name>"` scaffolds a project for one workflow: the
+workflow file, a `tsconfig.json`, a `package.json` that depends on
+`@nodetool-ai/dsl`, and an `AGENTS.md` for coding agents. After
+`npm install`, the loop is:
+
+```bash
+npx tsc --noEmit                    # type errors before anything runs
+npx nodetool validate <file>.ts     # unknown node types, models, edges
+npx nodetool run <file>.ts          # run locally
+npx nodetool dsl push <file>.ts     # save to the library, update on the next push
+```
+
+`nodetool dsl push` refuses a file that does not validate and stores the graph
+in the shape the editor opens. See the [CLI reference](../cli.md#nodetool-dsl-push-file).
+
+### Recipes
+
+`packages/dsl/recipes/` holds one complete workflow per construct that is easy
+to get wrong: streaming outputs, map, choose, Code and Template dynamic
+handles, and model refs. The package ships the folder, so a project has it in
+`node_modules/@nodetool-ai/dsl/recipes/`. `packages/dsl/tests/recipes.test.ts`
+type-checks each recipe with the scaffold's compiler options and runs it.
 
 ### Using nodes from a custom pack
 

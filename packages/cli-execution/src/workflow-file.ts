@@ -75,6 +75,18 @@ const workflowDocumentSchema = z.union([
 const exportsSchema = z.record(z.string(), z.unknown());
 const packageSchema = z.object({ type: z.string().optional() }).passthrough();
 
+/**
+ * A typed `workflow(schema, callback)` definition is a function that carries
+ * `nodes` and `edges`. Read its graph, so it loads like a plain graph export.
+ */
+function definitionGraph(value: unknown): unknown {
+  if (typeof value !== "function") {
+    return value;
+  }
+  const { nodes, edges } = value as { nodes?: unknown; edges?: unknown };
+  return Array.isArray(nodes) && Array.isArray(edges) ? { nodes, edges } : value;
+}
+
 async function isCommonJs(file: string): Promise<boolean> {
   const extension = extname(file);
   if (extension === ".cts" || extension === ".cjs") {
@@ -158,8 +170,8 @@ export function importWorkflowFile(file: string): Promise<unknown> {
       // tsx imports CommonJS TypeScript through a default namespace wrapper.
       const defaultExport = parsedModule.data["default"];
       const defaultNamespace = exportsSchema.safeParse(defaultExport);
-      const exports = defaultNamespace.success && !workflowDocumentSchema.safeParse(defaultExport).success
-        ? Object.values(defaultNamespace.data) : Object.values(parsedModule.data);
+      const exports = (defaultNamespace.success && !workflowDocumentSchema.safeParse(defaultExport).success
+        ? Object.values(defaultNamespace.data) : Object.values(parsedModule.data)).map(definitionGraph);
       const workflows = exports.filter((value) => workflowDocumentSchema.safeParse(value).success);
       if (workflows.length === 1) {
         return workflows[0];

@@ -20949,6 +20949,8 @@
     "nextStep": "Перезапустите {{agents}} и спросите:",
     "examplePrompt": "Используй NodeTool, чтобы показать мои воркфлоу.",
     "copyPrompt": "Скопировать запрос",
+    "codePromptIntro": "Чтобы собрать воркфлоу в виде кода, попросите:",
+    "codePrompt": "Используй NodeTool, чтобы собрать воркфлоу в виде файла TypeScript. Начни с npx nodetool workflows init, проверь его через tsc и сохрани через nodetool dsl push.",
     "done": "Готово",
     "dismiss": "Скрыть",
     "connected": "Подключено",

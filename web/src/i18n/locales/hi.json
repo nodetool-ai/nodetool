@@ -20325,6 +20325,8 @@
     "nextStep": "{{agents}} को रीस्टार्ट करें, फिर पूछें:",
     "examplePrompt": "NodeTool से मेरे वर्कफ़्लो की सूची दिखाओ।",
     "copyPrompt": "प्रॉम्प्ट कॉपी करें",
+    "codePromptIntro": "वर्कफ़्लो को कोड के रूप में बनाने के लिए पूछें:",
+    "codePrompt": "NodeTool से एक वर्कफ़्लो TypeScript फ़ाइल के रूप में बनाओ। npx nodetool workflows init से शुरू करो, tsc से जाँचो और nodetool dsl push से सेव करो।",
     "done": "हो गया",
     "dismiss": "छिपाएं",
     "connected": "कनेक्ट हुआ",

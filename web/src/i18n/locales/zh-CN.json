@@ -20325,6 +20325,8 @@
     "nextStep": "重启 {{agents}}，然后问它：",
     "examplePrompt": "用 NodeTool 列出我的工作流。",
     "copyPrompt": "复制提示词",
+    "codePromptIntro": "要以代码构建工作流，可以这样问：",
+    "codePrompt": "用 NodeTool 把工作流写成 TypeScript 文件。先运行 npx nodetool workflows init，用 tsc 检查，再用 nodetool dsl push 保存。",
     "done": "完成",
     "dismiss": "隐藏",
     "connected": "已连接",

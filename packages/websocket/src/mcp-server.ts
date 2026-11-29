@@ -26,7 +26,7 @@ import {
   type RequestId
 } from "@modelcontextprotocol/sdk/types.js";
 import { Agent as UndiciAgent } from "undici";
-import { MCP_GUEST_CONTRACT } from "@nodetool-ai/agents";
+import { MCP_SERVER_INSTRUCTIONS } from "@nodetool-ai/agents";
 import { createLogger } from "@nodetool-ai/config";
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import type { FrontendRendererService } from "./frontend-renderer-registry.js";
@@ -90,7 +90,7 @@ export function createMcpServer(options?: McpServerOptions): McpServer {
       name: "NodeTool API Server",
       version: "1.0.0"
     },
-    { instructions: MCP_GUEST_CONTRACT }
+    { instructions: MCP_SERVER_INSTRUCTIONS }
   );
 
   registerAgentMcpTools(server, options);

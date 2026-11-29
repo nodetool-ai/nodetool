@@ -371,6 +371,8 @@ export type { CodeActExecutorOptions } from "./codeact/codeact-executor.js";
 export { buildCodeActSystemPrompt } from "./codeact/prompt.js";
 export {
   MCP_GUEST_CONTRACT,
+  MCP_LOCAL_WORKFLOW_SECTION,
+  MCP_SERVER_INSTRUCTIONS,
   MCP_SANDBOX_ACTION_SNIPPET,
   MCP_SANDBOX_ASSET_SNIPPET,
   MCP_SANDBOX_PROBE_SNIPPET,
