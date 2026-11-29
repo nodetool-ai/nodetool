@@ -866,6 +866,22 @@ export const samplerMidiInstrument = z.object({
     gainDb: z.number().min(-60).max(12)
   });
 
+/** Native JUCE devices shipped by the desktop instrument registry. */
+export const JUCE_DEVICE_IDS = [
+  "prophetx", "rhodex", "hammondx", "grainy", "dxxx", "dreadx",
+  "junox", "guitarx", "choirx", "moogx", "bassx", "drumx", "impactx",
+  "physix", "worldx", "physix-piano", "physix-strings", "physix-brass",
+  "physix-percussion", "physix-plucked"
+] as const;
+
+export const juceMidiInstrument = z.object({
+  type: z.literal("juce"),
+  device: z.enum(JUCE_DEVICE_IDS, { error: "Unknown JUCE device. Choose a shipped JUCE device id." }),
+  state: z.string().max(VST_STATE_MAX_CHARS).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/, "JUCE state must be base64"),
+  gainDb: z.number().min(-120).max(24)
+});
+export type JuceMidiInstrument = z.infer<typeof juceMidiInstrument>;
+
 /** A VST3/AU instrument hosted by the desktop app. Silent wherever no host runs. */
 export const vstMidiInstrument = z.object({
   type: z.literal("vst"),
@@ -982,6 +998,7 @@ export const modalMidiInstrument = z.object({
 export type ModalMidiInstrument = z.infer<typeof modalMidiInstrument>;
 
 export const midiInstrument = z.discriminatedUnion("type", [
+  juceMidiInstrument,
   samplerMidiInstrument,
   modalMidiInstrument,
   vstMidiInstrument,

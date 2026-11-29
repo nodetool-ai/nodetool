@@ -314,7 +314,7 @@ void runSubtractiveInstrumentsStage(const Timeline& timeline, audio::MixPlan& pl
                 }
             }
             // Shared because MixPlan renderer leases retain processors during retirement.
-            processor = std::make_shared<jucebridge::JuceInstrument>(instrument, std::move(notes));
+            processor = std::make_shared<jucebridge::JuceInstrument>(instrument, std::move(notes), track.instrumentLink);
         } else if (type == u"modal") {
             processor = std::make_shared<ModalSynthProcessor>(timeline, track);
         } else {

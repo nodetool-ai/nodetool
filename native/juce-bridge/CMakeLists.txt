@@ -17,3 +17,19 @@ foreach(device IN ITEMS prophetx rhodex hammondx grainy dxxx dreadx junox guitar
     add_test(NAME juce_instrument_${device} COMMAND tst_juceinstruments ${device})
     set_tests_properties(juce_instrument_${device} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()
+
+# The GUI copy of an instrument with its editor and generic parameter list.
+find_package(Qt6 REQUIRED COMPONENTS Gui Test)
+add_library(nt_juce_editor STATIC JuceEditorSession.cpp JuceEditorSession.h)
+set_target_properties(nt_juce_editor PROPERTIES AUTOMOC ON)
+target_include_directories(nt_juce_editor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(nt_juce_editor PUBLIC nt_juce_bridge Qt6::Gui)
+if(APPLE)
+    target_link_libraries(nt_juce_editor PRIVATE "-framework CoreFoundation")
+endif()
+
+add_executable(tst_juceeditor tst_juceeditor.cpp)
+set_target_properties(tst_juceeditor PROPERTIES MACOSX_BUNDLE FALSE AUTOMOC ON)
+target_link_libraries(tst_juceeditor PRIVATE nt_juce_editor Qt6::Test)
+add_test(NAME juce_editor_session COMMAND tst_juceeditor)
+set_tests_properties(juce_editor_session PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

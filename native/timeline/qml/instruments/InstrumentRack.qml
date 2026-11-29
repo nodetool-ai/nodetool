@@ -19,7 +19,8 @@ Column {
     readonly property string type: instrument.type ? instrument.type : "subtractive"
     readonly property bool readOnly: !track || track.locked === true
     readonly property string currentKey: type === "vst"
-        ? (instrument.plugin ? "vst-" + Catalog.pluginKey(instrument.plugin) : "vst") : type
+        ? (instrument.plugin ? "vst-" + Catalog.pluginKey(instrument.plugin) : "vst")
+        : type === "juce" ? "juce-" + (instrument.device || "") : type
     spacing: Ui.Metrics.sm
     readonly property real preferredWidth: Math.max(Ui.Metrics.panelWidth, panel.item ? panel.item.implicitWidth : 0)
 
@@ -36,6 +37,8 @@ Column {
             const gain = instrument.type === "vst" && instrument.gainDb !== undefined ? instrument.gainDb : 0.0
             const plugin = entry.plugin ? { uid: entry.plugin.uid, name: entry.plugin.name, vendor: entry.plugin.vendor, path: entry.plugin.path } : ({})
             timeline.applyEdit("setTrackInstrument", { trackId: trackId, instrument: VstHost.makeVstInstrument(plugin, gain) })
+        } else if (entry.kind === "juce") {
+            timeline.applyEdit("setTrackInstrument", { trackId: trackId, instrument: { type: "juce", device: entry.device, state: "", gainDb: 0 } })
         } else {
             timeline.applyEdit("instrument.setBuiltin", { trackId: trackId, type: entry.type })
         }
@@ -68,7 +71,7 @@ Column {
         id: panel
         width: parent.width
         sourceComponent: ({ bass: bassPanel, wavetable: wavetablePanel, sampler: samplerPanel, modal: modalPanel,
-                            drum: drumPanel, vst: vstPanel })[root.type] || subtractiveNote
+                            drum: drumPanel, vst: vstPanel, juce: jucePanel })[root.type] || subtractiveNote
     }
 
     Component {
@@ -90,6 +93,10 @@ Column {
     Component {
         id: drumPanel
         DrumKitPanel { timeline: root.timeline; trackId: root.trackId; readOnly: root.readOnly; instrument: root.instrument }
+    }
+    Component {
+        id: jucePanel
+        JuceInstrumentPanel { timeline: root.timeline; trackId: root.trackId; readOnly: root.readOnly; instrument: root.instrument }
     }
     Component {
         id: subtractiveNote

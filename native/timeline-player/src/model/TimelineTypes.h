@@ -114,6 +114,7 @@ struct MixerOverride {
     std::atomic<double> pan{std::numeric_limits<double>::quiet_NaN()};
     MixerReturn volumeReturn, panReturn;
 };
+class InstrumentParameterLink;  // InstrumentParameterLink.h
 // Immutable parameter address/base, shared atomic handoff owned by the model and plans.
 struct DeviceParameter {
     std::string deviceId;
@@ -140,6 +141,8 @@ struct Track {
     // Runtime only. Model and mix plans share the atomic handoff lifetime.
     std::shared_ptr<MixerOverride> mixerOverride;
     std::vector<DeviceParameter> deviceParameters;
+    // Runtime only. The model and the plan's instrument share the editor link.
+    std::shared_ptr<InstrumentParameterLink> instrumentLink;
 };
 
 struct TimeRemapKeyframe {

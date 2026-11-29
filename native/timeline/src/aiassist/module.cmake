@@ -188,7 +188,7 @@ function(nt_assistantcommands_tests)
     set_target_properties(tst_assistantcommands PROPERTIES MACOSX_BUNDLE FALSE)
     target_compile_options(tst_assistantcommands PRIVATE ${NT_WARNINGS})
     target_compile_definitions(tst_assistantcommands PRIVATE NT_TIMELINE_BINARY="$<TARGET_FILE:nodetool-timeline>")
-    target_link_libraries(tst_assistantcommands PRIVATE timeline_core timeline_decode timeline_audio timeline_server
+    target_link_libraries(tst_assistantcommands PRIVATE timeline_core timeline_decode timeline_audio timeline_server nt_juce_bridge
         Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 Qt6::Test PkgConfig::FFMPEG ${NT_APP_PLATFORM_LIBS})
     nt_add_timeline_qml(tst_assistantcommands OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tst_assistantcommands_qml/NodeTool/Timeline)
     # The CLI audit uses an independently built application. Unit tests do not build its bundle.
@@ -201,3 +201,5 @@ function(nt_assistantcommands_tests)
     add_test(NAME assistant_commands_audit COMMAND nodetool-timeline --audit-assistant-commands)
 endfunction()
 nt_tests(nt_assistantcommands_tests)
+
+nt_sources(app src/midi/JuceInstrumentEdits.h src/midi/JuceInstrumentEdits.cpp)

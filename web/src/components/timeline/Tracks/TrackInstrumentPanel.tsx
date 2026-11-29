@@ -77,6 +77,13 @@ export const TrackInstrumentPanel: React.FC<TrackInstrumentPanelProps> = memo(
       [setTrackInstrument, trackId, instrument, t]
     );
 
+    if (instrument.type === "juce" || !["subtractive", "sampler", "bass", "wavetable", "drum", "modal", "vst"].includes(instrument.type)) {
+      const name = "device" in instrument && typeof instrument.device === "string" ? instrument.device : instrument.type;
+      return <div css={containerStyles(theme)} data-testid={`track-instrument-panel-${trackId}`}>
+        <Caption>{name}</Caption>
+      </div>;
+    }
+
     return (
       <div
         css={containerStyles(theme)}

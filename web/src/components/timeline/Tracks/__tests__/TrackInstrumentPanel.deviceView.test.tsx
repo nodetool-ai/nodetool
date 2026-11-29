@@ -50,14 +50,19 @@ it("renders the registered device view for the track's instrument", async () => 
   expect(screen.getByLabelText("Instrument preset")).toBeInTheDocument();
 });
 
-it.each(["modal", "future-instrument"])("keeps %s safe when no web editor exists", type => {
+it.each(["modal", "juce", "future-instrument"])("keeps %s safe when no web editor exists", type => {
   act(() => useTimelineStore.getState().addTrack("midi", "Modal"));
   const track = useTimelineStore.getState().tracks.find(t => t.name === "Modal");
   if (!track) throw new Error("Track missing");
   // Server documents can contain native instruments outside the web voice union.
-  const instrument = { type, preset: "modal-marimba" } as unknown as MidiInstrument;
+  const instrument = { type, device: "prophetx", state: "", gainDb: 0 } as unknown as MidiInstrument;
   act(() => useTimelineStore.getState().setTrackInstrument(track.id, instrument));
   render(<ThemeProvider theme={mockTheme}><TrackInstrumentPanel trackId={track.id} /></ThemeProvider>);
+  if (type !== "modal") {
+    expect(screen.getByText("prophetx")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  }
   expect(screen.queryByTestId("fablesynth-editor")).not.toBeInTheDocument();
   expect(useTimelineStore.getState().tracks.find(t => t.id === track.id)?.instrument).toEqual(instrument);
 });

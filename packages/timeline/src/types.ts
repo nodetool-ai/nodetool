@@ -31,6 +31,7 @@ import type { ClipAnimation } from "./animation/types.js";
 // the inferred types are re-exported here so a timeline consumer reaches them
 // through the same import as the rest of the document.
 import type {
+  JuceMidiInstrument,
   ModalMidiInstrument,
   MusicGenerationRecord,
   MusicKey,
@@ -1216,7 +1217,8 @@ export type MidiInstrument =
   | BassMidiInstrument
   | DrumMidiInstrument
   | SamplerMidiInstrument
-  | VstMidiInstrument;
+  | VstMidiInstrument
+  | JuceMidiInstrument;
 
 /** Plug-in format reported by the host scan (`vst3` on all platforms, `au` on macOS). */
 export type VstPluginFormat = "vst3" | "au";
@@ -1353,7 +1355,7 @@ export type ModalCouplingMode = "parallel" | "serial";
 export type ModalNoiseFilterMode = "lp" | "bp" | "hp";
 
 /** Physically modeled percussion/mallet instrument (dual modal/waveguide resonators, mallet & noise exciters). */
-export type { ModalMidiInstrument };
+export type { ModalMidiInstrument, JuceMidiInstrument };
 
 /** An ADSR envelope, in milliseconds with a 0..1 sustain level. */
 export interface MidiEnvelope {

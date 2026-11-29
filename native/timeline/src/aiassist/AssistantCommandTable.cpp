@@ -5,6 +5,7 @@
 #include "midi/WavetablePresets.h"
 #include "midi/modal/ModalPresets.h"
 #include "midi/InstrumentEdits.h"
+#include "midi/JuceInstrumentEdits.h"
 
 #include <algorithm>
 
@@ -408,6 +409,18 @@ QList<Command> buildAllowed() {
          {P{"width", ParamKind::Number, true, "Width in pixels.", {}, {}, 16, 7680}, P{"height", ParamKind::Number, true, "Height in pixels.", {}, {}, 16, 7680},
           P{"fps", ParamKind::Number, true, "Frames per second.", {}, {}, 1, 240}});
 
+    nt::midi::registerJuceInstrumentEdits();
+    out.append(Command{"instrument.listJuceDevices", Runs::Query, {}, "List shipped JUCE device ids"});
+    out.append(Command{"instrument.listJuceParameters", Runs::Query, {
+        P{"track_id", ParamKind::TrackId, false, "Read current values from this track.", {}, "trackId"},
+        P{"device", ParamKind::Choice, false, "Read defaults for this device when no track is supplied.", nt::midi::juceDeviceIds()}}, "List JUCE parameters with id, name, range and current value"});
+    out.append(Command{"instrument.getJuceState", Runs::Query, {track}, "Get the track's saved base64 JUCE state"});
+    edit("instrument.setJuce", "Set a track's JUCE device", {track,
+        P{"device", ParamKind::Choice, true, "Shipped JUCE device id.", nt::midi::juceDeviceIds()}});
+    edit("instrument.setJuceParameters", "Set JUCE parameters", {track,
+        P{"parameters", ParamKind::Object, true, "Parameter id to value in the units and range returned by instrument.listJuceParameters. Applied atomically."}});
+    edit("instrument.setJuceState", "Restore JUCE state", {track,
+        P{"state", ParamKind::Text, true, "Base64 processor state. Empty resets to defaults."}});
     edit("instrument.setBuiltin", "Replace a MIDI track's instrument with a built-in instrument",
          {track, P{"type", ParamKind::Choice, true, "Built-in instrument: drum sampler, analog bass, wavetable, sampler, modal or subtractive.",
                    nt::midi::builtinInstrumentTypes()},

@@ -1,6 +1,7 @@
 #include "audio/vst/PluginAssistant.h"
 #include "midi/PatternOps.h"
 #include "aiassist/AssistantCommands.h"
+#include "midi/JuceInstrumentEdits.h"
 #include "aiassist/AssistDocument.h"
 #include "aiassist/AssistantCommandTable.h"
 #include "app/EditRegistry.h"
@@ -585,10 +586,14 @@ QJsonObject editPayload(const Command& command, const Prepared& prepared, ClipGe
 } // namespace
 
 QSet<QString> registeredCommandIds() {
+    nt::midi::registerJuceInstrumentEdits();
     QSet<QString> ids = ClipGestureController::availableActions();
     for (const auto& entry : app::shellMenuEntries()) { ids.insert(entry.action); }
     for (const auto& item : app::menuItems()) { ids.insert(item.action); }
     for (const auto& edit : app::editRegistrations()) { ids.insert(edit.name); }
+    for (const auto& command : commands::allowedCommands()) {
+        if (command.runs == Runs::Query) { ids.insert(command.id); }
+    }
     return ids;
 }
 CommandAudit auditCommands(const QSet<QString>& registered) {
@@ -599,9 +604,9 @@ CommandAudit auditCommands(const QSet<QString>& registered) {
         allowed.insert(command.id);
         if (denied.contains(command.id)) { audit.conflicting.append(command.id); }
         if (!registered.contains(command.id)) { continue; }
-        const bool runnable = command.runs == Runs::Edit ? bool(app::findEdit(command.id))
+        const bool runnable = command.runs == Runs::Query || (command.runs == Runs::Edit ? bool(app::findEdit(command.id))
                                                          : ClipGestureController::availableActions().contains(command.id) ||
-                                                               (shellEntry(command.id) && shellEntry(command.id)->run);
+                                                               (shellEntry(command.id) && shellEntry(command.id)->run));
         if (!runnable) { audit.unrunnable.append(command.id); }
     }
     for (const auto& id : registered) {
@@ -832,6 +837,11 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
     if (id == u"join_clips" && !params.contains("clips")) { params.insert("clips", QJsonArray::fromStringList(editor->selection())); }
     const auto prepared = prepare(*command, params, before, m_model.markersJson());
     if (!prepared.error.isEmpty()) { return failure(prepared.error); }
+    if (command->runs == Runs::Query) { return nt::midi::juceInstrumentQuery(id, before, prepared.payload); }
+    if (id == u"instrument.setJuce" || id == u"instrument.setJuceParameters" || id == u"instrument.setJuceState") {
+        const auto error = nt::midi::validateJuceInstrumentEdit(id, before, prepared.payload);
+        if (!error.isEmpty()) { return failure(error); }
+    }
     // A raw edit doesn't know about locks, and an action may check only the clip's. The panels and
     // menus check them before calling.
     const auto anyLocked = [&before, editor](const QStringList& ids) {

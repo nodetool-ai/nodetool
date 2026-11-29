@@ -1,8 +1,10 @@
 #pragma once
 
 #include "audio/Mixer.h"
+#include "model/InstrumentParameterLink.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <array>
 #include <atomic>
 #include <memory>
@@ -18,15 +20,22 @@ struct Note {
     int velocity = 100;
 };
 [[nodiscard]] std::span<const std::string_view> devices() noexcept;
+// Creates the processor for a device name, or null for an unknown device.
+// The caller must hold a JUCE initialiser for the processor lifetime.
+[[nodiscard]] std::unique_ptr<juce::AudioProcessor> createProcessor(std::string_view device);
 
 // Control thread constructs, prepares, snapshots state and destroys after render
 // retirement. One audio thread owns process/reset and the processor. GUI changes
 // cross the bounded SPSC queue via enqueueParameter (one GUI producer). State
 // snapshots require stopped rendering. Owns JUCE initialization before processor
 // construction and releases it after processor destruction. No JUCE event loop.
-class JuceInstrument final : public audio::BlockProcessor {
+// prepare publishes the instrument to the optional editor link and destruction
+// retracts it, both on the control thread.
+class JuceInstrument final : public audio::BlockProcessor, public ParameterSink {
 public:
-    JuceInstrument(const QJsonObject& document, std::vector<Note> notes);
+    // The model and every plan that builds this track share `link`.
+    JuceInstrument(const QJsonObject& document, std::vector<Note> notes,
+                   std::shared_ptr<InstrumentParameterLink> link = {});
     ~JuceInstrument() override;
     JuceInstrument(const JuceInstrument&) = delete;
     JuceInstrument& operator=(const JuceInstrument&) = delete;
@@ -38,8 +47,12 @@ public:
     bool hasPendingOutput(int) const noexcept override;
     int latencySamples() const noexcept override;
     // Normalized JUCE parameter values. False means invalid input or full queue.
-    [[nodiscard]] bool enqueueParameter(int index, float normalized) noexcept;
+    [[nodiscard]] bool enqueueParameter(int index, float normalized) noexcept override;
     [[nodiscard]] QJsonObject document();
+    // Control thread only, on an isolated processor that has never rendered.
+    [[nodiscard]] QJsonArray parameters() const;
+    [[nodiscard]] bool setParameter(const QString& id, double value);
+
 private:
     struct Event { double timeMs; int pitch; int velocity; };
     struct Change { int index; float value; };
@@ -48,6 +61,7 @@ private:
     static constexpr std::size_t queueSize = 256;
     static constexpr int blockFrames = audio::kMixBlockFrames;
     juce::ScopedJuceInitialiser_GUI juce_;
+    std::shared_ptr<InstrumentParameterLink> link_;
     std::unique_ptr<juce::AudioProcessor> processor_;
     QJsonObject document_;
     std::vector<Note> notes_;

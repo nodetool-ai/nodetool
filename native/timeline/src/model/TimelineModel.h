@@ -153,6 +153,10 @@ public:
     std::optional<double> mixerOverrideValue(const QString& trackId, const QString& param, bool master = false) const;
     void setMixerOverride(const QString& trackId, const QString& param, std::optional<double> value, bool master = false);
     void setDeviceOverride(const QString& trackId, const QString& deviceId, const QJsonObject& patch, bool hold = false);
+    // GUI thread only, the single producer of the track instrument's parameter
+    // queue. Sends one normalized value to the active plan's instrument. Never
+    // changes the document or undo. False means no live instrument or a full queue.
+    Q_INVOKABLE bool sendInstrumentParameter(const QString& trackId, int index, double normalized);
     void holdMixerOverride(const QString& trackId,const QString& param,double value, bool master = false);
     void releaseMixerOverride(const QString& trackId,const QString& param,double endMs,double value,double after);
 
@@ -344,6 +348,8 @@ private:
     mutable QHash<QString, std::shared_ptr<nt::MixerOverride>> m_deviceOverrides;
     mutable std::shared_ptr<nt::MixerOverride> m_masterMixerOverride;
     mutable QHash<QString, std::shared_ptr<nt::MixerOverride>> m_mixerOverrides;
+    // UI-only map. The model and published plans share each instrument link.
+    mutable QHash<QString, std::shared_ptr<nt::InstrumentParameterLink>> m_instrumentLinks;
     // Shared with snapshot readers. Keep the source alive to compare cache identity safely.
     mutable std::shared_ptr<const nt::Timeline> m_mixerSnapshotSource, m_mixerSnapshot;
     // UI thread, uniquely model-owned. Views borrow the recorder and its host clock.

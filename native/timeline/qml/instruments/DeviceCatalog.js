@@ -3,6 +3,7 @@
 // Each entry is {key, section, label, detail, kind, type, plugin}.
 
 const BUILTIN = "Built-in"
+const SYNTHS = "Synths"
 const PLUGINS = "Plug-ins"
 
 const INSTRUMENTS = [
@@ -14,8 +15,38 @@ const INSTRUMENTS = [
     { type: "subtractive", label: "Subtractive", detail: "Default synth" }
 ]
 
+// The in-process JUCE synths. `device` matches nt::jucebridge::devices().
+const JUCE_INSTRUMENTS = [
+    { device: "prophetx", label: "ProphetX", detail: "Poly analog" },
+    { device: "junox", label: "JunoX", detail: "Poly analog with chorus" },
+    { device: "moogx", label: "MoogX", detail: "Mono ladder lead" },
+    { device: "bassx", label: "BassX", detail: "Bass synth" },
+    { device: "dxxx", label: "DXXX", detail: "FM synth" },
+    { device: "dreadx", label: "DreadX", detail: "Dark drone synth" },
+    { device: "grainy", label: "Grainy", detail: "Granular synth" },
+    { device: "rhodex", label: "RhodeX", detail: "Electric piano" },
+    { device: "hammondx", label: "HammondX", detail: "Tonewheel organ" },
+    { device: "physix-piano", label: "Physix Piano", detail: "Physical model" },
+    { device: "physix-strings", label: "Physix Strings", detail: "Physical model" },
+    { device: "physix-brass", label: "Physix Brass", detail: "Physical model" },
+    { device: "physix-percussion", label: "Physix Percussion", detail: "Physical model" },
+    { device: "physix-plucked", label: "Physix Plucked", detail: "Physical model" },
+    { device: "guitarx", label: "GuitarX", detail: "Guitar model" },
+    { device: "choirx", label: "ChoirX", detail: "Choir" },
+    { device: "worldx", label: "WorldX", detail: "World instruments" },
+    { device: "drumx", label: "DrumX", detail: "Drum machine" },
+    { device: "impactx", label: "ImpactX", detail: "Cinematic hits" }
+]
+
 function instrumentLabel(instrument) {
     const type = instrument && instrument.type ? instrument.type : "subtractive"
+    if (type === "juce") {
+        const device = instrument.device === "physix" ? "physix-piano" : instrument.device
+        for (const entry of JUCE_INSTRUMENTS) {
+            if (entry.device === device) return entry.label
+        }
+        return instrument.device || "JUCE"
+    }
     if (type === "vst") return instrument.plugin && instrument.plugin.name ? instrument.plugin.name : "VST3 Instrument"
     for (const entry of INSTRUMENTS) {
         if (entry.type === type) return entry.label
@@ -45,7 +76,10 @@ function pluginEntries(plugins, placeholderLabel) {
 function instrumentEntries(vstInstruments) {
     const out = INSTRUMENTS.map(entry => ({ key: entry.type, section: BUILTIN, label: entry.label, detail: entry.detail,
                                             kind: "builtin", type: entry.type, plugin: null }))
-    return out.concat(pluginEntries(vstInstruments, "VST3 Instrument"))
+    const synths = JUCE_INSTRUMENTS.map(entry => ({ key: "juce-" + entry.device, section: SYNTHS, label: entry.label,
+                                                    detail: entry.detail, kind: "juce", type: "juce",
+                                                    device: entry.device, plugin: null }))
+    return out.concat(synths, pluginEntries(vstInstruments, "VST3 Instrument"))
 }
 
 // `types` lists the built-in effect types, `labels` maps a type to its name, and `fableKinds`

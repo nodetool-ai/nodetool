@@ -31,9 +31,14 @@ static_assert(std::atomic<std::size_t>::is_always_lock_free);
 static_assert(std::atomic<float>::is_always_lock_free);
 }
 std::span<const std::string_view> devices() noexcept { return names; }
+std::unique_ptr<juce::AudioProcessor> createProcessor(std::string_view name) {
+    const auto device = std::find_if(registry.begin(), registry.end(), [&](const Device& d) { return d.name == name; });
+    return device == registry.end() ? nullptr : std::unique_ptr<juce::AudioProcessor>(device->factory());
+}
 
-JuceInstrument::JuceInstrument(const QJsonObject& document, std::vector<Note> notes)
-    : document_(normalizeMidiInstrument(document)), notes_(std::move(notes)) {
+JuceInstrument::JuceInstrument(const QJsonObject& document, std::vector<Note> notes,
+                               std::shared_ptr<InstrumentParameterLink> link)
+    : link_(std::move(link)), document_(normalizeMidiInstrument(document)), notes_(std::move(notes)) {
     id = "instrument";
     const auto name = document_.value("device").toString().toStdString();
     const auto device = std::find_if(registry.begin(), registry.end(), [&](const Device& d) { return d.name == name; });
@@ -67,6 +72,7 @@ JuceInstrument::JuceInstrument(const QJsonObject& document, std::vector<Note> no
     midi_.ensureSize((events_.size() + notes_.size() + 16) * 16);
 }
 JuceInstrument::~JuceInstrument() {
+    if (link_) { link_->retract(*this); }
     if (prepared_) { processor_->releaseResources(); }
 }
 void JuceInstrument::prepare(double rate) {
@@ -77,6 +83,7 @@ void JuceInstrument::prepare(double rate) {
     processor_->prepareToPlay(rate, blockFrames);
     prepared_ = true;
     reset();
+    if (link_) { link_->publish(*this); }
 }
 bool JuceInstrument::enqueueParameter(int index, float value) noexcept {
     if (index < 0 || index >= processor_->getParameters().size() || !std::isfinite(value) || value < 0 || value > 1) { return false; }
@@ -112,6 +119,27 @@ QJsonObject JuceInstrument::document() {
     auto result = document_;
     result.insert("state", QString::fromLatin1(QByteArray(static_cast<const char*>(state.getData()), static_cast<qsizetype>(state.getSize())).toBase64()));
     return result;
+}
+QJsonArray JuceInstrument::parameters() const {
+    QJsonArray result;
+    for (const auto& p : parameters_) {
+        const auto& range = p.parameter->getNormalisableRange();
+        result.append(QJsonObject{{"id", QString::fromStdString(p.parameter->paramID.toStdString())}, {"name", QString::fromStdString(p.parameter->getName(256).toStdString())},
+            {"range", QJsonObject{{"min", range.start}, {"max", range.end}, {"step", range.interval}}},
+            {"value", p.parameter->convertFrom0to1(p.parameter->getValue())}});
+    }
+    return result;
+}
+bool JuceInstrument::setParameter(const QString& id, double value) {
+    if (prepared_ || !std::isfinite(value)) { return false; }
+    for (auto& p : parameters_) {
+        if (QString::fromStdString(p.parameter->paramID.toStdString()) != id) { continue; }
+        const auto& range = p.parameter->getNormalisableRange();
+        if (value < range.start || value > range.end) { return false; }
+        p.parameter->setValueNotifyingHost(p.parameter->convertTo0to1(static_cast<float>(value)));
+        return true;
+    }
+    return false;
 }
 void JuceInstrument::process(std::span<float> stereo, const audio::BlockContext& context) noexcept {
     if (!prepared_ || stereo.size() % 2 != 0 || !std::isfinite(context.timelineMs) ||

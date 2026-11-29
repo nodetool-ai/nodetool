@@ -67,6 +67,7 @@ export const INSTRUMENT_NAMES: Record<MidiInstrument["type"], string> = {
   drum: "DR-1 Drums",
   sampler: "Sampler",
   modal: "Modal",
+  juce: "JUCE",
   vst: "VST"
 };
 
@@ -288,7 +289,7 @@ const InstrumentDevice: React.FC<{
   const type = track.instrument?.type;
   const View = instrumentView(type);
   const vstPlugin = track.instrument?.type === "vst" ? track.instrument.plugin : null;
-  const title = vstPlugin ? vstPlugin.name : type ? INSTRUMENT_NAMES[type] : "Instrument";
+  const title = track.instrument?.type === "juce" ? track.instrument.device : vstPlugin ? vstPlugin.name : (type && INSTRUMENT_NAMES[type]) || type || "Instrument";
   return (
     <DeviceCard
       title={title}

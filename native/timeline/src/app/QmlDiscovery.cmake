@@ -170,6 +170,7 @@ if(NOT DEFINED NT_QML_DISCOVERY_FILES)
         qml/instruments/DeviceMenu.qml
         qml/instruments/DrumKitPanel.qml
         qml/instruments/InstrumentRack.qml
+        qml/instruments/JuceInstrumentPanel.qml
         qml/interchange/PremierePanel.qml
         qml/markers/MarkerEditDialog.qml
         qml/markers/MarkerEditHost.qml

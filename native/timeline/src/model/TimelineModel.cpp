@@ -1,4 +1,5 @@
 #include "midi/MultisampleSampler.h"
+#include "model/InstrumentParameterLink.h"
 #include "audio/automation/Automation.h"
 #include "midi/BassSynthPresets.h"
 #include "midi/WavetablePresets.h"
@@ -1406,6 +1407,11 @@ void TimelineModel::setDeviceOverride(const QString& trackId,const QString& devi
     }
     if (const auto revision=m_deviceRevisions.value(trackId)) { revision->fetch_add(1,std::memory_order_release); }
 }
+bool TimelineModel::sendInstrumentParameter(const QString& trackId,int index,double normalized) {
+    if (readOnly() || !std::isfinite(normalized)) { return false; }
+    const auto link=m_instrumentLinks.value(trackId);
+    return link && link->send(index,static_cast<float>(std::clamp(normalized,0.,1.)));
+}
 std::shared_ptr<const nt::Timeline> TimelineModel::snapshot() const {
     if (m_mixerSnapshotSource==m_timeline && m_mixerSnapshot) { return m_mixerSnapshot; }
     auto next=std::make_shared<nt::Timeline>(*m_timeline);
@@ -1442,6 +1448,15 @@ std::shared_ptr<const nt::Timeline> TimelineModel::snapshot() const {
         if (!state) { state=std::make_shared<nt::MixerOverride>(); }
         track.mixerOverride=state;
         attachDevices(id,track.raw,track.deviceParameters);
+        if (track.type==nt::TrackType::Midi) {
+            auto& link=m_instrumentLinks[id];
+            // The model and every plan built for this track share the editor link.
+            if (!link) { link=std::make_shared<nt::InstrumentParameterLink>(); }
+            track.instrumentLink=link;
+        }
+    }
+    for (auto i=m_instrumentLinks.begin();i!=m_instrumentLinks.end();) {
+        if (present.contains(i.key())) { ++i; } else { i=m_instrumentLinks.erase(i); }
     }
     for (auto i=m_mixerOverrides.begin();i!=m_mixerOverrides.end();) {
         if (present.contains(i.key())) { ++i; continue; }

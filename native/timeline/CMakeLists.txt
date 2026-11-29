@@ -153,6 +153,7 @@ set(NT_MODULES
     src/audio/automation/module.cmake
     src/audio/effects/module.cmake
     src/audio/hooks/module.cmake
+    src/audio/juce/module.cmake
     src/audio/module.cmake
     src/audio/vst/module.cmake
     src/bench/module.cmake
@@ -278,7 +279,7 @@ add_library(timeline_audio STATIC ${NT_audio})
 target_include_directories(timeline_audio PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../vst-host/source")
 target_link_libraries(timeline_audio PUBLIC timeline_core nodetool_timeline_audio PRIVATE Qt6::Gui)
 add_subdirectory(../juce-bridge juce-bridge)
-target_link_libraries(timeline_audio PRIVATE nt_juce_bridge)
+target_link_libraries(timeline_audio PUBLIC nt_juce_bridge)
 
 target_compile_options(timeline_audio PRIVATE ${NT_WARNINGS})
 # Clang on arm64 contracts by default, which changes a remix's features and plan from every other platform's.
@@ -329,6 +330,7 @@ qt_add_qml_module(timeline_qml
 list(REMOVE_DUPLICATES NT_qml_includes)
 target_include_directories(timeline_qml PUBLIC src/model src/playback src/preview src/ui src/edit ${NT_qml_includes})
 target_link_libraries(timeline_qml PRIVATE Qt6::QuickPrivate)
+target_link_libraries(timeline_qml PUBLIC nt_juce_editor)
 target_link_libraries(timeline_qml PUBLIC nodetool_timeline_player timeline_core timeline_decode timeline_audio
     nodetool_model_picker nodetool_media nodetool_files nodetool_entities nodetool_storyboard nodetool_chat nodetool_account_qt Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)
 

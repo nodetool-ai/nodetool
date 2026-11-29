@@ -1146,6 +1146,79 @@ for line in sys.stdin:
         QVERIFY(!zoneAfterClear2.contains("loopMode"));
     }
 
+    void juceInstrumentCommands() {
+        const QString trackId = "44444444444400000000000000000006";
+        auto document = doc();
+        document.insert("tracks", QJsonArray{QJsonObject{{"id", trackId}, {"name", "Keys"}, {"type", "midi"},
+            {"index", 0}, {"heightPx", 80}, {"visible", true}, {"locked", false},
+            {"instrument", QJsonObject{{"type", "subtractive"}}}}});
+        document.insert("clips", QJsonArray{});
+        auto parsed = nt::parseTimelineJson(QJsonDocument(document).toJson());
+        if (parsed.timeline) { model.setTimeline(std::move(*parsed.timeline)); }
+        else { QFAIL("Could not parse MIDI fixture"); }
+        const auto before = doc();
+        const auto devices = run("instrument.listJuceDevices");
+        QVERIFY(devices.value("ok").toBool());
+        QVERIFY(devices.value("devices").toStringList().contains("prophetx"));
+        QCOMPARE(model.undoStack()->count(), 0);
+        const auto defaults = run("instrument.listJuceParameters", {{"device", "prophetx"}});
+        QVERIFY(defaults.value("ok").toBool());
+        QVERIFY(!defaults.value("parameters").toList().isEmpty());
+        QVERIFY(!run("instrument.listJuceParameters", {{"device", "missing"}}).value("ok").toBool());
+        QVERIFY(!run("instrument.getJuceState", {{"track_id", trackId}}).value("ok").toBool());
+        QVERIFY(!run("instrument.setJuce", {{"track_id", trackId}, {"device", "missing"}}).value("ok").toBool());
+        auto result = run("instrument.setJuce", {{"track_id", trackId.left(12)}, {"device", "prophetx"}});
+        QVERIFY2(result.value("ok").toBool(), qPrintable(result.value("error").toString()));
+        const auto initial = doc();
+        const auto listed = run("instrument.listJuceParameters", {{"track_id", trackId.left(12)}});
+        QVERIFY2(listed.value("ok").toBool(), qPrintable(listed.value("error").toString()));
+        const auto parameters = listed.value("parameters").toList();
+        QVERIFY(!parameters.isEmpty());
+        const auto parameter = parameters.first().toMap();
+        QVERIFY(!parameter.value("id").toString().isEmpty());
+        QVERIFY(!parameter.value("name").toString().isEmpty());
+        const auto range = parameter.value("range").toMap();
+        const auto value = parameter.value("value").toDouble() == range.value("min").toDouble()
+            ? range.value("max").toDouble() : range.value("min").toDouble();
+        const auto id = parameter.value("id").toString();
+        result = run("instrument.setJuceParameters", {{"track_id", trackId}, {"parameters", QVariantMap{{id, value}}}});
+        QVERIFY2(result.value("ok").toBool(), qPrintable(result.value("error").toString()));
+        const auto changed = doc();
+        const auto updated = run("instrument.listJuceParameters", {{"track_id", trackId}}).value("parameters").toList().first().toMap();
+        QCOMPARE(updated.value("value").toDouble(), value);
+        const auto state = run("instrument.getJuceState", {{"track_id", trackId.left(12)}});
+        QVERIFY(state.value("ok").toBool());
+        QVERIFY(!state.value("state").toString().isEmpty());
+        QCOMPARE(model.undoStack()->count(), 2);
+        QVERIFY(!run("instrument.setJuceParameters", {{"track_id", trackId}, {"parameters", QVariantMap{{id, value}, {"missing", 0}}}}).value("ok").toBool());
+        QVERIFY(!run("instrument.setJuceParameters", {{"track_id", trackId}, {"parameters", QVariantMap{{id, range.value("max").toDouble() + 1}}}}).value("ok").toBool());
+        QVERIFY(!run("instrument.setJuceState", {{"track_id", trackId}, {"state", "%%%"}}).value("ok").toBool());
+        QCOMPARE(doc(), changed);
+        QCOMPARE(model.undoStack()->count(), 2);
+        result = run("instrument.setJuceState", {{"track_id", trackId}, {"state", ""}});
+        QVERIFY(result.value("ok").toBool());
+        QCOMPARE(doc(), initial);
+        result = run("instrument.setJuceState", {{"track_id", trackId}, {"state", state.value("state")}});
+        QVERIFY(result.value("ok").toBool());
+        QCOMPARE(doc(), changed);
+        model.undoStack()->undo();
+        QCOMPARE(doc(), initial);
+        model.undoStack()->undo();
+        QCOMPARE(doc(), changed);
+        model.undoStack()->undo();
+        QCOMPARE(doc(), initial);
+        model.undoStack()->undo();
+        QCOMPARE(doc(), before);
+        model.undoStack()->redo();
+        QCOMPARE(doc(), initial);
+        model.undoStack()->redo();
+        QCOMPARE(doc(), changed);
+        QVERIFY(run("setTrackLocked", {{"track_id", trackId}, {"locked", true}}).value("ok").toBool());
+        const auto locked = doc();
+        QVERIFY(!run("instrument.setJuce", {{"track_id", trackId}, {"device", "bassx"}}).value("ok").toBool());
+        QCOMPARE(doc(), locked);
+    }
+
     // instrument.setBuiltin replaces a MIDI track's instrument, the same edit the instrument menu uses.
     void builtinInstrumentCommand() {
         static const QString TRACK_MIDI = "44444444444400000000000000000005";
