@@ -141,26 +141,40 @@ export async function completeItem(
     if (updated.length === 0) return false;
     // Body passages are every chunk neither the inline write nor enrichment owns.
     const owned = await db
-      .select({ id: searchChunks.id, field: searchChunks.field })
+      .select({
+        id: searchChunks.id,
+        field: searchChunks.field,
+        text: searchChunks.text,
+        embedding_space: searchChunks.embedding_space
+      })
       .from(searchChunks)
       .where(eq(searchChunks.item_id, item.id));
-    const stale = owned
-      .filter((chunk) => !(KEPT_FIELDS as readonly string[]).includes(chunk.field))
-      .map((chunk) => chunk.id);
+    const replaced = owned.filter((chunk) => !(KEPT_FIELDS as readonly string[]).includes(chunk.field));
+    const stale = replaced.map((chunk) => chunk.id);
+    // A passage whose text did not change keeps its vector instead of being embedded again.
+    const before = new Map(replaced.map((chunk) => [chunk.id, chunk]));
     for (let start = 0; start < stale.length; start += 500) {
       await db.delete(searchChunks).where(inArray(searchChunks.id, stale.slice(start, start + 500)));
     }
     if (result.status === "ready") {
       const rows = result.chunks
         .filter((chunk) => chunk.text.trim())
-        .map((chunk, ordinal) => ({
-          id: `${item.id}_b${ordinal}`,
-          item_id: item.id,
-          ordinal,
-          field: chunk.field,
-          text: chunk.text,
-          locator: chunk.locator ?? null
-        }));
+        .map((chunk, ordinal) => {
+          const id = `${item.id}_b${ordinal}`;
+          const previous = before.get(id);
+          return {
+            id,
+            item_id: item.id,
+            ordinal,
+            field: chunk.field,
+            text: chunk.text,
+            locator: chunk.locator ?? null,
+            embedding_space:
+              previous && previous.field === chunk.field && previous.text === chunk.text
+                ? previous.embedding_space
+                : null
+          };
+        });
       for (let start = 0; start < rows.length; start += 200) {
         await db.insert(searchChunks).values(rows.slice(start, start + 200));
       }

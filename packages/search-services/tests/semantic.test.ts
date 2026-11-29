@@ -345,6 +345,74 @@ describe.each(dialects)("library search by meaning on %s", (_name, init) => {
     expect(moved.hits.map((hit) => hit.resourceId)).toEqual([dog.id]);
   });
 
+  it("does not embed unchanged text again when an item is saved", async () => {
+    await init();
+    const calls: string[][] = [];
+    setLibraryEmbedder(fakeEmbedder(calls));
+    const { dog } = await seed();
+    const space = embeddingSpace("fake", "concepts-v1");
+    await runEmbedPass();
+    calls.length = 0;
+
+    // A favorite toggle changes the source version and none of the text.
+    dog.favorite = true;
+    await dog.save();
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+    expect(await unembeddedChunkCount(USER, space)).toBe(0);
+    await runEmbedPass();
+    expect(calls).toEqual([]);
+    const found = await searchLibrary({ userId: USER, query: "hound" });
+    expect(found.hits.map((hit) => hit.resourceId)).toEqual([dog.id]);
+  });
+
+  it("embeds only the passages a document save changed", async () => {
+    await init();
+    const calls: string[][] = [];
+    setLibraryEmbedder(fakeEmbedder(calls));
+    const paragraph = (word: string) => `${word} `.repeat(120).trim();
+    files.set("notes.txt", [paragraph("alpha"), paragraph("bravo"), paragraph("charlie")].join("\n\n"));
+    const notes = await Asset.create({ user_id: USER, name: "notes.txt", content_type: "text/plain" });
+    stopLibraryIndexWrites();
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+    await runEmbedPass();
+    const bodyBefore = calls.flat().filter((text) => text !== "notes.txt");
+    expect(bodyBefore.length).toBeGreaterThanOrEqual(3);
+    calls.length = 0;
+
+    files.set("notes.txt", [paragraph("alpha"), paragraph("bravo"), paragraph("delta")].join("\n\n"));
+    notes.size = 1;
+    await notes.save();
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+    await runEmbedPass();
+    const sent = calls.flat();
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.length).toBeLessThan(bodyBefore.length);
+    expect(sent.every((text) => text.includes("delta"))).toBe(true);
+    expect(await unembeddedChunkCount(USER, embeddingSpace("fake", "concepts-v1"))).toBe(0);
+  });
+
+  it("embeds an item's chunks again when it is renamed, because the title is part of each", async () => {
+    await init();
+    const calls: string[][] = [];
+    setLibraryEmbedder(fakeEmbedder(calls));
+    const { dog } = await seed();
+    await runEmbedPass();
+    calls.length = 0;
+
+    files.set("stroll.txt", files.get("walk.txt")!);
+    dog.name = "stroll.txt";
+    await dog.save();
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+    await runEmbedPass();
+    const sent = calls.flat();
+    expect(sent).toContain("stroll.txt");
+    expect(sent.some((text) => text.startsWith("stroll.txt\n\n") && text.includes("puppy"))).toBe(true);
+  });
+
   it("removes the vectors of a project once it is excluded", async () => {
     await init();
     setLibraryEmbedder(fakeEmbedder([]));
