@@ -198,6 +198,27 @@ describe("transfer file operations on PostgreSQL", { timeout: 30_000 }, () => {
     expect(await listRecoveryCopies(projectId)).toEqual([]);
   });
 
+  it("places a file at its own path when the cloud copy was deleted since the base", async () => {
+    const { projectId, notes } = await published();
+    const removed = await send(projectId, false, [{ op: "delete_workspace_file", path: "notes.txt", base_hash: sha(notes) }], []);
+    expect(removed.outcome).toBe("committed");
+    expect(await text(projectId, "notes.txt")).toBeNull();
+
+    // Another device edited the file it last saw as `notes`.
+    const mine = encoder.encode("my notes");
+    const result = await send(
+      projectId,
+      false,
+      [{ op: "put_workspace_file", path: "notes.txt", hash: sha(mine), size: mine.byteLength, base_hash: sha(notes) }],
+      [mine]
+    );
+    expect(result.outcome).toBe("committed");
+    expect(result.outcome === "committed" ? result.kept_beside : null).toBeUndefined();
+    expect(await text(projectId, "notes.txt")).toBe("my notes");
+    const folder = await folders.get(projectId)!.list("");
+    expect(folder.map((entry) => entry.path).filter((path) => path.startsWith("notes"))).toEqual(["notes.txt"]);
+  });
+
   it("sanitizes path separators and traversal segments in device_name when keeping a conflicting file beside another", async () => {
     const { projectId } = await published();
     const mine = encoder.encode("conflict from weird device");
