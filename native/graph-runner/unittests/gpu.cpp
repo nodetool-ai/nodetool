@@ -1051,6 +1051,49 @@ void gatedRunReportsValidationErrors() {
   d->releaseRun("gate-error");
 }
 
+// Two batch threads share one gated device. A validation error belongs to the
+// run that caused it: the failing run must report it, and the valid run on the
+// other thread must neither take it nor clear it. A failing run that loses
+// its report would submit an invalid command buffer.
+void gatedRunsKeepTheirOwnValidationErrors() {
+  auto d = device();
+  CHECK(d != nullptr);
+  if (!d) return;
+  auto px = gradient(12, 10, true);
+  const uint64_t src = d->upload(px.data(), 12, 10, "gate-pair");
+  constexpr int rounds = 40;
+  std::atomic<int> validFailed{0};
+  std::atomic<int> invalidPassed{0};
+  {
+    auto gate = std::make_shared<ThreadedGate>(d, /*poll=*/true, /*closeAfterUnits=*/0);
+    d->attachBatchGate(gate);
+    withinDeadline("two gated batch threads", std::chrono::seconds(120), [&] {
+      std::thread invalid([&] {
+        for (int i = 0; i < rounds; ++i) {
+          try {
+            // Wider than any device's maxTextureDimension2D.
+            d->run(*catalog, "color.invert@1", Json{{"amount", 1}}, {{"source", src}}, 60000, 1, "gate-pair");
+            invalidPassed.fetch_add(1);
+          } catch (const std::exception&) {
+          }
+        }
+      });
+      for (int i = 0; i < rounds; ++i) {
+        try {
+          d->run(*catalog, "color.invert@1", Json{{"amount", 1}}, {{"source", src}}, 12, 10, "gate-pair");
+        } catch (const std::exception& e) {
+          if (validFailed.fetch_add(1) == 0) std::fprintf(stderr, "valid gated run failed: %s\n", e.what());
+        }
+      }
+      invalid.join();
+    });
+    d->detachBatchGate();
+  }
+  CHECK(validFailed.load() == 0);
+  CHECK(invalidPassed.load() == 0);
+  d->releaseRun("gate-pair");
+}
+
 // A batch waiting on a unit the gate already ran must finish after the live
 // session stops, when no poll thread drives its completion callback.
 void gatedWaitsFinishAfterTheSessionStops() {
@@ -1127,6 +1170,7 @@ int main(int argc, char** argv) {
   recipeRuns();
   batchGateRoutesUploadsRunsAndReadbacks();
   gatedRunReportsValidationErrors();
+  gatedRunsKeepTheirOwnValidationErrors();
   gatedWaitsFinishAfterTheSessionStops();
   everyModuleRuns();
   texturesLiveForTheirRun();
