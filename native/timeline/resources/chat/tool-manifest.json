@@ -19803,6 +19803,426 @@
                   "properties": {
                     "type": {
                       "type": "string",
+                      "const": "modal"
+                    },
+                    "preset": {
+                      "type": "string",
+                      "enum": [
+                        "modal-marimba",
+                        "modal-concert-marimba",
+                        "modal-vibes",
+                        "modal-tubular-bells",
+                        "modal-church-bell",
+                        "modal-kalimba",
+                        "modal-steel-drum",
+                        "modal-concert-tom",
+                        "modal-djembe",
+                        "modal-plucked-harp",
+                        "modal-crystal-glass",
+                        "modal-wood-block",
+                        "modal-open-tube",
+                        "modal-closed-tube"
+                      ]
+                    },
+                    "malletMix": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "malletRes": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "malletStiff": {
+                      "type": "number",
+                      "minimum": 100,
+                      "maximum": 5000
+                    },
+                    "velMalletMix": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velMalletRes": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velMalletStiff": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "noiseOsc": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "noiseMix": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "noiseRes": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "noiseFilterMode": {
+                      "type": "string",
+                      "enum": [
+                        "lp",
+                        "bp",
+                        "hp"
+                      ]
+                    },
+                    "noiseFilterFreq": {
+                      "type": "number",
+                      "minimum": 20,
+                      "maximum": 20000
+                    },
+                    "noiseFilterQ": {
+                      "type": "number",
+                      "minimum": 0.707,
+                      "maximum": 4
+                    },
+                    "noiseAttackMs": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 20000
+                    },
+                    "noiseDecayMs": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 20000
+                    },
+                    "noiseSustain": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "noiseReleaseMs": {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 20000
+                    },
+                    "noiseAttackTension": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "noiseDecayTension": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "noiseReleaseTension": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velNoiseMix": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velNoiseRes": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velNoiseFreq": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velNoiseQ": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velNoiseAttack": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velNoiseDecay": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velNoiseSustain": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velNoiseRelease": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "aOn": {
+                      "type": "boolean"
+                    },
+                    "aModel": {
+                      "type": "string",
+                      "enum": [
+                        "string",
+                        "beam",
+                        "squared",
+                        "membrane",
+                        "plate",
+                        "drumhead",
+                        "marimba",
+                        "openTube",
+                        "closedTube",
+                        "marimba2",
+                        "bell",
+                        "djembe"
+                      ]
+                    },
+                    "aPartials": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 64
+                    },
+                    "aDecay": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 100
+                    },
+                    "aDamp": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "aTone": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "aHit": {
+                      "type": "number",
+                      "minimum": 0.02,
+                      "maximum": 0.5
+                    },
+                    "aRelease": {
+                      "type": "number",
+                      "minimum": 0.001,
+                      "maximum": 1
+                    },
+                    "aInharm": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "aRatio": {
+                      "type": "number",
+                      "minimum": 0.1,
+                      "maximum": 10
+                    },
+                    "aCut": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "aRadius": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "aCoarse": {
+                      "type": "number",
+                      "minimum": -48,
+                      "maximum": 48
+                    },
+                    "aFine": {
+                      "type": "number",
+                      "minimum": -99,
+                      "maximum": 99
+                    },
+                    "velADecay": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velAHit": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velAInharm": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velADamp": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velATone": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "bOn": {
+                      "type": "boolean"
+                    },
+                    "bModel": {
+                      "type": "string",
+                      "enum": [
+                        "string",
+                        "beam",
+                        "squared",
+                        "membrane",
+                        "plate",
+                        "drumhead",
+                        "marimba",
+                        "openTube",
+                        "closedTube",
+                        "marimba2",
+                        "bell",
+                        "djembe"
+                      ]
+                    },
+                    "bPartials": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 64
+                    },
+                    "bDecay": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 100
+                    },
+                    "bDamp": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "bTone": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "bHit": {
+                      "type": "number",
+                      "minimum": 0.02,
+                      "maximum": 0.5
+                    },
+                    "bRelease": {
+                      "type": "number",
+                      "minimum": 0.001,
+                      "maximum": 1
+                    },
+                    "bInharm": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "bRatio": {
+                      "type": "number",
+                      "minimum": 0.1,
+                      "maximum": 10
+                    },
+                    "bCut": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "bRadius": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "bCoarse": {
+                      "type": "number",
+                      "minimum": -48,
+                      "maximum": 48
+                    },
+                    "bFine": {
+                      "type": "number",
+                      "minimum": -99,
+                      "maximum": 99
+                    },
+                    "velBDecay": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velBHit": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velBInharm": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velBDamp": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "velBTone": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "coupling": {
+                      "type": "string",
+                      "enum": [
+                        "parallel",
+                        "serial"
+                      ]
+                    },
+                    "abMix": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "abSplit": {
+                      "type": "number",
+                      "minimum": 0.01,
+                      "maximum": 1
+                    },
+                    "gainDb": {
+                      "type": "number",
+                      "minimum": -24,
+                      "maximum": 24
+                    },
+                    "pitchBendRange": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 24
+                    },
+                    "stereoizer": {
+                      "type": "boolean"
+                    },
+                    "polyphony": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 16
+                    },
+                    "reuseVoices": {
+                      "type": "boolean"
+                    },
+                    "fadeoutRepeats": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
                       "const": "vst"
                     },
                     "plugin": {
@@ -19936,6 +20356,122 @@
                       "type": "string",
                       "const": "wavetable"
                     },
+                    "preset": {
+                      "type": "string"
+                    },
+                    "subOn": {
+                      "type": "boolean"
+                    },
+                    "subShape": {
+                      "type": "string",
+                      "enum": [
+                        "sine",
+                        "square"
+                      ]
+                    },
+                    "noiseOn": {
+                      "type": "boolean"
+                    },
+                    "noiseType": {
+                      "type": "string",
+                      "enum": [
+                        "white",
+                        "pink"
+                      ]
+                    },
+                    "filterOn": {
+                      "type": "boolean"
+                    },
+                    "velToAmp": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "velToCutoff": {
+                      "type": "number",
+                      "minimum": -1,
+                      "maximum": 1
+                    },
+                    "mono": {
+                      "type": "boolean"
+                    },
+                    "legato": {
+                      "type": "boolean"
+                    },
+                    "glideMs": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 2000
+                    },
+                    "pitchBendRange": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 24
+                    },
+                    "modWheel": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "masterVolume": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1.5
+                    },
+                    "lfo": {
+                      "type": "object",
+                      "properties": {
+                        "shape": {
+                          "type": "string",
+                          "enum": [
+                            "sine",
+                            "tri",
+                            "saw",
+                            "square",
+                            "sh"
+                          ]
+                        },
+                        "rateHz": {
+                          "type": "number",
+                          "exclusiveMinimum": 0
+                        },
+                        "tempoSync": {
+                          "type": "boolean"
+                        },
+                        "syncDiv": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "riseSec": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "phase": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "retrig": {
+                          "type": "boolean"
+                        },
+                        "toPitch": {
+                          "type": "number",
+                          "minimum": -1,
+                          "maximum": 1
+                        },
+                        "toPos": {
+                          "type": "number",
+                          "minimum": -1,
+                          "maximum": 1
+                        },
+                        "toCutoff": {
+                          "type": "number",
+                          "minimum": -1,
+                          "maximum": 1
+                        }
+                      }
+                    },
                     "fableParams": {
                       "type": "object",
                       "propertyNames": {
@@ -19948,6 +20484,29 @@
                     "oscA": {
                       "type": "object",
                       "properties": {
+                        "on": {
+                          "type": "boolean"
+                        },
+                        "octave": {
+                          "type": "integer",
+                          "minimum": -3,
+                          "maximum": 3
+                        },
+                        "spread": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "blend": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "pan": {
+                          "type": "number",
+                          "minimum": -1,
+                          "maximum": 1
+                        },
                         "table": {
                           "type": "string",
                           "enum": [
@@ -19973,7 +20532,7 @@
                         "level": {
                           "type": "number",
                           "minimum": 0,
-                          "maximum": 1
+                          "maximum": 1.2
                         },
                         "unison": {
                           "type": "integer",
@@ -19999,6 +20558,29 @@
                     "oscB": {
                       "type": "object",
                       "properties": {
+                        "on": {
+                          "type": "boolean"
+                        },
+                        "octave": {
+                          "type": "integer",
+                          "minimum": -3,
+                          "maximum": 3
+                        },
+                        "spread": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "blend": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "pan": {
+                          "type": "number",
+                          "minimum": -1,
+                          "maximum": 1
+                        },
                         "table": {
                           "type": "string",
                           "enum": [
@@ -20024,7 +20606,7 @@
                         "level": {
                           "type": "number",
                           "minimum": 0,
-                          "maximum": 1
+                          "maximum": 1.2
                         },
                         "unison": {
                           "type": "integer",
@@ -20055,7 +20637,7 @@
                     "subOctave": {
                       "type": "integer",
                       "minimum": -2,
-                      "maximum": -1
+                      "maximum": 0
                     },
                     "noiseLevel": {
                       "type": "number",
@@ -20069,7 +20651,10 @@
                         "lp24",
                         "bp12",
                         "hp12",
-                        "notch"
+                        "notch",
+                        "hp24",
+                        "bp24",
+                        "none"
                       ]
                     },
                     "cutoffHz": {
@@ -20179,6 +20764,51 @@
                       "type": "string",
                       "const": "bass"
                     },
+                    "preset": {
+                      "type": "string"
+                    },
+                    "waveform": {
+                      "type": "string",
+                      "enum": [
+                        "saw",
+                        "square",
+                        "triangle",
+                        "sine"
+                      ]
+                    },
+                    "pulseWidth": {
+                      "type": "number"
+                    },
+                    "fine": {
+                      "type": "number"
+                    },
+                    "oscLevel": {
+                      "type": "number"
+                    },
+                    "hardSync": {
+                      "type": "boolean"
+                    },
+                    "syncSemitones": {
+                      "type": "number"
+                    },
+                    "analogDrift": {
+                      "type": "number"
+                    },
+                    "filterSustain": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "filterReleaseMs": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "retrigger": {
+                      "type": "boolean"
+                    },
+                    "saturation": {
+                      "type": "number"
+                    },
                     "fableParams": {
                       "type": "object",
                       "propertyNames": {
@@ -20231,7 +20861,10 @@
                         "lp24",
                         "bp12",
                         "hp12",
-                        "notch"
+                        "notch",
+                        "hp24",
+                        "bp24",
+                        "none"
                       ]
                     },
                     "cutoffHz": {
@@ -20340,6 +20973,29 @@
                       "type": "string",
                       "const": "drum"
                     },
+                    "kit": {
+                      "type": "string",
+                      "enum": [
+                        "808",
+                        "uzu"
+                      ]
+                    },
+                    "preset": {
+                      "type": "string"
+                    },
+                    "noteMap": {
+                      "type": "string",
+                      "enum": [
+                        "gm",
+                        "sequential",
+                        "dr1"
+                      ]
+                    },
+                    "voiceLimit": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
                     "fableParams": {
                       "type": "object",
                       "propertyNames": {
@@ -20359,6 +21015,26 @@
                       "items": {
                         "type": "object",
                         "properties": {
+                          "pan": {
+                            "type": "number",
+                            "minimum": -1,
+                            "maximum": 1
+                          },
+                          "tune": {
+                            "type": "number",
+                            "minimum": -48,
+                            "maximum": 48
+                          },
+                          "chokeGroup": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 4
+                          },
+                          "choke": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 4
+                          },
                           "name": {
                             "type": "string"
                           },
@@ -20449,7 +21125,10 @@
                                       "lp24",
                                       "bp12",
                                       "hp12",
-                                      "notch"
+                                      "notch",
+                                      "hp24",
+                                      "bp24",
+                                      "none"
                                     ]
                                   },
                                   "cutoffHz": {
@@ -20476,7 +21155,7 @@
                           "level": {
                             "type": "number",
                             "minimum": 0,
-                            "maximum": 1
+                            "maximum": 1.2
                           },
                           "velocityToLevel": {
                             "type": "number",
