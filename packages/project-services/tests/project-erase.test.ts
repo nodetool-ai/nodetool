@@ -7,6 +7,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  addTransferPlacements,
   Asset,
   closeDb,
   commitProjectBlobs,
@@ -15,6 +16,7 @@ import {
   listMissingFiles,
   Project,
   readableProjectBlob,
+  recordErasedFile,
   setDocumentRetentionDays,
   stageProjectBlob,
   storageUse,
@@ -22,6 +24,12 @@ import {
   Workflow,
   WorkflowVersion
 } from "@nodetool-ai/models";
+import {
+  createWorkspace,
+  setProjectFolderResolver,
+  type ProjectFolderResolution,
+  type Workspace
+} from "@nodetool-ai/runtime";
 import { InMemoryStorageAdapter } from "@nodetool-ai/storage";
 import { blobKey } from "@nodetool-ai/asset-services/blob-store";
 import type { CommitTransferInput, TransferManifest } from "@nodetool-ai/protocol/api-schemas/transfer.js";
@@ -468,5 +476,136 @@ describe("erasing files of a cloud project", { timeout: 30_000 }, () => {
     await stageTransferFile(host, OWNER, { transfer_id: supplyId, hash: secondHash, size: secondBytes.byteLength, bytes: secondBytes });
     expect((await commitTransfer(host, OWNER, commitInput(supplyId, supply, []))).outcome).toBe("committed");
     expect((await listMissingFiles(projectId)).map((row) => row.asset_id)).toEqual([first]);
+  });
+});
+
+describe("erasing workspace files of a cloud project", { timeout: 30_000 }, () => {
+  let host: TestHost;
+  let folders: Map<string, Workspace>;
+
+  beforeEach(async () => {
+    await initPgliteDb();
+    setDocumentRetentionDays(30);
+    host = testHost();
+    folders = new Map();
+    setProjectFolderResolver(async (projectId): Promise<ProjectFolderResolution> => {
+      if (!projectId) return { ok: false, reason: "The folder is not reachable" };
+      let workspace = folders.get(projectId);
+      if (!workspace) {
+        workspace = createWorkspace(new InMemoryStorageAdapter(), { prefix: `workspaces/${projectId}` });
+        folders.set(projectId, workspace);
+      }
+      return { ok: true, projectId, workspace };
+    });
+  });
+
+  afterEach(async () => {
+    setProjectFolderResolver(null);
+    setDocumentRetentionDays(null);
+    await closeDb();
+  });
+
+  async function projectWithFolder(): Promise<string> {
+    const projectId = id();
+    await Project.create<Project>({
+      id: projectId,
+      user_id: OWNER,
+      name: "Cloud project",
+      kind: "project",
+      workspace_id: id()
+    });
+    return projectId;
+  }
+
+  /** Sends `bytes` as the workspace file at `path` in one committed transfer. */
+  async function putWorkspaceFile(projectId: string, path: string, bytes: Uint8Array): Promise<string> {
+    const hash = sha(bytes);
+    const manifest: TransferManifest = {
+      operations: [],
+      required_files: [],
+      file_operations: [{ op: "put_workspace_file", path, hash, size: bytes.byteLength, base_hash: null }]
+    };
+    const transferId = id();
+    const opened = await openTransfer(host, OWNER, {
+      transfer_id: transferId,
+      project_id: projectId,
+      first_publication: false,
+      manifest
+    });
+    if (opened.needed_hashes.includes(hash)) {
+      await stageTransferFile(host, OWNER, { transfer_id: transferId, hash, size: bytes.byteLength, bytes });
+    }
+    expect((await commitTransfer(host, OWNER, commitInput(transferId, manifest, []))).outcome).toBe("committed");
+    return hash;
+  }
+
+  it("refuses while a workspace file of the folder has the content, and names its path", async () => {
+    const projectId = await projectWithFolder();
+    const bytes = new Uint8Array(randomBytes(48));
+    const hash = await putWorkspaceFile(projectId, "notes/brief.bin", bytes);
+    // A second file of the same size and other bytes does not block.
+    await putWorkspaceFile(projectId, "notes/other.bin", new Uint8Array(randomBytes(48)));
+    const blocker = [{ kind: "workspace_file", path: "notes/brief.bin" }];
+
+    expect((await previewErase(host, OWNER, { project_id: projectId, hash })).current).toEqual(blocker);
+    expect(await eraseProjectFile(host, OWNER, { project_id: projectId, hash })).toEqual({
+      outcome: "refused",
+      hash,
+      current: blocker
+    });
+    expect(await getErasedFile(projectId, hash)).toBeNull();
+    expect(await readableProjectBlob({ projectId, hash })).not.toBeNull();
+
+    // Once the file is gone from the folder, the erase goes ahead.
+    await folders.get(projectId)!.delete("notes/brief.bin");
+    expect((await eraseProjectFile(host, OWNER, { project_id: projectId, hash })).outcome).toBe("erased");
+  });
+
+  it("refuses while a committed transfer still has to place a workspace file with the content", async () => {
+    const projectId = await projectWithFolder();
+    const { hash } = await heldFile(host, projectId, new Uint8Array(randomBytes(32)));
+    await addTransferPlacements([
+      { projectId, userId: OWNER, transferId: id(), path: "incoming.bin", hash }
+    ]);
+
+    expect(await eraseProjectFile(host, OWNER, { project_id: projectId, hash })).toEqual({
+      outcome: "refused",
+      hash,
+      current: [{ kind: "workspace_file", path: "incoming.bin" }]
+    });
+  });
+
+  it("takes a file off the erased list when a transfer puts it in the folder again", async () => {
+    const projectId = await projectWithFolder();
+    const bytes = new Uint8Array(randomBytes(40));
+    const { hash } = await heldFile(host, projectId, bytes);
+    expect((await eraseProjectFile(host, OWNER, { project_id: projectId, hash })).outcome).toBe("erased");
+    expect(await getErasedFile(projectId, hash)).not.toBeNull();
+
+    await putWorkspaceFile(projectId, "back.bin", bytes);
+
+    expect(await getErasedFile(projectId, hash)).toBeNull();
+    expect((await readableProjectBlob({ projectId, hash }))?.committed_at).not.toBeNull();
+    // The file shows again, so a second erase is refused instead of answering "erased".
+    expect(await eraseProjectFile(host, OWNER, { project_id: projectId, hash })).toEqual({
+      outcome: "refused",
+      hash,
+      current: [{ kind: "workspace_file", path: "back.bin" }]
+    });
+  });
+
+  it("erases again when the project holds a committed row for a hash on the erased list", async () => {
+    const projectId = await projectWithFolder();
+    const bytes = new Uint8Array(randomBytes(40));
+    const { hash, assetId } = await heldFile(host, projectId, bytes);
+    await recordErasedFile({ projectId, userId: OWNER, hash, size: bytes.byteLength, assetIds: [assetId] });
+
+    const result = await eraseProjectFile(host, OWNER, { project_id: projectId, hash });
+
+    expect(result.outcome).toBe("erased");
+    expect(await readableProjectBlob({ projectId, hash })).toBeNull();
+    expect(await getErasedFile(projectId, hash)).not.toBeNull();
+    // With no committed row left, a further erase answers with the list's row.
+    expect((await eraseProjectFile(host, OWNER, { project_id: projectId, hash })).outcome).toBe("erased");
   });
 });

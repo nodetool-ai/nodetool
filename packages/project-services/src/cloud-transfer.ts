@@ -34,6 +34,7 @@ import {
   readableProjectBlob,
   recordCloudTransferAttempt,
   recordMissingFiles,
+  removeErasedFile,
   removeMissingFiles,
   setCloudTransferState,
   stageExceedsStorageAllowance,
@@ -513,7 +514,8 @@ export async function commitTransfer(
     }
     // Every commit, not only a first publication: the bytes it adds are the
     // staged files the owner holds no committed row for. Erased files lose
-    // their staged rows below, unless the transfer also puts them.
+    // their staged rows below, unless the transfer also puts them: a put of
+    // an erased file takes it off the erased list.
     const putHashes = new Set(
       (input.manifest.file_operations ?? []).flatMap((op) => (op.op === "delete_workspace_file" ? [] : [op.hash]))
     );
@@ -831,6 +833,10 @@ export async function commitTransfer(
     // file the transfer also puts in the folder keeps its row for the placement.
     await deleteStagedErasedBlobs(projectId, transfer.id, dropped);
     await commitProjectBlobs(projectId, transfer.id);
+    // The owner put the file in the folder again, so it is served again.
+    for (const hash of putHashes) {
+      if (erased.hashes.has(hash)) await removeErasedFile(projectId, hash);
+    }
     // The Incomplete list: the files this attempt confirmed missing, less
     // those the transfer supplied (X7).
     await recordMissingFiles({
