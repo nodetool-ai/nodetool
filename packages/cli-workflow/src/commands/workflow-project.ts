@@ -50,7 +50,8 @@ export function workflowSlug(name: string): string {
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    // Runs are collapsed to one "-" above, so trim at most one at each end.
+    .replace(/^-|-$/g, "");
   return slug || "workflow";
 }
 
