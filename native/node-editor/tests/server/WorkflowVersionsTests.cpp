@@ -4,6 +4,7 @@
 #include <QTcpSocket>
 #include <QJsonDocument>
 #include <QPointer>
+#include <algorithm>
 class Fixture final : public QTcpServer {
 public:
   int status = 200;
@@ -93,6 +94,34 @@ private slots:
    socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(late.size()) + "\r\n\r\n" + late); socket->disconnectFromHost();
   }
   QTest::qWait(50); QVERIFY(versions.rows().isEmpty()); QVERIFY(versions.preview().isEmpty());
+ }
+ // WP2.13: while another app holds the project lock, Restore and Save version send nothing.
+ void projectLockRefusesRestoreAndSave() {
+  Fixture server;
+  server.respond = [](QByteArray req) {
+   if (req.startsWith("GET /api/workflows/")) return QByteArray(R"({"id":"bound","updated_at":"r1","graph":{"nodes":[],"edges":[]}})");
+   return QByteArray(R"({"result":{"data":{"versions":[{"id":"v1","version":1,"graph":{"nodes":[],"edges":[]}}]}}})");
+  };
+  WorkflowSession session; WorkflowDocument doc; WorkflowVersions versions(&session, &doc);
+  session.connectToServer(server.url(), "secret"); session.openWorkflow("bound");
+  QTRY_VERIFY(session.serverBound());
+  versions.load("versions"); QTRY_VERIFY(!versions.busy()); QCOMPARE(versions.rows().size(), 1);
+  versions.inspect(0);
+  const QString reason = "Read-only: The timeline app has this project open.";
+  versions.setLockReason(reason);
+  const auto posts = [&server] { return std::count_if(server.requests.cbegin(), server.requests.cend(), [](const QByteArray &req) { return req.startsWith("POST /trpc/workflows.versions."); }); };
+  const auto before = doc.snapshot();
+  versions.restore(true);
+  QVERIFY(!versions.busy()); QCOMPARE(versions.error(), reason);
+  versions.createVersion("named");
+  QVERIFY(!versions.busy()); QCOMPARE(versions.error(), reason);
+  QTest::qWait(50); QCOMPARE(posts(), 0); QCOMPARE(doc.snapshot(), before);
+  // The lock is released: Restore reaches the server again.
+  versions.setLockReason({});
+  versions.restore(true);
+  QTRY_COMPARE(posts(), 1);
+  QVERIFY(server.requests.last().startsWith("POST /trpc/workflows.versions.restore"));
+  QTRY_VERIFY(!versions.busy());
  }
  void accountChangeDiscardsDelayedList() {
   Fixture server;

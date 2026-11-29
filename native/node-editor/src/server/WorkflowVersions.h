@@ -12,6 +12,9 @@ class WorkflowVersions final : public QObject {
  Q_PROPERTY(QString error READ error NOTIFY changed)
  Q_PROPERTY(bool busy READ busy NOTIFY changed)
  Q_PROPERTY(bool available READ available NOTIFY changed)
+ // Why the project lock forbids writing the workflow, or empty. The editor
+ // window sets it from the tab's project lock (WP2.13).
+ Q_PROPERTY(QString lockReason READ lockReason NOTIFY changed)
  Q_PROPERTY(QVariantMap metadata READ metadata NOTIFY changed)
  Q_PROPERTY(QVariantMap selectedGraph READ selectedGraph NOTIFY changed)
  Q_PROPERTY(QVariantMap comparison READ comparison NOTIFY changed)
@@ -66,6 +69,8 @@ public:
  QString error() const { return m_error; }
  bool busy() const { return m_busy; }
  bool available() const { return m_session->serverBound(); }
+ QString lockReason() const { return m_lockReason; }
+ void setLockReason(const QString &reason);
  QVariantMap metadata() const { return m_document->snapshot().toVariantMap(); }
  Q_INVOKABLE void load(const QString &kind);
  Q_INVOKABLE void inspect(int index);
@@ -89,6 +94,7 @@ private:
  QNetworkAccessManager m_network;
  QUrl m_origin;
  QString m_token, m_user, m_id, m_error, m_preview;
+ QString m_lockReason;
  mutable bool m_diffValid = false;
  mutable QVariantMap m_diff;
  int m_selectedIndex = -1, m_compareIndex = -1;
