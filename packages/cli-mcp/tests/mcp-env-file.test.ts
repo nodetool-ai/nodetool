@@ -48,8 +48,11 @@ it("reads provider keys from ~/.nodetool/.env, and not from the working director
     const providers = providerSchema(content[0]?.text ?? "{}");
     const openai = providers.find(provider => provider.id === "openai");
     expect(openai, diagnostics).toMatchObject({ available: true });
-    expect(providers.find(provider => provider.id === "anthropic"), diagnostics).toMatchObject({ available: false });
-    expect(providers.find(provider => provider.id === "gemini"), diagnostics).toMatchObject({ available: false });
+    // A key-based provider without a key is left out of the list or listed as unavailable.
+    const available = (id: string): boolean =>
+      providers.some(provider => provider.id === id && provider.available);
+    expect(available("anthropic"), diagnostics).toBe(false);
+    expect(available("gemini"), diagnostics).toBe(false);
   } finally {
     await client.close();
     rmSync(home, { recursive: true, force: true });
