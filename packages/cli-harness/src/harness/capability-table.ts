@@ -2911,7 +2911,7 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "edit_model3d",
     module: "model3d",
     impl: "packages/agents/src/capabilities/model3d.ts",
-    contract: "6855abdfb489",
+    contract: "ee6b1acb9f68",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-model3d.test.ts",

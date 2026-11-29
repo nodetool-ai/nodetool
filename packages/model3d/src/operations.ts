@@ -17,14 +17,25 @@ import {
   selectObject,
   setMaterialColor,
   setCamera,
+  keyFigurePose,
+  poseFigure,
   setFigure,
   setTransform,
   setVisibility,
   type CameraOptions,
   type FigureOptions,
+  type FigurePoseOptions,
   type Model3DSceneObject
 } from "./scene.js";
-import { FIGURE_BODIES, FIGURE_POSES, isFigureBody, isFigurePose } from "./figure.js";
+import {
+  FIGURE_BODIES,
+  FIGURE_JOINTS,
+  FIGURE_POSES,
+  isFigureBody,
+  isFigureJoint,
+  isFigurePose,
+  type FigureBones
+} from "./figure.js";
 import type { Vec3 } from "./math.js";
 import { PRIMITIVE_KINDS, type PrimitiveKind } from "./primitives.js";
 
@@ -51,6 +62,14 @@ export type Model3DOperation =
       height?: number;
     }
   | ({ op: "set_figure"; target: string } & FigureOptions)
+  | ({ op: "pose_figure"; target: string; reset?: boolean } & FigurePoseOptions)
+  | ({
+      op: "key_figure_pose";
+      target: string;
+      atMs?: number;
+      pose?: FigureOptions["pose"];
+      clear?: boolean;
+    } & FigurePoseOptions)
   | ({ op: "set_camera"; target: string; position?: Vec3 } & CameraOptions)
   | { op: "delete_object"; target: string }
   | {
@@ -75,6 +94,8 @@ export const MODEL3D_OPERATIONS = [
   "set_material_color",
   "select_object",
   "set_figure",
+  "pose_figure",
+  "key_figure_pose",
   "set_camera"
 ] as const;
 
@@ -199,6 +220,52 @@ function parseCameraOptions(args: Record<string, unknown>, op: string): CameraOp
   }
   return options;
 }
+
+/** The `bones`, `lookAt` and `aim` fields of the posing operations. */
+function parsePoseOptions(args: Record<string, unknown>, op: string): FigurePoseOptions {
+  const options: FigurePoseOptions = {};
+  const bones = args["bones"];
+  if (bones !== undefined && bones !== null) {
+    if (!isRecord(bones)) {
+      throw new Model3DOperationError(
+        `${op}.bones must be an object of bone name to [x, y, z] degrees, e.g. {"leftUpperArm": [0, 0, -80]}.`
+      );
+    }
+    const parsed: FigureBones = {};
+    for (const [joint, value] of Object.entries(bones)) {
+      if (!isFigureJoint(joint)) {
+        throw new Model3DOperationError(
+          `${op}.bones has no bone "${joint}"; expected one of ${FIGURE_JOINTS.join(", ")}.`
+        );
+      }
+      parsed[joint] = optionalVec3({ [joint]: value }, joint, `${op}.bones`) as [number, number, number];
+    }
+    options.bones = parsed;
+  }
+  const lookAt = optionalVec3(args, "lookAt", op);
+  if (lookAt) {
+    options.lookAt = lookAt;
+  }
+  const aim = args["aim"];
+  if (aim !== undefined && aim !== null) {
+    if (!isRecord(aim)) {
+      throw new Model3DOperationError(`${op}.aim must be an object with leftArm and/or rightArm points.`);
+    }
+    for (const key of Object.keys(aim)) {
+      if (key !== "leftArm" && key !== "rightArm") {
+        throw new Model3DOperationError(`${op}.aim.${key} is not a field; use leftArm or rightArm.`);
+      }
+    }
+    const leftArm = optionalVec3(aim, "leftArm", `${op}.aim`);
+    const rightArm = optionalVec3(aim, "rightArm", `${op}.aim`);
+    options.aim = {};
+    if (leftArm) options.aim.leftArm = leftArm;
+    if (rightArm) options.aim.rightArm = rightArm;
+  }
+  return options;
+}
+
+const POSE_FIELDS = ["bones", "lookAt", "aim"] as const;
 
 const FIGURE_FIELDS = ["body", "pose", "height", "color", "entityId", "label"] as const;
 const CAMERA_FIELDS = ["fovDeg", "aspectRatio", "znear", "zfar", "lookAt"] as const;
@@ -357,6 +424,51 @@ export function parseOperation(raw: unknown): Model3DOperation {
       }
       return { op: "set_figure", target: requireTarget(raw, op), ...options };
     }
+    case "pose_figure": {
+      const options = parsePoseOptions(raw, op);
+      const reset = raw["reset"];
+      if (reset !== undefined && typeof reset !== "boolean") {
+        throw new Model3DOperationError("pose_figure.reset must be true or false.");
+      }
+      if (Object.keys(options).length === 0 && reset !== true) {
+        throw new Model3DOperationError(
+          `pose_figure needs at least one of ${POSE_FIELDS.join(", ")}, or reset: true.`
+        );
+      }
+      const parsed: Extract<Model3DOperation, { op: "pose_figure" }> = {
+        op: "pose_figure",
+        target: requireTarget(raw, op),
+        ...options
+      };
+      if (reset === true) {
+        parsed.reset = true;
+      }
+      return parsed;
+    }
+    case "key_figure_pose": {
+      const target = requireTarget(raw, op);
+      if (raw["clear"] === true) {
+        return { op: "key_figure_pose", target, clear: true };
+      }
+      const atMs = raw["atMs"];
+      if (typeof atMs !== "number" || !Number.isFinite(atMs) || atMs < 0) {
+        throw new Model3DOperationError(
+          "key_figure_pose.atMs must be a time in milliseconds of 0 or more, or pass clear: true."
+        );
+      }
+      const options = parsePoseOptions(raw, op);
+      const { pose } = parseFigureOptions({ pose: raw["pose"] }, op);
+      const parsed: Extract<Model3DOperation, { op: "key_figure_pose" }> = {
+        op: "key_figure_pose",
+        target,
+        atMs,
+        ...options
+      };
+      if (pose) {
+        parsed.pose = pose;
+      }
+      return parsed;
+    }
     case "set_camera": {
       const options = parseCameraOptions(raw, op);
       const position = optionalVec3(raw, "position", op);
@@ -439,6 +551,14 @@ export function applyOperation(
     case "set_figure": {
       const { op, target, ...options } = operation;
       return { op, object: setFigure(json, target, options, base64Encode) };
+    }
+    case "pose_figure": {
+      const { op, target, ...options } = operation;
+      return { op, object: poseFigure(json, target, options, base64Encode) };
+    }
+    case "key_figure_pose": {
+      const { op, target, ...options } = operation;
+      return { op, object: keyFigurePose(json, target, options, base64Encode) };
     }
     case "set_camera": {
       const { op, target, ...options } = operation;

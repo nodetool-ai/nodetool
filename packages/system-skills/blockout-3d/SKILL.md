@@ -181,8 +181,11 @@ generates through the two routes above and places the result with
 
 ## Limits
 
-- A figure has five poses: `stand`, `sit`, `walk`, `run`, `lie`. Its joints
-  cannot be posed, so a gesture or a held prop is described in the prompt.
+- A figure has five preset poses: `stand`, `sit`, `walk`, `run`, `lie`.
+  `pose_figure` turns its head toward a point, points an arm at a target, or
+  sets any bone. `key_figure_pose` changes the pose over the clip, so a turn of
+  the head or an aimed gun lands on a beat. `nodetool-3d-scene` has the bones.
+  A held prop is still described in the prompt.
 - Figures do not move along a path. A walk across the set is one pose plus
   prompt wording.
 - The reference guides layout and camera. The model invents every surface,

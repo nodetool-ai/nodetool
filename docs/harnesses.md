@@ -1458,7 +1458,9 @@ nodes by array index and a delete renumbers them.
 A blockout set is built with the same operations. `add_object` with kind
 `figure` adds a jointed mannequin (`body`, `pose`, `height`, `entityId`,
 `label`) that `get_model3d` lists as one object of type `Figure`, and
-`set_figure` poses it. Kind `camera` adds a named perspective camera
+`set_figure` changes its preset. `pose_figure` sets its humanoid bones, a
+look point and arm aim points, and `key_figure_pose` keys them over time as a
+glTF animation. Kind `camera` adds a named perspective camera
 (`position`, `lookAt`, `fovDeg`) that a `model3d` clip selects with
 `sceneCameraName`, and `set_camera` re-aims it. The figure geometry and poses
 are in `packages/model3d/src/figure.ts`.

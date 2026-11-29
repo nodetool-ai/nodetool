@@ -117,8 +117,12 @@ first-and-last-frame route from the plan is not built.
 `model3d` clip, and a shot links to the clip. This reuses keyframes, undo and
 takes. A storyboard has no camera editor of its own.
 
-**D4. Preset poses only.** A figure has five poses and its joints are not
-addressable. Gestures go in the prompt.
+**D4. Humanoid bones, posed through the figure.** A figure's joints are the
+VRM 1.0 humanoid bones with a T-pose rest, so its poses and keys transfer to
+game engines and retargeting tools. Five presets remain the starting points.
+`pose_figure` sets bones, a look point and arm aim points, and
+`key_figure_pose` writes them as a glTF animation over time. The joints are
+still not listed as objects. This replaces "preset poses only".
 
 **D5. Camera names survive the glTF loader.** three's GLTFLoader rewrites a
 node name with a space ("Camera 2" becomes "Camera_2"). `selectSceneCamera`
