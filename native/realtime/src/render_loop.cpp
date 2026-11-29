@@ -199,6 +199,9 @@ struct RenderLoop::Impl {
         const auto sleepDur = config.pollInterval.count() > 0 ? config.pollInterval : 500us;
         while (!stop.stop_requested()) {
             backend->poll();
+            // Batch units the device finished are destroyed here, never on
+            // the render thread (design 9.2 rule 2).
+            gate.collectSpent();
             pollCycles.fetch_add(1, std::memory_order_relaxed);
             if (backend->deviceLost()) {
                 recordDeviceLost(backend->deviceLostReason());
@@ -400,6 +403,7 @@ struct RenderLoop::Impl {
                     recordDeviceLost(backend->deviceLostReason());
                     break;
                 }
+                backend->abandonFrame();
                 dirty.store(true, std::memory_order_release);
                 visualClock.idle();
                 lastAcquireSec = -1.0;
@@ -514,6 +518,9 @@ void RenderLoop::detachSurface() {
     if (m_impl->renderThread.joinable()) {
         m_impl->renderThread.join();
     }
+    // Units that never ran are destroyed now, so their submitters learn that
+    // they will not run instead of waiting for the loop's destruction.
+    m_impl->gate.discardQueued();
     m_impl->pollThread.request_stop();
     if (m_impl->pollThread.joinable()) {
         m_impl->pollThread.join();

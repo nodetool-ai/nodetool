@@ -49,7 +49,7 @@ live::StagedSwapClock stagedSwapClock(const AppliedPlans& applied, const RenderC
 }
 
 AudioParamReader::AudioParamReader(const ParamTable& table, AudioAppliedTable& applied)
-    : m_table(table), m_appliedTable(applied), m_values(table.size()) {}
+    : m_table(table), m_appliedTable(applied), m_values(table.size()), m_recorded(table.size()) {}
 
 void AudioParamReader::beginQuantum(std::span<const ParamRead> reads, std::uint64_t streamFrame,
                                     std::uint64_t clockGeneration) noexcept {
@@ -60,10 +60,10 @@ void AudioParamReader::beginQuantum(std::span<const ParamRead> reads, std::uint6
             continue;
         }
         auto& current = m_values[read.slot];
-        if (next.revision == current.revision) { continue; }
-        current = next;
-        if (read.policy == SyncPolicy::synced) {
-            m_appliedTable.storeParam(read.slot, {next.revision, next.lanes, next.width, streamFrame, clockGeneration});
+        if (next.revision != current.revision) { current = next; }
+        if (read.policy == SyncPolicy::synced && m_recorded[read.slot] != current.revision) {
+            m_appliedTable.storeParam(read.slot, {current.revision, current.lanes, current.width, streamFrame, clockGeneration});
+            m_recorded[read.slot] = current.revision;
             ++m_applied;
         }
     }

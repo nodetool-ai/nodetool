@@ -54,14 +54,16 @@ private:
 };
 
 struct TestGpu {
+    // Declared first, so it outlives the device's lost callback.
+    std::shared_ptr<DeviceLostSignal> lost = std::make_shared<DeviceLostSignal>();
     Handle<WGPUInstance, wgpuInstanceRelease> instance;
     Handle<WGPUAdapter, wgpuAdapterRelease> adapter;
     Handle<WGPUDevice, wgpuDeviceRelease> device;
     Handle<WGPUQueue, wgpuQueueRelease> queue;
     std::string adapterName;
 
-    WgpuSharedDeviceContext context() const noexcept {
-        return {instance.get(), adapter.get(), device.get(), queue.get()};
+    WgpuSharedDeviceContext context() const {
+        return {instance.get(), adapter.get(), device.get(), queue.get(), DeviceLostSignal::reasonSource(lost)};
     }
 };
 
@@ -106,6 +108,7 @@ TestGpu createDevice() {
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): upstream webgpu.h macro
     WGPUDeviceDescriptor devDesc = WGPU_DEVICE_DESCRIPTOR_INIT;
     devDesc.label = {"wp14-headless-test", WGPU_STRLEN};
+    DeviceLostSignal::attach(&devDesc, *gpu.lost);
     WGPURequestDeviceCallbackInfo devCb{
         nullptr,
         WGPUCallbackMode_AllowProcessEvents,
@@ -311,6 +314,41 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
               << " reconfigs=" << s.surfaceReconfigures << '\n';
 }
 
+// Design 17: a loss the device owner records reaches the render loop through
+// the shared context, and the loop stops and reports it. wgpu-native does not
+// call the lost callback for wgpuDeviceDestroy, so the owner's record is
+// marked directly, as its lost callback would.
+void lostSharedDeviceStopsTheLoop(const TestGpu& gpu) {
+    auto signal = std::make_shared<DeviceLostSignal>();
+    auto context = gpu.context();
+    context.lostReason = DeviceLostSignal::reasonSource(signal);
+    std::string err;
+    auto backend = WgpuHeadlessBackend::open(context, 64, 64, 1.0 / 120.0, {}, &err);
+    require(backend != nullptr, "headless backend open failed: " + err);
+    require(!backend->deviceLost() && backend->deviceLostReason().empty(), "a working device reported lost");
+    std::atomic<int> lostCalls{0};
+    RenderLoopConfig cfg;
+    cfg.width = 64;
+    cfg.height = 64;
+    cfg.modePeriodSeconds = 1.0 / 120.0;
+    cfg.onDeviceLost = [&lostCalls](const std::string&) { lostCalls.fetch_add(1); };
+    auto loop = RenderLoop::open(std::move(backend), cfg, &err);
+    require(loop != nullptr, "render loop open failed: " + err);
+    const auto frameDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (loop->stats().framesRendered < 3 && std::chrono::steady_clock::now() < frameDeadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    signal->mark("GPU device lost: test");
+    signal->mark("a second mark keeps the first reason");
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!loop->stats().deviceLost && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    require(loop->stats().deviceLost && lostCalls.load() == 1, "the render loop did not see the lost device");
+    require(loop->deviceLostReason() == "GPU device lost: test", "unexpected reason: " + loop->deviceLostReason());
+    loop->detachSurface();
+}
+
 } // namespace
 
 int main() {
@@ -318,6 +356,7 @@ int main() {
         const TestGpu gpu = createDevice();
         presenterValidationRejectsInvalidInputs(gpu);
         headlessGpuLoopWithComputeBatchContention(gpu);
+        lostSharedDeviceStopsTheLoop(gpu);
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

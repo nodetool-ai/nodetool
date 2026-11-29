@@ -902,6 +902,9 @@ and with Clang TSan. It checks:
   is done. Under threads: four batch threads queue 2,000 units, no two are
   ever in flight, no frame has more than one unit before it, and in
   unsanitized builds the render thread allocates nothing for a unit.
+- The render thread never destroys a unit, including one whose `batchDone`
+  runs inside its own submit. Finished units wait in a preallocated ring
+  until a batch or poll thread collects them.
 
 Inverted checks: a gate that ignores the in-flight unit, a clock without error
 correction, and an estimator that keeps the mode period each fail the test.

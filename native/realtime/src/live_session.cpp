@@ -354,6 +354,8 @@ struct CallbackStats {
     std::int64_t leadFrames = 0;
     std::int64_t minRingFillFrames = -1;
     std::uint64_t devicePeriodFrames = 0;
+    // The steady_clock time at which the first frame of the last callback
+    // is audible, and that frame's stream position.
     double clockAnchorSeconds = 0.0;
     double clockStreamSeconds = 0.0;
     bool hasClockAnchor = false;
@@ -402,6 +404,9 @@ struct LiveSession::Impl {
     std::atomic<std::uint64_t> linkedStates{0};
     std::atomic<std::uint64_t> controlStateBlocks{0};
     std::atomic<std::uint64_t> linkedControlStates{0};
+    // Prepare thread only: the value each slot had in the plans published so
+    // far, revision 1 once a plan named the slot.
+    std::vector<ParamValue> planValues;
 
     playback::SeqLock<AudioStats> audioStats;
     playback::SeqLock<CallbackStats> callbackStats;
@@ -410,6 +415,9 @@ struct LiveSession::Impl {
     std::array<std::atomic<std::uint32_t>, kRenderBins> renderHistogram{};
     CallbackStats callback; // device callback only
     bool primed = false;     // device callback only
+    // The device's output latency in seconds, read on the GUI thread before
+    // the device starts. ma_device_start orders it before the first callback.
+    double outputLatencySeconds = 0.0;
 
     // Guards jobs, stopPrepare and rejection. The prepare thread waits on cv.
     mutable std::mutex mutex;
@@ -428,7 +436,8 @@ struct LiveSession::Impl {
     std::jthread prepareThread;                    // GUI thread
 
     explicit Impl(const LiveConfig& c)
-        : config(c), audio(c.maxSlots), params(c.maxParams), applied(c.maxParams), events(c.eventCapacity) {}
+        : config(c), audio(c.maxSlots), params(c.maxParams), applied(c.maxParams), events(c.eventCapacity),
+          planValues(c.maxParams) {}
 
     // ---- device callback ----
     static void render(void* user, float* interleaved, std::uint32_t frames) {
@@ -436,6 +445,8 @@ struct LiveSession::Impl {
     }
     void renderDevice(std::span<float> out) {
         const auto frames = static_cast<std::int64_t>(out.size() / 2);
+        const double callbackSeconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (flushRequested.exchange(false, std::memory_order_acq_rel)) {
             // Section 17: a device change flushes the ring and starts a new clock anchor.
             const auto end = ring->readableEnd();
@@ -472,10 +483,10 @@ struct LiveSession::Impl {
         }
         callback.callbackFrames += static_cast<std::uint64_t>(frames);
         callback.leadFrames = lead.load(std::memory_order_relaxed);
-        callback.clockAnchorSeconds = std::chrono::duration<double>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-        callback.clockStreamSeconds = static_cast<double>(callback.callbackFrames) /
-            static_cast<double>(config.sampleRate);
+        // F12: ring positions are stream frames. The first frame of this
+        // buffer is heard one output latency after the callback started.
+        callback.clockAnchorSeconds = callbackSeconds + outputLatencySeconds;
+        callback.clockStreamSeconds = static_cast<double>(begin) / static_cast<double>(config.sampleRate);
         callback.hasClockAnchor = true;
         callbackStats.store(callback);
     }
@@ -501,11 +512,13 @@ struct LiveSession::Impl {
         const std::chrono::nanoseconds quantumBudget(static_cast<std::int64_t>(kQuantum) * 1'000'000'000 / config.sampleRate);
         audioStats.store(stats);
         if (hooks.loopEnter) { hooks.loopEnter(hooks.user); }
+        const auto quantumStart = hooks.quantumStart;
         while (wait.ready() && !stop.stop_requested()) {
             if (ring->writeEnd() - ring->readFloor() >= lead.load(std::memory_order_relaxed)) {
                 wait.pause();
                 continue;
             }
+            if (quantumStart) { quantumStart(hooks.user, stats.streamFrame); }
             const auto generation = clockGeneration.load(std::memory_order_acquire);
             if (audio.takePending()) {
                 ++stats.planSwaps;
@@ -594,7 +607,8 @@ struct LiveSession::Impl {
         Diagnostic error;
         auto plan = buildAudioPlan(json, registry, config, states, controlStates, error);
         if (!plan) {
-            states.collect();
+            // Section 11.3: a rejected plan leaves the store as the running plan uses it.
+            states.discard();
             controlStates.collect();
             rejectedPlans.fetch_add(1, std::memory_order_relaxed);
             const std::lock_guard lock(mutex);
@@ -602,11 +616,17 @@ struct LiveSession::Impl {
             return;
         }
         // Section 11.1: the plan's values enter the param table before the
-        // plan does. An unchanged value keeps its revision, so a host write
-        // survives a plan that carries the same value.
+        // plan does. A value the previous plan already carried for its slot
+        // is not written, so a host write survives an edit elsewhere in the
+        // graph. A changed or new value is written, and keeps the table's
+        // revision when the table already holds it.
         for (const auto& value : plan->initial) {
+            auto& previous = planValues[value.slot];
+            if (previous.revision != 0 && previous.width == value.width && previous.lanes == value.lanes) { continue; }
             params.writeIfChanged(value.slot, std::span<const double>(value.lanes.data(), value.width));
+            previous = {1, value.lanes, value.width};
         }
+        states.commit();
         linkedStates.store(plan->audio->linkedStates(), std::memory_order_relaxed);
         linkedControlStates.store(plan->control->linkedStates(), std::memory_order_relaxed);
         if (audio.publishPlan(std::move(plan))) { unconsumedPlans.fetch_add(1, std::memory_order_relaxed); }
@@ -660,6 +680,7 @@ std::unique_ptr<LiveSession> LiveSession::open(const LiveConfig& config, std::st
         if (error) { *error = deviceError; }
         return {};
     }
+    impl->outputLatencySeconds = impl->device->outputLatency().seconds;
     if (config.backend == audio::PlaybackDevice::Backend::System && !config.deviceName.empty() &&
         !impl->device->selectedDevice()) {
         impl->device->close();

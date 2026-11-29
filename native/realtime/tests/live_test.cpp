@@ -334,15 +334,22 @@ void sessionParamsAndEvents() {
             "the synced write did not reach the audio-applied table");
     require(applied.streamFrame % 128 == 0, "the applied stream frame is not a quantum start");
 
+    // An edit that keeps the plan's own value (0.25) must not undo the host
+    // write (0.5): the table compares against the earlier plan, not itself.
     ParamValue before;
     require(session->params().tryLoad(1, before), "param read failed");
-    session->update(tonePlan(2, 0.5, 440, "synced"));
+    session->update(tonePlan(2, 0.25, 440, "synced"));
     require(session->waitForRevision(2, 5s), "the second plan never ran");
     ParamValue after;
-    require(session->params().tryLoad(1, after) && after.revision == before.revision,
-            "a plan with the same value replaced the host write");
+    require(session->params().tryLoad(1, after) && after.revision == before.revision && after.lanes[0] == 0.5,
+            "a plan with an unchanged value replaced the host write");
+    // A plan that changes the value replaces the host write.
+    session->update(tonePlan(3, 0.75, 440, "synced"));
+    require(session->waitForRevision(3, 5s), "the third plan never ran");
+    require(session->params().tryLoad(1, after) && after.lanes[0] == 0.75 && after.revision > before.revision,
+            "a plan with a changed value did not enter the table");
 
-    session->update(tonePlan(3, 0.25, 440, "synced", 4));
+    session->update(tonePlan(4, 0.25, 440, "synced", 4));
     const auto rejectDeadline = std::chrono::steady_clock::now() + 5s;
     while (session->stats().rejectedPlans == 0 && std::chrono::steady_clock::now() < rejectDeadline) {
         std::this_thread::sleep_for(1ms);
@@ -387,6 +394,44 @@ void sessionPredictAudioSecondsAndMissingDeviceName() {
     require(rejected == nullptr && !error.empty(), "missing requested audio device must fail instead of falling back");
 }
 
+// F12: the audible clock follows the stream frames the device plays. An
+// audio render thread that stalls makes the device play silence. The clock
+// must not count that silence, or the picture leads the sound afterwards.
+struct StallProbe {
+    std::atomic<bool> stalled{false};
+};
+
+void sessionClockIgnoresUnderrunSilence() {
+    StallProbe probe;
+    LiveAudioThreadHooks hooks;
+    hooks.user = &probe;
+    hooks.quantumStart = [](void* user, std::uint64_t streamFrame) {
+        auto& self = *static_cast<StallProbe*>(user);
+        if (streamFrame >= 48000 / 4 && !self.stalled.exchange(true)) { std::this_thread::sleep_for(150ms); }
+    };
+    LiveConfig config;
+    config.sampleRate = 48000;
+    config.requestRealtimeClass = false;
+    std::string error;
+    auto session = LiveSession::open(config, &error, hooks);
+    require(session != nullptr, "null session failed: " + error);
+    session->update(tonePlan(1, 0.25));
+    require(session->waitForRevision(1, 5s), "plan did not start");
+    const auto deadline = std::chrono::steady_clock::now() + 5s;
+    while (session->stats().missingFrames <= 48000 / 20 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(1ms);
+    }
+    require(session->stats().missingFrames > 48000 / 20, "the stall did not cause an underrun of 50 ms");
+    std::this_thread::sleep_for(100ms); // the render thread refills its lead
+    const double nowSec = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const double audible = session->predictAudioSeconds(nowSec);
+    const double rendered = static_cast<double>(session->stats().streamFrame) / 48000.0;
+    // The device cannot play a frame the render thread has not written yet.
+    require(audible <= rendered + 0.005, "the clock counts underrun silence: audible " + std::to_string(audible) +
+                                             " s is ahead of the rendered " + std::to_string(rendered) + " s");
+    require(audible > rendered - 0.25, "the clock fell behind the rendered audio");
+}
+
 int main() {
     try {
 #ifndef NT_SANITIZED
@@ -398,6 +443,7 @@ int main() {
         sessionOnNullDevice();
         sessionParamsAndEvents();
         sessionPredictAudioSecondsAndMissingDeviceName();
+        sessionClockIgnoresUnderrunSilence();
         std::cout << "realtime-live: all checks passed\n";
         return 0;
     } catch (const std::exception& failure) {

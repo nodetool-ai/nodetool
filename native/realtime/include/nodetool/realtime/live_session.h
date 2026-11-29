@@ -86,11 +86,14 @@ struct LiveStats {
     std::uint64_t linkedControlStates = 0;
 };
 
-// Test-only observation of the audio render thread. Both functions run on
-// that thread, around its steady-state loop.
+// Test-only observation of the audio render thread. Every function runs on
+// that thread: `loopEnter` and `loopExit` around its steady-state loop, and
+// `quantumStart` before each quantum it renders, with the quantum's stream
+// frame.
 struct LiveAudioThreadHooks {
     void (*loopEnter)(void* user) = nullptr;
     void (*loopExit)(void* user) = nullptr;
+    void (*quantumStart)(void* user, std::uint64_t streamFrame) = nullptr;
     void* user = nullptr;
 };
 
@@ -115,7 +118,10 @@ public:
     LiveSession& operator=(const LiveSession&) = delete;
 
     // Thread-safe: predicts the audible audio stream position (seconds) at a
-    // steady_clock monotonic presentation time (seconds) (design D7b, D7c).
+    // steady_clock monotonic presentation time (seconds) (design D7b, D7c,
+    // F12). The anchor is the stream frame the last device callback started
+    // with, heard one output latency after that callback, so silence written
+    // for an underrun and frames dropped by a flush do not move the clock.
     double predictAudioSeconds(double presentationSeconds) const;
     // Queues a plan for the prepare thread, which loads, validates and
     // publishes it. A rejected plan leaves the active plan running.

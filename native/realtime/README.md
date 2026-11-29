@@ -106,7 +106,9 @@ WP18 adds the audio state store of design section 11.3 to
 links the state block of the running plan when its state key is equal: graph
 node, kernel id, `state_version`, structural params (`delayFrames`,
 `bufferSlot`), sample rate, quantum and channel layout. Each other node gets a
-new block, initialized before the plan is published. After each drain the
+new block, initialized before the plan is published. New blocks enter the
+store only when the plan is accepted, so a rejected candidate leaves the running
+plan's state untouched. After each drain the
 prepare thread removes the blocks that no plan names. A swapped plan continues
 the session's stream frame, so an oscillator, a delay or a player advances once
 for each quantum across the swap, and events keep their stream frames.

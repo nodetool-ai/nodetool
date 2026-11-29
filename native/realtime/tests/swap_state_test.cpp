@@ -74,9 +74,11 @@ public:
         options.states = m_linked ? &m_states : nullptr;
         auto prepared = AudioExecutor::prepare(plan, {}, options);
         if (!prepared.executor) {
+            m_states.discard();
             const auto error = prepared.error.value_or(Diagnostic{});
             throw std::runtime_error(error.node + "/" + error.reason);
         }
+        m_states.commit();
         prepared.executor->continueAt(m_frame);
         m_running = std::move(prepared.executor);
         m_states.collect();
@@ -755,6 +757,7 @@ void tsanOneSwapPerTick() {
         auto prepAudio = AudioExecutor::prepare(audioDoc, {}, {std::size_t{64} * 1024 * 1024, 256, &audioStates});
         auto prepAudioCtrl = ControlExecutor::prepare(audioDoc, ControlDomain::audio, {&controlStates});
         require(prepAudio.executor && prepAudioCtrl.executor, "concurrent audio plan prepared");
+        audioStates.commit();
         aPlan->audio = std::move(prepAudio.executor);
         aPlan->control = std::move(prepAudioCtrl.executor);
 
@@ -819,6 +822,27 @@ void tsanOneSwapPerTick() {
 }
 } // namespace
 
+// A plan rejected after it acquired a block of another size for a key must
+// not replace the block the running plan uses: the next accepted plan links
+// the running block and continues its state.
+void rejectedPlanKeepsRunningState() {
+    AudioStateStore store;
+    bool created = false;
+    const auto running = store.acquire("node", 64, created);
+    require(created, "the first acquire creates a block");
+    store.commit();
+    const auto staged = store.acquire("node", 128, created);
+    require(created && staged != running, "a block of another size is new");
+    store.discard();
+    store.collect();
+    const auto linked = store.acquire("node", 64, created);
+    require(!created && linked == running, "a rejected plan replaced the running block");
+    store.commit();
+    store.acquire("node", 128, created);
+    store.commit();
+    require(store.acquire("node", 128, created) != running && !created, "an accepted plan replaces the block");
+}
+
 int main() {
     try {
         editOffTheAudioPathKeepsBytes();
@@ -826,6 +850,7 @@ int main() {
         stateKeyAndCollection();
         eventsFollowTheStream();
         continuityTable();
+        rejectedPlanKeepsRunningState();
         controlStateKeyAndSameDomainSwap();
         controlDomainHandOverRenderAndAudio();
         renderRetainedAndFeedbackFollowRule();
