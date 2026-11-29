@@ -1,0 +1,147 @@
+name: Code health
+
+# Nightly per-package code health for packages/*: cyclomatic complexity, test
+# coverage, CRAP scores and anti-slop findings (scripts/code-health.mjs).
+# The dashboard is published at https://docs.nodetool.ai/code-health/ by
+# jekyll.yml: a run on main dispatches it with this run's id, and every docs
+# deploy adds the `code-health-site` artifact of the latest successful run, since
+# a Pages deploy replaces the whole site. The numbers also land in the run's
+# job summary.
+#
+# It reports and gates nothing, so it runs on a schedule and on dispatch only,
+# never on pull requests, and is not a required check.
+
+on:
+  schedule:
+    - cron: "40 3 * * *" # daily at 03:40 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: code-health-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci-image:
+    uses: ./.github/workflows/ci-image.yml
+    permissions:
+      contents: read
+      packages: write
+
+  # Every package suite with V8 coverage, split in three by source size. The
+  # CI image carries the Vulkan driver the runtime and base-nodes suites need.
+  # A failing suite still writes coverage and is reported on the dashboard;
+  # it does not fail the job.
+  coverage:
+    name: coverage (${{ matrix.shard }}/3)
+    needs: ci-image
+    runs-on: ubuntu-latest
+    container:
+      image: ${{ needs.ci-image.outputs.image }}
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+      options: --init --user 1001
+      volumes:
+        - /usr/share/dotnet:/reclaim/dotnet
+        - /usr/local/lib/android:/reclaim/android
+        - /opt/ghc:/reclaim/ghc
+        - /usr/local/.ghcup:/reclaim/ghcup
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Node, install deps, build packages
+        uses: ./.github/actions/setup-build
+        with:
+          cache: "read-only"
+
+      - name: Run package suites with coverage
+        run: node scripts/code-health.mjs coverage --shard ${{ matrix.shard }}/3
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: code-health-coverage-${{ matrix.shard }}
+          path: |
+            .code-health/coverage/
+            .code-health/tests/
+          include-hidden-files: true
+          retention-days: 3
+          if-no-files-found: warn
+
+  report:
+    needs: coverage
+    # A shard that timed out leaves its packages "not run"; the rest still report.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Node, install deps
+        uses: ./.github/actions/setup-build
+        with:
+          cache: "read-only"
+          build-packages: "false"
+          package-media: "false"
+          turbo: "off"
+
+      - name: Download coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: code-health-coverage-*
+          path: .code-health
+          merge-multiple: true
+
+      # The trend lines come from the history the last successful run on main
+      # published. Without one the dashboard starts a new history.
+      - name: Fetch the previous history
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh run list -R "$GITHUB_REPOSITORY" --workflow code-health.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$run_id" ] && gh run download "$run_id" -R "$GITHUB_REPOSITORY" -n code-health-site -D "$RUNNER_TEMP/previous"; then
+            echo "Read history from run $run_id."
+          else
+            echo "::notice::No previous code-health history; starting a new one."
+          fi
+
+      - name: Measure and render
+        run: |
+          node scripts/code-health.mjs report \
+            --out "$RUNNER_TEMP/site" \
+            --history "$RUNNER_TEMP/previous/history.json" \
+            --pages-url https://docs.nodetool.ai/code-health/
+          cat "$RUNNER_TEMP/site/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload dashboard
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: code-health-site
+          path: ${{ runner.temp }}/site/
+          retention-days: 90
+
+      - name: Publish to docs.nodetool.ai/code-health/
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run jekyll.yml -R "$GITHUB_REPOSITORY" --ref main -f code_health_run_id="$GITHUB_RUN_ID"

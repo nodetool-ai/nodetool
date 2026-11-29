@@ -27,9 +27,136 @@ drains. Only the prepare thread destroys plans and slot values. The buffered
 driver keeps a ring lead of two device periods and at least 8 quanta. An underrun
 plays silence, is counted and raises the lead by one quantum. A device reroute
 flushes the ring and starts a new clock generation. The `realtime-live` test runs
-these on the null device. The render thread and surface (WP14), the param table
-(WP13), state follow on swap (WP18), tap and capture rings (WP22, WP26) and live
-slot replacement inside the executors (WP19) are not part of it.
+these on the null device. The render thread and surface (WP14), tap and capture rings (WP22, WP26) and live slot replacement inside
+the executors (WP19) are not part of it.
+
+## Params, synced changes and events
+
+WP13 adds [params.h](include/nodetool/realtime/params.h). The session owns a
+fixed param table of single-writer seqlocks. `setParam` writes it under a mutex
+that no realtime thread takes, and the prepare thread writes each plan's values
+before it publishes the plan. A value equal to the stored one keeps its
+revision. Each plan param has a sync policy: `immediate` (render only),
+`audio` (audio only) or `synced` (both). The loader rejects an audio kernel that
+reads an `immediate` param with reason `param_sync`, and the session rejects a
+slot outside its table with `param_slot`.
+
+At each quantum start the audio render thread reads the slots its plan uses
+once. For each synced change it writes the revision, value, stream frame and
+clock generation to the audio-applied table. It also records the newest four
+plan revisions it took, with the quantum that took each. A render thread reads
+both tables with bounded reads. `RenderParamApplier` applies a synced value in
+the first frame whose audible stream frame reaches the recorded one, or at once
+after a clock generation change or with no running device. A render domain
+built with staging (`live::Domain<Plan>(maxSlots, true)`) holds up to two taken
+plans. A synced plan swaps when its sound is audible. A full stage keeps its
+oldest plan and replaces the newer one. The newest staged plan swaps at once
+when the device stops or the record of the oldest is gone. `sendEvent` queues
+events for the audio render thread. A full queue drops the newest event, and a
+batch the plan cannot take is dropped without stopping the sound.
+
+## Surface presenter, visual clock and submit gate
+
+WP14 implements the live render loop and GPU sharing seam of design sections
+8 (D7c to D7f), 9.2, 9.3, 9.4, 9.7 and 17:
+
+- [visual_clock.h](include/nodetool/realtime/visual_clock.h) implements the
+  visual clock of design D7c to D7e. It anchors to the audio position predicted
+  for the presentation time on play, reset, a device change, or the first
+  active frame after an idle skip. It advances by whole refresh periods,
+  removes 5% of its error each frame, and removes an error over half a period
+  in one counted step. The refresh period starts at the display mode period and
+  is refined from intervals between paced acquires. Presentation time is the
+  acquire time plus one period plus the host offset for the output device.
+- [submit_gate.h](include/nodetool/realtime/submit_gate.h) implements the gate
+  of section 9.2 rules 1 and 2. The render thread submits its frame first.
+  After present it submits at most one queued batch unit, and the next waits
+  until the device reports the prior unit done.
+- [render_loop.h](include/nodetool/realtime/render_loop.h) adds
+  `SurfaceDescriptor` (Metal, Win32, Xlib, XCB and Wayland), `AdaptiveScale`
+  (`1.0 -> 0.75 -> 0.5` step-down and recovery), `RenderTargetBackend` and
+  `RenderLoop`. `RenderLoop` runs a dedicated render thread and a separate
+  prepare/poll thread (the sole caller of device polling under section 9.2
+  rule 5). It skips acquires when paused or when a graph has no volatile pass
+  (F51) while still draining queued batch units, handles resize, expose,
+  `Outdated`/`Lost`, `Occluded` and Wayland acquire timeouts (RT-R1),
+  unconfigures the surface before `detachSurface()` returns (section 7), and
+  stops rendering on device loss without interrupting live audio (section 17).
+- [wgpu_surface_presenter.h](include/nodetool/realtime/wgpu_surface_presenter.h)
+  (built when `NT_REALTIME_OFFLINE_GPU=ON`) provides `WgpuSurfacePresenter`
+  for all five native surface kinds with adapter capability checks, `Fifo` on
+  the first surface, `Mailbox` fallback on secondary surfaces, and bounded
+  Wayland acquire timeouts, plus `WgpuHeadlessBackend` for offscreen real-GPU
+  testing without opening a window.
+- `gr::host::gpu::Device` in
+  [gpu_device.h](../graph-runner/src/host/gpu_device.h) exposes
+  `nativeContext()`, `attachBatchGate()`, `detachBatchGate()` and
+  `pollEvents()`. While a live gate is attached, `upload()`, `run()`,
+  `runInto()` and `read()` route queue writes and submits through the gate,
+  skip device-wide error scopes (F44), and wait for completion and readback
+  mapping driven by the prepare/poll thread. Async pipeline creation and shader
+  compilation info (`RT-F44`) remain blocked by unimplemented stubs in pinned
+  `wgpu-native` `v29.0.1.1` (see [render.md](render.md#native-pipeline-api-limitation)).
+
+## State across plan swaps
+
+WP18 adds the audio state store of design section 11.3 to
+[audio.h](include/nodetool/realtime/audio.h). The live session owns one
+`AudioStateStore`, and only its prepare thread touches it. A node of a new plan
+links the state block of the running plan when its state key is equal: graph
+node, kernel id, `state_version`, structural params (`delayFrames`,
+`bufferSlot`), sample rate, quantum and channel layout. Each other node gets a
+new block, initialized before the plan is published. After each drain the
+prepare thread removes the blocks that no plan names. A swapped plan continues
+the session's stream frame, so an oscillator, a delay or a player advances once
+for each quantum across the swap, and events keep their stream frames.
+
+[continuity.h](include/nodetool/realtime/continuity.h) holds the sink offset
+ramp. The audio render thread keeps the last two samples of each device sink.
+In the first quantum after a swap that changed a sink's `subgraphHash`, it
+predicts the first sample from the prior slope and adds the difference with a
+linear decay over 256 frames. A sink whose `subgraphHash` is unchanged passes
+its samples through. A plan with more than 16 device sinks is rejected with
+`sink_limit`. `realtime-swap-state` drives plans the way the session does, on
+one thread.
+
+## Live bench and the stall test
+
+WP15 adds `live bench` to `nodetool-realtime` and to graph-runner builds with
+`NODETOOL_GRAPH_RUNNER_REALTIME=ON`:
+
+```sh
+nodetool-realtime live bench plan.json --profile stall --seconds 600 --null-audio --null-gpu \
+  --budget native/realtime/budgets/live-null.json --json result.json
+```
+
+It runs a live audio session and `RenderLoop` under one load profile of design
+section 13 and prints worst values for both audio and frames: mean, maximum and
+99.9th percentile quantum render time, quanta over one quantum of audio,
+longest over-budget run, underruns, minimum ring fill once the ring first held
+a device period, mean/p99.9/maximum frame interval, missed refreshes,
+`SubmitGate` batch counts and `maxBatchesAheadOfFrame`. A worker thread writes
+the plan's first param at 60 Hz. `busy` adds one spinning thread per core,
+`stall` makes the worker sleep 500 ms every 5 s from 2 s on, `swap`
+republishes the plan once a second, and `gpu` submits continuous compute
+batches through `SubmitGate` on an offscreen `WgpuHeadlessBackend` (requires
+`NT_REALTIME_OFFLINE_GPU=ON` or `--null-gpu`). `--fps N` selects the target
+refresh rate, `--null-audio` uses the null audio device, and
+`--audio-device NAME` selects a specific system output device (failing if
+absent instead of falling back to default speakers).
+
+With `--budget` the command exits 1 and prints each miss. A run also misses
+when it rendered no quanta or no frames, when the GPU device is lost, or when a
+`stall`, `swap`, or `gpu` run was too short to stall, swap, or complete a batch
+unit. [budgets/live-null.json](budgets/live-null.json) holds the headless CI
+budget and [budgets/live-reference.json](budgets/live-reference.json) holds the
+reference-machine section 13 budget (10-minute macOS arm64 results live in
+[wp15-macos-arm64.json](../../docs/plans/graph-runner-realtime-bench/wp15-macos-arm64.json)).
+The ctest tests `realtime-live-stall` (the section 15 stall test),
+`realtime-live-bench-swap`, `realtime-live-bench-gpu-null`, and (in GPU builds)
+`realtime-live-bench-gpu` exercise the profiles, while
+`realtime-live-bench-budget-check` and `realtime-live-bench-frame-budget-check`
+prove unreachable audio and frame budgets fail.
 
 ## Build and test
 

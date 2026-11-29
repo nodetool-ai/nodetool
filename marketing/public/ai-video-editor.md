@@ -99,6 +99,7 @@ No. NodeTool covers generation, assembly, and a capable multi-track edit for sho
 ## Read more
 
 - [Storyboards made in NodeTool](https://nodetool.ai/storyboards)
+- [3D blockout: direct the camera first](https://nodetool.ai/3d-blockout)
 - [AI image editor](https://nodetool.ai/ai-image-editor)
 - [Recipe: storyboard to trailer](https://nodetool.ai/recipes/storyboard-to-trailer)
 - [Video Editor guide](https://docs.nodetool.ai/video-editor)

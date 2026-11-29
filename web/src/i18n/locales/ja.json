@@ -5724,7 +5724,19 @@
             "dutch": "ダッチアングル"
           },
           "cameraDrag": "プレビューでカメラをドラッグ",
-          "cameraDragHelp": "プレビューでドラッグするとオービット、Shift を加えるとトラック、スクロールでドリー、スクロール中に Ctrl を加えるとレンズを変更します。"
+          "cameraDragHelp": "プレビューでドラッグするとオービット、Shift を加えるとトラック、スクロールでドリー、スクロール中に Ctrl を加えるとレンズを変更します。",
+          "addModel": "モデルを追加",
+          "addModelHelp": "ライブラリの3Dモデルをこのクリップのセットに追加します。カメラが向いている地面に置かれます。",
+          "addModelTitle": "セットにモデルを追加",
+          "addModelDescription": "モデルはマテリアルとアニメーションごと1つのオブジェクトとしてセットにコピーされます。このセットを撮るすべてのクリップに表示されます。",
+          "addModelSearch": "3Dモデルを検索",
+          "addModelNone": "3Dモデルはまだありません",
+          "addModelNoMatch": "一致する3Dモデルはありません",
+          "addModelUploadHint": ".glb または .gltf ファイルをアップロードするか、先にライブラリへ追加してください。",
+          "uploadModel": "モデルをアップロード",
+          "addingModel": "モデルを追加中…",
+          "addModelFailed": "モデルを追加できませんでした: {{reason}}",
+          "modelAdded": "{{name}} をセットに追加しました"
         },
         "reframe": {
           "title": "スマートリフレーム",
@@ -7364,8 +7376,8 @@
         "slotMusic": "{{id}}: 音楽",
         "templates": {
           "topdown": {
-            "title": "トップダウンルーム",
-            "description": "上から見た壁に囲まれた部屋を 1 つ歩き、収集品を拾って勝ちます。"
+            "title": "見下ろし型アドベンチャー",
+            "description": "見下ろし視点の部屋でできたダンジョンを探索し、敵やトラップを避けながら宝石をすべて集めて出口から脱出しよう。"
           }
         },
         "animationFrames": "{{name}} ({{count}} フレーム)"
@@ -7397,7 +7409,22 @@
         "slotImage": "{{id}}: {{width}}×{{height}} 画像",
         "slotSound": "{{id}}: 効果音",
         "slotMusic": "{{id}}: 音楽",
-        "animationFrames": "{{name}} ({{count}} フレーム)"
+        "animationFrames": "{{name}} ({{count}} フレーム)",
+        "layoutSection": "レベル",
+        "layoutDescription": "ビルドはこの2つの選択に基づいて部屋、宝石、敵、トラップを配置します。",
+        "sizeField": "サイズ",
+        "difficultyField": "難易度",
+        "size": {
+          "small": "小（6部屋）",
+          "medium": "中（9部屋）",
+          "large": "大（12部屋）"
+        },
+        "difficulty": {
+          "relaxed": "ゆったり（体力5、敵は遅い）",
+          "normal": "ふつう（体力4）",
+          "hard": "むずかしい（体力3、敵は速い、トラップ多め）"
+        },
+        "musicHint": "音楽モデルが使える場合はループ曲として生成されます。使えない場合は音楽なしで進みます。"
       },
       "look": {
         "title": "見た目を選ぶ",
@@ -20520,6 +20547,27 @@
     },
     "opening": "開いています…",
     "startFailed": "スターターを開けませんでした: {{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "コーディングエージェント",
+    "heading": "{{agents}} を NodeTool で使う",
+    "description": "このコンピューターで見つかりました。NodeTool 内で直接チャットでき、接続するとエージェントが自分のターミナルから NodeTool を使えます。",
+    "connect": "{{agents}} を接続",
+    "connecting": "接続中…",
+    "connectFailed": "接続できませんでした。エージェントの設定ファイルに書き込めることを確認して、もう一度お試しください。",
+    "connectedHeading": "{{agents}} で NodeTool を使えるようになりました",
+    "nextStep": "{{agents}} を再起動して、こう聞いてください:",
+    "examplePrompt": "NodeTool で私のワークフローを一覧表示して。",
+    "copyPrompt": "プロンプトをコピー",
+    "done": "完了",
+    "dismiss": "非表示",
+    "connected": "接続済み",
+    "chatWith": "{{agent}} とチャット",
+    "chatSelected": "チャットに選択済み",
+    "signInChatGpt": "ChatGPT でサインイン",
+    "signingIn": "サインインを待っています…",
+    "signInFirst": "ここでチャットするには、このコンピューターで {{agent}} にサインインしてください。",
+    "connectHint": "エージェントが自分のターミナルからワークフローの作成、メディアの生成、NodeTool のプロジェクト編集を行えるようにします。"
   },
   "timelineClipPanels": {
     "noClip": "クリップが選択されていません",

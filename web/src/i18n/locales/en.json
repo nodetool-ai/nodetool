@@ -5731,7 +5731,19 @@
             "dutch": "Dutch angle"
           },
           "cameraDrag": "Drag camera in preview",
-          "cameraDragHelp": "In the preview, drag to orbit, add Shift to truck, scroll to dolly, and add Ctrl while scrolling to change the lens."
+          "cameraDragHelp": "In the preview, drag to orbit, add Shift to truck, scroll to dolly, and add Ctrl while scrolling to change the lens.",
+          "addModel": "Add model",
+          "addModelHelp": "Add a 3D model from your library to this clip's set. It stands on the ground where the camera looks.",
+          "addModelTitle": "Add a model to the set",
+          "addModelDescription": "The model is copied into the set as one object, with its materials and animations. Every clip that films this set shows it.",
+          "addModelSearch": "Search 3D models",
+          "addModelNone": "No 3D models yet",
+          "addModelNoMatch": "No 3D models match",
+          "addModelUploadHint": "Upload a .glb or .gltf file, or add one to the library first.",
+          "uploadModel": "Upload model",
+          "addingModel": "Adding model…",
+          "addModelFailed": "Could not add the model: {{reason}}",
+          "modelAdded": "Added {{name}} to the set"
         },
         "reframe": {
           "title": "Smart reframe",
@@ -7371,8 +7383,8 @@
         "slotMusic": "{{id}}: music",
         "templates": {
           "topdown": {
-            "title": "Top-down room",
-            "description": "Walk one walled room seen from above and pick up the collectible to win."
+            "title": "Top-down adventure",
+            "description": "Explore a dungeon of rooms seen from above, collect every gem while dodging enemies and hazards, then escape through the exit."
           }
         },
         "animationFrames": "{{name}} ({{count}} frames)"
@@ -7385,7 +7397,7 @@
         "redesigning": "Re-designing",
         "cancelRedesign": "Cancel",
         "filledHint": "The designer left this out, so it is the template's own words. Write your own.",
-        "soundHint": "Sounds keep the template's built-in effect for now.",
+        "soundHint": "Sound effects keep the template's built-in effect for now.",
         "characterNameLabel": "{{slot}} name",
         "characterLookLabel": "How {{name}} looks",
         "gameSection": "The game",
@@ -7404,7 +7416,22 @@
         "slotImage": "{{id}}: {{width}}×{{height}} image",
         "slotSound": "{{id}}: sound effect",
         "slotMusic": "{{id}}: music",
-        "animationFrames": "{{name}} ({{count}} frames)"
+        "animationFrames": "{{name}} ({{count}} frames)",
+        "layoutSection": "The level",
+        "layoutDescription": "The build lays out the rooms, gems, enemies and hazards from these two choices.",
+        "sizeField": "Size",
+        "difficultyField": "Difficulty",
+        "size": {
+          "small": "Small (6 rooms)",
+          "medium": "Medium (9 rooms)",
+          "large": "Large (12 rooms)"
+        },
+        "difficulty": {
+          "relaxed": "Relaxed (5 health, slow enemies)",
+          "normal": "Normal (4 health)",
+          "hard": "Hard (3 health, fast enemies, more hazards)"
+        },
+        "musicHint": "Generated as a looping track when a music model is available. Otherwise the level plays without music."
       },
       "look": {
         "title": "Choose the look",
@@ -7416,7 +7443,7 @@
         "noStyle": "No style",
         "noStyleDescription": "The art follows the design's words alone",
         "buildDrawsHeading": "What the build draws",
-        "assetNote": "Sounds keep the template's built-in effects. You can replace any asset in the game editor.",
+        "assetNote": "The build also writes a music loop. Sound effects keep the template's built-in effects. You can replace any asset in the game editor.",
         "artModelLabel": "Art",
         "slotSprite": "{{id}}: {{width}}×{{height}} sprite, {{animations}}",
         "slotTile": "{{id}}: {{width}}×{{height}} tile",
@@ -20559,6 +20586,27 @@
     },
     "opening": "Opening…",
     "startFailed": "Could not open the starter: {{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "Your coding agents",
+    "heading": "Use {{agents}} with NodeTool",
+    "description": "Found on this computer. Chat with them here in NodeTool, and connect them so they can use NodeTool from their own terminal.",
+    "connect": "Connect {{agents}}",
+    "connecting": "Connecting…",
+    "connectFailed": "Could not connect. Check that the agent's config file is writable, then try again.",
+    "connectedHeading": "{{agents}} can now use NodeTool",
+    "nextStep": "Restart {{agents}}, then ask it:",
+    "examplePrompt": "Use NodeTool to list my workflows.",
+    "copyPrompt": "Copy prompt",
+    "done": "Done",
+    "dismiss": "Hide",
+    "connected": "Connected",
+    "chatWith": "Chat with {{agent}}",
+    "chatSelected": "Selected for chat",
+    "signInChatGpt": "Sign in with ChatGPT",
+    "signingIn": "Waiting for sign-in…",
+    "signInFirst": "Sign in to {{agent}} on this computer to chat with it here.",
+    "connectHint": "Lets them build workflows, generate media and edit your projects in NodeTool from their own terminal."
   },
   "timelineClipPanels": {
     "noClip": "No clip selected",

@@ -51,7 +51,7 @@ describe("createPrimitive", () => {
     expect(figure).toBeInstanceOf(THREE.Group);
     expect(figure.userData.nodetool_figure).toEqual({ body: "child", pose: "sit", height: 1.2 });
     expect(figure.children).toHaveLength(1);
-    expect(figure.children[0].userData.nodetool_figure_part).toBe("pelvis");
+    expect(figure.children[0].userData.nodetool_figure_part).toBe("hips");
   });
 
   it("creates a perspective camera that looks down -Z from eye height", () => {

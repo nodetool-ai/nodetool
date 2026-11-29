@@ -21,6 +21,7 @@ import ColorPicker from "../../inputs/ColorPicker";
 
 import type { NodeMetadata } from "../../../stores/ApiTypes";
 import type { NodeData } from "../../../stores/NodeData";
+import { useColorProperty } from "./colorProperty";
 import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import {
@@ -137,16 +138,12 @@ const ChromaKeyBodyInner: React.FC<ChromaKeyBodyProps> = ({
     [setProperty]
   );
 
-  const hexColor = String(
-    (props["key_color"] as { value?: string } | undefined)?.value ?? "#00ff00"
-  );
-
-  const handleColorChange = useCallback(
-    (newColor: string | null) => {
-      setProperty("key_color", { type: "color", value: newColor ?? "#00ff00" });
-      setPropertyComplete();
-    },
-    [setProperty, setPropertyComplete]
+  const { color: hexColor, onColorChange: handleColorChange } = useColorProperty(
+    props,
+    "key_color",
+    "#00ff00",
+    setProperty,
+    setPropertyComplete
   );
 
   return (

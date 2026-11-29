@@ -28,9 +28,6 @@ target_link_libraries(nodetool_realtime_offline PUBLIC nodetool_realtime)
 add_executable(nodetool-realtime src/offline_main.cpp)
 target_link_libraries(nodetool-realtime PRIVATE nodetool_realtime_offline)
 option(NT_REALTIME_OFFLINE_GPU "Build the provisional private-device offline renderer" OFF)
-if(NT_REALTIME_OFFLINE_GPU)
-  include(cmake/offline-gpu.cmake)
-endif()
 add_executable(realtime-plan-test tests/plan_test.cpp)
 target_link_libraries(realtime-plan-test PRIVATE nodetool_realtime)
 target_compile_definitions(realtime-plan-test PRIVATE NT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
@@ -65,7 +62,7 @@ add_test(NAME realtime-offline-driver COMMAND realtime-offline-test)
 set_tests_properties(realtime-offline-driver PROPERTIES TIMEOUT 60)
 # WP12 live session core: the prepare and audio render threads, the
 # buffered driver and the playback device.
-add_library(nodetool_realtime_live STATIC src/live_session.cpp)
+add_library(nodetool_realtime_live STATIC src/live_session.cpp src/params.cpp src/continuity.cpp src/visual_clock.cpp src/submit_gate.cpp src/render_loop.cpp src/live_bench.cpp)
 target_link_libraries(nodetool_realtime_live PUBLIC nodetool_realtime nodetool_audio_io Threads::Threads ${CMAKE_DL_LIBS})
 if(WIN32)
   target_compile_definitions(nodetool_realtime_live PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -74,11 +71,51 @@ elseif(APPLE)
   target_link_libraries(nodetool_realtime_live PRIVATE
     "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation")
 endif()
+# `live bench` in the CLI (WP15).
+target_link_libraries(nodetool-realtime PRIVATE nodetool_realtime_live)
+target_compile_definitions(nodetool-realtime PRIVATE NT_REALTIME_LIVE_BENCH=1)
+if(NT_REALTIME_OFFLINE_GPU)
+  include(cmake/offline-gpu.cmake)
+endif()
+# Section 15 stall test: the worker sleeps 500 ms during a null-device
+# session, and the run meets the section 13 audio and frame budgets.
+add_test(NAME realtime-live-stall COMMAND nodetool-realtime live bench
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile stall --seconds 6 --null-audio --null-gpu
+  --budget ${CMAKE_CURRENT_SOURCE_DIR}/budgets/live-null.json)
+add_test(NAME realtime-live-bench-swap COMMAND nodetool-realtime live bench
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile swap --seconds 3 --null-audio --null-gpu
+  --budget ${CMAKE_CURRENT_SOURCE_DIR}/budgets/live-null.json)
+add_test(NAME realtime-live-bench-gpu-null COMMAND nodetool-realtime live bench
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile gpu --seconds 2 --null-audio --null-gpu
+  --budget ${CMAKE_CURRENT_SOURCE_DIR}/budgets/live-null.json)
+# The budget check fails on a budget no run meets (audio and frame proof).
+add_test(NAME realtime-live-bench-budget-check COMMAND nodetool-realtime live bench
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile idle --seconds 1 --null-audio --null-gpu
+  --budget ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/budget-unreachable.json)
+add_test(NAME realtime-live-bench-frame-budget-check COMMAND nodetool-realtime live bench
+  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile idle --seconds 1 --null-audio --null-gpu
+  --budget ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/budget-frame-unreachable.json)
+set_tests_properties(realtime-live-stall realtime-live-bench-swap realtime-live-bench-gpu-null PROPERTIES TIMEOUT 60)
+set_tests_properties(realtime-live-bench-budget-check PROPERTIES TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "budget miss: minimum ring fill")
+set_tests_properties(realtime-live-bench-frame-budget-check PROPERTIES TIMEOUT 60
+  PASS_REGULAR_EXPRESSION "budget miss: mean frame interval")
 add_executable(realtime-live-test tests/live_test.cpp)
 target_link_libraries(realtime-live-test PRIVATE nodetool_realtime_live nodetool_audio_io_test_support)
 add_test(NAME realtime-live COMMAND realtime-live-test)
 set_tests_properties(realtime-live PROPERTIES TIMEOUT 120)
-foreach(target nodetool_realtime nodetool_realtime_offline nodetool-realtime nodetool_realtime_live realtime-live-test realtime-plan-test realtime-control-test realtime-audio-test realtime-dsp-c-test realtime-render-test realtime-offline-clock-test realtime-offline-test)
+add_executable(realtime-params-test tests/params_test.cpp)
+target_link_libraries(realtime-params-test PRIVATE nodetool_realtime_live)
+add_test(NAME realtime-params COMMAND realtime-params-test)
+add_executable(realtime-swap-state-test tests/swap_state_test.cpp)
+target_link_libraries(realtime-swap-state-test PRIVATE nodetool_realtime_live)
+add_test(NAME realtime-swap-state COMMAND realtime-swap-state-test)
+set_tests_properties(realtime-params PROPERTIES TIMEOUT 120)
+add_executable(realtime-render-loop-test tests/render_loop_test.cpp)
+target_link_libraries(realtime-render-loop-test PRIVATE nodetool_realtime_live nodetool_audio_io_test_support)
+add_test(NAME realtime-render-loop COMMAND realtime-render-loop-test)
+set_tests_properties(realtime-render-loop PROPERTIES TIMEOUT 120)
+foreach(target nodetool_realtime nodetool_realtime_offline nodetool-realtime nodetool_realtime_live realtime-live-test realtime-params-test realtime-swap-state-test realtime-render-loop-test realtime-plan-test realtime-control-test realtime-audio-test realtime-dsp-c-test realtime-render-test realtime-offline-clock-test realtime-offline-test)
   if(MSVC)
     target_compile_options(${target} PRIVATE /W4 /fp:strict)
   else()
@@ -127,4 +164,32 @@ add_test(NAME realtime-audio-invalid-duration COMMAND realtime-audio-spike --sec
 set_tests_properties(realtime-audio-invalid-duration PROPERTIES WILL_FAIL TRUE)
 set_tests_properties(realtime-visual-clock realtime-audio-conversion realtime-audio-core realtime-audio-null realtime-audio-stall
   realtime-audio-invalid-duration realtime-worklet-timing realtime-sync-analysis PROPERTIES TIMEOUT 30)
+
+option(NT_REALTIME_BUILD_MACOS_SURFACE_SPIKE "Build macOS Qt+wgpu M0 surface and sync spikes (WP01/WP04)" OFF)
+if(APPLE AND NT_REALTIME_BUILD_MACOS_SURFACE_SPIKE)
+  if(NOT TARGET nt_realtime_wgpu)
+    message(FATAL_ERROR "NT_REALTIME_BUILD_MACOS_SURFACE_SPIKE requires -DNT_REALTIME_OFFLINE_GPU=ON for wgpu-native and the shader catalog")
+  endif()
+  enable_language(OBJCXX)
+  find_package(Qt6 REQUIRED COMPONENTS Widgets)
+  add_executable(realtime-wp01-surface-spike
+    spike/qt-wgpu-surface/wp01_surface.cpp
+    spike/qt-wgpu-surface/metal_layer.mm)
+  target_link_libraries(realtime-wp01-surface-spike PRIVATE
+    nodetool_realtime_live nt_realtime_wgpu Qt6::Widgets
+    "-framework AppKit" "-framework QuartzCore" "-framework Metal" "-framework Foundation")
+  target_compile_definitions(realtime-wp01-surface-spike PRIVATE NT_GPU_CATALOG="${NT_GPU_CATALOG}")
+  target_compile_options(realtime-wp01-surface-spike PRIVATE -Wall -Wextra -fno-fast-math -ffp-contract=off)
+  set_source_files_properties(spike/qt-wgpu-surface/metal_layer.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  add_dependencies(realtime-wp01-surface-spike realtime-gpu-catalog)
+
+  add_executable(realtime-wp04-sync-spike
+    spike/sync/wp04_sync.cpp
+    spike/qt-wgpu-surface/metal_layer.mm)
+  target_link_libraries(realtime-wp04-sync-spike PRIVATE
+    nodetool_realtime_live nodetool_audio_io nt_realtime_wgpu Qt6::Widgets
+    "-framework AppKit" "-framework QuartzCore" "-framework Metal" "-framework Foundation"
+    "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation")
+  target_compile_options(realtime-wp04-sync-spike PRIVATE -Wall -Wextra -fno-fast-math -ffp-contract=off)
+endif()
 endif()

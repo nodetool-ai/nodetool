@@ -5724,7 +5724,19 @@
             "dutch": "Dutch Angle"
           },
           "cameraDrag": "Kamera in der Vorschau ziehen",
-          "cameraDragHelp": "Ziehe in der Vorschau, um zu kreisen, mit Umschalt zum Seitwärtsfahren, scrolle für eine Dolly-Fahrt und halte beim Scrollen Strg, um das Objektiv zu ändern."
+          "cameraDragHelp": "Ziehe in der Vorschau, um zu kreisen, mit Umschalt zum Seitwärtsfahren, scrolle für eine Dolly-Fahrt und halte beim Scrollen Strg, um das Objektiv zu ändern.",
+          "addModel": "Modell hinzufügen",
+          "addModelHelp": "Ein 3D-Modell aus der Bibliothek zum Set dieses Clips hinzufügen. Es steht dort auf dem Boden, wohin die Kamera schaut.",
+          "addModelTitle": "Modell zum Set hinzufügen",
+          "addModelDescription": "Das Modell wird mit Materialien und Animationen als ein Objekt in das Set kopiert. Jeder Clip, der dieses Set filmt, zeigt es.",
+          "addModelSearch": "3D-Modelle suchen",
+          "addModelNone": "Noch keine 3D-Modelle",
+          "addModelNoMatch": "Keine passenden 3D-Modelle",
+          "addModelUploadHint": "Lade eine .glb- oder .gltf-Datei hoch oder füge zuerst eine zur Bibliothek hinzu.",
+          "uploadModel": "Modell hochladen",
+          "addingModel": "Modell wird hinzugefügt…",
+          "addModelFailed": "Modell konnte nicht hinzugefügt werden: {{reason}}",
+          "modelAdded": "{{name}} zum Set hinzugefügt"
         },
         "reframe": {
           "title": "Intelligenter Bildausschnitt",
@@ -7364,8 +7376,8 @@
         "slotMusic": "{{id}}: Musik",
         "templates": {
           "topdown": {
-            "title": "Raum aus der Draufsicht",
-            "description": "Geh durch einen ummauerten Raum aus der Draufsicht und sammle den Gegenstand ein, um zu gewinnen."
+            "title": "Top-down-Abenteuer",
+            "description": "Erkunde ein Verlies aus Räumen von oben, sammle alle Edelsteine, weiche Gegnern und Gefahren aus und entkomme durch den Ausgang."
           }
         },
         "animationFrames": "{{name}} ({{count}} Frames)"
@@ -7397,7 +7409,22 @@
         "slotImage": "{{id}}: Bild mit {{width}}×{{height}}",
         "slotSound": "{{id}}: Soundeffekt",
         "slotMusic": "{{id}}: Musik",
-        "animationFrames": "{{name}} ({{count}} Frames)"
+        "animationFrames": "{{name}} ({{count}} Frames)",
+        "layoutSection": "Das Level",
+        "layoutDescription": "Der Aufbau legt Räume, Edelsteine, Gegner und Gefahren anhand dieser beiden Angaben an.",
+        "sizeField": "Größe",
+        "difficultyField": "Schwierigkeit",
+        "size": {
+          "small": "Klein (6 Räume)",
+          "medium": "Mittel (9 Räume)",
+          "large": "Groß (12 Räume)"
+        },
+        "difficulty": {
+          "relaxed": "Entspannt (5 Leben, langsame Gegner)",
+          "normal": "Normal (4 Leben)",
+          "hard": "Schwer (3 Leben, schnelle Gegner, mehr Gefahren)"
+        },
+        "musicHint": "Wird als Schleife erzeugt, wenn ein Musikmodell verfügbar ist. Sonst läuft das Level ohne Musik."
       },
       "look": {
         "title": "Look auswählen",
@@ -20520,6 +20547,27 @@
     },
     "opening": "Wird geöffnet…",
     "startFailed": "Der Einstieg konnte nicht geöffnet werden: {{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "Deine Coding-Agenten",
+    "heading": "{{agents}} mit NodeTool nutzen",
+    "description": "Auf diesem Computer gefunden. Chatte hier in NodeTool mit ihnen und verbinde sie, damit sie NodeTool aus ihrem eigenen Terminal nutzen können.",
+    "connect": "{{agents}} verbinden",
+    "connecting": "Wird verbunden…",
+    "connectFailed": "Verbindung fehlgeschlagen. Prüfe, ob die Konfigurationsdatei des Agenten beschreibbar ist, und versuche es erneut.",
+    "connectedHeading": "{{agents}} kann NodeTool jetzt nutzen",
+    "nextStep": "Starte {{agents}} neu und frage dann:",
+    "examplePrompt": "Nutze NodeTool, um meine Workflows aufzulisten.",
+    "copyPrompt": "Prompt kopieren",
+    "done": "Fertig",
+    "dismiss": "Ausblenden",
+    "connected": "Verbunden",
+    "chatWith": "Mit {{agent}} chatten",
+    "chatSelected": "Für den Chat ausgewählt",
+    "signInChatGpt": "Mit ChatGPT anmelden",
+    "signingIn": "Warte auf Anmeldung…",
+    "signInFirst": "Melde dich auf diesem Computer bei {{agent}} an, um hier damit zu chatten.",
+    "connectHint": "Damit können sie aus ihrem eigenen Terminal Workflows bauen, Medien generieren und deine Projekte in NodeTool bearbeiten."
   },
   "timelineClipPanels": {
     "noClip": "Kein Clip ausgewählt",

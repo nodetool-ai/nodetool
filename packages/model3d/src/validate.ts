@@ -10,7 +10,13 @@
  */
 
 import type { GltfJson } from "./gltf.js";
-import { FIGURE_EXTRA, FIGURE_JOINTS, FIGURE_PART_EXTRA, isFigureJoint } from "./figure.js";
+import {
+  FIGURE_EXTRA,
+  FIGURE_JOINTS,
+  FIGURE_PART_EXTRA,
+  isAnyFigureJoint,
+  isFigureJoint
+} from "./figure.js";
 import { listScene } from "./scene.js";
 
 export type Model3DIssueSeverity = "error" | "warning";
@@ -441,7 +447,7 @@ function checkDocument(json: GltfJson): Model3DValidation {
 
   // A figure's joint nodes are not addressable, so their names cannot clash.
   const isPart = (extras: unknown): boolean =>
-    isRecord(extras) && isFigureJoint(extras[FIGURE_PART_EXTRA]);
+    isRecord(extras) && isAnyFigureJoint(extras[FIGURE_PART_EXTRA]);
 
   cameras.forEach((camera, index) => {
     const path = `cameras[${index}]`;
@@ -485,10 +491,16 @@ function checkDocument(json: GltfJson): Model3DValidation {
       }
       stack.push(...(nodes[child].children ?? []));
     }
+    const legacy = [...joints].some((joint) => !isFigureJoint(joint));
     const missing = FIGURE_JOINTS.filter((joint) => !joints.has(joint));
-    if (missing.length > 0) {
+    if (legacy) {
       warn(
-        `Figure "${node.name ?? index}" is missing its ${missing.join(", ")} joint(s) and cannot be posed with set_figure.`,
+        `Figure "${node.name ?? index}" uses the joint names from before the humanoid bones. The next set_figure, pose_figure or key_figure_pose rebuilds it.`,
+        `nodes[${index}]`
+      );
+    } else if (missing.length > 0) {
+      warn(
+        `Figure "${node.name ?? index}" is missing its ${missing.join(", ")} joint(s). The next set_figure, pose_figure or key_figure_pose rebuilds it.`,
         `nodes[${index}]`
       );
     }

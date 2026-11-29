@@ -34,10 +34,14 @@ serializeModel3D(file); // .gltf bytes, ready to store as an asset
 
 `add_object` with kind `figure` adds a jointed mannequin built from plain nodes
 and simple meshes, so every glTF renderer draws it. One root node carries
-`extras.nodetool_figure` (`body`, `pose`, `height`, and the optional `entityId`
-and `label`). Fifteen joint nodes under it each carry
-`extras.nodetool_figure_part` and the mesh of the limb that hangs from the
-joint. A pose is a rotation per joint, and `set_figure` writes them. The figure
+`extras.nodetool_figure` (`body`, `pose`, `height`, and the optional `bones`,
+`keys`, `entityId` and `label`). Twenty-one joint nodes under it, named and
+parented as the VRM 1.0 humanoid bones (`Hips`, `Spine`, `LeftUpperArm`...),
+each carry `extras.nodetool_figure_part` and the mesh of the limb that hangs
+from the joint. The rest pose is a T-pose with zero rotations, and a pose is a
+rotation per bone from it. `set_figure` picks a preset, `pose_figure` sets
+bones, a look point and arm aim points, and `key_figure_pose` writes the keys
+as a glTF animation. The figure
 stands on y = 0, faces +Z, and has its left side on +X. `listScene` reports it
 as one object of type `Figure`, and its joints do not resolve as targets.
 

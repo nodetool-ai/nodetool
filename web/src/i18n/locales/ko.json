@@ -5724,7 +5724,19 @@
             "dutch": "더치 앵글"
           },
           "cameraDrag": "미리보기에서 카메라 드래그",
-          "cameraDragHelp": "미리보기에서 드래그하면 오빗, Shift를 더하면 트럭, 스크롤하면 돌리, 스크롤 중 Ctrl을 더하면 렌즈를 바꿉니다."
+          "cameraDragHelp": "미리보기에서 드래그하면 오빗, Shift를 더하면 트럭, 스크롤하면 돌리, 스크롤 중 Ctrl을 더하면 렌즈를 바꿉니다.",
+          "addModel": "모델 추가",
+          "addModelHelp": "라이브러리의 3D 모델을 이 클립의 세트에 추가합니다. 카메라가 바라보는 바닥에 놓입니다.",
+          "addModelTitle": "세트에 모델 추가",
+          "addModelDescription": "모델은 머티리얼과 애니메이션과 함께 하나의 오브젝트로 세트에 복사됩니다. 이 세트를 촬영하는 모든 클립에 표시됩니다.",
+          "addModelSearch": "3D 모델 검색",
+          "addModelNone": "아직 3D 모델이 없습니다",
+          "addModelNoMatch": "일치하는 3D 모델이 없습니다",
+          "addModelUploadHint": ".glb 또는 .gltf 파일을 업로드하거나 먼저 라이브러리에 추가하세요.",
+          "uploadModel": "모델 업로드",
+          "addingModel": "모델 추가 중…",
+          "addModelFailed": "모델을 추가할 수 없습니다: {{reason}}",
+          "modelAdded": "{{name}}을(를) 세트에 추가했습니다"
         },
         "reframe": {
           "title": "스마트 리프레임",
@@ -7364,8 +7376,8 @@
         "slotMusic": "{{id}}: 음악",
         "templates": {
           "topdown": {
-            "title": "탑다운 룸",
-            "description": "위에서 보이는 벽으로 둘러싸인 방 하나를 걷고 수집품을 획득하여 승리하세요."
+            "title": "탑다운 어드벤처",
+            "description": "위에서 내려다본 방들로 이루어진 던전을 탐험하며 적과 함정을 피해 보석을 모두 모은 뒤 출구로 탈출하세요."
           }
         },
         "animationFrames": "{{name}}({{count}} 프레임)"
@@ -7397,7 +7409,22 @@
         "slotImage": "{{id}}: {{width}}×{{height}} 이미지",
         "slotSound": "{{id}}: 음향 효과",
         "slotMusic": "{{id}}: 음악",
-        "animationFrames": "{{name}}({{count}} 프레임)"
+        "animationFrames": "{{name}}({{count}} 프레임)",
+        "layoutSection": "레벨",
+        "layoutDescription": "빌드가 이 두 가지 선택에 따라 방, 보석, 적, 함정을 배치합니다.",
+        "sizeField": "크기",
+        "difficultyField": "난이도",
+        "size": {
+          "small": "작게 (방 6개)",
+          "medium": "보통 (방 9개)",
+          "large": "크게 (방 12개)"
+        },
+        "difficulty": {
+          "relaxed": "느긋하게 (체력 5, 느린 적)",
+          "normal": "보통 (체력 4)",
+          "hard": "어렵게 (체력 3, 빠른 적, 함정 증가)"
+        },
+        "musicHint": "음악 모델을 사용할 수 있으면 반복 트랙으로 생성됩니다. 없으면 음악 없이 진행됩니다."
       },
       "look": {
         "title": "룩을 선택하세요",
@@ -20520,6 +20547,27 @@
     },
     "opening": "여는 중…",
     "startFailed": "시작 항목을 열 수 없습니다: {{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "내 코딩 에이전트",
+    "heading": "NodeTool에서 {{agents}} 사용하기",
+    "description": "이 컴퓨터에서 찾았습니다. NodeTool에서 바로 대화하고, 연결하면 에이전트가 자체 터미널에서 NodeTool을 사용할 수 있습니다.",
+    "connect": "{{agents}} 연결",
+    "connecting": "연결 중…",
+    "connectFailed": "연결하지 못했습니다. 에이전트 설정 파일에 쓰기 권한이 있는지 확인한 뒤 다시 시도하세요.",
+    "connectedHeading": "이제 {{agents}}에서 NodeTool을 사용할 수 있습니다",
+    "nextStep": "{{agents}}을(를) 다시 시작한 뒤 이렇게 물어보세요:",
+    "examplePrompt": "NodeTool로 내 워크플로 목록을 보여줘.",
+    "copyPrompt": "프롬프트 복사",
+    "done": "완료",
+    "dismiss": "숨기기",
+    "connected": "연결됨",
+    "chatWith": "{{agent}}와(과) 대화",
+    "chatSelected": "대화 모델로 선택됨",
+    "signInChatGpt": "ChatGPT로 로그인",
+    "signingIn": "로그인 기다리는 중…",
+    "signInFirst": "여기서 대화하려면 이 컴퓨터에서 {{agent}}에 로그인하세요.",
+    "connectHint": "에이전트가 자체 터미널에서 워크플로를 만들고, 미디어를 생성하고, NodeTool 프로젝트를 편집할 수 있게 합니다."
   },
   "timelineClipPanels": {
     "noClip": "선택한 클립이 없습니다",

@@ -10,6 +10,7 @@ import {
 
 import { cameraPatchCommand, describeCamera } from "../agentEdits";
 import {
+  applyFigureInfo,
   createFigure,
   figureInfoOf,
   figureMaterials,
@@ -48,11 +49,24 @@ describe("createFigure", () => {
     const figure = createFigure();
     const parts = figureParts(figure);
     expect([...parts.keys()].sort()).toEqual([...FIGURE_JOINTS].sort());
-    expect(parts.get("footL")?.parent).toBe(parts.get("lowerLegL"));
-    expect(parts.get("lowerLegL")?.parent).toBe(parts.get("upperLegL"));
-    expect(parts.get("upperLegL")?.parent).toBe(parts.get("pelvis"));
-    expect(parts.get("handR")?.parent?.parent).toBe(parts.get("upperArmR"));
-    expect(parts.get("pelvis")?.parent).toBe(figure);
+    expect(parts.get("leftFoot")?.parent).toBe(parts.get("leftLowerLeg"));
+    expect(parts.get("leftLowerLeg")?.parent).toBe(parts.get("leftUpperLeg"));
+    expect(parts.get("leftUpperLeg")?.parent).toBe(parts.get("hips"));
+    expect(parts.get("rightHand")?.parent?.parent).toBe(parts.get("rightUpperArm"));
+    expect(parts.get("hips")?.parent).toBe(figure);
+  });
+
+  it("rebuilds a figure saved with the earlier joint names on its next change", () => {
+    const figure = createFigure({ pose: "walk" });
+    figure.traverse((node) => {
+      if (node !== figure) {
+        node.userData.nodetool_figure_part = "upperArmL";
+      }
+    });
+    expect(figureParts(figure).size).toBe(0);
+    applyFigureInfo(figure, { body: "male", pose: "walk", height: 1.8, label: "Ana" });
+    expect([...figureParts(figure).keys()].sort()).toEqual([...FIGURE_JOINTS].sort());
+    expect(figure.children).toHaveLength(1);
   });
 
   it.each(FIGURE_BODIES.flatMap((body) => FIGURE_POSES.map((pose) => [body, pose] as const)))(
@@ -136,7 +150,7 @@ describe("a figure in the scene", () => {
 
   it("selects the figure when one of its joints is clicked", () => {
     const { figure, box } = scene();
-    const hand = figureParts(figure).get("handL") as THREE.Object3D;
+    const hand = figureParts(figure).get("leftHand") as THREE.Object3D;
     expect(isFigurePart(hand)).toBe(true);
     expect(selectableOf(hand)).toBe(figure);
     expect(selectableOf(box)).toBe(box);
@@ -156,7 +170,7 @@ describe("a figure in the scene", () => {
 
   it("poses, reshapes and recolors with one undoable command", () => {
     const figure = createFigure({ label: "Ana" });
-    const thigh = figureParts(figure).get("upperLegL") as THREE.Mesh;
+    const thigh = figureParts(figure).get("leftUpperLeg") as THREE.Mesh;
     const standGeometry = thigh.geometry;
     const pose = figurePatchCommand(figure, { pose: "sit" });
     expect(figureInfoOf(figure)).toMatchObject({ pose: "sit", label: "Ana" });
@@ -181,14 +195,15 @@ describe("a figure in the scene", () => {
     expect(heightOf(figure).max).toBeCloseTo(1.2, 2);
   });
 
-  it("refuses to pose another object or a figure that lost a joint", () => {
+  it("refuses to pose another object and rebuilds a figure that lost a joint", () => {
     expect(() => figurePatchCommand(createPrimitive("box"), { pose: "sit" })).toThrow(
       /not a figure/
     );
     const figure = createFigure();
-    const hand = figureParts(figure).get("handL") as THREE.Object3D;
+    const hand = figureParts(figure).get("leftHand") as THREE.Object3D;
     hand.removeFromParent();
-    expect(() => figurePatchCommand(figure, { pose: "sit" })).toThrow(/handL/);
+    figurePatchCommand(figure, { pose: "sit" });
+    expect([...figureParts(figure).keys()].sort()).toEqual([...FIGURE_JOINTS].sort());
   });
 });
 

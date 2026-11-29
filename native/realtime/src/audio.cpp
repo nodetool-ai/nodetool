@@ -19,7 +19,7 @@ struct Buffer { unsigned channels; std::vector<float> pcm; };
 struct Node {
     const nt_dsp_kernel* kernel = nullptr;
     nt_dsp_config config{};
-    std::vector<Cell> state;
+    std::shared_ptr<AudioStateBlock> state;
     std::vector<const float*> inputs;
     std::vector<float*> outputs;
     std::vector<unsigned> params;
@@ -58,7 +58,22 @@ struct AudioExecutor::Storage {
     std::vector<nt_dsp_event> events;
     unsigned quantum = 128;
     std::uint64_t streamFrame = 0;
+    std::size_t linked = 0;
 };
+
+AudioStateBlock::AudioStateBlock(std::size_t bytes) : m_cells((bytes + sizeof(Cell) - 1) / sizeof(Cell)) {}
+
+std::shared_ptr<AudioStateBlock> AudioStateStore::acquire(const std::string& key, std::size_t bytes, bool& created) {
+    auto& entry = m_blocks[key];
+    const auto rounded = (bytes + NT_DSP_STATE_ALIGNMENT - 1) / NT_DSP_STATE_ALIGNMENT * NT_DSP_STATE_ALIGNMENT;
+    created = !entry || entry->bytes() != rounded;
+    if (created) { entry = std::make_shared<AudioStateBlock>(bytes); }
+    return entry;
+}
+
+std::size_t AudioStateStore::collect() {
+    return std::erase_if(m_blocks, [](const auto& entry) { return entry.second.use_count() == 1; });
+}
 
 void registerAudioKernels(Registry& registry) {
     for (unsigned i = 0; const auto* name = nt_dsp_builtin_name(i); ++i) {
@@ -70,6 +85,8 @@ void registerAudioKernels(Registry& registry) {
 AudioExecutor::AudioExecutor(std::unique_ptr<Storage> storage) : storage_(std::move(storage)) {}
 AudioExecutor::~AudioExecutor() = default;
 std::span<const unsigned> AudioExecutor::parameterSlots() const noexcept { return storage_->parameterSlots; }
+void AudioExecutor::continueAt(std::uint64_t streamFrame) noexcept { storage_->streamFrame = streamFrame; }
+std::size_t AudioExecutor::linkedStates() const noexcept { return storage_->linked; }
 std::span<const float> AudioExecutor::sink(unsigned index) const noexcept {
     return index < storage_->sinks.size() ? std::span<const float>(storage_->sinks[index].pcm) : std::span<const float>{};
 }
@@ -79,7 +96,7 @@ void AudioExecutor::reset() noexcept {
     data.streamFrame = 0;
     std::copy(data.initial.begin(), data.initial.end(), data.previous.begin());
     std::copy(data.initial.begin(), data.initial.end(), data.snapshot.begin());
-    for (auto& node : data.nodes) { node.kernel->init(node.state.data(), &node.config); node.meter = {}; }
+    for (auto& node : data.nodes) { node.kernel->init(node.state->data(), &node.config); node.meter = {}; }
     for (auto& buffer : data.buffers) { std::fill(buffer.pcm.begin(), buffer.pcm.end(), 0.0f); }
     for (auto& sink : data.sinks) { std::fill(sink.pcm.begin(), sink.pcm.end(), 0.0f); }
 }
@@ -142,7 +159,7 @@ AudioQuantumResult AudioExecutor::process(AudioParamSnapshot params, std::span<c
         const nt_dsp_args args{node.inputs.data(), node.outputs.data(), node.begin.data(), node.end.data(),
             data.events.data() + node.eventStart, node.eventCount, data.quantum, data.streamFrame,
             node.sample.data(), node.sampleFrames, &node.meter, node.parameterFrames.data()};
-        node.kernel->process(node.state.data(), &args);
+        node.kernel->process(node.state->data(), &args);
     }
     for (auto& sink : data.sinks) {
         const auto& source = data.buffers[sink.buffer].pcm;
@@ -247,9 +264,21 @@ AudioExecutor::Prepared AudioExecutor::prepare(const Plan& plan, std::vector<Aud
                 const auto& source = data->slots[slot->second]; node.sampleFrames = source.samples.size() / layout;
                 for (unsigned c = 0; c < layout; ++c) { node.sample[c] = source.samples.data() + c * node.sampleFrames; }
             } else if (description.contains("bufferSlot")) { return failure("buffer_slot", "Only sample-player accepts bufferSlot"); }
-            const auto cells = (node.kernel->state_size(&node.config) + sizeof(Cell) - 1) / sizeof(Cell);
-            reserve(cells * sizeof(Cell)); node.state.resize(cells);
-            node.kernel->init(node.state.data(), &node.config);
+            const auto bytesNeeded = node.kernel->state_size(&node.config);
+            reserve((bytesNeeded + sizeof(Cell) - 1) / sizeof(Cell) * sizeof(Cell));
+            bool created = true;
+            if (options.states) {
+                // Section 11.3: the state key. An equal key links the running block.
+                const auto key = Plan::array({current, name, node.kernel->state_version, node.config.delay_frames,
+                    description.value("bufferSlot", std::string()), rate, data->quantum, layout}).dump();
+                node.state = options.states->acquire(key, bytesNeeded, created);
+            } else {
+                node.state = std::make_shared<AudioStateBlock>(bytesNeeded);
+            }
+            // A new block is initialized at once, so a later rejection cannot
+            // leave an uninitialized block in the store. A linked block is
+            // live in the running plan and is not touched here.
+            if (created) { node.kernel->init(node.state->data(), &node.config); } else { ++data->linked; }
             reserve((node.kernel->inputs + node.kernel->outputs) * layout * sizeof(float*) + node.kernel->params * (2 * sizeof(float) + sizeof(unsigned) + sizeof(float*)));
             node.inputs.reserve(node.kernel->inputs * layout); node.outputs.reserve(node.kernel->outputs * layout); node.params.reserve(node.kernel->params);
             node.parameterFrames.reserve(node.kernel->params);

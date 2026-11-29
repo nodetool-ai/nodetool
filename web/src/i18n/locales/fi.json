@@ -5724,7 +5724,19 @@
             "dutch": "Kallistettu kuva"
           },
           "cameraDrag": "Vedä kameraa esikatselussa",
-          "cameraDragHelp": "Vedä esikatselussa kiertääksesi, lisää Shift sivuttaisajoa varten, vieritä dollya varten ja pidä Ctrl vierittäessä vaihtaaksesi objektiivia."
+          "cameraDragHelp": "Vedä esikatselussa kiertääksesi, lisää Shift sivuttaisajoa varten, vieritä dollya varten ja pidä Ctrl vierittäessä vaihtaaksesi objektiivia.",
+          "addModel": "Lisää malli",
+          "addModelHelp": "Lisää kirjaston 3D-malli tämän leikkeen lavasteeseen. Se asettuu maahan kohtaan, johon kamera katsoo.",
+          "addModelTitle": "Lisää malli lavasteeseen",
+          "addModelDescription": "Malli kopioidaan lavasteeseen yhtenä objektina materiaaleineen ja animaatioineen. Jokainen tätä lavastetta kuvaava leike näyttää sen.",
+          "addModelSearch": "Hae 3D-malleja",
+          "addModelNone": "Ei vielä 3D-malleja",
+          "addModelNoMatch": "Ei vastaavia 3D-malleja",
+          "addModelUploadHint": "Lataa .glb- tai .gltf-tiedosto tai lisää se ensin kirjastoon.",
+          "uploadModel": "Lataa malli",
+          "addingModel": "Lisätään mallia…",
+          "addModelFailed": "Mallia ei voitu lisätä: {{reason}}",
+          "modelAdded": "{{name}} lisättiin lavasteeseen"
         },
         "reframe": {
           "title": "Älykäs uudelleenrajaus",
@@ -7364,8 +7376,8 @@
         "slotMusic": "{{id}}: musiikki",
         "templates": {
           "topdown": {
-            "title": "Ylhäältä kuvattu huone",
-            "description": "Kulje yhdessä muurien ympäröimässä huoneessa ylhäältä nähtynä ja voita poimimalla kerättävä esine."
+            "title": "Ylhäältä kuvattu seikkailu",
+            "description": "Tutki ylhäältä kuvattua huoneiden luolastoa, kerää kaikki jalokivet vihollisia ja vaaroja väistellen ja pakene uloskäynnistä."
           }
         },
         "animationFrames": "{{name}} ({{count}} kuvaa)"
@@ -7397,7 +7409,22 @@
         "slotImage": "{{id}}: {{width}}×{{height}} kuva",
         "slotSound": "{{id}}: ääniefekti",
         "slotMusic": "{{id}}: musiikki",
-        "animationFrames": "{{name}} ({{count}} kuvaa)"
+        "animationFrames": "{{name}} ({{count}} kuvaa)",
+        "layoutSection": "Taso",
+        "layoutDescription": "Rakennus asettelee huoneet, jalokivet, viholliset ja vaarat näiden kahden valinnan mukaan.",
+        "sizeField": "Koko",
+        "difficultyField": "Vaikeus",
+        "size": {
+          "small": "Pieni (6 huonetta)",
+          "medium": "Keskikokoinen (9 huonetta)",
+          "large": "Suuri (12 huonetta)"
+        },
+        "difficulty": {
+          "relaxed": "Rento (5 terveyttä, hitaat viholliset)",
+          "normal": "Normaali (4 terveyttä)",
+          "hard": "Vaikea (3 terveyttä, nopeat viholliset, enemmän vaaroja)"
+        },
+        "musicHint": "Luodaan silmukkaraidaksi, kun musiikkimalli on käytettävissä. Muuten taso pelataan ilman musiikkia."
       },
       "look": {
         "title": "Valitse ulkoasu",
@@ -20520,6 +20547,27 @@
     },
     "opening": "Avataan…",
     "startFailed": "Aloitusta ei voitu avata: {{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "Koodausagenttisi",
+    "heading": "Käytä {{agents}} NodeToolin kanssa",
+    "description": "Löytyi tältä tietokoneelta. Keskustele niiden kanssa täällä NodeToolissa ja yhdistä ne, jotta ne voivat käyttää NodeToolia omasta päätteestään.",
+    "connect": "Yhdistä {{agents}}",
+    "connecting": "Yhdistetään…",
+    "connectFailed": "Yhdistäminen epäonnistui. Tarkista, että agentin asetustiedostoon voi kirjoittaa, ja yritä uudelleen.",
+    "connectedHeading": "{{agents}} voi nyt käyttää NodeToolia",
+    "nextStep": "Käynnistä {{agents}} uudelleen ja kysy:",
+    "examplePrompt": "Listaa työnkulkuni NodeToolin avulla.",
+    "copyPrompt": "Kopioi kehote",
+    "done": "Valmis",
+    "dismiss": "Piilota",
+    "connected": "Yhdistetty",
+    "chatWith": "Keskustele: {{agent}}",
+    "chatSelected": "Valittu keskusteluun",
+    "signInChatGpt": "Kirjaudu ChatGPT:llä",
+    "signingIn": "Odotetaan kirjautumista…",
+    "signInFirst": "Kirjaudu palveluun {{agent}} tällä tietokoneella, niin voit keskustella sen kanssa täällä.",
+    "connectHint": "Antaa niiden rakentaa työnkulkuja, luoda mediaa ja muokata projektejasi NodeToolissa omasta päätteestään."
   },
   "timelineClipPanels": {
     "noClip": "Leikettä ei ole valittu",

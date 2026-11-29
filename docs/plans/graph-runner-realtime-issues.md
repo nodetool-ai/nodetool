@@ -124,7 +124,7 @@ Parallel tracks after M1:
 |---|---|
 | Q1. A live output always opens a session? | WP20 |
 | Q2. New live output node types or existing outputs? | WP17 |
-| Q3. Default session rate on a 48 kHz device | WP02, confirmed in WP12 |
+| Q3. Default session rate on a 48 kHz device: 44.1 kHz default with miniaudio linear conversion ([WP02 bench](graph-runner-realtime-bench/wp02-macos-arm64.json)) | WP02, confirmed in WP12 |
 | Q4. Picture size: session setting or window size | WP20 |
 | Q5. Live descriptors on existing image nodes | WP17 |
 | Q6. First tap policy for live-to-batch loops | WP27 |

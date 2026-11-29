@@ -753,6 +753,20 @@ The no-root lavapipe setup is in
 npm run dev:nodetool -- timeline preflight --json
 ```
 
+### nodetool timeline preview (Web Preview Server)
+
+Serves a timeline or a storyboard as a web page on a host with no display.
+Timeline frames render on demand through the export compositor and are cached
+per document version. A storyboard shows each shot's still and take from the
+local asset store. The page follows edits to the file or row, so a person can
+watch an agent work. The server code is in `packages/cli-timeline/src/preview/`
+and its tests drive the routes with a fake renderer. Flags are in
+[CLI Reference](cli.md#nodetool-timeline-preview-timeline_or_storyboard).
+
+```bash
+npm run dev:nodetool -- timeline preview sequence.json --port 0
+```
+
 ### nodetool timeline score (Timeline Craft Scorecard)
 
 Deterministic, no-LLM craft scorecard for a timeline document, from the same
@@ -1427,8 +1441,8 @@ An agent builds and fixes a 3D model without an editor open:
 one holding an empty glTF scene (optionally applying operations in the same
 call), **`get_model3d`** lists every object with its transform, visibility and
 material color plus the scene's world-space bounds, **`edit_model3d`** runs the
-`ui_3d_*` verbs — add and delete primitives, lights, blockout figures and
-cameras, set transforms, rename, show and hide, recolor, pose a figure, aim a
+`ui_3d_*` verbs — add and delete primitives, lights, blockout figures,
+cameras and other library models, set transforms, rename, show and hide, recolor, pose a figure, aim a
 camera, select — against the stored document and saves it back
 over the same asset, **`validate_model3d`** checks a document statically,
 and **`render_model3d`** renders one through headless Blender and stores the
@@ -1444,7 +1458,9 @@ nodes by array index and a delete renumbers them.
 A blockout set is built with the same operations. `add_object` with kind
 `figure` adds a jointed mannequin (`body`, `pose`, `height`, `entityId`,
 `label`) that `get_model3d` lists as one object of type `Figure`, and
-`set_figure` poses it. Kind `camera` adds a named perspective camera
+`set_figure` changes its preset. `pose_figure` sets its humanoid bones, a
+look point and arm aim points, and `key_figure_pose` keys them over time as a
+glTF animation. Kind `camera` adds a named perspective camera
 (`position`, `lookAt`, `fovDeg`) that a `model3d` clip selects with
 `sceneCameraName`, and `set_camera` re-aims it. The figure geometry and poses
 are in `packages/model3d/src/figure.ts`.
@@ -1524,6 +1540,8 @@ review. The
 builds a standalone web player. Run `nodetool game smoke <directory>` after
 export to render 300 scripted frames in Chromium and check errors, missing
 assets, and tick progress. The `game-flow` selfcheck includes the smoke suite.
+`nodetool game preview <game_file>` serves the same web player for a person to
+play on a host with no display, and rebuilds it when the file changes.
 A legacy export node reports a migration
 diagnostic; external-engine scene behavior requires manual reconstruction.
 
@@ -1563,9 +1581,14 @@ headless capabilities use. `design_game` writes a reviewed game design to
 workflow settings, and `build_game` creates or selects a game in the
 workflow's project and stages a generation graph. The web flow
 (`web/src/components/setup/game/`) designs with the same prompt and parser,
-then builds without a graph: it creates the template's game, records its id on
-the workflow, and generates each image slot through `games.generateAsset` with
-the chosen style and image model. Sound slots keep the template's built-in
+then builds without a graph. For the top-down template it generates a level
+with `createAdventureGame` (`packages/game-runtime/src/adventure.ts`): rooms
+and corridors, gems, enemies, hazards, a locked exit, health, and win and lose
+rules, sized by the design's `layout`. It records the game's id on the
+workflow, generates each image slot through `games.generateAsset` with the
+chosen style and image model, and generates the music slot when a music model
+answers. `bindAdventureArt` then points the sprites, animation clips and wall
+tiles at the generated frames. Sound effect slots keep the template's built-in
 effects. The built-in templates and their manifests live in
 `packages/protocol/src/native-game-templates.ts`, and the inspiration chips for
 them in `NATIVE_GAME_INSPIRATION_CHIPS`. The pure design, prompt, and
@@ -1869,13 +1892,13 @@ npm run dev:nodetool -- eval subtask --list
 npm run dev:nodetool -- eval subtask -p anthropic -m claude-sonnet-5
 ```
 
-Alongside `graph-planner` (graph authoring) there are thirteen **tool-loop**
+Alongside `graph-planner` (graph authoring) there are fifteen **tool-loop**
 suites that drive a real provider through the frontend `ui_*` tool contract against a
 headless bridge — no browser — and score the multi-turn tool-calling flow
 structurally: `tool-loop` (graph editor), `workflow-escalation`, `script-tools`,
 `jsscript-tools`, `sketch-tools`, `timeline-tools`, `storyboard-tools`,
-`model3d-tools`, `svg-tools`, `audio-tools`, `app-tools`, `memory-tools`, and
-`creative-pipeline`. Same flags, metrics, and `--min-success` CI gate as `graph-planner`. Details:
+`model3d-tools`, `svg-tools`, `audio-tools`, `app-tools`, `memory-tools`,
+`text-document-tools`, `creative-pipeline`, and `game-tools`. Same flags, metrics, and `--min-success` CI gate as `graph-planner`. Details:
 [packages/agents/docs/evals.md](https://github.com/nodetool-ai/nodetool/blob/main/packages/agents/docs/evals.md#tool-loop-eval-suites-frontend-ui_-surfaces).
 
 `workflow-escalation` runs the graph tools over objectives that are missing
@@ -2651,7 +2674,14 @@ npm run dev:nodetool -- apps list                          # id, name, operation
 npm run dev:nodetool -- apps export-bundle <application_id> -o my.app.json
 npm run dev:nodetool -- apps export-bundle <id> --released # the released snapshot, not the draft
 npm run dev:nodetool -- apps import-bundle my.app.json --project default
+npm run dev:nodetool -- apps publish <application_id>      # release the draft as a new version
+npm run dev:nodetool -- apps versions <application_id>     # published versions, newest first
+npm run dev:nodetool -- apps release <application_id> 2    # serve version 2 again
 ```
+
+`publish` and `release` refuse an app with a live public link, whose release the
+server checks before visitors get it. See
+[CLI reference](cli.md#nodetool-apps-publish-versions-release).
 
 A bundled workflow carrying a `sourceId` gets a row id derived from it, so two
 bundles that ship the same workflow reuse the row instead of duplicating it —
@@ -2749,6 +2779,7 @@ npm run dev:nodetool -- generations await <generation_id> [--timeout 300]   # ex
 npm run dev:nodetool -- generations cancel <generation_id>
 npm run dev:nodetool -- generations reconcile <generation_id>              # ask the provider what it billed
 npm run dev:nodetool -- generations sweep                                  # close orphaned rows, drain the reconcile queue once
+npm run dev:nodetool -- generations preview [list filters] [--port 0]      # gallery page of the outputs, for a host with no display
 ```
 
 Reconciliation is a queue on the table: a row with a provider request id and
@@ -3238,8 +3269,34 @@ refusal outside production.
 
 The `public-app-deployments` entry in the
 [harness registry](https://github.com/nodetool-ai/nodetool/blob/main/packages/cli-harness/src/harness/registry.ts)
-selects this check. What a logged-out browser loads from the hidden link has
-no harness yet.
+selects this check and the browser suite below.
+
+### Public app link in a logged-out browser
+
+```bash
+npm run test:public-app --workspace=web
+```
+
+The route walk proves what the auth hook does with a token. This suite checks
+what a person with the link sees. Its global setup starts the real server with
+`NODETOOL_ENV=production`, `NODETOOL_TRUST_LOCALHOST=false` and an owner
+`SERVER_AUTH_TOKEN`, so a request without a token is refused even from the
+Vite proxy on loopback. The owner then creates an Echo workflow and an app,
+sets a budget, publishes and deploys it. Vite starts on its own port and
+proxies to that server through `PROXY_API_TARGET`.
+
+Each test starts from a browser context with no session:
+
+- The visitor opens `/a/<token>`, types into the app and runs it, and the
+  output shows the echoed text. Every tRPC call the page shell makes along the
+  way must be refused, and the page must throw no error.
+- A link that was never minted shows the unavailable page.
+- The session the link mints, and no token at all, both get 401 or worse from
+  the owner's library procedures and `/api/workflows`.
+
+The suite runs in the `User Journeys` workflow after the journey suite. With
+`NODETOOL_TRUST_LOCALHOST=true` the first and third tests fail, which is how
+the suite was checked to catch an open server.
 
 
 ### Native graph runner

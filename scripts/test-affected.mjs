@@ -124,6 +124,10 @@ export const PATH_CHECKS = [
     steps: [{ label: "provider model gap and drift helpers", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/provider-model-gaps.test.mjs"] }]
   },
   {
+    path: /^scripts\/(?:code-health\.mjs|code-health\/|__tests__\/code-health\.test\.mjs)/,
+    steps: [{ label: "code-health dashboard", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/code-health.test.mjs"] }]
+  },
+  {
     path: /^scripts\/(?:ci-plan\.mjs|__tests__\/ci-plan\.test\.mjs)$/,
     steps: [{ label: "CI planning regressions", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/ci-plan.test.mjs"] }]
   },

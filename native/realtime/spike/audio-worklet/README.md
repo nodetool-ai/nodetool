@@ -23,10 +23,14 @@ node --test native/realtime/spike/audio-worklet/timing.test.mjs
 node native/realtime/spike/audio-worklet/verify.mjs
 ```
 
-`CC` selects the compiler executable. To use Zig's bundled clang, set `CC`
-to the Zig executable and `ZIG_CC=1`. On Windows, this also supplies the native
-C runtime without a Visual Studio developer shell. `SPIKE_BROWSER` selects
-a Playwright browser channel and defaults to `chrome`.
+`CC` selects the native compiler executable and `WASM_CC` optionally selects a
+separate clang with the `wasm32` target and `wasm-ld` (for example on macOS
+where Apple clang compiles native code and Homebrew Emscripten's LLVM provides
+`wasm32`: `WASM_CC=/opt/homebrew/opt/emscripten/libexec/llvm/bin/clang`). To
+use Zig's bundled clang, set `CC` to the Zig executable and `ZIG_CC=1`. On
+Windows, this also supplies the native C runtime without a Visual Studio
+developer shell. `SPIKE_BROWSER` selects a Playwright browser channel and
+defaults to `chrome`.
 
 Both builds disable fast math and FMA contraction (N6). No platform math
 library supplies filter coefficients. The fixture contains seeded stereo

@@ -22,7 +22,9 @@ verb). The camera lives on the timeline clip and is edited with
 1. **Build the set.** `create_model3d`, then one `edit_model3d` call. The scene
    is +Y up, in meters, ground at y = 0. Use real sizes: a door is 2 m tall, a
    table top is at 0.75 m, a seat at 0.45 m, a car is about 4.5 m long. A
-   `plane` is the floor, `box` objects are walls and furniture.
+   `plane` is the floor, `box` objects are walls and furniture. A real prop or
+   location from the library goes in with `add_model {model, position,
+   height}`: it stands on the ground at `position`, scaled to `height` meters.
 2. **Place the cast.** `add_object {kind: "figure"}` per character, with
    `body`, `pose` and `position`. Set `entityId` and `label` on every figure.
    They tie the mannequin to the cast entity the prompt names.
@@ -179,8 +181,11 @@ generates through the two routes above and places the result with
 
 ## Limits
 
-- A figure has five poses: `stand`, `sit`, `walk`, `run`, `lie`. Its joints
-  cannot be posed, so a gesture or a held prop is described in the prompt.
+- A figure has five preset poses: `stand`, `sit`, `walk`, `run`, `lie`.
+  `pose_figure` turns its head toward a point, points an arm at a target, or
+  sets any bone. `key_figure_pose` changes the pose over the clip, so a turn of
+  the head or an aimed gun lands on a beat. `nodetool-3d-scene` has the bones.
+  A held prop is still described in the prompt.
 - Figures do not move along a path. A walk across the set is one pose plus
   prompt wording.
 - The reference guides layout and camera. The model invents every surface,

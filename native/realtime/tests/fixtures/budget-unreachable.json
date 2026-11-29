@@ -1,0 +1,4 @@
+{
+  "description": "A ring fill no session reaches. The live-bench-budget-check test expects this budget to miss.",
+  "audio": { "minRingFillPeriods": 1000 }
+}

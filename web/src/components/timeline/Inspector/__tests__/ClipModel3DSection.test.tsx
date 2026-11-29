@@ -69,6 +69,14 @@ jest.mock("../../preview/Model3DLayerSource", () => ({
   }
 }));
 
+const mockAddModelDialog = jest.fn();
+jest.mock("../AddModelToSetDialog", () => ({
+  AddModelToSetDialog: (props: { setAssetId: string; position: number[] }) => {
+    mockAddModelDialog(props);
+    return <div role="dialog" aria-label="Add a model to the set" />;
+  }
+}));
+
 jest.mock("../../Tracks/useAssetUrl", () => ({
   useAssetUrl: (assetId: string | undefined) =>
     assetId ? `https://assets.test/${assetId}.glb` : undefined
@@ -333,5 +341,27 @@ describe("ClipModel3DSection", () => {
     const moved = clipById(clip.id)!;
     expect(model3dKeyframedFreeCameraPose(moved, 0).position[2]).toBeCloseTo(5, 6);
     expect(model3dKeyframedFreeCameraPose(moved, 4000).position[2]).toBeCloseTo(3.5, 6);
+  });
+
+  it("opens Add model with the model standing under the camera target", async () => {
+    const user = userEvent.setup();
+    renderInspector();
+    const clip = seedModel3DClip();
+    act(() => {
+      useTimelineStore.getState().patchClip(clip.id, {
+        model3dStyle: model3dStyleWithPatch(DEFAULT_MODEL3D_STYLE, {
+          camera: { mode: "free", position: [0, 1.6, 6], target: [2, 1, -3] }
+        })
+      });
+    });
+    await resolveSession();
+
+    await user.click(screen.getByRole("button", { name: /^3d model$/i }));
+    await user.click(screen.getByTestId("model3d-add-model"));
+
+    expect(screen.getByRole("dialog", { name: "Add a model to the set" })).toBeTruthy();
+    expect(mockAddModelDialog).toHaveBeenLastCalledWith(
+      expect.objectContaining({ setAssetId: "asset-robot", position: [2, 0, -3] })
+    );
   });
 });

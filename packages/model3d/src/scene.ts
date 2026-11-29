@@ -23,15 +23,20 @@ import {
   FIGURE_MAX_HEIGHT,
   FIGURE_MIN_HEIGHT,
   FIGURE_PART_EXTRA,
+  isAnyFigureJoint,
   isFigureBody,
   isFigureJoint,
   isFigurePose,
+  solveFigureAim,
+  type FigureAim,
   type FigureBody,
+  type FigureBones,
   type FigureInfo,
-  type FigureJoint,
   type FigurePart,
-  type FigurePose
+  type FigurePose,
+  type FigurePoseKey
 } from "./figure.js";
+import { mergeGltf, Model3DMergeError } from "./merge.js";
 import {
   emptyGltf,
   type GltfAnimationChannel,
@@ -45,6 +50,7 @@ import {
 import {
   composeMatrix,
   decomposeMatrix,
+  invertAffineMatrix,
   multiplyMatrices,
   transformPoint,
   eulerDegreesToQuaternion,
@@ -305,7 +311,48 @@ function lightTypeOf(json: GltfJson, node: GltfNode): string | null {
 
 /** True for a joint node of a figure, which is addressed through its root. */
 const isFigurePart = (node: GltfNode | undefined): boolean =>
-  isRecord(node?.extras) && isFigureJoint(node.extras[FIGURE_PART_EXTRA]);
+  isRecord(node?.extras) && isAnyFigureJoint(node.extras[FIGURE_PART_EXTRA]);
+
+const isVec3 = (value: unknown): value is Vec3 =>
+  Array.isArray(value) &&
+  value.length === 3 &&
+  value.every((n) => typeof n === "number" && Number.isFinite(n));
+
+/** The bone rotations a stored record holds, without unknown bones or bad values. */
+function readBones(raw: unknown): FigureBones | undefined {
+  if (!isRecord(raw)) {
+    return undefined;
+  }
+  const bones: FigureBones = {};
+  for (const [joint, value] of Object.entries(raw)) {
+    if (isFigureJoint(joint) && isVec3(value)) {
+      bones[joint] = [value[0], value[1], value[2]];
+    }
+  }
+  return Object.keys(bones).length > 0 ? bones : undefined;
+}
+
+function readKeys(raw: unknown, fallback: FigurePose): FigurePoseKey[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  const keys: FigurePoseKey[] = [];
+  for (const item of raw) {
+    if (!isRecord(item) || typeof item.atMs !== "number" || !(item.atMs >= 0)) {
+      continue;
+    }
+    const key: FigurePoseKey = {
+      atMs: item.atMs,
+      pose: isFigurePose(item.pose) ? item.pose : fallback
+    };
+    const bones = readBones(item.bones);
+    if (bones) {
+      key.bones = bones;
+    }
+    keys.push(key);
+  }
+  return keys.sort((a, b) => a.atMs - b.atMs);
+}
 
 /** The figure a root node declares, with unreadable fields set to defaults. */
 function figureInfoOf(node: GltfNode): FigureInfo | null {
@@ -322,6 +369,14 @@ function figureInfoOf(node: GltfNode): FigureInfo | null {
         ? raw.height
         : FIGURE_DEFAULT_HEIGHT[body]
   };
+  const bones = readBones(raw.bones);
+  if (bones) {
+    info.bones = bones;
+  }
+  const keys = readKeys(raw.keys, info.pose);
+  if (keys.length > 0) {
+    info.keys = keys;
+  }
   if (typeof raw.entityId === "string" && raw.entityId !== "") {
     info.entityId = raw.entityId;
   }
@@ -332,9 +387,9 @@ function figureInfoOf(node: GltfNode): FigureInfo | null {
 }
 
 /** The joint nodes under a figure root, by joint. */
-function figurePartIndices(json: GltfJson, root: number): Map<FigureJoint, number> {
+function figurePartIndices(json: GltfJson, root: number): Map<string, number> {
   const nodes = readNodes(json);
-  const found = new Map<FigureJoint, number>();
+  const found = new Map<string, number>();
   const seen = new Set<number>([root]);
   const stack = [...(nodes[root]?.children ?? [])];
   while (stack.length > 0) {
@@ -345,7 +400,7 @@ function figurePartIndices(json: GltfJson, root: number): Map<FigureJoint, numbe
     }
     seen.add(index);
     const joint = isRecord(node.extras) ? node.extras[FIGURE_PART_EXTRA] : undefined;
-    if (isFigureJoint(joint) && !found.has(joint)) {
+    if (isAnyFigureJoint(joint) && !found.has(joint)) {
       found.set(joint, index);
     }
     stack.push(...(node.children ?? []));
@@ -839,7 +894,7 @@ const partTransform = (part: FigurePart, node: GltfNode): void => {
   node.rotation = [...eulerDegreesToQuaternion(part.rotation)];
 };
 
-/** Create a figure's joint nodes under `root`, which is not in `nodes` yet. */
+/** Add a figure root and its joint nodes. `root` is not in `nodes` yet. */
 function addFigureParts(
   json: GltfJson,
   root: GltfNode,
@@ -850,7 +905,6 @@ function addFigureParts(
   const pose = options.pose ?? FIGURE_DEFAULT_POSE;
   const height = requireFigureHeight(options.height ?? FIGURE_DEFAULT_HEIGHT[body]);
   const color = requireHexColor(options.color ?? FIGURE_DEFAULT_COLOR);
-  const { parts } = buildFigure(body, pose, height);
 
   json.materials ??= [];
   const figureMaterial = defaultMaterial(`${root.name} Material`);
@@ -861,16 +915,33 @@ function addFigureParts(
   json.materials.push(figureMaterial);
   const material = json.materials.length - 1;
 
+  const info: FigureInfo = { body, pose, height };
+  applyFigureLinks(info, options);
+  extrasOf(root)[FIGURE_EXTRA] = info;
+  const nodes = nodesOf(json);
+  nodes.push(root);
+  appendFigureParts(json, nodes.length - 1, info, material, base64);
+}
+
+/** Create the joint nodes of the figure at `rootIndex` and hang them under it. */
+function appendFigureParts(
+  json: GltfJson,
+  rootIndex: number,
+  info: FigureInfo,
+  material: number,
+  base64: (bytes: Uint8Array) => string
+): void {
+  const nodes = nodesOf(json);
+  const root = nodes[rootIndex];
+  const { parts } = buildFigure(info.body, info.pose, info.height, info.bones);
   const accessors = appendGeometries(
     json,
     parts.map((part) => part.geometry),
     base64
   );
-  const nodes = nodesOf(json);
-  // The root is pushed by the caller right after, so it takes this index.
-  const rootIndex = nodes.length;
-  const indexOf = new Map<FigureJoint, number>();
-  parts.forEach((part, order) => indexOf.set(part.joint, rootIndex + 1 + order));
+  const first = nodes.length;
+  const indexOf = new Map<string, number>();
+  parts.forEach((part, order) => indexOf.set(part.joint, first + order));
   const partNodes = parts.map((part, order) => {
     const node: GltfNode = {
       name: part.name,
@@ -886,11 +957,284 @@ function addFigureParts(
     }
     return node;
   });
-  root.children = [indexOf.get("pelvis") as number];
-  const info: FigureInfo = { body, pose, height };
-  applyFigureLinks(info, options);
-  extrasOf(root)[FIGURE_EXTRA] = info;
-  nodes.push(root, ...partNodes);
+  root.children = [...(root.children ?? []), indexOf.get("hips") as number];
+  nodes.push(...partNodes);
+}
+
+/** True when the figure has every current bone, so it can be posed in place. */
+const hasCurrentBones = (partIndices: Map<string, number>): boolean =>
+  partIndices.size === FIGURE_JOINTS.length && FIGURE_JOINTS.every((joint) => partIndices.has(joint));
+
+/**
+ * Replace a figure's joint nodes with a fresh set of the current bones. This
+ * upgrades a figure saved with the earlier joint names, or one that lost a
+ * joint. Objects hung under a joint go with it. Returns the root's new index.
+ */
+function rebuildFigureParts(
+  json: GltfJson,
+  rootIndex: number,
+  info: FigureInfo,
+  base64: (bytes: Uint8Array) => string
+): number {
+  const nodes = nodesOf(json);
+  const partIndices = figurePartIndices(json, rootIndex);
+  let material = -1;
+  for (const part of partIndices.values()) {
+    const primitive = json.meshes?.[nodes[part].mesh ?? -1]?.primitives?.[0];
+    if (typeof primitive?.material === "number") {
+      material = primitive.material;
+      break;
+    }
+  }
+  if (material < 0) {
+    json.materials ??= [];
+    json.materials.push(defaultMaterial(`${nodes[rootIndex].name ?? "Figure"} Material`));
+    material = json.materials.length - 1;
+  }
+  const doomed = new Set<number>();
+  const stack = (nodes[rootIndex].children ?? []).filter((child) => isFigurePart(nodes[child]));
+  while (stack.length > 0) {
+    const current = stack.pop() as number;
+    if (doomed.has(current) || current === rootIndex) {
+      continue;
+    }
+    doomed.add(current);
+    stack.push(...(nodes[current]?.children ?? []));
+  }
+  const mapping: number[] = [];
+  const kept: GltfNode[] = [];
+  nodes.forEach((node, i) => {
+    if (doomed.has(i)) {
+      mapping[i] = -1;
+      return;
+    }
+    mapping[i] = kept.length;
+    kept.push(node);
+  });
+  json.nodes = kept;
+  remapNodeIndices(json, mapping);
+  const next = mapping[rootIndex];
+  appendFigureParts(json, next, info, material, base64);
+  return next;
+}
+
+/** The figure root at `index`, upgraded to the current bones when it needs it. */
+function requireFigure(
+  json: GltfJson,
+  target: string,
+  base64: (bytes: Uint8Array) => string
+): { index: number; info: FigureInfo } {
+  ensureObjectIds(json);
+  let index = resolveTarget(json, target);
+  const node = nodesOf(json)[index];
+  const info = figureInfoOf(node);
+  if (!info) {
+    throw new Model3DOperationError(
+      `"${node.name ?? target}" is a ${objectType(json, node)}, not a figure.`
+    );
+  }
+  if (!hasCurrentBones(figurePartIndices(json, index))) {
+    index = rebuildFigureParts(json, index, info, base64);
+    extrasOf(nodesOf(json)[index])[FIGURE_EXTRA] = info;
+    writeFigureAnimation(json, index, info, base64);
+  }
+  return { index, info };
+}
+
+/** Pose every joint node of a figure for `info`. Meshes stay as they are. */
+function poseFigureParts(json: GltfJson, index: number, info: FigureInfo): void {
+  const nodes = nodesOf(json);
+  const partIndices = figurePartIndices(json, index);
+  for (const part of buildFigure(info.body, info.pose, info.height, info.bones).parts) {
+    partTransform(part, nodes[partIndices.get(part.joint) as number]);
+  }
+}
+
+/** A node's matrix in world space, through its chain of parents. */
+function worldMatrixOf(json: GltfJson, index: number): number[] {
+  const nodes = readNodes(json);
+  const parents = parentIndices(json);
+  let matrix: number[] | null = null;
+  const seen = new Set<number>();
+  for (let cursor = index; cursor >= 0 && !seen.has(cursor); cursor = parents[cursor]) {
+    seen.add(cursor);
+    const local = localMatrixOf(nodes[cursor]);
+    matrix = matrix ? multiplyMatrices(local, matrix) : local;
+  }
+  return matrix ?? composeMatrix([0, 0, 0], [0, 0, 0, 1], [1, 1, 1]);
+}
+
+const localMatrixOf = (node: GltfNode): number[] =>
+  Array.isArray(node.matrix) && node.matrix.length === 16
+    ? node.matrix
+    : composeMatrix(
+        (node.translation ?? [0, 0, 0]) as Vec3,
+        (node.rotation ?? [0, 0, 0, 1]) as Quat,
+        (node.scale ?? [1, 1, 1]) as Vec3
+      );
+
+/** What `pose_figure` and `key_figure_pose` take. Aim points are in world space. */
+export interface FigurePoseOptions {
+  /** Bone rotations in Euler degrees from the T-pose rest, in the parent bone's frame. */
+  bones?: FigureBones;
+  /** Turn the head toward this world point. */
+  lookAt?: Vec3;
+  /** Point the arms straight at these world points. */
+  aim?: { leftArm?: Vec3; rightArm?: Vec3 };
+}
+
+/** `base` with the bones and aim of `options` applied, solved for `pose`. */
+function resolveBones(
+  json: GltfJson,
+  index: number,
+  info: FigureInfo,
+  pose: FigurePose,
+  base: FigureBones,
+  options: FigurePoseOptions
+): FigureBones {
+  const bones: FigureBones = { ...base, ...(options.bones ?? {}) };
+  const { lookAt, aim } = options;
+  if (lookAt || aim?.leftArm || aim?.rightArm) {
+    const toRoot = invertAffineMatrix(worldMatrixOf(json, index));
+    const local = (point: Vec3 | undefined): Vec3 | undefined =>
+      point ? transformPoint(toRoot, point) : undefined;
+    const target: FigureAim = {
+      lookAt: local(lookAt),
+      leftArm: local(aim?.leftArm),
+      rightArm: local(aim?.rightArm)
+    };
+    const { parts } = buildFigure(info.body, pose, info.height, bones);
+    Object.assign(bones, solveFigureAim(parts, target));
+  }
+  return bones;
+}
+
+/**
+ * Set bone rotations on a figure, or turn its head and arms toward points.
+ * The bones replace the preset's own and stay until `reset` or a new pose
+ * from `set_figure`.
+ */
+export function poseFigure(
+  json: GltfJson,
+  target: string,
+  options: FigurePoseOptions & { reset?: boolean },
+  base64: (bytes: Uint8Array) => string
+): Model3DSceneObject {
+  const { index, info } = requireFigure(json, target, base64);
+  const bones = resolveBones(json, index, info, info.pose, options.reset ? {} : (info.bones ?? {}), options);
+  const next: FigureInfo = { ...info };
+  if (Object.keys(bones).length > 0) {
+    next.bones = bones;
+  } else {
+    delete next.bones;
+  }
+  const node = nodesOf(json)[index];
+  extrasOf(node)[FIGURE_EXTRA] = next;
+  poseFigureParts(json, index, next);
+  return serializeObject(json, node, index, parentIndices(json));
+}
+
+/**
+ * Key a figure's pose at a time. A key takes the pose and bones of the key
+ * before it, then applies `pose`, `bones` and the aim points: a new `pose`
+ * starts from that preset's own bones. The figure's glTF animation is written
+ * again from all keys, with linear steps between them.
+ */
+export function keyFigurePose(
+  json: GltfJson,
+  target: string,
+  options: FigurePoseOptions & { atMs?: number; pose?: FigurePose; clear?: boolean },
+  base64: (bytes: Uint8Array) => string
+): Model3DSceneObject {
+  const { index, info } = requireFigure(json, target, base64);
+  const next: FigureInfo = { ...info };
+  if (options.clear) {
+    delete next.keys;
+  } else {
+    const atMs = options.atMs ?? 0;
+    const keys = [...(info.keys ?? [])];
+    const before =
+      keys.find((key) => key.atMs === atMs) ??
+      [...keys].reverse().find((key) => key.atMs < atMs) ?? { atMs, pose: info.pose, bones: info.bones };
+    const pose = options.pose ?? before.pose;
+    const base = options.pose !== undefined && options.pose !== before.pose ? {} : (before.bones ?? {});
+    const bones = resolveBones(json, index, info, pose, base, options);
+    const key: FigurePoseKey = { atMs, pose };
+    if (Object.keys(bones).length > 0) {
+      key.bones = bones;
+    }
+    next.keys = [...keys.filter((k) => k.atMs !== atMs), key].sort((a, b) => a.atMs - b.atMs);
+  }
+  const node = nodesOf(json)[index];
+  extrasOf(node)[FIGURE_EXTRA] = next;
+  writeFigureAnimation(json, index, next, base64);
+  return serializeObject(json, node, index, parentIndices(json));
+}
+
+/**
+ * Write the glTF animation that plays a figure's keys: a rotation channel on
+ * every bone and a translation channel on the hips, which keep the feet on the
+ * ground when the pose changes. An earlier animation of the figure is replaced.
+ */
+function writeFigureAnimation(
+  json: GltfJson,
+  index: number,
+  info: FigureInfo,
+  base64: (bytes: Uint8Array) => string
+): void {
+  const node = nodesOf(json)[index];
+  const owner = idOf(json, index);
+  const isOwn = (animation: { [key: string]: unknown }): boolean =>
+    isRecord(animation.extras) && animation.extras[FIGURE_EXTRA] === owner;
+  if (json.animations) {
+    json.animations = json.animations.filter((animation) => !isOwn(animation));
+    if (json.animations.length === 0) {
+      delete json.animations;
+    }
+  }
+  const keys = info.keys ?? [];
+  if (keys.length === 0) {
+    return;
+  }
+  const partIndices = figurePartIndices(json, index);
+  const built = keys.map((key) => buildFigure(info.body, key.pose, info.height, key.bones).parts);
+  const count = keys.length;
+  const joints = FIGURE_JOINTS.length;
+  const floats = new Float32Array(count + joints * count * 4 + count * 3);
+  keys.forEach((key, k) => {
+    floats[k] = key.atMs / 1000;
+  });
+  built.forEach((parts, k) => {
+    parts.forEach((part, j) => {
+      floats.set(eulerDegreesToQuaternion(part.rotation), count + (j * count + k) * 4);
+    });
+    floats.set(parts[0].translation, count + joints * count * 4 + k * 3);
+  });
+  const buffer = appendBuffer(json, new Uint8Array(floats.buffer), base64);
+  json.bufferViews ??= [];
+  json.bufferViews.push({ buffer, byteOffset: 0, byteLength: floats.byteLength });
+  const view = json.bufferViews.length - 1;
+  const times = appendAccessor(json, {
+    bufferView: view,
+    componentType: COMPONENT_FLOAT,
+    count,
+    type: "SCALAR",
+    min: [floats[0]],
+    max: [floats[count - 1]]
+  });
+  const samplers: unknown[] = [];
+  const channels: GltfAnimationChannel[] = [];
+  const channel = (byteOffset: number, type: "VEC4" | "VEC3", nodeIndex: number, path: string): void => {
+    const output = appendAccessor(json, { bufferView: view, byteOffset, componentType: COMPONENT_FLOAT, count, type });
+    samplers.push({ input: times, output, interpolation: "LINEAR" });
+    channels.push({ sampler: samplers.length - 1, target: { node: nodeIndex, path } });
+  };
+  FIGURE_JOINTS.forEach((joint, j) => {
+    channel((count + j * count * 4) * 4, "VEC4", partIndices.get(joint) as number, "rotation");
+  });
+  channel((count + joints * count * 4) * 4, "VEC3", partIndices.get("hips") as number, "translation");
+  json.animations ??= [];
+  json.animations.push({ name: `${node.name ?? "Figure"} Pose`, channels, samplers, extras: { [FIGURE_EXTRA]: owner } });
 }
 
 function lensOf(options: CameraOptions, current?: GltfCamera["perspective"]): NonNullable<GltfCamera["perspective"]> {
@@ -1018,6 +1362,99 @@ export function addObject(
   return serializeObject(json, node, index, parentIndices(json));
 }
 
+export interface AddModelOptions {
+  /** Where the bottom center of the model stands. Defaults to the origin. */
+  position?: Vec3;
+  /** Scale the model so it is this tall, in meters. Defaults to its own size. */
+  height?: number;
+  base64Encode: (bytes: Uint8Array) => string;
+}
+
+/**
+ * Add another glTF document to the active scene as one object.
+ *
+ * The source's meshes, materials, textures, skins and animations come along.
+ * Its scene roots hang under a pivot node that puts the model's bottom center
+ * at the object's origin, so the object stands on the ground at `position` and
+ * turns about its own middle. Ids the source carried are dropped, so they
+ * cannot collide with ids already in the set.
+ */
+export function addModel(
+  file: Model3DFile,
+  source: Model3DFile,
+  name: string | undefined,
+  options: AddModelOptions
+): Model3DSceneObject {
+  const position = options.position ?? [0, 0, 0];
+  if (position.some((n) => !Number.isFinite(n))) {
+    throw new Model3DOperationError(
+      `position must be three finite numbers; got [${position.join(", ")}].`
+    );
+  }
+  const bounds = sceneBounds(source.json);
+  let scale = 1;
+  if (options.height !== undefined) {
+    if (!(Number.isFinite(options.height) && options.height > 0)) {
+      throw new Model3DOperationError(`height must be a number above 0; got ${options.height}.`);
+    }
+    if (!bounds || bounds.size[1] <= 0) {
+      throw new Model3DOperationError(
+        "height needs a model with height, and this one has no mesh with extent on the Y axis."
+      );
+    }
+    scale = options.height / bounds.size[1];
+  }
+
+  const { json } = file;
+  ensureObjectIds(json);
+  // The object and its pivot go in before the model's own nodes, and the
+  // name is picked against the set alone, so a model whose root carries the
+  // same name neither pushes the object to "Name 2" nor answers to it first.
+  const sceneName = source.json.scenes?.[source.json.scene ?? 0]?.name;
+  const baseName =
+    name?.trim() || (typeof sceneName === "string" ? sceneName.trim() : "") || "Model";
+  const objectName = uniqueName(json, baseName);
+  const nodes = nodesOf(json);
+  const index = nodes.length;
+  const node: GltfNode = {
+    name: objectName,
+    translation: [...position],
+    rotation: [0, 0, 0, 1],
+    scale: [round6(scale), round6(scale), round6(scale)],
+    children: [index + 1]
+  };
+  extrasOf(node)[ID_KEY] = freshObjectId();
+  const pivot: GltfNode = {
+    name: `${objectName} Pivot`,
+    translation: bounds
+      ? [round6(-bounds.center[0]), round6(-bounds.min[1]), round6(-bounds.center[2])]
+      : [0, 0, 0]
+  };
+  nodes.push(node, pivot);
+
+  let merged;
+  try {
+    merged = mergeGltf(file, source, options.base64Encode);
+  } catch (error) {
+    nodes.splice(index, 2);
+    if (error instanceof Model3DMergeError) {
+      throw new Model3DOperationError(error.message);
+    }
+    throw error;
+  }
+  pivot.children = merged.roots;
+  for (const imported of nodes.slice(index + 2)) {
+    if (isRecord(imported.extras)) {
+      delete imported.extras[ID_KEY];
+    }
+  }
+
+  activeScene(json).nodes?.push(index);
+  ensureObjectIds(json);
+  setSelectedId(json, idOf(json, index));
+  return serializeObject(json, node, index, parentIndices(json));
+}
+
 /**
  * Change a figure's body, pose, height or cast link. Joint nodes are posed in
  * place. A new body or height also gives them new meshes, and the old
@@ -1030,31 +1467,28 @@ export function setFigure(
   base64: (bytes: Uint8Array) => string
 ): Model3DSceneObject {
   ensureObjectIds(json);
-  const index = resolveTarget(json, target);
-  const nodes = nodesOf(json);
-  const node = nodes[index];
-  const current = figureInfoOf(node);
-  if (!current) {
+  const node = nodesOf(json)[resolveTarget(json, target)];
+  if (!figureInfoOf(node)) {
     throw new Model3DOperationError(
       `"${node.name ?? target}" is a ${objectType(json, node)}, not a figure.`
     );
   }
+  const { index, info: current } = requireFigure(json, target, base64);
   const body = options.body ?? current.body;
   const height = requireFigureHeight(
     options.height ?? (options.body ? FIGURE_DEFAULT_HEIGHT[body] : current.height)
   );
   const next: FigureInfo = { ...current, body, pose: options.pose ?? current.pose, height };
+  // A new pose replaces the whole body, so the bones set on the old one go.
+  if (options.pose !== undefined) {
+    delete next.bones;
+  }
   applyFigureLinks(next, options);
   const color = options.color === undefined ? null : requireHexColor(options.color);
 
+  const nodes = nodesOf(json);
   const partIndices = figurePartIndices(json, index);
-  const missing = FIGURE_JOINTS.filter((joint) => !partIndices.has(joint));
-  if (missing.length > 0) {
-    throw new Model3DOperationError(
-      `"${node.name ?? target}" has lost its ${missing.join(", ")} joint(s), so it cannot be posed. Delete it and add a new figure.`
-    );
-  }
-  const { parts } = buildFigure(next.body, next.pose, next.height);
+  const { parts } = buildFigure(next.body, next.pose, next.height, next.bones);
   const reshaped = next.body !== current.body || next.height !== current.height;
   const accessors = reshaped
     ? appendGeometries(
@@ -1070,19 +1504,22 @@ export function setFigure(
       return;
     }
     const primitive = json.meshes?.[partNode.mesh ?? -1]?.primitives?.[0];
-    const material = primitive?.material ?? materialIndices(json, nodes[partIndices.get("pelvis") as number])[0] ?? 0;
+    const material = primitive?.material ?? materialIndices(json, nodes[partIndices.get("hips") as number])[0] ?? 0;
     partNode.mesh = appendMesh(
       json,
-      `${node.name ?? "Figure"} ${part.name}`,
+      `${nodes[index].name ?? "Figure"} ${part.name}`,
       accessors[order],
       material
     );
   });
-  extrasOf(node)[FIGURE_EXTRA] = next;
+  extrasOf(nodes[index])[FIGURE_EXTRA] = next;
+  if (reshaped && next.keys) {
+    writeFigureAnimation(json, index, next, base64);
+  }
   if (color) {
     paintFigure(json, index, color);
   }
-  return serializeObject(json, node, index, parentIndices(json));
+  return serializeObject(json, nodes[index], index, parentIndices(json));
 }
 
 /** Set the base color of every limb of a figure. */

@@ -37,5 +37,23 @@ the camera. The largest observed video-frame interval is reported as a sampling
 limit, not as a calibrated uncertainty bound.
 
 The synthetic test verifies a known stream offset through actual media encoding
-and decoding. It is not a physical sync measurement. The combined producer,
-Mac hardware recording and measured-budget update remain outstanding.
+and decoding. It is not a physical sync measurement.
+
+## Combined WP01 + WP02 producer (macOS)
+
+Build and run `realtime-wp04-sync-spike` to produce repeated synchronized audio
+clicks and full-window white flashes on macOS (CoreAudio + Qt container window
+with a wgpu-native Metal `Fifo` surface):
+
+```sh
+cmake -S native/realtime -B native/realtime/build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DNT_REALTIME_OFFLINE_GPU=ON \
+  -DNT_REALTIME_BUILD_MACOS_SURFACE_SPIKE=ON \
+  -DCMAKE_PREFIX_PATH=/opt/homebrew/opt/qt
+cmake --build native/realtime/build --target realtime-wp04-sync-spike
+./native/realtime/build/realtime-wp04-sync-spike --seconds 12 --lead-in 1.5 --interval 1.0
+```
+
+Record the screen and speakers with a phone camera (fixed exposure, high frame
+rate such as 120 or 240 fps) while the program runs, then analyze the recording
+with `analyze.mjs` to measure the physical D7h sound-to-picture offset.

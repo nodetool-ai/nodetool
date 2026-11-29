@@ -7442,7 +7442,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "video",
-    "total": 1061,
+    "total": 1063,
     "providers": [
       {
         "provider": "fal_ai",
@@ -10791,6 +10791,14 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "dreamina_seedance_45_pro_draft",
             "name": "Dreamina Seedance 2.5 (for preview)"
+          },
+          {
+            "id": "dreamina_seedance_45_pro_recast",
+            "name": "Dreamina Seedance 2.5 Recreate"
+          },
+          {
+            "id": "dreamina_wan_30_recast",
+            "name": "Dreamina Recreate Lite"
           }
         ]
       },
@@ -11005,7 +11013,7 @@ export const modelDirectory: ModelDirectoryGroup[] = [
   },
   {
     "kind": "audio",
-    "total": 239,
+    "total": 243,
     "providers": [
       {
         "provider": "fal_ai",
@@ -11761,6 +11769,22 @@ export const modelDirectory: ModelDirectoryGroup[] = [
           {
             "id": "eleven_turbo_v2",
             "name": "Turbo v2"
+          },
+          {
+            "id": "music_stem_separation",
+            "name": "Eleven Music Stem Separation"
+          },
+          {
+            "id": "music_v1",
+            "name": "Eleven Music v1"
+          },
+          {
+            "id": "music_v2",
+            "name": "Eleven Music v2"
+          },
+          {
+            "id": "music_v2_5",
+            "name": "Eleven Music v2.5"
           }
         ]
       },
@@ -11789,16 +11813,16 @@ export const modelDirectory: ModelDirectoryGroup[] = [
         "provider": "minimax",
         "models": [
           {
-            "id": "music-01",
-            "name": "MiniMax Music 01"
-          },
-          {
-            "id": "music-1.5",
-            "name": "MiniMax Music 1.5"
-          },
-          {
             "id": "music-2.6",
             "name": "MiniMax Music 2.6"
+          },
+          {
+            "id": "music-3.0",
+            "name": "MiniMax Music 3.0"
+          },
+          {
+            "id": "music-cover",
+            "name": "MiniMax Music Cover"
           }
         ]
       },

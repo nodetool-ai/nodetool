@@ -27,6 +27,7 @@ import NodeProgress from "../../node/NodeProgress";
 
 import type { NodeMetadata } from "../../../stores/ApiTypes";
 import type { NodeData } from "../../../stores/NodeData";
+import { readColorProperty, toColorProperty } from "./colorProperty";
 import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import {
@@ -199,15 +200,13 @@ const GeneratorBodyInner: React.FC<GeneratorBodyProps> = ({
 
   const getColor = useCallback(
     (name: string, fallback: string): string =>
-      String(
-        (props[name] as { value?: string } | undefined)?.value ?? fallback
-      ),
+      readColorProperty(props, name, fallback),
     [props]
   );
 
   const handleColorChange = useCallback(
     (name: string, newColor: string | null, fallback: string) => {
-      setProperty(name, { type: "color", value: newColor ?? fallback });
+      setProperty(name, toColorProperty(newColor, fallback));
       setPropertyComplete();
     },
     [setProperty, setPropertyComplete]

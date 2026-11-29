@@ -118,6 +118,19 @@ documents. Follow the guide's installation instructions when a bundled example
 uses packaged assets. For other documents, read the guide's minimal example and
 inspect the creation tool's schema before saving it.
 
+### `nodetool storyboard`
+
+A pointer, not an authoring command. It takes no subcommands and prints help that names the `nodetool tools` calls for storyboards. Those calls need the `cli-chat` [command feature](#install-command-features).
+
+```bash
+nodetool storyboard
+nodetool tools list storyboard
+nodetool tools info create_storyboard
+nodetool tools call create_storyboard --args '{"name":"Intro"}'
+```
+
+Read the `storyboard-core` guide with `nodetool skills read storyboard-core` before you direct shots.
+
 ## Global Options
 
 These options belong to the installed execution and authoring command features.
@@ -793,7 +806,7 @@ Emitted 1 record(s):
 
 Move mini apps between installs. Reads and writes the local database directly — no running server.
 
-**Subcommands:** `list`, `export-bundle`, `export-project`, `import-bundle`
+**Subcommands:** `list`, `publish`, `versions`, `release`, `export-bundle`, `export-project`, `import-bundle`
 
 ```bash
 # List applications with their operation count
@@ -802,6 +815,23 @@ nodetool apps list --json
 ```
 
 `list` prints `id`, `name`, `operations`, and `updated_at`.
+
+#### `nodetool apps publish`, `versions`, `release`
+
+Publish an app without the editor. `publish <application_id>` releases the current draft as a new version and pins each
+workflow it binds to a version written now. `versions <application_id>` lists the published versions, newest first.
+`release <application_id> <version>` serves another published version, which is how a rollback works. Each takes
+`--json`.
+
+An app with a live public link is refused. The editor checks a release before it replaces the one visitors get, and
+that check needs the server. Agents cannot publish: the server withholds these procedures from sandboxed code, and no
+capability backs these commands.
+
+```bash
+nodetool apps publish <application_id>
+nodetool apps versions <application_id> --json
+nodetool apps release <application_id> 2
+```
 
 #### `nodetool apps export-bundle <application_id>`
 
@@ -1169,6 +1199,47 @@ was pointed at (`VK_DRIVER_FILES`, then `VK_ICD_FILENAMES`). It needs the
 nodetool timeline preflight --json
 ```
 
+#### `nodetool timeline preview <timeline_or_storyboard>`
+
+Serves a web page that previews a timeline or a storyboard, for review on a
+machine with no display, such as a cloud host where an agent runs NodeTool.
+The target is a timeline or storyboard JSON file, a `timeline_sequences` row
+id, or a `storyboards` row id. A file whose document has a `shots` array is a
+storyboard. An id is looked up as a timeline sequence first.
+
+For a timeline, the page shows the frame under a scrubber, a strip of evenly
+spaced thumbnails, the tracks with their clips, and the validation findings.
+Frames come from the GPU compositor of `nodetool timeline render`, so they show
+the exported pixels. **Render video** encodes the whole timeline with audio.
+Each frame renders on first request and is cached until the document changes.
+For a storyboard, the page shows each shot's selected still and take, read from
+the local asset store, with its action, duration, status, dialogue and
+narration.
+
+The page reads the file or row again every two seconds and redraws when it
+changes, so an agent can keep editing while someone watches. The server stops
+with Ctrl+C.
+
+**Options:**
+
+- `--host <host>` — listen address (default `127.0.0.1`). Use `0.0.0.0` to accept connections from other machines. A non-loopback address turns on a random access token.
+- `--port <port>` — listen port (default `7790`), or `0` for any free port.
+- `--scale <n>` — frame size as a fraction of the sequence size (default `0.5`).
+- `--token <token>` — require this access token, also on loopback. The printed URL carries it as `?token=`, and the page stores it in a cookie.
+- `--json` — print `{url, port, token, kind, name}` as one JSON line when the server is ready.
+
+```bash
+nodetool timeline preview sequence.json
+nodetool timeline preview <storyboard_id> --port 0 --json
+nodetool timeline preview <timeline_id> --host 0.0.0.0 --scale 0.25
+```
+
+On a remote host, keep the default loopback address and forward the port
+over SSH (`ssh -N -L 7790:127.0.0.1:7790 <host>`), then open
+`http://127.0.0.1:7790/` locally. Frames need a WebGPU adapter, as for
+`nodetool timeline render`. Run `nodetool timeline preflight` first on a new
+machine. A storyboard preview renders nothing and needs no adapter.
+
 #### Headless Linux rendering
 
 Dawn, the WebGPU implementation behind the compositor, reaches the GPU through
@@ -1515,6 +1586,7 @@ nodetool game build game.json --out game-build --assets-dir game-assets
 nodetool game build game.json --out game-desktop --assets-dir game-assets --target tauri --name "Cave Run" --compile
 nodetool game build game.json --out game-mobile --assets-dir game-assets --target expo --name "Cave Run"
 nodetool game smoke game-build --json
+nodetool game preview game.json --assets-dir game-assets
 nodetool game bench game.json --inputs route.json --warmup 600 --ticks 600 --fail-on-budget
 nodetool game perf game.json --inputs route.json --seconds 10 --fail-on-budget
 ```
@@ -1525,6 +1597,7 @@ nodetool game perf game.json --inputs route.json --seconds 10 --fail-on-budget
 - `game simulate <game_file>` — `--ticks <count>` (required), `--seed <integer>` (default `1`), `--inputs <file>`, `--assets-dir <directory>` (prepared 3D collider files named `<full-asset-id>.json`), `--expect-score <score>`, `--expect-win`, `--assertions <file>`, `--verify-replay`, `--saves <file>`, `--param <name=value>` (repeatable, `entity:name=value` for one entity), `--scene <id>`, `--json`. A simulation is a test run: scripts read `input.test`, a failing `assert` command ends it with `scriptFailure`, and the JSON report lists script `log` lines under `logs`. See [Test-mode scripts](developer/game-testing.md#test-mode-scripts). A bot run or seed sweep (2D only) adds `--bot <idle|hold|mash|random|skill>`, `--bot-file <file>`, `--seeds <count>`, `--end-event <event>` (repeatable), `--max-session-ticks <ticks>`, `--expect-no-win`, `--expect-min-score <score>` and `--expect-max-score <score>`. See [Bots and seed sweeps](developer/game-testing.md#bots-and-seed-sweeps).
 - `game capture <game_file>` — `--ticks <count>` and `--out <file>` (both required), `--seed <integer>`, `--inputs <file>`, `--scale <factor>` (default `1`), `--backend <canvas2d|webgpu|webgl2>`, `--assets-dir <directory>`, `--fail-on-budget` (3D only: exit 1 when the frame exceeds a draw call, triangle or particle budget), `--param <name=value>`, `--scene <id>`, `--json`. A schema version 3 (3D) document defaults to `webgl2`. A 2D document accepts `canvas2d` (default) or `webgpu`.
 - `game build <game_file>` — `--out <directory>` (required), `--assets-dir <directory>`, `--target <web|tauri|expo>` (default `web`), `--json`. `--target tauri` writes a [Tauri](https://tauri.app) desktop app project: the web player in `dist/` and a native shell in `src-tauri/`. It accepts `--name <name>`, `--identifier <reverse-dns>`, `--app-version <MAJOR.MINOR.PATCH>`, `--icon <png|jpeg|webp>`, and `--compile`, which runs `cargo build --release` and reports the executable path. Run `npm install && npm run build` in the project for installers. `--target expo` writes an [Expo](https://expo.dev) project for iOS and Android that shows the game in a WebView, with the whole game in one offline page at `assets/game/game.html`. It accepts `--name`, `--identifier`, `--app-version`, `--icon`, and `--orientation <default|portrait|landscape>`. Run `npm install && npx expo start` in the project to play it in Expo Go.
+- `game preview <game_file>` — `--assets-dir <directory>`, `--host <host>` (default `127.0.0.1`), `--port <port>` (default `7791`, `0` for any free port), `--token <token>`, `--json`. Builds the web player as `game build` does and serves it in a page to play in a browser, for a machine with no display. The command checks the game file every second and rebuilds when it changes. A change that does not validate keeps the last good build playing and shows the validation errors above it. A non-loopback `--host` turns on a random access token, which the printed URL carries. On a remote host, keep the loopback default and forward the port with `ssh -N -L 7791:127.0.0.1:7791 <host>`. `--json` prints `{url, port, token, build, state}` when the server is ready. Stop it with Ctrl+C.
 - `game smoke <directory>` — `--json`. Serves an exported build in headless Chromium with outside network access blocked, renders 300 scripted frames, and checks tick progress. Console errors, page errors, failed requests, and stalled ticks return a nonzero exit status. Install Chromium with `npx playwright install chromium`.
 - `game bench <game_file>` — `--ticks <count>` (default `1200`), `--warmup <count>` (default `300`), `--seed <integer>`, `--inputs <file>` (a route from tick 0, warmup included, so the bench measures play instead of an idle game), `--assets-dir <directory>`, `--fail-on-budget`, `--json`. Runs the simulation headless and reports p50/p95/p99 of `tickMs`, `scriptMs` and each system, physics counts, and sampled allocation bytes. `budget.limits.tickMs` is `performance.budgets.tickMs` (default 4 ms). `--fail-on-budget` exits 1 when the tick p95 exceeds it.
 - `game perf <game_file>` — `--inputs <file>`, `--seconds <seconds>` (default `10`), `--warmup <seconds>` (default `2`), `--assets-dir <directory>`, `--software`, `--vsync`, `--keep-build <directory>`, `--profile <file>`, `--fail-on-budget`, `--json`. 3D only. Exports the game, serves it, and plays it in headless Chromium on the machine GPU (ANGLE Metal on macOS). It replays the route with `nativeGame3DPlayer.advance`, resumes live play, waits for the warmup, then measures. The report has frame time p50/p95/p99/max between rendered frames, `fps`, draw calls and triangles per frame (shadow and depth passes included), and shader programs at the start and end of the window. Frames are uncapped unless `--vsync` is set, so frame time shows the real cost of a frame. `--software` uses SwiftShader, whose times do not describe real hardware. Player errors exit 1. `--fail-on-budget` also exits 1 when frame p95 exceeds `performance.budgets.frameMs` (default 16.6 ms), when draw call or triangle p95 exceeds its budget, or when the program count grows during the window. `--profile` writes a Chrome CPU profile of the measured window and lists the functions with the most self time. It flags suspects that should not be hot in steady play, such as `getProgram`, `traverse`, `stringify`, `structuredClone` and `takeSnapshot`. In a source checkout the profiled player keeps readable function names.
@@ -1702,6 +1775,37 @@ nodetool jobs list --workflow-id workflow_abc123
 
 # Get a specific job
 nodetool jobs get <job_id>
+```
+
+### `nodetool triggers`
+
+List, switch on, switch off and fire workflow triggers. A trigger listens inside a running server, so these commands
+call the server, never the local database.
+
+**Subcommands:** `list`, `register`, `unregister`, `fire`
+
+**Options:**
+
+- `--api-url <url>` — the server (default `NODETOOL_API_URL`, else `http://127.0.0.1:7777`).
+- `--workflow-id <id>` — for `list`, every registration of that workflow, on or off, with its schedule and webhook
+  token. Without it, `list` shows the active registrations and the ones the server switched off after failures.
+- `--show-secrets` — for `list`, print webhook secrets instead of `***`.
+- `--payload <json>` — for `fire`, the event payload (default `{}`).
+- `--idempotency-key <key>` — for `fire`, fire at most once for this key. A repeat exits 1.
+- `--json` — output as JSON.
+
+Saving a workflow creates one registration per trigger node, switched off. `register` switches it on and `unregister`
+switches it off. The registration is removed when its trigger node is removed from the workflow. `fire` refuses a
+registration that is off, waits for the run to finish, and prints its job id.
+
+Agents cannot reach these commands: the server withholds the trigger procedures from sandboxed code, because an armed
+trigger keeps running after the conversation that armed it.
+
+```bash
+nodetool triggers list --workflow-id <workflow_id>
+nodetool triggers register <registration_id>
+nodetool triggers fire <registration_id> --payload '{"body":{"hello":"world"}}'
+nodetool triggers unregister <registration_id>
 ```
 
 ### `nodetool runs`
@@ -1941,7 +2045,7 @@ which model is eating a budget.
 
 - `--provider <name>` — filter by provider (for `list` and `by-model`).
 - `--model <id>` — filter by model (for `list`).
-- `--limit <n>` — max results (for `list`, default `50`).
+- `--limit <n>` — max results (for `list`, default `50`; for `preview`, default `60`).
 - `--json` — output as JSON. Available on every subcommand.
 
 **Examples:**
@@ -1992,7 +2096,7 @@ running.
 Where `costs` aggregates LLM spend, this answers the per-call questions: what a
 render cost, which asset it wrote, and whether it is still going.
 
-**Subcommands:** `list`, `get`, `await`, `cancel`, `reconcile`, `sweep`, `provider-list`, `provider-get`
+**Subcommands:** `list`, `get`, `await`, `cancel`, `reconcile`, `sweep`, `preview`, `provider-list`, `provider-get`
 
 **Options:**
 
@@ -2029,7 +2133,20 @@ nodetool generations reconcile <generation_id>
 
 # Close orphaned rows and drain the reconcile queue once
 nodetool generations sweep
+
+# Review the outputs in a browser, on a machine with no display
+nodetool generations preview --since 2026-11-28T00:00:00Z
 ```
+
+`preview` takes the `list` filters and serves a gallery page: each generation's
+saved images, videos and audio, its prompt, provider and model, status, cost
+and error, newest first. The page checks the record every three seconds, so a
+running generation turns into its output when it settles. It serves only
+assets that a listed generation produced, from the local asset store. It also
+takes `--host` (default `127.0.0.1`), `--port` (default `7792`, `0` for any free
+port) and `--token`. A non-loopback `--host` turns on a random access token,
+which the printed URL carries. `--json` prints `{url, port, token}` when the
+server is ready.
 
 With nothing recorded, `list` prints `No generations recorded.`
 
@@ -2462,7 +2579,7 @@ nodetool generate fal_ai <video-model-id> "waves at dusk" --kind video --duratio
 MCP commands require the explicitly installed `@nodetool-ai/cli-mcp` feature.
 The examples invoke its `nodetool-mcp` binary directly.
 
-Register NodeTool as an MCP server in Claude Code, Codex, and OpenCode, check
+Register NodeTool as an MCP server in Claude Code, Codex, OpenCode, and Antigravity, check
 the result, or run the server. See [NodeTool as an MCP Server](mcp-server.md)
 for the setup guide.
 
@@ -2495,7 +2612,7 @@ nodetool-mcp uninstall
 
 | Option | Applies to | Effect |
 |---|---|---|
-| `--claude`, `--codex`, `--opencode` | `install`, `uninstall` | Select clients. `install` without one selects every client found. |
+| `--claude`, `--codex`, `--opencode`, `--antigravity` | `install`, `uninstall` | Select clients. `install` without one selects every client found. |
 | `--npx` | `install`, `config` | Launch through `npx` even when `nodetool-mcp` is on `PATH`. |
 | `--http`, `--url <url>` | `install`, `config` | Write an HTTP entry. The default URL is `http://127.0.0.1:7777/mcp`. |
 | `--no-verify` | `install` | Write the config without a test start of the server. |
@@ -3410,7 +3527,7 @@ its metrics — success rate, expectation score, tool calls, duration, and cost.
 `codeact`, `app-build`, `tool-loop`, `workflow-escalation`, `script-tools`,
 `jsscript-tools`, `sketch-tools`, `timeline-tools`, `storyboard-tools`,
 `model3d-tools`, `svg-tools`, `audio-tools`, `app-tools`, `memory-tools`,
-`creative-pipeline`.
+`text-document-tools`, `creative-pipeline`, `game-tools`.
 
 **Options** (the same on every suite):
 

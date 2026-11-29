@@ -6,10 +6,13 @@ import {
   buildFigure,
   createModel3DFile,
   figureBounds,
+  figureWorldMatrices,
+  solveFigureAim,
   FIGURE_BODIES,
   FIGURE_DEFAULT_HEIGHT,
   FIGURE_JOINTS,
   FIGURE_POSES,
+  LEGACY_FIGURE_JOINTS,
   listScene,
   Model3DOperationError,
   parseModel3D,
@@ -66,7 +69,7 @@ describe("buildFigure", () => {
     const seen = new Set<string>();
     for (const part of parts) {
       if (part.parent === null) {
-        expect(part.joint).toBe("pelvis");
+        expect(part.joint).toBe("hips");
       } else {
         expect(seen.has(part.parent)).toBe(true);
       }
@@ -77,15 +80,22 @@ describe("buildFigure", () => {
   it("hangs the limbs from the right pivots", () => {
     const { parts } = buildFigure("male", "stand");
     const of = (joint: string) => parts.find((part) => part.joint === joint)!;
-    expect(of("lowerLegL").parent).toBe("upperLegL");
-    expect(of("footL").parent).toBe("lowerLegL");
-    expect(of("handR").parent).toBe("lowerArmR");
-    expect(of("head").parent).toBe("torso");
+    expect(of("leftLowerLeg").parent).toBe("leftUpperLeg");
+    expect(of("leftFoot").parent).toBe("leftLowerLeg");
+    expect(of("leftToes").parent).toBe("leftFoot");
+    expect(of("rightHand").parent).toBe("rightLowerArm");
+    expect(of("rightUpperArm").parent).toBe("rightShoulder");
+    expect(of("rightShoulder").parent).toBe("chest");
+    expect(of("head").parent).toBe("neck");
+    expect(of("neck").parent).toBe("chest");
+    expect(of("chest").parent).toBe("spine");
+    expect(of("spine").parent).toBe("hips");
+    expect(of("leftUpperArm").name).toBe("LeftUpperArm");
     // Left is +X when the figure faces +Z.
-    expect(of("upperArmL").translation[0]).toBeGreaterThan(0);
-    expect(of("upperArmR").translation[0]).toBeLessThan(0);
+    expect(of("leftShoulder").translation[0]).toBeGreaterThan(0);
+    expect(of("rightShoulder").translation[0]).toBeLessThan(0);
     // A limb's mesh hangs below its pivot.
-    const thigh = of("upperLegL").geometry.positions;
+    const thigh = of("leftUpperLeg").geometry.positions;
     let lowest = Infinity;
     for (let i = 1; i < thigh.length; i += 3) {
       lowest = Math.min(lowest, thigh[i]);
@@ -95,14 +105,58 @@ describe("buildFigure", () => {
 
   it("faces +Z: the feet point forward", () => {
     const { parts } = buildFigure("male", "stand");
-    const foot = parts.find((part) => part.joint === "footL")!.geometry.positions;
+    const foot = parts.find((part) => part.joint === "leftFoot")!.geometry.positions;
     let front = -Infinity;
     let back = Infinity;
     for (let i = 2; i < foot.length; i += 3) {
       front = Math.max(front, foot[i]);
       back = Math.min(back, foot[i]);
     }
-    expect(front).toBeGreaterThan(-back * 2);
+    expect(front).toBeGreaterThan(-back);
+    // The toes bend at the ball of the foot, in front of the ankle.
+    expect(parts.find((part) => part.joint === "leftToes")!.translation[2]).toBeGreaterThan(front * 0.9);
+  });
+
+  it("rests in a T-pose: zero rotations put the arms out along X", () => {
+    const bones = Object.fromEntries(FIGURE_JOINTS.map((joint) => [joint, [0, 0, 0]]));
+    const { parts } = buildFigure("male", "stand", 1.8, bones);
+    const world = figureWorldMatrices(parts);
+    const at = (joint: string): number[] => {
+      const m = world.get(joint as never) as number[];
+      return [m[12], m[13], m[14]];
+    };
+    const [shoulderX, shoulderY] = at("leftUpperArm");
+    const [handX, handY] = at("leftHand");
+    expect(handX - shoulderX).toBeGreaterThan(0.45);
+    expect(Math.abs(handY - shoulderY)).toBeLessThan(1e-6);
+    expect(at("rightHand")[0]).toBeCloseTo(-handX, 6);
+  });
+
+  it("hangs the arms down in the stand preset", () => {
+    const { parts } = buildFigure("male", "stand");
+    const world = figureWorldMatrices(parts);
+    const hand = world.get("leftHand") as number[];
+    const shoulder = world.get("leftUpperArm") as number[];
+    expect(shoulder[13] - hand[13]).toBeGreaterThan(0.5);
+    expect(Math.abs(hand[12] - shoulder[12])).toBeLessThan(0.1);
+  });
+
+  it("aims an arm and turns the head toward points", () => {
+    const { parts } = buildFigure("male", "stand");
+    const bones = solveFigureAim(parts, { rightArm: [0, 1.45, 5], lookAt: [5, 1.7, 0] });
+    const aimed = buildFigure("male", "stand", 1.8, bones).parts;
+    const world = figureWorldMatrices(aimed);
+    const hand = world.get("rightHand") as number[];
+    const shoulder = world.get("rightUpperArm") as number[];
+    const d = [hand[12] - shoulder[12], hand[13] - shoulder[13], hand[14] - shoulder[14]];
+    const target = [0 - shoulder[12], 1.45 - shoulder[13], 5 - shoulder[14]];
+    const cos =
+      (d[0] * target[0] + d[1] * target[1] + d[2] * target[2]) /
+      (Math.hypot(...d) * Math.hypot(...target));
+    expect(cos).toBeGreaterThan(0.9999);
+    // The head's forward axis (+Z) now points to the figure's left (+X).
+    const head = world.get("head") as number[];
+    expect(head[8]).toBeGreaterThan(0.9);
   });
 
   it.each(FIGURE_POSES.filter((pose) => pose !== "stand"))(
@@ -132,9 +186,23 @@ describe("buildFigure", () => {
     expect(depth("run")).toBeGreaterThan(depth("walk"));
   });
 
+  it.each(FIGURE_BODIES)("%s has a nose on the front of the head", (body) => {
+    const head = buildFigure(body).parts.find((part) => part.joint === "head");
+    const positions = head?.geometry.positions ?? [];
+    let front = { y: 0, z: -Infinity };
+    let back = Infinity;
+    for (let i = 0; i < positions.length; i += 3) {
+      if (positions[i + 2] > front.z) front = { y: positions[i + 1], z: positions[i + 2] };
+      back = Math.min(back, positions[i + 2]);
+    }
+    // The nose is the frontmost point, at face height, ahead of the back of the head.
+    expect(front.y).toBeGreaterThan(0);
+    expect(front.z).toBeGreaterThan(-back);
+  });
+
   it.each(FIGURE_BODIES)("%s stays well under 4k triangles", (body) => {
     const { triangleCount, parts } = buildFigure(body);
-    expect(triangleCount).toBeLessThan(3000);
+    expect(triangleCount).toBeLessThan(3500);
     expect(triangleCount).toBeGreaterThan(200);
     for (const part of parts) {
       const count = part.geometry.positions.length / 3;
@@ -351,5 +419,112 @@ describe("figure operations", () => {
       true
     );
     expect(base64Encode(new Uint8Array([1]))).toBe("AQ==");
+  });
+});
+
+describe("figure posing operations", () => {
+  const rotationOf = (file: Model3DFile, joint: string): number[] =>
+    (file.json.nodes ?? []).find((node) => node.extras?.["nodetool_figure_part"] === joint)
+      ?.rotation ?? [];
+
+  it("sets bones from the T-pose rest and keeps them until reset", () => {
+    const file = fresh([{ op: "add_object", kind: "figure" }]);
+    const before = rotationOf(file, "rightUpperArm");
+    applyOperations(file, [
+      { op: "pose_figure", target: "Figure", bones: { rightUpperArm: [0, 90, 0] } }
+    ]);
+    expect(rotationOf(file, "rightUpperArm")).not.toEqual(before);
+    expect(rotationOf(file, "rightUpperArm")[1]).toBeCloseTo(Math.SQRT1_2, 5);
+    expect(listScene(file.json)[0].figure?.bones).toEqual({ rightUpperArm: [0, 90, 0] });
+    applyOperations(file, [{ op: "pose_figure", target: "Figure", reset: true }]);
+    expect(rotationOf(file, "rightUpperArm")).toEqual(before);
+    expect(listScene(file.json)[0].figure?.bones).toBeUndefined();
+  });
+
+  it("turns the head toward a world point, through the figure's own transform", () => {
+    const file = fresh([
+      { op: "add_object", kind: "figure", position: [3, 0, 0] },
+      { op: "set_transform", target: "Figure", rotation: [0, 90, 0] }
+    ]);
+    // The figure faces +X in the world, so a point at +Z is on its right.
+    applyOperations(file, [{ op: "pose_figure", target: "Figure", lookAt: [3, 1.7, 5] }]);
+    const bones = listScene(file.json)[0].figure?.bones ?? {};
+    expect(bones.neck?.[1]).toBeCloseTo(-34, 0);
+    expect((bones.neck?.[1] ?? 0) + (bones.head?.[1] ?? 0)).toBeCloseTo(-85, 0);
+  });
+
+  it("clears the bones when set_figure picks a new pose", () => {
+    const file = fresh([
+      { op: "add_object", kind: "figure" },
+      { op: "pose_figure", target: "Figure", bones: { neck: [0, 30, 0] } },
+      { op: "set_figure", target: "Figure", pose: "sit" }
+    ]);
+    expect(listScene(file.json)[0].figure).toMatchObject({ pose: "sit" });
+    expect(listScene(file.json)[0].figure?.bones).toBeUndefined();
+  });
+
+  it("keys poses over time into one glTF animation the validator accepts", () => {
+    const file = fresh([
+      { op: "add_object", kind: "figure" },
+      { op: "add_object", kind: "directionalLight" },
+      { op: "key_figure_pose", target: "Figure", atMs: 0 },
+      { op: "key_figure_pose", target: "Figure", atMs: 1500, aim: { rightArm: [0, 1.4, 4] } },
+      { op: "key_figure_pose", target: "Figure", atMs: 3000, pose: "sit" }
+    ]);
+    const animations = file.json.animations ?? [];
+    expect(animations).toHaveLength(1);
+    expect(animations[0].channels).toHaveLength(FIGURE_JOINTS.length + 1);
+    const keys = listScene(file.json)[0].figure?.keys ?? [];
+    expect(keys.map((key) => [key.atMs, key.pose])).toEqual([
+      [0, "stand"],
+      [1500, "stand"],
+      [3000, "sit"]
+    ]);
+    expect(keys[1].bones?.rightUpperArm).toBeDefined();
+    // A new preset starts from its own bones.
+    expect(keys[2].bones).toBeUndefined();
+    const report = validateModel3D(file.json);
+    expect(report.errors).toEqual([]);
+    expect(report.warnings).toEqual([]);
+    const text = parseModel3D(serializeModel3D(file));
+    expect(listScene(text.json)).toEqual(listScene(file.json));
+
+    // A new height writes the animation again: the hips' heights change.
+    applyOperations(file, [{ op: "set_figure", target: "Figure", height: 1.5 }]);
+    expect(file.json.animations).toHaveLength(1);
+    applyOperations(file, [{ op: "key_figure_pose", target: "Figure", clear: true }]);
+    expect(file.json.animations).toBeUndefined();
+    expect(listScene(file.json)[0].figure?.keys).toBeUndefined();
+  });
+
+  it("rebuilds a figure saved with the earlier joint names on its next edit", () => {
+    const file = fresh([
+      { op: "add_object", kind: "figure", pose: "walk" },
+      { op: "add_object", kind: "directionalLight" }
+    ]);
+    (file.json.nodes ?? []).slice(1, 1 + FIGURE_JOINTS.length).forEach((node, i) => {
+      (node.extras as Record<string, unknown>)["nodetool_figure_part"] = LEGACY_FIGURE_JOINTS[i % 15];
+    });
+    expect(listScene(file.json)).toHaveLength(2);
+    expect(validateModel3D(file.json).warnings.map((w) => w.message).join(" ")).toMatch(/before the humanoid bones/);
+    applyOperations(file, [{ op: "set_figure", target: "Figure", label: "Ana" }]);
+    expect(listScene(file.json)).toHaveLength(2);
+    expect(file.json.nodes).toHaveLength(2 + FIGURE_JOINTS.length);
+    expect(new Set(partNodes(file.json).map((node) => node.extras?.["nodetool_figure_part"]))).toEqual(
+      new Set(FIGURE_JOINTS)
+    );
+    expect(validateModel3D(file.json).warnings).toEqual([]);
+    expect(listScene(file.json)[0].figure).toMatchObject({ pose: "walk", label: "Ana" });
+  });
+
+  it("refuses unknown bones and empty posing operations", () => {
+    expect(() =>
+      parseOperation({ op: "pose_figure", target: "Figure", bones: { upperArmL: [0, 0, 0] } })
+    ).toThrow(/no bone "upperArmL"/);
+    expect(() => parseOperation({ op: "pose_figure", target: "Figure" })).toThrow(/at least one/);
+    expect(() => parseOperation({ op: "key_figure_pose", target: "Figure" })).toThrow(/atMs/);
+    expect(() =>
+      parseOperation({ op: "pose_figure", target: "Figure", aim: { leftHand: [0, 0, 0] } })
+    ).toThrow(/leftArm or rightArm/);
   });
 });

@@ -1,10 +1,13 @@
 # Realtime graphics and audio in the native graph runner
 
-Status: draft, revision 3. Nothing in this document is implemented. Sections 4
-to 17 specify proposed behavior. Revisions 2 and 3 answer two design reviews.
-Sections 3.5 and 3.6 list their findings and the section that resolves each one.
-Section 12.1 adds two decisions for batch nodes and for a WebAssembly build of
-the runner (D16, D17). Its citations refer to `5c6bf19efa`.
+Status: M0 spikes WP01–WP03 measured on macOS arm64 (Apple M4 Pro, Metal 4,
+CoreAudio). R1, R2, R9, R11 and Q3 are answered below, and section 13 includes
+the measured macOS budgets. WP04 physical camera-and-microphone recording for
+D7h remains open, so P0 qualification is not yet complete. Sections 4 to 17
+specify the design. Revisions 2 and 3 answer two design reviews. Sections 3.5
+and 3.6 list their findings and the section that resolves each one. Section
+12.1 adds two decisions for batch nodes and for a WebAssembly build of the
+runner (D16, D17). Its citations refer to `5c6bf19efa`.
 
 Cross-plan references use `RT-`, for example `RT-D4`. Local IDs stay unchanged.
 
@@ -747,9 +750,12 @@ session these rules replace that:
    `wgpuDeviceCreateRenderPipelineAsync` and
    `wgpuDeviceCreateComputePipelineAsync`, reading errors from their status
    callbacks. A plan becomes active after each of its pipelines is ready.
-5. The prepare thread alone polls the device, so no device callback runs on
+5. The prepare thread alone polls the device, so poll-driven callbacks stay off
    the render thread. A batch readback waits for its callback and does not
-   poll.
+   poll. Note from WP01 on wgpu-native v29: `wgpuQueueSubmit` can still invoke
+   already-completed `wgpuQueueOnSubmittedWorkDone` closures synchronously on
+   the submitting thread, so `SubmitGate::submitFrame` runs `submit()` outside
+   its mutex to avoid re-entrancy deadlock with `batchDone()`.
 6. The prepare thread releases a retired texture or buffer. Commands that were
    submitted before the release still complete, as WebGPU requires.
 
@@ -1207,6 +1213,10 @@ Every exchange with a realtime thread has a bound (F36, F49):
   realtime thread checks for room before each take, so the queue cannot
   overflow. A take without room stays pending for a later tick and is
   counted.
+- The render thread's staging slot of section 11.2 holds up to two taken
+  plans. A full stage retires its newer plan when a third arrives, and a swap
+  to the newest staged plan retires the older one, without a take in the same
+  tick. The render domain's retire queue therefore holds `maxSlots + 5`.
 - A value that both plans read has a reference count of two, one for each
   domain's handoff slot. Each realtime thread retires its replaced active
   reference through its own retire queue, and the prepare thread drops the
@@ -1328,25 +1338,50 @@ The first candidates come from F54:
 
 ## 13. Performance budgets
 
-These are targets. P0 and P1 replace them with measured values.
+Targets and M0 macOS arm64 measurements (Apple M4 Pro, 12-core CPU, 16-core
+Metal 4 GPU, Built-in Liquid Retina XDR 120 Hz display, macOS 27.0). Raw runs
+are stored in [wp01-macos-arm64.json](graph-runner-realtime-bench/wp01-macos-arm64.json),
+[wp02-macos-arm64.json](graph-runner-realtime-bench/wp02-macos-arm64.json), and
+[wp03-macos-arm64.json](graph-runner-realtime-bench/wp03-macos-arm64.json).
 
-Frame, 16.67 ms at 60 Hz:
+Frame, 16.67 ms at 60 Hz (8.33 ms at 120 Hz on ProMotion):
 
-| Stage | Budget |
-|---|---|
-| Messages, param snapshot, control plan | 0.4 ms |
-| Command encode, 64 passes or fewer | 1.0 ms |
-| GPU execution | 10 ms |
-| Reserve for the compositor and the scheduler | 5 ms |
+| Stage | Target | Measured (WP01, 4 catalog passes at 1920×1080, 120 Hz) |
+|---|---|---|
+| Messages, param snapshot, control plan | 0.4 ms | Covered by control tests (WP06) |
+| Command encode, 64 passes or fewer | 1.0 ms | 0.64 ms mean, 3.15 ms p99.9 (4 passes + present, idle) |
+| GPU execution | 10 ms | Fits inside 8.33 ms refresh at 120 Hz (0.19–0.36 ms interval stddev) |
+| Reserve for the compositor and the scheduler | 5 ms | Present call 0.03 ms mean, 0.84 ms p99.9 |
+| Pipeline creation (prepare thread only) | Off frame path | 165.43 ms cold (4 passes) + 53.66 ms present, 1.04–1.35 ms warm Metal cache |
+
+WP01 shared-GPU contention over 30 s at 120 Hz (11.9 ms batch compute dispatch):
+
+| Setup | Mean interval | Stddev | p99.9 | Visual-clock misses | Batch dispatches completed |
+|---|---|---|---|---|---|
+| Idle (`frame_latency=1`) | 8.340 ms | 0.363 ms | 11.385 ms | 4 / 3,597 | 0 |
+| Idle (`frame_latency=2`, 10 s) | 8.333 ms | 0.193 ms | 10.037 ms | 0 / 1,200 | 0 |
+| Shared device, `SubmitGate` (9.2 rules 1–2) | 8.350 ms | 0.612 ms | 15.776 ms | 7 / 3,593 | 1,915 |
+| Shared device, ungated (6 in-flight) | 34.246 ms | 3.668 ms | 50.142 ms | 2,724 / 876 | 2,806 |
+| Second `WGPUDevice`, ungated (6 in-flight) | 8.950 ms | 2.160 ms | 16.772 ms | 248 / 3,352 | 2,750 |
 
 Audio quantum, 2.90 ms:
 
-| Measure | Budget |
-|---|---|
-| Mean render time | 1.45 ms, a load of 50% |
-| Underruns in a 10 minute run, for each load profile | 0 |
-| Minimum ring fill in that run | One device period or more |
-| Maximum render time, 99.9th percentile, count of quanta over 2.90 ms, longest run of such quanta | Reported, no budget |
+| Measure | Budget | Measured (WP02, 5 × 10 min CoreAudio 44.1 kHz runs) |
+|---|---|---|
+| Mean render time | 1.45 ms, a load of 50% | 0.68–0.96 µs across all 5 profiles (oscillator + biquad + gain) |
+| Underruns in a 10 minute run, for each load profile | 0 | 0 across all 5 profiles (1,033,648 total quanta) |
+| Minimum ring fill in that run | One device period or more (256 frames) | 768–896 frames (3–3.5 device periods, lead 1,024) |
+| Maximum render time, 99.9th percentile, count of quanta over 2.90 ms, longest run of such quanta | Reported, no budget | Worst 6.79–192.46 µs, p99.9 2.54–4.00 µs, 0 quanta over 2.90 ms, 0 allocations (C++ `new` and Darwin `malloc_logger`) |
+
+WP02 10-minute hardware profiles (44.1 kHz, 128-frame quanta, CoreAudio HAL `BlackHole 2ch`, `THREAD_TIME_CONSTRAINT_POLICY` + `os_workgroup_join` granted):
+
+| Profile | Condition | Quanta | Mean µs | p99.9 µs | Worst µs | >2.90 ms | Underruns | Min ring fill |
+|---|---|---|---|---|---|---|---|---|
+| Idle | No other work | 206,728 | 0.68 | 3.83 | 6.79 | 0 | 0 | 768 |
+| Busy | 12 concurrent `clang++ -O2` compile loops + 4 spinning threads | 206,730 | 0.96 | 2.54 | 77.50 | 0 | 0 | 896 |
+| Stall | Worker locks mutex and sleeps 500 ms every 5 s (120 stalls) | 206,730 | 0.72 | 4.00 | 9.54 | 0 | 0 | 768 |
+| GPU | Headless Metal compute saturation (52,361 dispatches) | 206,730 | 0.76 | 3.92 | 6.79 | 0 | 0 | 768 |
+| Swap | One plan swap each second (600 swaps) | 206,730 | 0.80 | 4.00 | 192.46 | 0 | 0 | 768 |
 
 A 10 minute run has about 206,700 quanta at 44.1 kHz. A 99th percentile leaves
 about 2,070 of them without a limit, so the criteria are worst values (F41).
@@ -1354,15 +1389,11 @@ Under the buffered driver one late quantum is not audible while the ring
 holds. The audible failure is an empty ring, and the minimum ring fill shows
 the distance to it.
 
-The load profiles are:
-
-| Profile | Condition |
-|---|---|
-| Idle | No other work |
-| Busy | All cores run a compile |
-| Stall | The runner worker sleeps for 500 ms each 5 s |
-| GPU | A batch GPU workload runs on the shared device |
-| Swap | One plan swap each second |
+WP03 AudioWorklet Wasm parity (Chrome 158.0.8127.37 on Apple M4 Pro, 512 quanta
+offline): byte-identical to Apple clang 21 native, Node Wasm, and Windows x64
+(`sha256: 0df66eb1467ab839f933a0e861b5246cc15d443e3c43f85220ae3bf026d38ad6`),
+with `AudioWorkletProcessor::Process` mean 7.17 µs (p99.9 / worst 110 µs) and
+author script mean 5.67 µs (p99.9 / worst 87 µs).
 
 The next table is arithmetic from section 3.4 on the measured machine. It is
 not a supported graph size. A graph adds the call and the param ramps of each
@@ -1375,13 +1406,13 @@ node, memory traffic and the load of other threads.
 
 Latency:
 
-| Path | Target |
+| Path | Target / Measured |
 |---|---|
-| Immediate param to picture | 2 frames |
-| Param change to sound | Ring lead, device latency and one quantum. About 36 ms with the default lead and a device latency of 10 ms |
-| Synced param to picture | The time of the sound, or 2 frames when that is longer |
-| Analysis value to picture | Within one refresh period (D7h). P0 measures it |
-| Edit to active plan, no new shader | 100 ms |
+| Immediate param to picture | Target: 2 frames |
+| Param change to sound | Ring lead (23.2 ms) + CoreAudio output latency (measured 22.65 ms on MacBook Pro Speakers) + 1 quantum (2.9 ms) ≈ 48.8 ms on built-in speakers |
+| Synced param to picture | The time of the sound, or 2 frames when that is longer. Software/clock telemetry in WP04 (`realtime-wp04-sync-spike`) shows 1.21–8.41 ms predicted offset (mean 4.70 ms, inside one 8.33 ms refresh) |
+| Analysis value to picture | Target: within one refresh period (D7h). Physical phone camera + microphone measurement in WP04 remains open |
+| Edit to active plan, no new shader | Target: 100 ms |
 
 Memory: a 1920×1080 target takes 7.9 MiB as `rgba8unorm` and 15.8 MiB as
 `rgba16float`. Sixteen pooled float targets take 253 MiB, inside the 512 MiB
@@ -1630,14 +1661,21 @@ R6 serves both.
 
 ## 18. Risks
 
-- R1. A wgpu surface inside a Qt container window is not proven on the three
-  platforms. P0 covers macOS. An occluded surface under `Fifo` can block on
-  Wayland, so the acquire needs a timeout there.
-- R2. A local model on the same GPU delays frames. The application has no
-  portable deadline or preemption guarantee on a GPU queue, and the gate of
-  section 9.2 covers the session's device only. The session reports the
-  misses. Mitigations are a remote provider, a second GPU or a lower frame
-  rate.
+- R1. **Decided for macOS (WP01): proven.** `QWindow` (`QSurface::MetalSurface`)
+  inside `QWidget::createWindowContainer` hosts a wgpu-native `CAMetalLayer`
+  surface with `Fifo`, paces at 120.0 Hz (8.34 ms mean, 0.19–0.36 ms stddev),
+  survives runtime window resize and surface reconfiguration, and tears down
+  cleanly when unconfigured before widget destruction. Windows and Linux
+  surfaces remain unverified (an occluded surface under `Fifo` can block on
+  Wayland, so the acquire needs a timeout there).
+- R2. **Decided (WP01): keep the shared device with `SubmitGate` (9.2 rules 1
+  and 2).** Under an 11.9 ms batch compute workload over 30 s at 120 Hz on
+  Apple M4 Pro, `SubmitGate` cut visual-clock missed refreshes from 2,724
+  (ungated, 34.25 ms mean) and 248 (ungated second `WGPUDevice`, 8.95 ms mean)
+  down to 7 (8.35 ms mean, 0.61 ms stddev, 15.78 ms p99.9) while preserving
+  zero-copy slot texture sharing. The session still reports misses when an
+  individual batch dispatch exceeds one frame. Mitigations remain a remote
+  provider, a second physical GPU, or a lower frame rate.
 - R3. Calls into Wasmtime on a realtime thread may allocate or use trap
   handlers that need per-thread setup. Isolated mode keeps Wasmtime off the
   deadline threads, so this risk applies to the metered mode of Q9 only.
@@ -1651,13 +1689,20 @@ R6 serves both.
   interrupts a shader, so the device-lost path is the only defense.
 - R8. The operator set can grow without limit. Each addition needs a creator
   request and a fixture.
-- R9. The realtime thread class can need an entitlement or a system service
-  that a packaged app lacks.
+- R9. **Measured on macOS (WP02):** an unsigned CLI binary obtains both
+  `THREAD_TIME_CONSTRAINT_POLICY` (`KERN_SUCCESS`) and the CoreAudio device IO
+  `os_workgroup_t` (`kAudioDevicePropertyIOThreadOSWorkgroup` +
+  `os_workgroup_join`) with no special entitlement. Sandboxed macOS builds and
+  Linux `SCHED_FIFO` limits still need verification when packaged.
 - R10. A synced change makes the picture respond as late as the sound. With a
   long ring lead a control can feel slow. The immediate policy for that param
   is the mitigation.
-- R11. The offset ramp removes the step at a swap and can leave a short low
-  thump after a large change. P0 records it. A crossfade (O7) is the fallback.
+- R11. **Measured on macOS (WP02):** live swap recordings on `MacBook Pro
+  Speakers` ([wp02-macos-swap-excerpt.wav](graph-runner-realtime-bench/wp02-macos-swap-excerpt.wav))
+  show the 256-sample slope-extrapolated offset ramp eliminates the click step
+  (`-42.49 dBFS` max step vs `-26.44 dBFS` un-ramped, matching the natural
+  440 Hz sine slope) while leaving a `-27.50 dBFS` 5.8 ms low-frequency decay
+  on abrupt 40% gain jumps. Acceptable without O7 dual-plan crossfade.
 - R12. Fixed control steps in a session without audio need a catch-up after a
   stall. Section 5.4 limits it to 0.25 s, and the values after a longer stall
   differ from an offline run.
@@ -1682,8 +1727,13 @@ R6 serves both.
 - Q2. Are the live outputs new node types, or do the existing
   `nodetool.audio.realtime.AudioOutput` and the `Output` node take that role
   inside a session?
-- Q3. Which session rate is the default when the device runs at 48 kHz:
-  44.1 kHz with a conversion at the device, or 48 kHz?
+- Q3. **Decided (WP02): 44.1 kHz default session rate with miniaudio linear
+  conversion on 48 kHz devices.** On Apple M4 Pro, 44.1→48 kHz conversion costs
+  0.95 µs mean / 1.33 µs max per 128-frame quantum (0.03% of the 2,900 µs
+  budget, 2 frames / 42 µs latency), and live 30 s playback on a 48 kHz
+  CoreAudio device (`Loopback Audio`) produced 0 underruns and 0.22 µs mean
+  callback time. Keeping 44.1 kHz as default preserves deterministic offline
+  results across machines while still allowing explicit 48 kHz sessions.
 - Q4. Is the picture size a session setting or the size of the window?
 - Q5. Should existing image nodes get live descriptors, or should live work
   use the generated catalog nodes only?

@@ -166,7 +166,12 @@ jobs:
       matrix:
         include:
           - os: windows-2022
-          - os: ubuntu-latest
+          # Not ubuntu-latest: on Ubuntu 26.04 glibc's Scrt1.o carries an
+          # x86-64-v3 ISA note, and the linker copies it into every
+          # executable, so the account helper and the VST host refuse to start
+          # on older CPUs whatever -march says (#7950). 24.04 also keeps the
+          # glibc floor of the native binaries lower.
+          - os: ubuntu-24.04
           - os: macos-latest
             arch: x64
           - os: macos-latest
@@ -278,7 +283,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install system libraries for keytar (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y libsecret-1-dev flatpak flatpak-builder
@@ -291,7 +296,7 @@ jobs:
       # build in this job reads these flags: node-gyp during npm ci and
       # afterPack, and CMake for the VST host and the account helper.
       - name: Pin the x86-64 baseline for native builds (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           echo "CFLAGS=-march=x86-64 -mtune=generic" >> "$GITHUB_ENV"
           echo "CXXFLAGS=-march=x86-64 -mtune=generic" >> "$GITHUB_ENV"
@@ -340,7 +345,7 @@ jobs:
       # electron/vst-host/ as resources/vst-host/; on macOS it is a universal
       # binary that the app's signing and notarization cover.
       - name: Install VST host build libraries (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libx11-dev libxext-dev libxinerama-dev \
@@ -363,7 +368,7 @@ jobs:
       # electron/account-helper/ as resources/account-helper/. On Linux it links
       # libsecret for the keychain, as keytar does.
       - name: Install account helper build libraries (Linux)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: sudo apt-get install -y libsecret-1-dev
 
       - name: Build account helper
@@ -371,7 +376,7 @@ jobs:
         run: node electron/scripts/build-account-helper.mjs --test
 
       - name: Create Web Build Archive
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         shell: bash
         id: create_archive
         run: |
@@ -387,7 +392,7 @@ jobs:
       # into electron/package.json above; --smoke validates the bundle before we
       # ship it.
       - name: Build MCP bundle (.mcpb)
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         shell: bash -l {0}
         run: |
           set -euo pipefail
@@ -400,7 +405,7 @@ jobs:
       # artifact (docs/sdk/protocol-v1-compatibility.md), built once on Linux.
       # The producing commit and release tag are stamped into its index.
       - name: Build SDK contract bundle
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         shell: bash -l {0}
         run: |
           set -euo pipefail
@@ -743,7 +748,7 @@ jobs:
       # The AppImage and the Flatpak both pack linux-unpacked. Fail before
       # upload if any of it needs more than an x86-64-v2 CPU (#7950).
       - name: Check the Linux x64 CPU baseline
-        if: matrix.os == 'ubuntu-latest'
+        if: matrix.os == 'ubuntu-24.04'
         run: node .release-tools/scripts/check-linux-isa-baseline.mjs electron/dist/linux-unpacked/resources
 
       # See the Windows step above. The x64 macOS app is cross-built on an
@@ -939,7 +944,7 @@ jobs:
 
       # ── Workflow artifacts (downloadable from the Actions run page) ────
       - name: Upload web build artifact
-        if: matrix.os == 'ubuntu-latest' && always()
+        if: matrix.os == 'ubuntu-24.04' && always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nodetool-web
@@ -948,7 +953,7 @@ jobs:
           path: nodetool-web-*.zip
 
       - name: Upload MCP bundle artifact
-        if: matrix.os == 'ubuntu-latest' && always()
+        if: matrix.os == 'ubuntu-24.04' && always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nodetool-mcpb
@@ -957,7 +962,7 @@ jobs:
           path: dist/nodetool-*.mcpb
 
       - name: Upload SDK contract bundle artifact
-        if: matrix.os == 'ubuntu-latest' && always()
+        if: matrix.os == 'ubuntu-24.04' && always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nodetool-sdk-contract

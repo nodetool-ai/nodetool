@@ -21,6 +21,7 @@ import ColorPicker from "../../inputs/ColorPicker";
 
 import type { NodeMetadata } from "../../../stores/ApiTypes";
 import type { NodeData } from "../../../stores/NodeData";
+import { useColorProperty } from "./colorProperty";
 import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import {
@@ -134,16 +135,12 @@ const ColorOverlayBodyInner: React.FC<ColorOverlayBodyProps> = ({
 
   const { setProperty, setPropertyComplete } = useLiveSliderWriter({ nodeId: id, nodeType });
 
-  const colorHex = String(
-    (props["color"] as { value?: string })?.value ?? "#ff0000"
-  );
-
-  const handleColorChange = useCallback(
-    (newColor: string | null) => {
-      setProperty("color", { type: "color", value: newColor ?? "#ff0000" });
-      setPropertyComplete();
-    },
-    [setProperty, setPropertyComplete]
+  const { color: colorHex, onColorChange: handleColorChange } = useColorProperty(
+    props,
+    "color",
+    "#ff0000",
+    setProperty,
+    setPropertyComplete
   );
 
   const handleChange = useCallback(

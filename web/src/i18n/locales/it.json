@@ -5800,7 +5800,19 @@
             "dutch": "Inquadratura olandese"
           },
           "cameraDrag": "Trascina la camera nell'anteprima",
-          "cameraDragHelp": "Nell'anteprima trascina per orbitare, aggiungi Maiusc per una carrellata laterale, scorri per il dolly e aggiungi Ctrl mentre scorri per cambiare obiettivo."
+          "cameraDragHelp": "Nell'anteprima trascina per orbitare, aggiungi Maiusc per una carrellata laterale, scorri per il dolly e aggiungi Ctrl mentre scorri per cambiare obiettivo.",
+          "addModel": "Aggiungi modello",
+          "addModelHelp": "Aggiungi un modello 3D dalla libreria al set di questa clip. Viene posato a terra dove guarda la camera.",
+          "addModelTitle": "Aggiungi un modello al set",
+          "addModelDescription": "Il modello viene copiato nel set come un unico oggetto, con materiali e animazioni. Ogni clip che riprende questo set lo mostra.",
+          "addModelSearch": "Cerca modelli 3D",
+          "addModelNone": "Ancora nessun modello 3D",
+          "addModelNoMatch": "Nessun modello 3D corrisponde",
+          "addModelUploadHint": "Carica un file .glb o .gltf, oppure aggiungilo prima alla libreria.",
+          "uploadModel": "Carica modello",
+          "addingModel": "Aggiunta del modello…",
+          "addModelFailed": "Impossibile aggiungere il modello: {{reason}}",
+          "modelAdded": "{{name}} aggiunto al set"
         },
         "reframe": {
           "title": "Riformulazione intelligente",
@@ -7463,8 +7475,8 @@
         "slotMusic": "{{id}}: musica",
         "templates": {
           "topdown": {
-            "title": "Stanza dall'alto",
-            "description": "Percorri una stanza murata vista dall'alto e raccogli l'oggetto da collezione per vincere."
+            "title": "Avventura dall'alto",
+            "description": "Esplora un dungeon di stanze visto dall'alto, raccogli ogni gemma schivando nemici e pericoli, poi fuggi dall'uscita."
           }
         },
         "animationFrames": "{{name}} ({{count}} fotogrammi)",
@@ -7497,7 +7509,22 @@
         "slotImage": "{{id}}: {{width}}×{{height}} immagine",
         "slotSound": "{{id}}: effetto sonoro",
         "slotMusic": "{{id}}: musica",
-        "animationFrames": "{{name}} ({{count}} fotogrammi)"
+        "animationFrames": "{{name}} ({{count}} fotogrammi)",
+        "layoutSection": "Il livello",
+        "layoutDescription": "La costruzione dispone stanze, gemme, nemici e pericoli in base a queste due scelte.",
+        "sizeField": "Dimensione",
+        "difficultyField": "Difficoltà",
+        "size": {
+          "small": "Piccolo (6 stanze)",
+          "medium": "Medio (9 stanze)",
+          "large": "Grande (12 stanze)"
+        },
+        "difficulty": {
+          "relaxed": "Rilassata (5 di salute, nemici lenti)",
+          "normal": "Normale (4 di salute)",
+          "hard": "Difficile (3 di salute, nemici veloci, più pericoli)"
+        },
+        "musicHint": "Generata come traccia in loop quando è disponibile un modello musicale. Altrimenti il livello è senza musica."
       },
       "look": {
         "title": "Scegli l'aspetto",
@@ -20831,6 +20858,27 @@
     },
     "opening": "Apertura…",
     "startFailed": "Impossibile aprire l'esempio: {{error}}"
+  },
+  "localAgents": {
+    "ariaLabel": "I tuoi agenti di codice",
+    "heading": "Usa {{agents}} con NodeTool",
+    "description": "Trovato su questo computer. Chatta con loro qui in NodeTool e collegali perché possano usare NodeTool dal proprio terminale.",
+    "connect": "Collega {{agents}}",
+    "connecting": "Collegamento…",
+    "connectFailed": "Impossibile collegare. Verifica che il file di configurazione dell'agente sia scrivibile, poi riprova.",
+    "connectedHeading": "{{agents}} ora può usare NodeTool",
+    "nextStep": "Riavvia {{agents}}, poi chiedi:",
+    "examplePrompt": "Usa NodeTool per elencare i miei workflow.",
+    "copyPrompt": "Copia prompt",
+    "done": "Fatto",
+    "dismiss": "Nascondi",
+    "connected": "Collegato",
+    "chatWith": "Chatta con {{agent}}",
+    "chatSelected": "Selezionato per la chat",
+    "signInChatGpt": "Accedi con ChatGPT",
+    "signingIn": "In attesa dell'accesso…",
+    "signInFirst": "Accedi a {{agent}} su questo computer per chattare qui.",
+    "connectHint": "Permette loro di creare workflow, generare media e modificare i tuoi progetti NodeTool dal proprio terminale."
   },
   "timelineClipPanels": {
     "noClip": "Nessuna clip selezionata",
