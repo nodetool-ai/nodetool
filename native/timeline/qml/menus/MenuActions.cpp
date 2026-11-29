@@ -22,7 +22,7 @@ bool editClips(ClipGestureController& gestures, const QVariantMap& context, cons
     const auto ids = targets(gestures, context);
     if (ids.isEmpty()) { return false; }
     const IdSet requested(ids.begin(), ids.end());
-    auto raw = gestures.timeline()->timeline().raw;
+    auto raw = gestures.timeline()->documentObject();  // json-boundary: the JSON edit functions (structure/transitions/clipboard) take and return a JSON document
     const auto doc = structure::editDocument(raw);
     const auto editable = editableUserTargets(doc, requested, false, false);
     const auto before = raw.value("clips").toArray();

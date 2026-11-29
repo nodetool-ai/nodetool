@@ -103,10 +103,9 @@ const bool registered = nt::app::registerEdit("ai.insertGeneration", insertClip)
 const bool imageRegistered = nt::app::registerEdit("ai.insertImageVideo", insertImageVideo);
 bool clipLocked(const TimelineModel& model, const QJsonObject& clip) {
     if (clip.value("locked").toBool()) return true;
-    const auto document = model.timeline().raw;
-    for (const auto& value : document.value("tracks").toArray()) {
-        const auto track = value.toObject();
-        if (track.value("id") == clip.value("trackId")) return track.value("locked").toBool();
+    const auto trackId = clip.value("trackId").toString();
+    for (const auto& track : model.root()->tracks) {
+        if (track.get().idOr() == trackId) return track.get().lockedOr();
     }
     return true;
 }
@@ -307,13 +306,12 @@ void GenerationController::syncWorkflowCost() {
     // Only the open clip matters, and an edit elsewhere leaves it alone.
     if (!m_timeline->clipTouched(m_workflowInputClipId)) return;
     const auto* found = m_timeline->findClip(m_workflowInputClipId);
-    const QJsonObject clip = found ? found->raw : QJsonObject{};
-    if (clip.isEmpty() || clip.value("workflowId").toString() != m_workflowInputWorkflowId) {
+    if (!found || found->node.get().workflowIdOr() != m_workflowInputWorkflowId) {
         const auto clipId = m_workflowInputClipId;
         loadWorkflowInputs(clipId);
         return;
     }
-    const auto inputs = clip.value("paramOverrides").toObject();
+    const auto inputs = found->node.get().paramOverrides.value_or(QJsonValue()).toObject();
     if (m_workflowCostHasInputs && inputs == m_workflowCostInputs) return;
     m_workflowCostInputs = inputs; m_workflowCostHasInputs = true; m_workflowCostPending = true;
     ++m_workflowCostRevision;
@@ -452,7 +450,7 @@ QVariantList GenerationController::candidates() const {
 }
 bool GenerationController::canonicalizeTarget() {
     if (!m_target || !m_timeline) { setError("Open a server timeline to generate media."); return false; }
-    const auto canonical = m_timeline->timeline().raw.value("id").toString();
+    const auto canonical = m_timeline->timeline().document().idOr();
     const auto supplied = m_target->timelineId;
     if (!canonical.isEmpty() && supplied == canonical) return true;
     const auto isHex = [](QChar c) { return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f'); };
@@ -1273,10 +1271,10 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                 for (const auto* field : {"inPointMs", "outPointMs", "speedMultiplier", "speedBaked", "timeRemap"}) {
                     if (previewClip.contains(field)) neutralClip.insert(field, previewClip.value(field));
                 }
-                const auto document = model->timeline().raw;
+                const auto& document = model->timeline().document();
                 const auto trackType = neutralClip.value("mediaType") == "audio" ? QStringLiteral("audio") : QStringLiteral("video");
                 QJsonObject previewDocument{{"id", "review"}, {"name", "Candidate review"},
-                    {"fps", document.value("fps")}, {"width", document.value("width")}, {"height", document.value("height")},
+                    {"fps", document.fpsOr()}, {"width", document.widthOr()}, {"height", document.heightOr()},
                     {"durationMs", neutralClip.value("durationMs")},
                     {"tracks", QJsonArray{QJsonObject{{"id", "reviewTrack"}, {"type", trackType}, {"index", 0}, {"visible", true}, {"muted", false}}}},
                     {"clips", QJsonArray{neutralClip}}};
@@ -1407,8 +1405,8 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                         if (timing.isEmpty()) { controller->setError("Choose an extension timing mode."); return; }
                         clips.replace(i, clip);
                         QSet<QString> lockedTracks;
-                        for (const auto& entry : model->timeline().raw.value("tracks").toArray()) {
-                            const auto track = entry.toObject(); if (track.value("locked").toBool()) lockedTracks.insert(track.value("id").toString());
+                        for (const auto& track : model->root()->tracks) {
+                            if (track.get().lockedOr()) lockedTracks.insert(track.get().idOr());
                         }
                         const auto extended = nt::ai::applyExtension(clips, extensionSnapshot.value("source").toObject(), version.value("id").toString(),
                             extensionSnapshot.value("direction").toString(), extensionSnapshot.value("addedSourceDurationMs").toDouble(), timing, lockedTracks);

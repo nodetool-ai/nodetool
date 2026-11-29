@@ -85,8 +85,8 @@ void TranscriptSession::setActive(bool active) {
     emit activeChanged();
 }
 
-QJsonObject TranscriptSession::document() const { return m_timeline ? m_timeline->timeline().raw : QJsonObject{}; }
-double TranscriptSession::fps() const { return document().value("fps").toDouble(30); }
+QJsonObject TranscriptSession::document() const { return m_timeline ? m_timeline->documentObject() : QJsonObject{}; }  // json-boundary: the transcript edits read the clips as JSON
+double TranscriptSession::fps() const { return m_timeline ? m_timeline->timeline().document().fpsOr(30) : 30.0; }
 double TranscriptSession::playheadMs() const { return m_gestures && m_gestures->clock() ? m_gestures->clock()->time() : 0; }
 
 void TranscriptSession::scheduleRefresh() {

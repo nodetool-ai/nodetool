@@ -403,6 +403,16 @@ bool sameIgnoring(const QJsonObject& a, const QJsonObject& b, std::initializer_l
     for (const char* key : keys) { x.remove(QLatin1String(key)); y.remove(QLatin1String(key)); }
     return x == y;
 }
+// The document header as JSON, without the clip and track rows.
+QJsonObject headerJson(const nt::schema::Document& doc) {  // json-boundary: key-ignoring document comparison on whole objects
+    constexpr std::size_t kTracksBit = 7, kClipsBit = 8;  // the omitted bits of `tracks` and `clips`
+    auto header = doc;
+    header.tracks = {};
+    header.clips = {};
+    header.omittedFields_.set(kTracksBit);
+    header.omittedFields_.set(kClipsBit);
+    return header.toJson();  // json-boundary: key-ignoring document comparison on whole objects
+}
 bool audioOnlyClip(const nt::Timeline& t, const nt::Clip& c) {
     if (c.mediaType == nt::MediaType::Audio || c.mediaType == nt::MediaType::Midi) { return true; }
     const nt::Track* track = t.findTrack(c.trackId);
@@ -413,10 +423,10 @@ bool audioOnlyClip(const nt::Timeline& t, const nt::Clip& c) {
 bool sameVisualContent(const nt::Timeline& a, const nt::Timeline& b) {
     if (a.width != b.width || a.height != b.height || a.fps != b.fps || a.matteClipId != b.matteClipId ||
         a.matteEffectId != b.matteEffectId || a.tracks.size() != b.tracks.size()) { return false; }
-    if (!sameIgnoring(a.raw, b.raw, {"clips", "tracks", "markers", "master", "tempo", "name", "durationMs"})) { return false; }
+    if (!sameIgnoring(headerJson(a.document()), headerJson(b.document()), {"clips", "tracks", "markers", "master", "tempo", "name", "durationMs"})) { return false; }  // json-boundary: key-ignoring document comparison on whole objects
     for (std::size_t i = 0; i < a.tracks.size(); ++i) {
         const bool sound=a.tracks[i].type==nt::TrackType::Audio || a.tracks[i].type==nt::TrackType::Midi || a.tracks[i].type==nt::TrackType::Chord;
-        auto oldTrack=a.tracks[i].raw, newTrack=b.tracks[i].raw;
+        auto oldTrack=a.tracks[i].node.get().toJson(), newTrack=b.tracks[i].node.get().toJson();  // json-boundary: key-ignoring document comparison on whole objects
         if (sound) {
             oldTrack.remove("automation"); newTrack.remove("automation");
             oldTrack.remove("automationMode"); newTrack.remove("automationMode");
@@ -434,7 +444,7 @@ bool sameVisualContent(const nt::Timeline& a, const nt::Timeline& b) {
         if (i == a.clips.size() || j == b.clips.size()) { return i == a.clips.size() && j == b.clips.size(); }
         const nt::Clip& x = a.clips[i++];
         const nt::Clip& y = b.clips[j++];
-        if (x.id != y.id || !sameIgnoring(x.raw, y.raw, {"volumeDb", "muted", "name", "audioPath", "linkId", "audioEffects", "audioRole"})) {
+        if (x.id != y.id || (&x.node.get() != &y.node.get() && !sameIgnoring(x.node.get().toJson(), y.node.get().toJson(), {"volumeDb", "muted", "name", "audioPath", "linkId", "audioEffects", "audioRole"}))) {  // json-boundary: key-ignoring document comparison on whole objects
             return false;
         }
     }

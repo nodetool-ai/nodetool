@@ -37,11 +37,11 @@ bool TranscriptRequest::open() {
     if (!target->expectedInstance.isEmpty()) { m_error = "Transcription requires a connection that supports server identity verification."; emit changed(); return false; }
     m_transport.configure(target->server, target->token);
     m_transport.open();
-    m_recoveryFile = QDir(target->backupDir).filePath("transcript-" + QString::fromLatin1(QCryptographicHash::hash(m_timeline->timeline().raw.value("id").toString().toUtf8(), QCryptographicHash::Sha256).toHex()) + ".json");
+    m_recoveryFile = QDir(target->backupDir).filePath("transcript-" + QString::fromLatin1(QCryptographicHash::hash(m_timeline->timeline().document().idOr().toUtf8(), QCryptographicHash::Sha256).toHex()) + ".json");
     QFile recovery(m_recoveryFile);
     if (recovery.open(QIODevice::ReadOnly)) {
         const auto saved = QJsonDocument::fromJson(recovery.readAll()).object();
-        if (saved.value("observed").toObject() == m_timeline->timeline().raw) {
+        if (saved.value("observed").toObject() == m_timeline->documentObject() /* json-boundary: compared with the recovery file */) {
             m_observed = saved.value("observed").toObject(); m_candidate = saved.value("candidate").toObject();
             m_clipId = saved.value("clipId").toString(); m_generation = m_timeline->documentGeneration();
         }
@@ -50,24 +50,25 @@ bool TranscriptRequest::open() {
 }
 bool TranscriptRequest::submit(const QString& clipId, const QString& provider, const QString& model) {
     if (!m_timeline || !ready() || m_busy || provider.isEmpty() || model.isEmpty()) { return false; }
-    const auto doc = m_timeline->timeline().raw;
+    const auto doc = m_timeline->documentObject();  // json-boundary: m_observed and the recovery file store the JSON document
     QStringList ids;
-    for (const auto& value : doc.value("clips").toArray()) { ids.append(value.toObject().value("id").toString()); }
+    for (const auto& box : m_timeline->timeline().document().clips) { ids.append(box.get().idOr()); }
     const auto resolved = nt::aiassist::resolveId(clipId, ids);
     if (!resolved) { return false; }
-    QJsonObject clip;
-    for (const auto& value : doc.value("clips").toArray()) { if (value.toObject().value("id").toString() == *resolved) { clip = value.toObject(); } }
-    const auto type = clip.value("mediaType").toString();
-    if ((type != "audio" && type != "video") || clip.value("currentAssetId").toString().isEmpty()) { return false; }
-    if (clip.contains("timeRemap") || clip.value("reverse").toBool()) { m_error = "Transcribe before applying reverse or time remapping."; emit changed(); return false; }
+    const auto* found = m_timeline->timeline().findClip(resolved->toStdString());
+    if (!found) { return false; }
+    const auto& clip = found->node.get();
+    const auto type = clip.mediaTypeOr();
+    if ((type != "audio" && type != "video") || clip.currentAssetIdOr().isEmpty()) { return false; }
+    if (clip.timeRemap || clip.extras.value("reverse").toBool()) { m_error = "Transcribe before applying reverse or time remapping."; emit changed(); return false; }
     nt::edit::EditDoc editable;
-    for (const auto& value : doc.value("clips").toArray()) { editable.clips.push_back(value.toObject()); }
-    for (const auto& value : doc.value("tracks").toArray()) { const auto track = value.toObject(); editable.tracks.push_back({track.value("id").toString(), track.value("type").toString(), track.value("locked").toBool()}); }
+    for (const auto& row : m_timeline->timeline().clips) { editable.clips.push_back(m_timeline->clipObject(row)); }  // json-boundary: EditDoc takes JSON clips
+    for (const auto& box : m_timeline->timeline().document().tracks) { const auto& track = box.get(); editable.tracks.push_back({track.idOr(), track.typeOr(), track.lockedOr()}); }
     if (nt::edit::lockedUserTargetIds(editable).contains(*resolved)) { m_error = "Unlock the clip before transcribing."; emit changed(); return false; }
     m_observed = doc; m_generation = m_timeline->documentGeneration(); m_clipId = *resolved;
     if (!m_recoveryFile.isEmpty()) { QFile::remove(m_recoveryFile); }
     m_requestId = QUuid::createUuid().toString(QUuid::Id128); m_busy = true; m_candidate = {}; m_error.clear();
-    if (!m_transport.send("transcribe_audio", {{"provider", provider}, {"model", model}, {"asset_id", clip.value("currentAssetId")}}, m_requestId)) { m_busy = false; m_error = "Could not send transcription request."; }
+    if (!m_transport.send("transcribe_audio", {{"provider", provider}, {"model", model}, {"asset_id", clip.currentAssetIdOr()}}, m_requestId)) { m_busy = false; m_error = "Could not send transcription request."; }
     emit changed(); return m_busy;
 }
 void TranscriptRequest::receive(const QJsonObject& frame) {
@@ -123,7 +124,7 @@ QJsonObject TranscriptRequest::applyCaption(QJsonObject document, const QJsonObj
     return document;
 }
 bool TranscriptRequest::apply() {
-    if (!m_timeline || m_generation != m_timeline->documentGeneration() || !nt::aiassist::acceptsResult(m_observed, m_timeline->timeline().raw)) { m_error = "The timeline changed. Transcribe the current clip again."; emit changed(); return false; }
+    if (!m_timeline || m_generation != m_timeline->documentGeneration() || !nt::aiassist::acceptsResult(m_observed, m_timeline->documentObject() /* json-boundary: acceptsResult takes JSON */)) { m_error = "The timeline changed. Transcribe the current clip again."; emit changed(); return false; }
     auto payload = m_candidate; payload.insert("clipId", m_clipId);
     if (m_candidate.isEmpty() || !m_timeline->applyEdit("assist.applyTranscription", payload)) { return false; }
     m_candidate = {}; QFile::remove(m_recoveryFile); emit changed(); return true;

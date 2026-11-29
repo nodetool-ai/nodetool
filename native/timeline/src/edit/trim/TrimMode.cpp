@@ -123,7 +123,7 @@ Env TrimMode::env() {
 ClipList TrimMode::runEdge(const EditDoc& doc, const EdgeRequest& request) {
     const auto edit = nt::app::findEdit(request.action);
     if (!edit || !m_timeline) return plainEdgeEdit(doc, request, nt::targeting::TrackTargeting::current().state());
-    QJsonObject raw = m_timeline->timeline().raw;
+    QJsonObject raw = m_timeline->documentObject();  // json-boundary: JSON-only API or QML payload
     raw.insert("clips", structure::clipsToJson(doc.clips));
     QJsonObject payload = m_gestures.targetingPayload();
     payload.insert("clipId", request.clipId);
@@ -267,7 +267,7 @@ bool TrimMode::extendToPlayhead(bool merge) {
 bool TrimMode::applyDefaultTransition() {
     if (!active() || !m_timeline) return false;
     settle();
-    QJsonObject raw = m_timeline->timeline().raw;
+    QJsonObject raw = m_timeline->documentObject();  // json-boundary: JSON-only API or QML payload
     const QJsonArray before = m_timeline->clipsJson();
     raw.insert("clips", before);
     const EditDoc doc = structure::editDocument(raw);

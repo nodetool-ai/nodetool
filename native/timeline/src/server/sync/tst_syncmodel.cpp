@@ -165,9 +165,9 @@ private slots:
         QTRY_COMPARE(save.baseUpdatedAt(), QString("u3"));
         if (mode != "deleted") { QCOMPARE(model.timeline().clips[0].startMs, 300.0); }
         QCOMPARE(model.timeline().clips.size(), mode == "deleted" ? size_t(1) : size_t(2));
-        const auto adopted = model.timeline().raw;
+        const auto adopted = model.documentObject();  // json-boundary: whole-document comparison
         const bool accepted = save.acceptExternalConflict("a", &model);
-        QCOMPARE(model.timeline().raw, adopted);
+        QCOMPARE(model.documentObject(), adopted);  // json-boundary: whole-document comparison
         QVERIFY(!accepted);
         QVERIFY(save.externalConflicts().isEmpty());
         QVERIFY(!save.dirty());
@@ -296,7 +296,7 @@ private slots:
         // B54: an external change rebases the local history instead of clearing it.
         QCOMPARE(model.undoStack()->count(), mode == "clean" ? 0 : mode == "discard" ? 2 : 1);
         if (mode != "clean") {
-            const auto merged = model.timeline().raw;
+            const auto merged = model.documentObject();  // json-boundary: whole-document comparison
             model.undoStack()->undo();
             // Undo takes back only the local edit. An adopted server value stays.
             if (mode == "dirty") {
@@ -309,7 +309,7 @@ private slots:
                 QCOMPARE(model.timeline().clips[1].startMs, 1500.0);
             }
             model.undoStack()->redo();
-            QCOMPARE(model.timeline().raw, merged);
+            QCOMPARE(model.documentObject(), merged);  // json-boundary: whole-document comparison
         }
         if (mode == "accept" || mode == "discard") {
             QCOMPARE(model.timeline().clips[0].startMs, 100.0);
@@ -419,16 +419,16 @@ private slots:
         save.assetCache().evict(1, {});
         QVERIFY(QFile::exists(QString::fromStdString(replacement.mediaPath)));
         QVERIFY(save.acceptExternalConflict("a", &model));
-        QCOMPARE(model.timeline().clips[0].raw["currentAssetId"], clip["currentAssetId"]);
+        QCOMPARE(model.timeline().clips[0].node.get().currentAssetIdOr(), clip["currentAssetId"].toString());
         QCOMPARE(model.timeline().clips[0].mediaPath, replacement.mediaPath);
         QCOMPARE(model.timeline().clips[0].audioPath, replacement.audioPath);
-        QVERIFY(!model.timeline().clips[0].raw.contains("transitionIn"));
+        QVERIFY(!model.timeline().clips[0].node.get().transitionIn.has_value());
         model.undoStack()->undo();
-        QVERIFY(model.timeline().clips[0].raw.contains("transitionIn"));
+        QVERIFY(model.timeline().clips[0].node.get().transitionIn.has_value());
         QCOMPARE(model.timeline().clips[0].mediaPath, loaded.timeline->clips[0].mediaPath);
         QCOMPARE(model.timeline().clips[0].audioPath, loaded.timeline->clips[0].audioPath);
         model.undoStack()->redo();
-        QVERIFY(!model.timeline().clips[0].raw.contains("transitionIn"));
+        QVERIFY(!model.timeline().clips[0].node.get().transitionIn.has_value());
         QCOMPARE(model.timeline().clips[0].mediaPath, replacement.mediaPath);
         QCOMPARE(model.timeline().clips[0].audioPath, replacement.audioPath);
     }

@@ -44,10 +44,12 @@ void InspectorEdits::refresh() {
     int children = 0;
     if (m_model) {
         for (const auto& clip : m_model->timeline().clips) {
-            const auto parent = clip.raw.value(u"parentId");
-            if (!m_parentId.isEmpty() && parent.toString() == m_parentId) { ++children; }
-            if (clip.raw.value(u"mediaType").toString() == u"group") {
-                groups.append(QJsonObject{{"id", clip.raw.value(u"id")}, {"parentId", parent}, {"name", clip.raw.value(u"name")}});
+            const auto& node = clip.node.get();
+            if (!m_parentId.isEmpty() && node.parentIdOr() == m_parentId) { ++children; }
+            if (node.mediaTypeOr() == u"group") {
+                QJsonObject group{{"id", node.idOr()}, {"name", node.nameOr()}};
+                if (node.parentId) { group.insert(QStringLiteral("parentId"), *node.parentId); }
+                groups.append(group);
             }
         }
     }
@@ -55,6 +57,15 @@ void InspectorEdits::refresh() {
     if (children != m_childCount) { m_childCount = children; emit childCountChanged(); }
 }
 
+namespace {
+// The clips or tracks as the JSON rows that the gesture preview stores and compares.
+QJsonArray collectionJson(const TimelineModel& model, const QString& collection) {
+    if (collection == u"clips") { return model.clipsJson(); }  // json-boundary: the preview array is stored as JSON
+    QJsonArray rows;
+    for (const auto& track : model.timeline().tracks) { rows.append(model.trackObject(track)); }  // json-boundary: the preview array is stored as JSON
+    return rows;
+}
+}  // namespace
 bool InspectorEdits::apply(const QString& action, const QJsonObject& payload) {
     return m_model && m_model->applyEdit(action, payload);
 }
@@ -62,9 +73,9 @@ void InspectorEdits::beginGesture(const QString& action, const QJsonObject& payl
     cancelGesture();
     m_cancelled = false;
     if (!m_model) { return; }
-    m_before = m_model->timeline().raw;
+    m_before = m_model->documentObject();  // json-boundary: JSON-only API or QML payload
     m_collection = action == "updateTrackEffect" ? QStringLiteral("tracks") : QStringLiteral("clips");
-    m_preview = m_before.value(m_collection).toArray();
+    m_preview = collectionJson(*m_model, m_collection);
     m_generation = m_model->documentGeneration();
     m_previewRevision = m_model->timeline().revision;
     m_action = action;
@@ -74,7 +85,7 @@ void InspectorEdits::beginGesture(const QString& action, const QJsonObject& payl
 // The snapshot revision changes on every model change, so the array compare runs only after a change from elsewhere.
 bool InspectorEdits::gestureIntact() const {
     return m_generation == m_model->documentGeneration()
-        && (m_previewRevision == m_model->timeline().revision || m_preview == m_model->timeline().raw.value(m_collection).toArray());
+        && (m_previewRevision == m_model->timeline().revision || m_preview == collectionJson(*m_model, m_collection));
 }
 // A step shows only the clips that differ from the last step, through the transient path:
 // only the preview hears it, and the clip listeners hear the gesture once on settleTransient.

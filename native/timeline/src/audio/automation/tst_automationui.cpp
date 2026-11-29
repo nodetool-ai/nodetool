@@ -391,7 +391,7 @@ private slots:
         auto* panel=item("effectsPanel"); QVERIFY(panel);
         QTRY_COMPARE(panel->property("selectedClips").toList().size(),2);
         for (int i=0;i<20;++i) {
-            auto c=model.findClip("c500")->raw; c["name"]=QString::number(i);
+            auto c=model.clipObject(*model.findClip("c500")); c["name"]=QString::number(i);  // json-boundary: patchClips takes clip JSON
             QVERIFY(model.patchClips({c}));
         }
         int conversions=0;
@@ -421,7 +421,7 @@ private slots:
         QVariant result;
         QVERIFY(QMetaObject::invokeMethod(root.get(),"verifyTarget",Q_RETURN_ARG(QVariant,result)));
         QVERIFY(result.toBool());
-        QVERIFY(!model.findClip("drop-clip")->raw["effects"].toArray().isEmpty());
+        QVERIFY(model.findClip("drop-clip")->node.get().effects.has_value() && !model.findClip("drop-clip")->node.get().effects->empty());
     }
 
     void perf2MixerVirtualizesAndSleeps() {
@@ -872,7 +872,7 @@ lane: ({id:"virtual-pan",target:{kind:"mixer",param:"pan"},points:[]}) })"));
             {"target",QJsonObject{{"kind","mixer"},{"param","volumeDb"}}},{"points",QJsonArray{QJsonObject{{"timeMs",0},{"value",-12}}}}}}}});
         const auto edited=model.snapshot();
         QVERIFY(initial->tracks[0].mixerOverride==edited->tracks[0].mixerOverride);
-        QVERIFY(!edited->tracks[0].raw.contains("locked"));
+        QVERIFY(!model.trackObject(edited->tracks[0]).contains("locked"));  // json-boundary: the test checks that the key is absent from the JSON form
         audio.setTimeline(edited);
         QCOMPARE(*constructions,before);
         auto replacement=model.timeline().clips.front(); replacement.mediaPath="replacement.wav";
@@ -1778,7 +1778,7 @@ track: ({id:"a",type:"audio"}); lane: ({id:"gone",target:{kind:"device",deviceId
         model.applyEdit("setTrackAutomationMode",{{"trackId","a"},{"mode","touch"}});
         QCOMPARE(track()["automationMode"].toString(),"touch");
         auto saved=nt::parseTimelineJson(model.documentJson()); QVERIFY(saved.timeline);
-        QCOMPARE(requireValue(saved.timeline).findTrack("a")->raw["automationMode"].toString(),"touch");
+        QCOMPARE(requireValue(saved.timeline).findTrack("a")->node.get().automationModeOr(),"touch");
         model.undoStack()->undo(); QVERIFY(!track().contains("automationMode"));
         model.undoStack()->redo();
         qint64 now=0;

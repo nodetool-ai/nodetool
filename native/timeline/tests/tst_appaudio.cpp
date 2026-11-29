@@ -3,6 +3,7 @@
 #include "audio/AppAudio.h"
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
+#include "TestDocument.h"
 
 #include <QJsonObject>
 #include <QtTest>
@@ -82,7 +83,7 @@ private slots:
     void musicProjectSetsTheEngineRate() {
         nt::Timeline plain;
         nt::Timeline music;
-        music.raw.insert(QStringLiteral("music"), QJsonObject{{QStringLiteral("key"), QStringLiteral("C major")}});
+        setDocumentField(music, QStringLiteral("music"), QJsonObject{{QStringLiteral("key"), QStringLiteral("C major")}});
         QCOMPARE(engineRateFor(plain), 0);
         QCOMPARE(engineRateFor(music), kMusicEngineRate);
         TimelineModel model;
@@ -140,7 +141,7 @@ private slots:
     // setSystemRate does, instead of failing start() and exiting the app.
     void startFallsBackWhenTheDeviceRefusesTheMusicRate() {
         nt::Timeline music;
-        music.raw.insert(QStringLiteral("music"), QJsonObject{{QStringLiteral("key"), QStringLiteral("C major")}});
+        setDocumentField(music, QStringLiteral("music"), QJsonObject{{QStringLiteral("key"), QStringLiteral("C major")}});
         TimelineModel model;
         model.setTimeline(music);
         PlaybackClock clock;
@@ -163,7 +164,7 @@ private slots:
     // A device that opens at no rate still fails start().
     void startFailsWhenNoRateOpens() {
         nt::Timeline music;
-        music.raw.insert(QStringLiteral("music"), QJsonObject{{QStringLiteral("key"), QStringLiteral("C major")}});
+        setDocumentField(music, QStringLiteral("music"), QJsonObject{{QStringLiteral("key"), QStringLiteral("C major")}});
         TimelineModel model;
         model.setTimeline(music);
         PlaybackClock clock;
@@ -183,7 +184,7 @@ private slots:
     void reopensAfterEveryRateFailed() {
         nt::Timeline plain;
         nt::Timeline music;
-        music.raw.insert(QStringLiteral("music"), QJsonObject{{QStringLiteral("key"), QStringLiteral("C major")}});
+        setDocumentField(music, QStringLiteral("music"), QJsonObject{{QStringLiteral("key"), QStringLiteral("C major")}});
         TimelineModel model;
         model.setTimeline(plain);
         PlaybackClock clock;
@@ -206,7 +207,7 @@ private slots:
     // after it is gone reaches nothing of it.
     void documentConnectionEndsWithTheAudio() {
         nt::Timeline music;
-        music.raw.insert(QStringLiteral("music"), QJsonObject{{QStringLiteral("key"), QStringLiteral("C major")}});
+        setDocumentField(music, QStringLiteral("music"), QJsonObject{{QStringLiteral("key"), QStringLiteral("C major")}});
         TimelineModel model;
         PlaybackClock clock;
         {

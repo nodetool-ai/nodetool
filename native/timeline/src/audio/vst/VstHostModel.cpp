@@ -1,6 +1,7 @@
 #include "audio/vst/VstHostModel.h"
 #include "audio/vst/VstLiveChannel.h"
 
+#include "audio/NodeJson.h"
 #include "model/TimelineModel.h"
 #include <QJsonArray>
 #include <QPointer>
@@ -114,24 +115,27 @@ void VstHostModel::noteEditorState(const QString& instance, const QString& state
 void VstHostModel::synchronizeDocument() {
     if (!m_timeline) { return; }
     QMap<QString, QJsonObject> nextSlots;
-    const auto add = [&nextSlots](const QString& key, const QJsonObject& slot) {
-        if (slot.value("type") == "vst" && !slot.value("plugin").toObject().value("path").toString().isEmpty()) {
-            nextSlots.insert(key, slot);
-        }
+    const auto add = [&nextSlots](const QString& key, bool valid, const QJsonObject& slot) {
+        if (valid) { nextSlots.insert(key, slot); }
     };
-    const auto raw = m_timeline->timeline().raw;
-    for (const auto& value : raw.value("tracks").toArray()) {
-        const auto track = value.toObject();
-        const auto id = track.value("id").toString();
-        add("inst:" + id, track.value("instrument").toObject());
-        for (const auto& effect : track.value("effects").toArray()) {
-            const auto slot = effect.toObject();
-            add("fx:" + id + ":" + slot.value("id").toString(), slot);
+    for (const auto& track : m_timeline->timeline().tracks) {
+        const auto& node = track.node.get();
+        const auto id = node.idOr();
+        const auto instrument = nt::audio::nodejson::vstInstrument(node);
+        // json-boundary: the slot is stored and compared as JSON in m_documentSlots and sent to the host
+        add("inst:" + id, instrument.isVst && !instrument.path.isEmpty(), nt::audio::nodejson::instrumentJson(node));
+        for (const auto& effect : nt::audio::nodejson::trackEffects(node)) {
+            const auto read = nt::audio::nodejson::effectRead(effect);
+            // json-boundary: the slot is stored and compared as JSON in m_documentSlots and sent to the host
+            add("fx:" + id + ":" + read.id, read.type == u"vst" && !read.path.isEmpty(),
+                nt::schema::toJson_TrackEffect(effect).toObject());
         }
     }
-    for (const auto& effect : raw.value("master").toObject().value("effects").toArray()) {
-        const auto slot = effect.toObject();
-        add("master-fx:" + slot.value("id").toString(), slot);
+    for (const auto& effect : nt::audio::nodejson::masterEffects(m_timeline->timeline())) {
+        const auto read = nt::audio::nodejson::effectRead(effect);
+        // json-boundary: the slot is stored and compared as JSON in m_documentSlots and sent to the host
+        add("master-fx:" + read.id, read.type == u"vst" && !read.path.isEmpty(),
+            nt::schema::toJson_TrackEffect(effect).toObject());
     }
     for (auto it = m_documentSlots.cbegin(); it != m_documentSlots.cend(); ++it) {
         if (!nextSlots.contains(it.key())) {

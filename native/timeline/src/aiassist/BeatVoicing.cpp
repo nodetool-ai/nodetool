@@ -69,21 +69,20 @@ void BeatVoicing::fail(const QString& error) { m_timeout.stop(); m_poll.stop(); 
 void BeatVoicing::voice(const QString& clipId, const QString& provider, const QString& model, const QString& voice) {
     if (busy() || m_worker || !m_timeline) { return; }
     QStringList ids;
-    for (const auto& value : m_timeline->clipsJson()) { ids.append(value.toObject().value("id").toString()); }
+    for (const auto& box : m_timeline->timeline().document().clips) { ids.append(box.get().idOr()); }
     const auto resolvedId = nt::aiassist::resolveId(clipId, ids);
     if (!resolvedId) { fail("Choose an unambiguous voiceover beat."); return; }
-    QJsonObject observed;
-    for (const auto& value : m_timeline->clipsJson()) { if (value.toObject().value("id").toString() == *resolvedId) { observed = value.toObject(); break; } }
-    if (observed.isEmpty() || observed.value("bindingKind").toString() != "text-to-audio") { fail("Choose a voiceover beat."); return; }
-    m_observedClip = observed;
+    const auto* found = m_timeline->timeline().findClip(resolvedId->toStdString());
+    if (!found || found->node.get().bindingKindOr() != "text-to-audio") { fail("Choose a voiceover beat."); return; }
+    m_observedClip = m_timeline->clipObject(*found);  // json-boundary: the stored observed clip is compared as JSON
     m_candidate = {};
     m_candidateMedia.reset();
     const QString lineId = *resolvedId;
     const QJsonObject voiceBinding{{"provider", provider}, {"model", model}, {"voice", voice}};
-    const QJsonObject line{{"id", lineId}, {"text", observed.value("prompt")}, {"voiceOverride", voiceBinding}};
+    const QJsonObject line{{"id", lineId}, {"text", found->node.get().promptOr()}, {"voiceOverride", voiceBinding}};
     const QJsonObject section{{"lines", QJsonArray{line}}};
     const QJsonObject scriptDocument{{"sections", QJsonArray{section}}};
-    const QJsonObject script{{"id", m_timeline->timeline().raw.value("id")}, {"document", scriptDocument}};
+    const QJsonObject script{{"id", QJsonValue(m_timeline->timeline().document().idOr())}, {"document", scriptDocument}};
     m_plan = nt::aiassist::planScriptVoice(script, lineId);
     if (!m_plan.error.isEmpty()) { fail(m_plan.error); return; }
     if (!m_target) { m_target = nt::server::serverSaveTarget(); }
@@ -239,9 +238,8 @@ bool BeatVoicing::apply() {
     if (!current() || m_candidate.isEmpty() || !m_candidateMedia || busy()) { return false; }
     const auto path = QString::fromStdString(m_candidateMedia->audioPath.empty() ? m_candidateMedia->mediaPath : m_candidateMedia->audioPath);
     if (path.isEmpty() || !QFileInfo::exists(path)) { fail("The generated audio is unavailable. Recover the take to resolve it again."); return false; }
-    QJsonObject clip;
-    for (const auto& value : m_timeline->clipsJson()) { if (value.toObject().value("id").toString() == m_lineId) { clip = value.toObject(); break; } }
-    if (clip.isEmpty() || clip != m_observedClip) { fail("The beat changed. Recover the take after reviewing the beat."); return false; }
+    const auto* current = m_timeline->timeline().findClip(m_lineId.toStdString());
+    if (!current || m_timeline->clipObject(*current) != m_observedClip /* json-boundary: compared with the stored JSON clip */) { fail("The beat changed. Recover the take after reviewing the beat."); return false; }
     if (!m_timeline->applyEdit("assist.applyBeatTake", m_candidate)) { fail("The beat cannot accept this take."); return false; }
     m_timeline->registerMedia(*m_candidateMedia);
     if (!m_checkpoint.isEmpty()) { QFile::remove(m_checkpoint); m_checkpoint.clear(); }
@@ -265,11 +263,11 @@ bool BeatVoicing::checkpoint() {
 void BeatVoicing::recover(const QString& clipId) {
     if (!m_timeline) { return; }
     QStringList ids;
-    for (const auto& value : m_timeline->clipsJson()) { ids.append(value.toObject().value("id").toString()); }
+    for (const auto& box : m_timeline->timeline().document().clips) { ids.append(box.get().idOr()); }
     const auto resolved = nt::aiassist::resolveId(clipId, ids);
     if (!resolved) { fail("Choose an unambiguous voiceover beat."); return; }
     const QString lineId = *resolved;
-    const QJsonObject script{{"id", m_timeline ? m_timeline->timeline().raw.value("id") : QJsonValue{}}};
+    const QJsonObject script{{"id", m_timeline ? QJsonValue(m_timeline->timeline().document().idOr()) : QJsonValue{}}};
     if (busy() || m_worker || !m_timeline) { return; }
     if (!m_target) { m_target = nt::server::serverSaveTarget(); }
     if (!m_target) { fail("Open a server timeline to recover a take."); return; }

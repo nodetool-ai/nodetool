@@ -5,6 +5,8 @@
 // licence (AGPL-3.0).
 
 #include "midi/DrumSampler.h"
+#include "audio/NodeJson.h"
+#include "model/DocumentFields.h"
 
 #include "midi/PatternExpand.h"
 #include "midi/RegionParams.h"
@@ -988,11 +990,12 @@ bool DrumSamplerProcessor::handlesInstrument(const QJsonObject& instrument) noex
 
 DrumSamplerProcessor::DrumSamplerProcessor(const Timeline& timeline, const Track& track) {
     id = "instrument";
-    const auto instrument = track.raw.value(u"instrument").toObject();
+    const auto instrument = nt::audio::nodejson::instrumentJson(track.node.get());  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
     const auto instType = instrument.value(u"type").toString();
 
-    const auto kitStr = instrument.value(u"kit").toString().toLower();
-    const auto presetStr = instrument.value(u"preset").toString().toLower();
+    const auto kitPreset = nt::audio::nodejson::drumKitPreset(track.node.get());
+    const auto kitStr = kitPreset.kit.toLower();
+    const auto presetStr = kitPreset.preset.toLower();
     const bool useUzu = (kitStr == u"uzu" || kitStr.contains(u"uzu") || presetStr.contains(u"uzu"));
     sampler_.loadKit(useUzu ? DrumKitId::Uzu : DrumKitId::Classic808);
 
@@ -1091,24 +1094,24 @@ DrumSamplerProcessor::DrumSamplerProcessor(const Timeline& timeline, const Track
 
     // Extract MIDI note start times directly in exact double milliseconds (no
     // 48 kHz pre-quantization) so timing is sample-accurate at 44.1 / 48 / 96 kHz (D5).
-    const double documentBpm = timeline.raw.value(u"tempo").toObject().value(u"bpm").toDouble(120.0);
+    const double documentBpm = nt::doc::tempoBpm(timeline.document());
     const double bpm = std::isfinite(documentBpm) && documentBpm > 0.0 ? documentBpm : 120.0;
     const double msPerQuarter = 60000.0 / bpm;
-    const double tempoOffsetMs = timeline.raw.value(u"tempo").toObject().value(u"offsetMs").toDouble(0.0);
+    const double tempoOffsetMs = nt::doc::tempoOffsetMs(timeline.document());
 
     for (const auto& clip : timeline.clips) {
         if (clip.trackId != track.id || clip.mediaType != MediaType::Midi || clip.muted || clip.hidden ||
             clip.durationMs <= 0.0) {
             continue;
         }
-        const bool isPatternClip = clip.raw.value(u"pattern").isObject();
+        const bool isPatternClip = nt::audio::nodejson::isPatternClip(clip.node.get());
         double windowStart = std::max(0.0, clip.inPointMs);
         QJsonArray clipNotes;
         if (isPatternClip) {
-            QJsonObject effectiveClip = clip.raw;
+            QJsonObject effectiveClip = nt::audio::nodejson::clipJson(clip);  // json-boundary: applyRegionParams and expandPatternClipForPlayback take JSON
             effectiveClip.insert(QStringLiteral("inPointMs"), windowStart);
             effectiveClip.insert(QStringLiteral("durationMs"), clip.durationMs);
-            auto doc = timeline.raw;
+            auto doc = nt::audio::nodejson::documentJson(timeline);  // json-boundary: expandPatternClipForPlayback takes the document JSON
             auto tempo = doc.value(u"tempo").toObject();
             tempo.insert(QStringLiteral("bpm"), bpm);
             if (!tempo.contains(u"offsetMs")) tempo.insert(QStringLiteral("offsetMs"), 0.0);
@@ -1116,7 +1119,7 @@ DrumSamplerProcessor::DrumSamplerProcessor(const Timeline& timeline, const Track
             clipNotes = expandPatternClipForPlayback(effectiveClip, doc).value(u"notes").toArray();
             windowStart = 0.0;
         } else {
-            auto effectiveClip = clip.raw;
+            auto effectiveClip = nt::audio::nodejson::clipJson(clip);  // json-boundary: applyRegionParams and expandPatternClipForPlayback take JSON
             effectiveClip.insert(QStringLiteral("inPointMs"), windowStart);
             effectiveClip.insert(QStringLiteral("durationMs"), clip.durationMs);
             clipNotes = applyRegionParams(effectiveClip, bpm, tempoOffsetMs).value(u"notes").toArray();
@@ -1126,7 +1129,7 @@ DrumSamplerProcessor::DrumSamplerProcessor(const Timeline& timeline, const Track
                                                    audio::parseFadeShape(clip.fadeInShape),
                                                    audio::parseFadeShape(clip.fadeOutShape), clip.durationMs);
         const float clipGain = static_cast<float>(dbToLinear(clip.volumeDb));
-        const double loop = isPatternClip ? 0.0 : clip.raw.value(u"loopLengthMs").toDouble();
+        const double loop = isPatternClip ? 0.0 : clip.node.get().loopLengthMsOr();
         const double period = std::isfinite(loop) && loop > 0.0 && loop < clip.durationMs ? loop : clip.durationMs;
 
         for (int k = 0; k * period < clip.durationMs; ++k) {
@@ -1310,7 +1313,7 @@ void runDrumInstrumentStage(const Timeline& timeline, audio::MixPlan& plan) {
         buses.emplace(plan.tracks[i].trackId, i);
     }
     for (const auto& track : timeline.tracks) {
-        const auto instrument = track.raw.value(u"instrument").toObject();
+        const auto instrument = nt::audio::nodejson::instrumentJson(track.node.get());  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
         if (track.type != TrackType::Midi || track.muted || (soloed && !track.solo) ||
             !DrumSamplerProcessor::handlesInstrument(instrument)) {
             continue;

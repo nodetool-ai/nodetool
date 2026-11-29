@@ -16,6 +16,8 @@
 #include <QString>
 #include <QStringList>
 
+namespace nt::schema { struct TimelineClip; }
+
 namespace nt::audioroles {
 
 inline const QStringList& roles() {
@@ -30,6 +32,7 @@ bool isRole(const QString& role);
 // reads as Dialogue and on generated music as Music, so documents made before
 // roles existed still level. Empty when the clip has no role.
 QString effectiveRole(const QJsonObject& clip);
+QString effectiveClipRole(const schema::TimelineClip& clip);
 
 // Default loudness target of a role in LUFS (the values Premiere's Auto-Match uses).
 double defaultTargetLufs(const QString& role);

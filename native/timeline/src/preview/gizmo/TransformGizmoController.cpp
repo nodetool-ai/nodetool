@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "TransformGizmoController.h"
 #include "edit/ClipGestureController.h"
 #include "preview/FfmpegSource.h"
@@ -254,10 +255,10 @@ void TransformGizmoController::refresh() {
                 }
                 if (!dimensions.isEmpty()) {
                     m_clipId = m_selection.first();
-                    m_stored = nt::gizmo::transformOf(clip->raw);
+                    m_stored = nt::gizmo::transformOf(nt::preview::transformHolder(clip->node.get()));  // json-boundary: transformOf and the gizmo space take JSON
                     m_display = layer->transform.value_or(nt::ClipTransform{});
                     m_space = {dimensions, {double(timeline.width), double(timeline.height)}, frame,
-                               layer->parentMatrix, clip->raw.value("crop").toObject()};
+                               layer->parentMatrix, nt::preview::cropJson(clip->node.get())};  // json-boundary: transformOf and the gizmo space take JSON
                     m_box = nt::gizmo::geometry(m_display, m_space);
                     m_available = true;
                 }
@@ -271,14 +272,18 @@ void TransformGizmoController::refresh() {
                 (!cs || (cs->parentId.empty() && (!cs->animations || cs->animations->empty()) &&
                          !cs->paramCurves && !cs->repeater && !cs->temporalEcho && !cs->steppedFps &&
                          !cs->matteSource)) &&
-                !clip->raw.contains(u"transitionIn") && !clip->raw.contains(u"transitionOut") &&
-                !clip->raw.contains(u"reframe") && !clip->raw.contains(u"links") &&
-                !clip->raw.contains(u"trackBinding") && !clip->raw.contains(u"audioLinks") &&
-                !clip->raw.contains(u"beat") && !clip->raw.contains(u"flex");
+                !nt::preview::fieldPresent(clip->node.get().transitionIn, clip->node.get().extras, u"transitionIn") &&
+                !clip->node.get().extras.contains(u"transitionOut") &&
+                !nt::preview::fieldPresent(clip->node.get().reframe, clip->node.get().extras, u"reframe") &&
+                !clip->node.get().extras.contains(u"links") &&
+                !nt::preview::fieldPresent(clip->node.get().trackBinding, clip->node.get().extras, u"trackBinding") &&
+                !clip->node.get().extras.contains(u"audioLinks") &&
+                !clip->node.get().extras.contains(u"beat") && !clip->node.get().extras.contains(u"flex");
             if (clipStatic) {
                 const bool trackHasTransitions = std::any_of(timeline.clips.begin(), timeline.clips.end(), [&](const auto& c) {
                     return c.trackId == clip->trackId &&
-                           (c.raw.contains(u"transitionIn") || c.raw.contains(u"transitionOut"));
+                           (nt::preview::fieldPresent(c.node.get().transitionIn, c.node.get().extras, u"transitionIn") ||
+                            c.node.get().extras.contains(u"transitionOut"));
                 });
                 if (!trackHasTransitions) {
                     m_clockStaticStartMs = clip->startMs;
@@ -304,7 +309,7 @@ void TransformGizmoController::refresh() {
 bool TransformGizmoController::begin(const QString& target, QPointF pointer) {
     if (!m_available || !m_timeline || (!scaleHandles.contains(target) && target != "body" && target != "pivot" && target != "rotate")) { return false; }
     end();
-    m_before = m_timeline->clipsJson();
+    m_before = m_timeline->clipsJson();  // json-boundary: transformOf and the gizmo space take JSON
     m_generation = m_timeline->documentGeneration();
     m_clipIndex = -1;
     m_startClip = {};

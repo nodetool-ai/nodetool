@@ -65,7 +65,7 @@ private slots:
         QCOMPARE(parsed.timeline.has_value(), supported);
         QCOMPARE(parsed.unsupportedColorSpaceVersion, !supported);
         if (supported) {
-            QCOMPARE(parsed.timeline->raw, raw);
+            QCOMPARE(parsed.timeline->document().toJson(), raw);  // json-boundary: whole-document JSON equals the expected JSON
             QVERIFY(!nt::server::auditTimelineFields(raw).value("fields").toObject()
                          .contains("sequence.workingColorSpaceVersion"));
         } else {
@@ -98,8 +98,9 @@ private slots:
         const auto reparsed = nt::parseTimeline(roundTrip);
         QCOMPARE(reparsed.timeline.has_value(), supported);
         if (supported) {
-            QCOMPARE(reparsed.timeline->raw.value("workingColorSpaceVersion"), version);
-            QCOMPARE(reparsed.timeline->raw.contains("workingColorSpaceVersion"), !version.isUndefined());
+            const auto& parsedVersion = reparsed.timeline->document().workingColorSpaceVersion;
+            QCOMPARE(parsedVersion.has_value(), !version.isUndefined());
+            if (parsedVersion) { QCOMPARE(*parsedVersion, static_cast<int64_t>(version.toInteger())); }
         }
 
         const auto path = dir.filePath("input.json");

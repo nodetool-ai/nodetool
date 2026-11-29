@@ -76,11 +76,10 @@ struct Editor {
     }
 };
 
-QJsonObject clipOf(const QJsonObject& doc, const QString& id) {
-    for (const auto& v : doc.value("clips").toArray()) {
-        if (v.toObject().value("id").toString() == id) return v.toObject();
-    }
-    return {};
+const nt::schema::TimelineClip& clipOf(const TimelineModel& model, const QString& id) {
+    static const nt::schema::TimelineClip none;
+    const auto* clip = model.findClip(id);
+    return clip ? clip->node.get() : none;
 }
 
 }  // namespace
@@ -144,18 +143,18 @@ private slots:
         QTRY_VERIFY(music->property("enabled").toBool());
         QVERIFY(!music->property("active").toBool());
         e.click(music);
-        QCOMPARE(clipOf(e.model.timeline().raw, "mus").value("audioRole").toString(), QString("music"));
+        QCOMPARE(clipOf(e.model, "mus").audioRoleOr(), QString("music"));
         QCOMPARE(e.model.undoStack()->count(), 1);
         QTRY_VERIFY(e.item("audioRole-music")->property("active").toBool());
         e.click(e.item("audioRole-ambience"));
-        QCOMPARE(clipOf(e.model.timeline().raw, "mus").value("audioRole").toString(), QString("ambience"));
+        QCOMPARE(clipOf(e.model, "mus").audioRoleOr(), QString("ambience"));
         QTRY_VERIFY(e.item("audioRole-ambience")->property("active").toBool());
         QVERIFY(!e.item("audioRole-music")->property("active").toBool());
         e.click(e.item("audioRole-ambience"));
-        QVERIFY(!clipOf(e.model.timeline().raw, "mus").contains("audioRole"));
+        QVERIFY(!clipOf(e.model, "mus").audioRole.has_value());
         QCOMPARE(e.model.undoStack()->count(), 3);
         e.model.undoStack()->undo();
-        QCOMPARE(clipOf(e.model.timeline().raw, "mus").value("audioRole").toString(), QString("ambience"));
+        QCOMPARE(clipOf(e.model, "mus").audioRoleOr(), QString("ambience"));
     }
 
     void roleButtonsWaitForAClip() {
@@ -181,9 +180,9 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
         QVERIFY(finished.first().at(1).toBool());
         QCOMPARE(e.model.undoStack()->count(), 1);
-        QVERIFY(clipOf(e.model.timeline().raw, "dlg").contains("volumeDb"));
+        QVERIFY(clipOf(e.model, "dlg").volumeDb.has_value());
         // Only the selected clip changes. "mus" has no role and was not selected.
-        QVERIFY(!clipOf(e.model.timeline().raw, "mus").contains("volumeDb"));
+        QVERIFY(!clipOf(e.model, "mus").volumeDb.has_value());
         QTRY_VERIFY(e.item("audioMessage") && e.item("audioMessage")->isVisible());
         QVERIFY(e.item("audioMessage")->property("message").toString().contains("Matched 1 clip"));
         QVERIFY(!e.item("audioProgress")->isVisible());
@@ -221,8 +220,9 @@ private slots:
         QVERIFY(finished.first().at(1).toBool());
         QCOMPARE(e.model.undoStack()->count(), 2);
         QTRY_VERIFY(e.item("audioMessage")->property("message").toString().contains("Ducked 1 clip"));
-        const auto track = e.model.timeline().raw.value("tracks").toArray()[1].toObject();
-        QCOMPARE(track.value("automation").toArray()[0].toObject().value("points").toArray().size(), 10);
+        const auto& lanes = e.model.timeline().tracks[1].node.get().automation;
+        QVERIFY(lanes.has_value());
+        QCOMPARE(static_cast<int>((*lanes)[0].points.size()), 10);
     }
 
     void aTargetIsEditedWithTheKeyboard() {
@@ -276,7 +276,7 @@ AudioGainDialog { clipIds: ["dlg"] })", QUrl());
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
         QVERIFY(finished.first().at(1).toBool());
         QTRY_VERIFY(!dialog->property("visible").toBool());
-        QVERIFY(clipOf(e.model.timeline().raw, "dlg").contains("volumeDb"));
+        QVERIFY(clipOf(e.model, "dlg").volumeDb.has_value());
         QCOMPARE(e.model.undoStack()->count(), 1);
         // A value out of range is refused before anything is measured.
         QVERIFY(QMetaObject::invokeMethod(dialog, "open"));

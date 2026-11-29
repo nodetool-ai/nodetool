@@ -43,7 +43,7 @@ private:
     QList<Gesture> gestures_;
     bool finishing_ = false;
     double previousTime_ = 0;
-    QJsonObject track(const QString& id) const;
+    const nt::schema::TimelineTrack* track(const QString& id) const;
     double curveValue(const QString& id, const QString& param, double timeMs) const;
     void start(const QString& id, const QString& param, const QString& mode, double timeMs);
     void finish(int index, double end, bool write);

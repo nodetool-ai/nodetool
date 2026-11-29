@@ -109,16 +109,16 @@ private slots:
         QVERIFY(saver.flush());
         auto reloaded = nt::loadTimelineFile(path);
         QVERIFY(reloaded.timeline);
-        QCOMPARE(reloaded.timeline->raw, model.timeline().raw);
+        QCOMPARE(reloaded.timeline->document().toJson(), model.documentObject());  // json-boundary: whole-document JSON equals the expected JSON
         QCOMPARE(model.markers().size(), 1);
         model.undoStack()->undo();
         QCOMPARE(model.markers().size(), 0);
         QVERIFY(saver.flush());
-        QCOMPARE(nt::loadTimelineFile(path).timeline->raw, model.timeline().raw);
+        QCOMPARE(nt::loadTimelineFile(path).timeline->document().toJson(), model.documentObject());  // json-boundary: whole-document JSON equals the expected JSON
         model.undoStack()->redo();
         QVERIFY(saver.flush());
-        QCOMPARE(nt::loadTimelineFile(path).timeline->raw, model.timeline().raw);
-        QVERIFY(model.timeline().raw.value("unknown").toObject().value("keep").toBool());
+        QCOMPARE(nt::loadTimelineFile(path).timeline->document().toJson(), model.documentObject());  // json-boundary: whole-document JSON equals the expected JSON
+        QVERIFY(model.timeline().document().extras.value("unknown").toObject().value("keep").toBool());
         const auto markerPrefix = result.value("marker").toMap().value("id").toString().left(12);
         QVERIFY(host.execute("ui_timeline_delete_marker", {{"timeline_id", "001122334455"}, {"target", markerPrefix}}).value("ok").toBool());
         QCOMPARE(model.markers().size(), 0);

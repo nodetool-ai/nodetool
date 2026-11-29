@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "preview/effects/Masks.h"
 #include "preview/effects/BlurBounds.h"
 #include "preview/effects/ClipEffects.h"
@@ -115,15 +116,14 @@ QImage blurCoverage(const QImage &source, double sigma) {
     return current;
 }
 QString generatedPath(const Clip &clip) {
-    const auto raw = clip.raw.value("generatedMatte").toObject();
-    const auto path = raw.value("mediaPath").toString();
+    const auto path = nt::preview::generatedMatteFields(clip.node.get()).mediaPath;
     if (path.isEmpty() && !clip.generatedMattePath.empty()) { return QString::fromStdString(clip.generatedMattePath); }
     if (path.isEmpty() || QFileInfo(path).isAbsolute()) {
         return path;
     }
     // TimelineJson resolved the picture against the fixture directory. Remove
     // the original relative picture path to recover that same directory.
-    const auto picture = clip.raw.value("mediaPath").toString();
+    const auto picture = clip.node.get().extras.value(u"mediaPath").toString();
     if (picture.isEmpty() || QFileInfo(picture).isAbsolute() || clip.mediaPath.empty()) {
         return {};
     }
@@ -143,7 +143,7 @@ QImage MaskRasterizer::rasterize(const QJsonObject &mask, QSize sourceSize) {
     const double scale = std::min(1., 2048. / std::max(sourceSize.width(), sourceSize.height()));
     const QSize size(std::max(1, qRound(sourceSize.width() * scale)), std::max(1, qRound(sourceSize.height() * scale)));
     const QByteArray key = QByteArray::number(sourceSize.width()) + 'x' + QByteArray::number(sourceSize.height()) + '|' + QByteArray::number(size.width()) + 'x' + QByteArray::number(size.height()) + '|' +
-                           QJsonDocument(mask).toJson(QJsonDocument::Compact);
+                           QJsonDocument(mask).toJson(QJsonDocument::Compact);  // json-boundary: layer.ext is a QJsonObject
     const auto hit = std::ranges::find(m_cache, key, &decltype(m_cache)::value_type::first);
     if (hit != m_cache.end()) {
         return hit->second;
@@ -237,11 +237,11 @@ QImage MaskRasterizer::rasterize(const QJsonObject &mask, QSize sourceSize) {
 }
 void decorateMasks(ActiveLayer &layer, const Clip &clip, const SceneDecorationContext *context) {
     if (layer.ext.value("generatedMatteSource").toBool()) { return; }
-    if (clip.mediaType != MediaType::Group && !layer.ext.contains("shapeMask") && clip.raw.value("mask").isObject()) {
-        layer.ext.insert("shapeMask", clip.raw.value("mask"));
+    if (clip.mediaType != MediaType::Group && !layer.ext.contains("shapeMask") && nt::preview::fieldIsObject(clip.node.get().mask, clip.node.get().extras, u"mask")) {
+        layer.ext.insert("shapeMask", nt::preview::maskJson(clip.node.get()));  // json-boundary: layer.ext is a QJsonObject
     }
-    const auto generated = clip.raw.value("generatedMatte").toObject();
-    if (generated.isEmpty() || generated.value("status").toString("ready") != "ready") {
+    const auto generated = nt::preview::generatedMatteFields(clip.node.get());
+    if (!generated.present || generated.status != "ready") {
         return;
     }
     const auto path = generatedPath(clip);
@@ -258,8 +258,8 @@ void decorateMasks(ActiveLayer &layer, const Clip &clip, const SceneDecorationCo
         decorateEffects(source->ext, clip, *context);
     } else {
         decorateEffects(source->ext, clip);
-        if (clip.mediaType != MediaType::Group && clip.raw.value("mask").isObject()) {
-            source->ext.insert("shapeMask", clip.raw.value("mask"));
+        if (clip.mediaType != MediaType::Group && nt::preview::fieldIsObject(clip.node.get().mask, clip.node.get().extras, u"mask")) {
+            source->ext.insert("shapeMask", nt::preview::maskJson(clip.node.get()));  // json-boundary: layer.ext is a QJsonObject
         }
     }
     if (source->transition) {
@@ -277,12 +277,12 @@ void decorateMasks(ActiveLayer &layer, const Clip &clip, const SceneDecorationCo
     source->ext.insert("generatedMatteSource", true);
     // The secondary frame has its own source identity but keeps the clip id so
     // S4 can find its timing and request a decoder through the source pool.
-    LayerMatte info{"luma", generated.value("invert").toBool(), std::move(source), {}, {}};
-    const double feather = boundedBlurRadius(number(generated, "featherPx"));
+    LayerMatte info{"luma", generated.invert, std::move(source), {}, {}};
+    const double feather = boundedBlurRadius(generated.featherPx);
     if (feather > 0) { info.featherPx = feather; }
     // S4 applies layer opacity once after the matte. Fold strength there as the
     // web does, avoiding an extra RGBA8 quantization in the keyhole.
-    layer.opacity *= std::clamp(number(generated, "strength", 1), 0., 1.);
+    layer.opacity *= std::clamp(generated.strength, 0., 1.);
     layer.matte = std::move(info);
 }
 std::vector<SecondSourceRequest> generatedMatteSources(const ActiveLayer &layer, const Clip &clip) {

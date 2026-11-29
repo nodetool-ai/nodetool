@@ -34,25 +34,25 @@ void FrameHoldController::setTimeline(TimelineModel* model) {
 }
 QVariantMap FrameHoldController::add(const QStringList& ids, double atMs) {
     if (!m_timeline) { return reply(noTimeline(), false); }
-    const auto before = m_timeline->timeline().raw;
+    const auto before = m_timeline->documentObject();  // json-boundary: JSON-only API or QML payload
     auto result = nt::framehold::addFrameHold(before, ids, atMs);
     if (!result.ok()) { return reply(result, false); }
     const bool applied = m_timeline->applyEdit("frameHold.add", {{"clipIds", QJsonArray::fromStringList(ids)}, {"atMs", atMs}});
-    result.clipIds = changedHolds(before, m_timeline->timeline().raw, atMs);
+    result.clipIds = changedHolds(before, m_timeline->documentObject(), atMs);  // json-boundary: JSON-only API or QML payload
     return reply(result, applied);
 }
 QVariantMap FrameHoldController::insertSegment(const QString& id, double atMs, double durationMs) {
     if (!m_timeline) { return reply(noTimeline(), false); }
-    const auto before = m_timeline->timeline().raw;
+    const auto before = m_timeline->documentObject();  // json-boundary: JSON-only API or QML payload
     auto result = nt::framehold::insertFrameHoldSegment(before, id, atMs, durationMs);
     if (!result.ok()) { return reply(result, false); }
     const bool applied = m_timeline->applyEdit("frameHold.insertSegment", {{"clipId", id}, {"atMs", atMs}, {"durationMs", durationMs}});
-    result.clipIds = changedHolds(before, m_timeline->timeline().raw, atMs);
+    result.clipIds = changedHolds(before, m_timeline->documentObject(), atMs);  // json-boundary: JSON-only API or QML payload
     return reply(result, applied);
 }
 QVariantMap FrameHoldController::setOptions(const QVariantMap& request) {
     if (!m_timeline) { return reply(noTimeline(), false); }
-    auto result = nt::framehold::setFrameHoldOptions(m_timeline->timeline().raw,
+    auto result = nt::framehold::setFrameHoldOptions(m_timeline->documentObject(),  // json-boundary: JSON-only API or QML payload
         {request.value("clipIds").toStringList(), request.value("enabled", true).toBool(),
             request.value("holdOn", "in").toString(), request.value("playheadMs").toDouble(), request.value("timeMs").toDouble()});
     if (!result.ok()) { return reply(result, false); }
@@ -60,10 +60,8 @@ QVariantMap FrameHoldController::setOptions(const QVariantMap& request) {
 }
 QVariantMap FrameHoldController::clipJson(const QString& id) const {
     if (!m_timeline) { return {}; }
-    for (const auto& value : m_timeline->timeline().raw.value("clips").toArray()) {
-        if (value.toObject().value("id").toString() == id) { return value.toObject().toVariantMap(); }
-    }
-    return {};
+    const auto* clip = m_timeline->findClip(id);
+    return clip ? m_timeline->clipObject(*clip).toVariantMap() : QVariantMap{};  // json-boundary: JSON-only API or QML payload
 }
 double FrameHoldController::holdSourceMs(const QString& id) const {
     const auto clip = QJsonObject::fromVariantMap(clipJson(id));
@@ -71,7 +69,7 @@ double FrameHoldController::holdSourceMs(const QString& id) const {
 }
 QStringList FrameHoldController::targetsAt(const QStringList& selection, double atMs) const {
     if (!m_timeline || !std::isfinite(atMs)) { return {}; }
-    const auto& raw = m_timeline->timeline().raw;
+    const auto& raw = m_timeline->documentObject();  // json-boundary: JSON-only API or QML payload
     const auto doc = nt::edit::structure::editDocument(raw);
     nt::edit::IdSet across;
     for (const auto& c : doc.clips) {

@@ -5,6 +5,8 @@
 // licence (AGPL-3.0).
 
 #include "midi/WavetableSynth.h"
+#include "audio/NodeJson.h"
+#include "model/DocumentFields.h"
 #include "midi/WavetablePresets.h"
 
 #include <QJsonObject>
@@ -1656,11 +1658,11 @@ void WavetableSynth::renderBlock(std::span<float> stereo,
 
 WavetableSynthProcessor::WavetableSynthProcessor(const Timeline& timeline, const Track& track) {
     id = "instrument";
-    const auto instrument = track.raw.value(u"instrument").toObject();
+    const auto instrument = nt::audio::nodejson::instrumentJson(track.node.get());  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
     const WavetableSynthParams params = wavetableParamsFromJson(instrument);
     synth_.setParams(params);
 
-    const double docBpm = timeline.raw.value(u"tempo").toObject().value(u"bpm").toDouble(120.0);
+    const double docBpm = nt::doc::tempoBpm(timeline.document());
     bpm_ = (std::isfinite(docBpm) && docBpm > 1.0) ? std::min(docBpm, 1000.0) : 120.0;
 
     const double maxGainDb = 20.0 * std::log10(static_cast<double>(std::numeric_limits<float>::max()) / 4.0);
@@ -1682,7 +1684,7 @@ WavetableSynthProcessor::WavetableSynthProcessor(const Timeline& timeline, const
         // Build each clip's playback stream independently so every MIDI event and
         // chased held note retains its exact source-clip ownership.
         Timeline singleClipTimeline;
-        singleClipTimeline.raw = timeline.raw;
+        singleClipTimeline.root = timeline.root;
         singleClipTimeline.clips.push_back(clip);
         auto clipStream = audio::vst::buildTrackMidiStream(singleClipTimeline, track.id, bpm_);
         for (const auto& ev : clipStream.events) {

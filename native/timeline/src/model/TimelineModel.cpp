@@ -469,8 +469,6 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
             }
         }
         nextRoot = std::make_shared<const Document>(nt::app::normalizeDocument(std::move(doc)));
-    } else if (!timeline.raw.isEmpty()) {
-        nextRoot = std::make_shared<const Document>(nt::app::parseAndNormalizeDocument(timeline.raw));
     } else {
         nextRoot = rootFromInMemoryTimeline(timeline);
     }

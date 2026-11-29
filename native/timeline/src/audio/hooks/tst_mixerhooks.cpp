@@ -1,3 +1,4 @@
+#include "audio/NodeJson.h"
 #include "audio/hooks/MixerHooks.h"
 #include "audio/AudioEngine.h"
 #include "audio/hooks/OutputDevice.h"
@@ -157,7 +158,7 @@ private slots:
         constexpr double step = 1000 / rate;
         auto timeline = document();
         timeline.clips[0].durationMs = frames * step;
-        timeline.clips[0].raw.insert("audioEffects", QJsonArray{QJsonObject{
+        nt::audio::nodejson::setClipKey(timeline.clips[0], "audioEffects", QJsonArray{QJsonObject{
             {"id", "compress"}, {"type", "compressor"}, {"enabled", true},
             {"thresholdDb", -30}, {"ratio", 12}, {"attackMs", 10}, {"releaseMs", 200}}});
         const auto reference = buildMixPlan(timeline);

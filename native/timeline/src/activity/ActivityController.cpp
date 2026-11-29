@@ -26,7 +26,7 @@ void ActivityController::setActive(bool value) {
     emit activeChanged();
 }
 ActivityController::~ActivityController() { if (m_worker) { m_worker->requestInterruption(); m_worker->wait(); } }
-QString ActivityController::projectId() const { return m_timeline ? m_timeline->timeline().raw.value("projectId").toString() : QString{}; }
+QString ActivityController::projectId() const { return m_timeline ? m_timeline->timeline().document().projectIdOr() : QString{}; }
 QString ActivityController::scopeLabel() const {
     if (!m_target) { return "Open a server timeline to see server activity."; }
     return projectId().isEmpty() ? "Server activity for this account (timeline has no project)." : "Project " + projectId();

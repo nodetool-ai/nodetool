@@ -132,7 +132,7 @@ bool ProductionReview::consume(const QJsonObject& board, const QString& shotId, 
 }
 bool ProductionReview::placeShot(const QJsonObject& board, const QString& shotId, double startMs, const QString& trackId, const QString& dropMode) {
     if (busy() || !m_timeline) { return false; }
-    const auto before = m_timeline->timeline().raw;
+    const auto before = m_timeline->documentObject();  // json-boundary: change check against a JSON snapshot
     const auto placement = nt::aiassist::placeStoryboardShot(before, board, shotId, startMs, trackId, dropMode);
     if (!placement.error.isEmpty()) { m_error = placement.error; emit changed(); return false; }
     const auto target = nt::server::serverSaveTarget();
@@ -158,7 +158,7 @@ bool ProductionReview::placeShot(const QJsonObject& board, const QString& shotId
         QMetaObject::invokeMethod(guard, [guard, timeline, before, placement, serial, generation, media, error] {
             if (!guard || serial != guard->m_serial || !timeline || guard->m_timeline != timeline || generation != timeline->documentGeneration()) { return; }
             if (!error.isEmpty()) { guard->m_error = error; }
-            else if (timeline->timeline().raw != before) { guard->m_error = "The timeline changed while loading the shot. Place it again."; }
+            else if (timeline->documentObject() /* json-boundary: change check against the JSON snapshot */ != before) { guard->m_error = "The timeline changed while loading the shot. Place it again."; }
             else if (!timeline->applyEdit("storyboard.placeShot", {{"before", before}, {"after", placement.document}})) { guard->m_error = "The shot placement could not be applied."; }
             else { for (const auto& resolved : media) { timeline->registerMedia(resolved); } emit guard->placed(placement.clipId); }
             emit guard->changed();

@@ -414,7 +414,7 @@ int measurementChecks() {
     if (changedRows != 1) { std::fprintf(stderr, "F3 late model rows: %d, expected 1\n", changedRows); ++regressionFailures; }
     QTemporaryDir saveDir;
     nt::server::AssetCacheRoot saveCache(saveDir.path());
-    auto hashDocument = model.timeline().raw;
+    auto hashDocument = model.documentObject();  // json-boundary: whole-document JSON equals the expected JSON
     const auto originalHashDocument = hashDocument;
     nt::server::AutosaveController autosave(saveCache, {}, model.undoStack(),
         [&] { return nt::server::rootFromJson(hashDocument); }, "base");
@@ -438,7 +438,7 @@ int measurementChecks() {
     nt::app::LocalDocumentSaver localSaver(model, saveDir.filePath("local.json"), 100000);
     QSignalSpy serialized(&localSaver, &nt::app::LocalDocumentSaver::serialized);
     model.addMarker(123, "test");
-    const auto committedDocument = model.timeline().raw;
+    const auto committedDocument = model.documentObject();  // json-boundary: whole-document JSON equals the expected JSON
     const int serializationsDuringEdit = serializations;
     model.replaceClips(QJsonArray{}); // A preview must never replace the committed save snapshot.
     const bool flushed = localSaver.flush();
@@ -1072,14 +1072,14 @@ int main(int argc, char* argv[]) try {
             }
             if (!patchNotes(name, payload)) { workloadError = 3; }
             if (parser.isSet("history")) {
-                const auto beforeUndo = model.timeline().raw;
+                const auto beforeUndo = model.documentObject();  // json-boundary: whole-document JSON equals the expected JSON
                 double start = nowMs();
                 model.undoStack()->undo();
                 undoMs.push_back(nowMs() - start);
                 start = nowMs();
                 model.undoStack()->redo();
                 redoMs.push_back(nowMs() - start);
-                if (model.timeline().raw != beforeUndo) { workloadError = 3; }
+                if (model.documentObject() != beforeUndo) { workloadError = 3; }  // json-boundary: whole-document JSON equals the expected JSON
             }
         } else if (scenario == QLatin1String("model_change")) {
             switch (fIdx % 5) {
@@ -1088,8 +1088,8 @@ int main(int argc, char* argv[]) try {
                 if (parser.isSet("agent")) {
                     if (!agentCommand("markers.add", {{"timeMs", 500.0 + fIdx * 250.0}, {"label", QStringLiteral("Live %1").arg(fIdx)}})) { workloadError = 3; }
                     if (fIdx > 10) {
-                        const auto markers = model.timeline().raw.value("markers").toArray();
-                        const auto id = markers.last().toObject().value("id").toString();
+                        const auto& markers = model.timeline().document().markers;
+                        const auto id = markers.back().idOr();
                         if (!agentCommand("markers.remove", {{"marker_ids", QVariantList{id}}})) { workloadError = 3; }
                     }
                     break;
@@ -1403,7 +1403,7 @@ int main(int argc, char* argv[]) try {
     if (qmlProf) { QObject::disconnect(qmlProf, nullptr, &profilerContext, nullptr); }
     if (v4Prof) { QObject::disconnect(v4Prof, nullptr, &profilerContext, nullptr); }
     if (scenario == "scroll" && (reboundClipRows == 0 || reboundTrackRows == 0)) { return 7; }
-    if (scenario == "note_drag" && (liveNoteCount != 2000 || model.findClip(QStringLiteral("clip-midi-hero"))->raw.value("notes") == parsed.timeline->findClip("clip-midi-hero")->raw.value("notes"))) { return 8; }
+    if (scenario == "note_drag" && (liveNoteCount != 2000 || model.findClip(QStringLiteral("clip-midi-hero"))->node.get().notes == parsed.timeline->findClip("clip-midi-hero")->node.get().notes)) { return 8; }
     if (workloadError) { return workloadError; }
     return ((scenario == "clip_drag" || scenario == "note_drag" || (scenario == "model_change" || scenario == "note_patch")) && !changed) ? 4 : 0;
 } catch (const std::exception& error) {

@@ -47,7 +47,7 @@ QVariantMap TrackEffectsModel::track() const {
     const auto found = std::ranges::find_if(tracks, [this](const auto& track) {
         return QString::fromStdString(track.id) == m_trackId;
     });
-    return found == tracks.end() ? QVariantMap{} : found->raw.toVariantMap();
+    return found == tracks.end() ? QVariantMap{} : found->node.get().toJson().toVariantMap();  // json-boundary: the QML track map
 }
 
 void TrackEffectsModel::refresh() {
@@ -56,8 +56,15 @@ void TrackEffectsModel::refresh() {
     if (m_timeline) {
         for (const auto& track : m_timeline->timeline().tracks) {
             if (QString::fromStdString(track.id) == m_trackId) {
-                effects = track.raw.value("effects").toArray();
-                type = track.raw.value("type").toString();
+                const auto& node = track.node.get();
+                if (node.effects) {
+                    for (const auto& effect : *node.effects) { effects.append(std::visit([](const auto& value) -> QJsonValue {
+                        if constexpr (std::is_same_v<std::decay_t<decltype(value)>, QJsonValue>) { return value; }
+                        else { return value.toJson(); }
+                    }, effect));
+                }  // json-boundary: effect rows go to QML as JSON
+                }
+                type = node.typeOr();
                 break;
             }
         }

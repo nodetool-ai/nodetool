@@ -241,11 +241,11 @@ void MidiNoteLinesItem::geometryChange(const QRectF& newGeometry, const QRectF& 
 
 NoteLineView MidiNoteLinesItem::currentView(const nt::Clip& clip) const {
     NoteLineView view;
-    view.bpm = nt::tempo::json::tempo(nt::tempo::json::resolveTempo(m_timeline->timeline().raw)).bpm;
+    view.bpm = nt::tempo::json::tempo(nt::tempo::json::resolveTempo(m_timeline->documentObject())).bpm;  // json-boundary: resolveTempo takes a JSON document
     view.inPointMs = std::max(0.0, clip.inPointMs);
     view.msPerPx = m_msPerPx;
     view.widthPx = width();
-    view.loopLengthMs = clip.raw.value("loopLengthMs").toDouble();
+    view.loopLengthMs = clip.node.get().loopLengthMsOr();
     view.heightPx = height();
     view.fromPx = m_from;
     view.toPx = m_to > m_from ? m_to : width();
@@ -257,11 +257,12 @@ std::vector<NoteLine> MidiNoteLinesItem::build() const {
     if (!m_timeline || m_clipId.isEmpty()) { return {}; }
     const nt::Clip* clip = m_timeline->findClip(m_clipId);
     if (!clip || clip->mediaType != nt::MediaType::Midi) { return {}; }
-    const auto tempo = nt::tempo::json::resolveTempo(m_timeline->timeline().raw);
-    const bool pattern = clip->raw.value("pattern").isObject();
+    const auto tempo = nt::tempo::json::resolveTempo(m_timeline->documentObject());  // json-boundary: resolveTempo takes a JSON document
+    const bool pattern = clip->node.get().pattern.has_value();
     const auto projected = pattern
-        ? nt::midi::expandPatternClipForPlayback(clip->raw, m_timeline->timeline().raw)
-        : nt::midi::applyRegionParams(clip->raw, tempo.value("bpm").toDouble(120), tempo.value("offsetMs").toDouble());
+        ? nt::midi::expandPatternClipForPlayback(m_timeline->clipObject(*clip), m_timeline->documentObject())  // json-boundary: the midi projection takes JSON
+        : nt::midi::applyRegionParams(m_timeline->clipObject(*clip),  // json-boundary: the midi projection takes JSON
+ tempo.value("bpm").toDouble(120), tempo.value("offsetMs").toDouble());
     auto view = currentView(*clip);
     if (pattern) { view.inPointMs = 0; view.loopLengthMs = 0; }
     return computeNoteLines(projected.value("notes").toArray(), view);
@@ -272,7 +273,11 @@ std::vector<CurveSegment> MidiNoteLinesItem::buildCurve() const {
     if (!m_timeline || m_clipId.isEmpty()) { return {}; }
     const nt::Clip* clip = m_timeline->findClip(m_clipId);
     if (!clip || clip->mediaType != nt::MediaType::Midi) { return {}; }
-    return computeControllerCurve(clip->raw.value(QLatin1String("controllers")).toArray(), currentView(*clip));
+    QJsonArray lanes;  // json-boundary: computeControllerCurve takes a JSON lane array
+    if (const auto& controllers = clip->node.get().controllers) {
+        for (const auto& lane : *controllers) { lanes.append(lane.toJson()); }
+    }
+    return computeControllerCurve(lanes, currentView(*clip));
 }
 
 QVariantList MidiNoteLinesItem::curve() const {

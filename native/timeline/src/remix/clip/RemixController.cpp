@@ -88,16 +88,14 @@ void RemixController::setAudioMode(const QString& mode) {
 
 QJsonObject RemixController::currentRaw() const {
     if (!m_timeline) { return {}; }
-    auto raw = m_timeline->timeline().raw;
-    raw.insert("clips", m_timeline->clipsJson());
+    auto raw = m_timeline->documentObject();  // json-boundary: revertRefusal and the remix functions take the document as JSON
+    if (!raw.contains("clips")) { raw.insert("clips", QJsonArray{}); }
     return raw;
 }
 QJsonObject RemixController::clipRaw(const QString& id) const {
     if (!m_timeline) { return {}; }
-    for (const auto& value : m_timeline->clipsJson()) {
-        if (value.toObject().value("id").toString() == id) { return value.toObject(); }
-    }
-    return {};
+    const auto* clip = m_timeline->findClip(id);
+    return clip ? m_timeline->clipObject(*clip) : QJsonObject{};  // json-boundary: the remix functions and callers take the clip as JSON
 }
 QSet<QString> RemixController::protectedPaths() const {
     QSet<QString> paths;
@@ -118,10 +116,11 @@ void RemixController::setState(const QString& state) {
 // Whether the clip still plays the music this dialog analysed: a take applied or a trim made
 // while the dialog was open would make the plan describe other audio.
 QString RemixController::staleReason() const {
-    const auto clip = clipRaw(m_clipId);
+    const auto* found = m_timeline ? m_timeline->findClip(m_clipId) : nullptr;
+    const auto clip = clipRaw(m_clipId);  // json-boundary: sourceWindow takes the clip as JSON
     const auto now = nt::remix::sourceWindow(clip);
-    if (clip.isEmpty() || !now || clip.value("currentAssetId").toString() != m_currentAsset || now->assetId != m_window.assetId ||
-        std::abs(clip.value("durationMs").toDouble() - m_currentMs) > 0.5 || std::abs(clip.value("inPointMs").toDouble(0) - m_currentIn) > 0.5 ||
+    if (!found || !now || found->node.get().currentAssetIdOr() != m_currentAsset || now->assetId != m_window.assetId ||
+        std::abs(found->node.get().durationMsOr() - m_currentMs) > 0.5 || std::abs(found->node.get().inPointMsOr(0) - m_currentIn) > 0.5 ||
         std::abs(now->startMs - m_window.startMs) > 0.5 || std::abs(now->durationMs - m_window.durationMs) > 0.5) {
         return QStringLiteral("The clip changed after Remix opened. Close this window and open Remix again.");
     }
@@ -162,14 +161,15 @@ QVariantList RemixController::pieces() const {
 }
 
 double RemixController::gapMs() const {
-    const auto clip = clipRaw(m_clipId);
-    if (clip.isEmpty()) { return -1; }
-    const double start = clip.value("startMs").toDouble();
+    const auto* clip = m_timeline ? m_timeline->findClip(m_clipId) : nullptr;
+    if (!clip) { return -1; }
+    const auto& node = clip->node.get();
+    const double start = node.startMsOr();
     double next = std::numeric_limits<double>::infinity();
-    for (const auto& value : m_timeline->clipsJson()) {
-        const auto other = value.toObject();
-        if (other.value("id") == clip.value("id") || other.value("trackId") != clip.value("trackId")) { continue; }
-        if (other.value("startMs").toDouble() >= start) { next = std::min(next, other.value("startMs").toDouble()); }
+    for (const auto& other : m_timeline->timeline().clips) {
+        const auto& o = other.node.get();
+        if (o.idOr() == node.idOr() || o.trackIdOr() != node.trackIdOr()) { continue; }
+        if (o.startMsOr() >= start) { next = std::min(next, o.startMsOr()); }
     }
     return std::isinf(next) ? -1 : std::max(0.0, next - start);
 }
@@ -203,9 +203,10 @@ bool RemixController::begin(const QString& clipId) {
     close();
     if (!m_timeline) { return false; }
     const auto raw = currentRaw();
-    const auto clip = clipRaw(clipId);
+    const auto clip = clipRaw(clipId);  // json-boundary: sourceWindow and activeRemix take the clip as JSON
+    const auto* found = m_timeline->findClip(clipId);
     m_clipId = clipId;
-    m_clipName = clip.value("name").toString();
+    m_clipName = found ? found->node.get().nameOr() : QString{};
     if (const auto reason = nt::remix::refusal(raw, clipId, 0); !reason.isEmpty()) {
         m_refusal = reason;
         setState(QStringLiteral("refused"));
@@ -218,9 +219,9 @@ bool RemixController::begin(const QString& clipId) {
         return false;
     }
     m_window = *window;
-    m_currentAsset = clip.value("currentAssetId").toString();
-    m_currentMs = clip.value("durationMs").toDouble();
-    m_currentIn = clip.value("inPointMs").toDouble(0);
+    m_currentAsset = found ? found->node.get().currentAssetIdOr() : QString{};
+    m_currentMs = found ? found->node.get().durationMsOr() : 0.0;
+    m_currentIn = found ? found->node.get().inPointMsOr(0) : 0.0;
     m_generation = m_timeline->documentGeneration();
     const auto meta = nt::remix::activeRemix(clip);
     m_isRemix = !meta.isEmpty();
@@ -528,7 +529,7 @@ QString RemixController::revert(const QString& clipId) {
     if (busy() || m_reverting) { return QStringLiteral("Wait for the remix to finish."); }
     const auto raw = currentRaw();
     if (const auto why = nt::remix::revertRefusal(raw, clipId); !why.isEmpty()) { emit reverted(clipId, why); return why; }
-    const auto clip = clipRaw(clipId);
+    const auto clip = clipRaw(clipId);  // json-boundary: activeRemix takes the clip as JSON
     const auto meta = nt::remix::activeRemix(clip);
     const auto sourceAsset = meta.value("sourceAssetId").toString();
     const auto commit = [this, clipId](const nt::Clip* media) {
@@ -540,7 +541,7 @@ QString RemixController::revert(const QString& clipId) {
     // The source may already play: a clip opened from a saved remix has only the remix on disk.
     bool loaded = false;
     for (const auto& c : m_timeline->timeline().clips) {
-        if (c.raw.value("currentAssetId").toString() == sourceAsset && !c.audioPath.empty()) { loaded = true; break; }
+        if (c.node.get().currentAssetIdOr() == sourceAsset && !c.audioPath.empty()) { loaded = true; break; }
     }
     if (loaded) { commit(nullptr); return {}; }
     const auto backend = this->backend();

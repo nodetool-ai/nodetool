@@ -2,6 +2,7 @@
 #include "aiassist/BeatVoicing.h"
 #include "aiassist/TranscriptBeats.h"
 #include "app/EditRegistry.h"
+#include "model/DocumentFields.h"
 #include "model/TimelineJson.h"
 #include "../../tests/TestHttpServer.h"
 #include <atomic>
@@ -24,12 +25,13 @@ private:
         controller.setTimeline(&model);
         controller.m_generation = model.documentGeneration();
         controller.m_lineId = "beat";
-        controller.m_observedClip = model.clipsJson().at(0).toObject();
+        controller.m_observedClip = model.clipObject(model.timeline().clips[0]); // json-boundary: m_observedClip is JSON
         controller.m_candidate = {{"clipId", "beat"}, {"assetId", "generated-asset"}, {"durationMs", 1000}, {"versionId", "version"},
             {"createdAt", "2026-01-01T00:00:00.000Z"}, {"promptSnapshot", "Hello"}, {"words", QJsonArray{QJsonObject{{"word", "Hello"}, {"startMs", 0}, {"endMs", 1000}}}}};
         nt::Clip media;
-        media.raw = controller.m_observedClip;
-        media.raw.insert("currentAssetId", "generated-asset");
+        auto observedClip = controller.m_observedClip;
+        observedClip.insert("currentAssetId", "generated-asset");
+        media.node = nt::doc::clipNode(observedClip);
         media.audioPath = QFileInfo(QString::fromUtf8(__FILE__)).dir().filePath("../../tests/fuzz/corpus/media_probe/tiny.mp4").toStdString();
         controller.m_candidateMedia = media;
         controller.m_state = "completed";
@@ -53,7 +55,7 @@ private slots:
         controller.m_target = nt::server::SaveTarget{server.base(), {}, "timeline", folder.filePath("server/user/timelines")};
         controller.m_generation = model.documentGeneration();
         controller.m_lineId = "beat";
-        controller.m_observedClip = model.clipsJson().at(0).toObject();
+        controller.m_observedClip = model.clipObject(model.timeline().clips[0]); // json-boundary: m_observedClip is JSON
         controller.m_assetId = "generated-asset";
         controller.m_generationRequestId = "resolved-request";
         controller.m_plan.scriptId = "timeline";
@@ -63,7 +65,7 @@ private slots:
             ++resolutions;
             nt::Clip media;
             media.mediaType = nt::MediaType::Audio;
-            media.raw = raw;
+            media.node = nt::doc::clipNode(raw);
             media.audioPath = audioPath.toStdString();
             protection.protect(audioPath, generation);
             return asset.value("id").toString() == "generated-asset" ? media : nt::Clip{};
@@ -77,7 +79,7 @@ private slots:
         QVERIFY(controller.apply());
         QCOMPARE(model.undoStack()->count(), 1);
         QCOMPARE(QString::fromStdString(model.timeline().clips.at(0).audioPath), audioPath);
-        QCOMPARE(model.clipsJson().at(0).toObject().value("currentAssetId").toString(), QString("generated-asset"));
+        QCOMPARE(model.timeline().document().clips[0].get().currentAssetIdOr(), QString("generated-asset"));
         model.undoStack()->undo();
         QVERIFY(model.timeline().clips.at(0).audioPath.empty());
         model.undoStack()->redo();
@@ -89,27 +91,27 @@ private slots:
         BeatVoicing controller(m_testCache.root()); stage(controller, model);
         QVERIFY(controller.hasCandidate());
         QVERIFY(model.moveClip("music", 20000));
-        const auto before = model.timeline().raw;
+        const auto before = model.documentObject(); // json-boundary: JSON snapshot comparison
         const auto count = model.undoStack()->count();
         QVERIFY(controller.apply());
         QCOMPARE(model.undoStack()->count(), count + 1);
-        QCOMPARE(model.clipsJson().at(1).toObject().value("startMs").toInt(), 20000);
-        QCOMPARE(model.clipsJson().at(0).toObject().value("currentAssetId").toString(), QString("generated-asset"));
-        QCOMPARE(model.clipsJson().at(0).toObject().value("versions").toArray().size(), 1);
+        QCOMPARE(static_cast<int>(model.timeline().document().clips[1].get().startMsOr()), 20000);
+        QCOMPARE(model.timeline().document().clips[0].get().currentAssetIdOr(), QString("generated-asset"));
+        QCOMPARE(static_cast<int>(model.timeline().document().clips[0].get().versions.size()), 1);
         QVERIFY(!controller.hasCandidate());
         model.undoStack()->undo();
-        QCOMPARE(model.timeline().raw, before);
+        QCOMPARE(model.documentObject(), before); // json-boundary: JSON snapshot comparison
         model.undoStack()->redo();
-        QCOMPARE(model.clipsJson().at(0).toObject().value("currentAssetId").toString(), QString("generated-asset"));
+        QCOMPARE(model.timeline().document().clips[0].get().currentAssetIdOr(), QString("generated-asset"));
     }
     void changedTargetAndReplacementRefuseCandidate() {
         const auto parsed = fixture(); QVERIFY(parsed.timeline.has_value());
         TimelineModel model; model.setTimeline(*parsed.timeline);
         BeatVoicing controller(m_testCache.root()); stage(controller, model);
         QVERIFY(model.moveClip("beat", 500));
-        const auto changed = model.timeline().raw;
+        const auto changed = model.documentObject(); // json-boundary: JSON snapshot comparison
         QVERIFY(!controller.apply());
-        QCOMPARE(model.timeline().raw, changed);
+        QCOMPARE(model.documentObject(), changed); // json-boundary: JSON snapshot comparison
         stage(controller, model);
         model.setTimeline(*parsed.timeline);
         QVERIFY(!controller.hasCandidate());

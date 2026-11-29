@@ -1,3 +1,4 @@
+#include "audio/NodeJson.h"
 #include "../../../tests/RequireValue.h"
 #include "audio/automation/Automation.h"
 #include "edit/tracks/TrackEdits.h"
@@ -66,7 +67,7 @@ private slots:
         auto parsed=nt::parseTimelineJson(QJsonDocument(document()).toJson()); QVERIFY(parsed.timeline);
         const auto state=std::make_shared<nt::MixerOverride>();
         auto& track=requireValue(parsed.timeline).tracks[0]; track.mixerOverride=state;
-        track.raw["automation"]=QJsonArray{lane("mixer","pan",{QJsonObject{{"timeMs",0},{"value",-1}}})};
+        nt::audio::nodejson::setTrackKey(track,"automation",QJsonArray{lane("mixer","pan",{QJsonObject{{"timeMs",0},{"value",-1}}})});
         const auto plan=nt::audio::buildMixPlan(requireValue(parsed.timeline));
         nt::audio::prepareMixPlan(plan,48000);
         const auto& pan=plan.tracks[0].panSource; QVERIFY(pan);
@@ -85,7 +86,7 @@ private slots:
         // The model/control side and both published plans retain the same atomic input.
         const auto state=std::make_shared<nt::MixerOverride>();
         auto& track=requireValue(parsed.timeline).tracks[0]; track.mixerOverride=state;
-        track.raw["automation"]=QJsonArray{lane("mixer","volumeDb",{QJsonObject{{"timeMs",0},{"value",-30}}})};
+        nt::audio::nodejson::setTrackKey(track,"automation",QJsonArray{lane("mixer","volumeDb",{QJsonObject{{"timeMs",0},{"value",-30}}})});
         const auto old=nt::audio::buildMixPlan(requireValue(parsed.timeline));
         std::vector<float> input(96000,.25f),output(960);
         nt::audio::VoicePcm pcm{.linear=input.data(),.linearCount=48000}; nt::audio::MixStats stats;
@@ -97,8 +98,8 @@ private slots:
         state->volumeReturn.publish(release); state->volumeDb.store(std::numeric_limits<double>::quiet_NaN());
         nt::audio::mixBlock(old,&pcm,48000,20,1000./48000,128,output.data(),stats);
         const float previous=output[254];
-        track.raw["automation"]=QJsonArray{lane("mixer","volumeDb",{QJsonObject{{"timeMs",0},{"value",-30}},
-            QJsonObject{{"timeMs",19},{"value",0}},QJsonObject{{"timeMs",219},{"value",-30}}})};
+        nt::audio::nodejson::setTrackKey(track,"automation",QJsonArray{lane("mixer","volumeDb",{QJsonObject{{"timeMs",0},{"value",-30}},
+            QJsonObject{{"timeMs",19},{"value",0}},QJsonObject{{"timeMs",219},{"value",-30}}})});
         auto current=old; nt::automation::refreshMixerAutomation(requireValue(parsed.timeline),current);
         nt::audio::mixBlock(current,&pcm,48000,20+128*1000./48000,1000./48000,128,output.data(),stats);
         QVERIFY2(std::abs(output[0]-previous)<.001f,"Publishing the written curve must retain an in-progress control glide");
@@ -223,13 +224,19 @@ private slots:
         const auto parsed=nt::parseTimeline(raw);
         QCOMPARE(parsed.timeline.has_value(),valid);
         if (valid) {
-            QCOMPARE(requireValue(parsed.timeline).tracks[0].raw.value("automationMode"),mode);
-            const auto saved=nt::parseTimelineJson(QJsonDocument(requireValue(parsed.timeline).raw).toJson());
+            QCOMPARE(QJsonValue(requireValue(parsed.timeline).tracks[0].node.get().automationModeOr()),mode);
+            const auto saved=nt::parseTimelineJson(QJsonDocument(nt::audio::nodejson::documentJson(requireValue(parsed.timeline))).toJson());  // json-boundary: the test saves the document as JSON text
             QVERIFY(saved.timeline);
-            QCOMPARE(requireValue(saved.timeline).tracks[0].raw.value("automationMode"),mode);
+            QCOMPARE(QJsonValue(requireValue(saved.timeline).tracks[0].node.get().automationModeOr()),mode);
         } else {
             QVERIFY(parsed.error.contains("automationMode"));
         }
+    }
+    void clipTargetWithoutPropertyStaysAbsent() {
+        const auto lane=nt::schema::AutomationLane::fromJson(QJsonObject{{"id","l"},{"target",QJsonObject{{"kind","clip"}}},{"points",QJsonArray{}}});
+        QVERIFY(!nt::audio::nodejson::laneTarget(lane).property.has_value());
+        const auto named=nt::schema::AutomationLane::fromJson(QJsonObject{{"id","l"},{"target",QJsonObject{{"kind","clip"},{"property","opacity"}}},{"points",QJsonArray{}}});
+        QCOMPARE(nt::audio::nodejson::laneTarget(named).property.value_or(QString()),QString("opacity"));
     }
     void masterAutomationModeA7_data() { automationModeDocumentContract_data(); }
     void masterAutomationModeA7() {
@@ -239,9 +246,11 @@ private slots:
         const auto parsed=nt::parseTimeline(raw);
         QCOMPARE(parsed.timeline.has_value(),valid);
         if (valid) {
-            const auto saved=nt::parseTimelineJson(QJsonDocument(requireValue(parsed.timeline).raw).toJson());
+            const auto saved=nt::parseTimelineJson(QJsonDocument(nt::audio::nodejson::documentJson(requireValue(parsed.timeline))).toJson());  // json-boundary: the test saves the document as JSON text
             QVERIFY(saved.timeline);
-            QCOMPARE(requireValue(saved.timeline).raw["master"].toObject().value("automationMode"),mode);
+            const auto& savedDocument=requireValue(saved.timeline).document();
+            const auto master=savedDocument.master ? savedDocument.master->get().extras : savedDocument.extras.value("master").toObject();
+            QCOMPARE(master.value("automationMode"),mode);
         } else { QVERIFY(parsed.error.contains("automationMode")); }
     }
     void modeAndPassVectors() {

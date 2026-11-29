@@ -8,7 +8,7 @@ namespace {
 bool hasFillers(const QVariantMap& context) {
     auto* gestures = qobject_cast<ClipGestureController*>(context.value("gestures").value<QObject*>());
     if (!gestures || !gestures->timeline()) { return false; }
-    const auto& raw = gestures->timeline()->timeline().raw;
+    const auto raw = gestures->timeline()->documentObject();  // json-boundary: removeFillers is a JSON edit function
     return nt::aiassist::removeFillers(raw, {}) != raw;
 }
 const bool registered = [] {

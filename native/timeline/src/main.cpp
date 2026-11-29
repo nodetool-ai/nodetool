@@ -17,6 +17,7 @@
 #include "app/CliModes.h"
 #include "motion/capturedeadline/CaptureDeadline.h"
 #include "model/TimelineJson.h"
+#include "model/DocumentJsonView.h"
 #include "model/TimelineModel.h"
 #include "edit/ClipGestureController.h"
 #include "export/FrameCapture.h"
@@ -287,7 +288,7 @@ QJsonObject framePlanJson(const nt::Timeline& tl, const QString& fixture, const 
     }
     // The clips the plan does not cover (a plan-level unsupported field, own
     // or inherited): plan-conformance.mjs leaves them out on both sides.
-    const QJsonObject audit = nt::server::auditTimelineFields(tl.raw);
+    const QJsonObject audit = nt::server::auditTimelineFields(DocumentJsonView().document(tl.root));  // json-boundary: auditTimelineFields takes a JSON document
     QJsonObject why;  // clip id -> its plan-level fields
     for (const QJsonValue& c : audit.value(u"clips").toArray()) {
         QJsonArray fields;
@@ -1180,7 +1181,7 @@ int main(int argc, char** argv) {
         }
     };
     refreshMedia();
-    session.attachInitialServer(loaded.timeline->raw.value(u"updatedAt").toString());
+    session.attachInitialServer(loaded.timeline->document().updatedAtOr());
     if (!session.autosaveController() && allowLocalSave && QFileInfo(source).isFile()) {
         attachLocal(source);
     }
@@ -1264,7 +1265,7 @@ int main(int argc, char** argv) {
     QString connectedChatToken;
     const auto syncChatServer = [&chatSession, &model, &connectedChatServer, &connectedChatToken] {
         const auto target = nt::server::serverSaveTarget();
-        const auto documentId = model.timeline().raw.value("id").toString();
+        const auto documentId = model.timeline().document().idOr();
         QUrl server;
         QString token;
         if (target && target->timelineId == documentId) {

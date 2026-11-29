@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "preview/effects/EffectsRegistrations.h"
 #include "preview/compose/BackdropStage.h"
 #include "preview/effects/BlendModes.h"
@@ -45,10 +46,10 @@ HookRegistrations registerEffectHooks() {
     scene(nt::registerContextLayerDecorator([](nt::ActiveLayer &layer, const nt::Clip &clip, const nt::SceneDecorationContext &context) {
         nt::effects::decorateEffects(layer.ext, clip, context);
         nt::effects::decorateTrackEffects(layer.ext, context.track);
-        const auto crop = clip.raw.value("crop").toObject();
-        if (!layer.ext.value("generatedMatteSource").toBool() && !crop.isEmpty() && layer.sourceRect == std::array<float, 4>{0, 0, 1, 1}) {
-            const double left = crop.value("left").toDouble(), right = crop.value("right").toDouble();
-            const double top = crop.value("top").toDouble(), bottom = crop.value("bottom").toDouble();
+        const auto crop = nt::preview::cropEdges(clip.node.get());
+        if (!layer.ext.value("generatedMatteSource").toBool() && crop.present && layer.sourceRect == std::array<float, 4>{0, 0, 1, 1}) {
+            const double left = crop.left, right = crop.right;
+            const double top = crop.top, bottom = crop.bottom;
             if (std::isfinite(left + right + top + bottom) && left >= 0 && right >= 0 && top >= 0 && bottom >= 0 &&
                 left + right < 1 - 1e-4 && top + bottom < 1 - 1e-4 && std::max({left, right, top, bottom}) > 1e-4) {
                 layer.sourceRect = {float(left), float(top), float(1 - left - right), float(1 - top - bottom)};

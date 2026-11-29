@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "preview/compose/ComposeRegistry.h"
 #include "preview/effects/ClipEffects.h"
 #include "preview/layers/SceneHooks.h"
@@ -306,7 +307,7 @@ private slots:
                 {"intensity", 0.8}, {"keyColor", "#c02040"}, {"tolerance", 0.15}});
             auto disabled = active;
             disabled.insert("enabled", false);
-            timeline.tracks[0].raw.insert("effects", QJsonArray{disabled, effect("gain"), active});
+            nt::preview::setTrackField(timeline.tracks[0], "effects", QJsonArray{disabled, effect("gain"), active});
             const auto frame = nt::evaluateScene(timeline, 500);
             QCOMPARE(frame.layers.size(), size_t{2});
             QCOMPARE(frame.precomposites.size(), size_t{1});
@@ -404,7 +405,7 @@ private slots:
         };
         for (const auto &layer : frame.layers) { checkSeeds(layer.ext); }
         for (const auto &surface : frame.precomposites) { checkSeeds(surface.ext); }
-        for (const auto &clip : parsed.timeline->clips) { QCOMPARE(clip.raw.value("effects").toArray(), effects); }
+        for (const auto &clip : parsed.timeline->clips) { QCOMPARE(nt::preview::effectsJson(clip.node.get())  /* json-boundary: test reads the effect JSON */, effects); }
     }
     void mattePixels_data() {
         QTest::addColumn<QString>("mode"); QTest::addColumn<bool>("invert");

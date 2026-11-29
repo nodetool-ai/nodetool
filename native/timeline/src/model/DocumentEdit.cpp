@@ -765,7 +765,6 @@ nt::Track projectTrack(const schema::TimelineTrack& t, std::size_t ordinal) {
     out.solo = t.solo.value_or(false);
     out.volumeDb = t.volumeDb.value_or(0.0);
     out.pan = t.pan.value_or(0.0);
-    out.raw = t.toJson();
     return out;
 }
 
@@ -811,41 +810,12 @@ nt::Clip projectClip(const schema::TimelineClip& c,
                      const QHash<QString, ResolvedMediaPaths>& media,
                      const QHash<QString, std::string>& mattes,
                      const nt::Clip* prevClip = nullptr,
-                     const QSet<QString>* changedFields = nullptr,
-                     const QList<QPair<qsizetype, qsizetype>>* noteRanges = nullptr) {
-    // Ultra-fast path: only `notes` changed on an existing clip -> keep projected clip & patch raw["notes"].
+                     const QSet<QString>* changedFields = nullptr) {
+    // Ultra-fast path: only `notes` changed on an existing clip. The projected
+    // fields and the scene do not read notes, so the previous clip stays valid.
+    // The caller sets `node`.
     if (prevClip && changedFields && changedFields->size() == 1 && changedFields->contains(QStringLiteral("notes"))) {
-        nt::Clip out = *prevClip;
-        if (!c.notes) {
-            out.raw.remove(QStringLiteral("notes"));
-        } else {
-            const auto& notes = *c.notes;
-            QJsonArray arr = out.raw.value(QStringLiteral("notes")).toArray();
-            const std::size_t oldSz = static_cast<std::size_t>(arr.size());
-            const std::size_t newSz = notes.size();
-            if (oldSz == newSz && noteRanges && !noteRanges->isEmpty()) {
-                for (const auto& [first, last] : *noteRanges) {
-                    const std::size_t end = std::min(newSz, static_cast<std::size_t>(last) + 1);
-                    for (std::size_t i = static_cast<std::size_t>(first); i < end; ++i) {
-                        arr.replace(static_cast<qsizetype>(i), notes[i].toJson());
-                    }
-                }
-            } else if (newSz > oldSz && noteRanges && noteRanges->size() == 1 &&
-                       static_cast<std::size_t>(noteRanges->first().first) == oldSz) {
-                for (std::size_t i = oldSz; i < newSz; ++i) {
-                    arr.append(notes[i].toJson());
-                }
-            } else if (newSz < oldSz && noteRanges && noteRanges->size() == 1 &&
-                       static_cast<std::size_t>(noteRanges->first().first) == newSz) {
-                while (static_cast<std::size_t>(arr.size()) > newSz) { arr.removeLast(); }
-            } else {
-                QJsonArray rebuilt;
-                for (const auto& n : notes) { rebuilt.append(n.toJson()); }
-                arr = std::move(rebuilt);
-            }
-            out.raw.insert(QStringLiteral("notes"), arr);
-        }
-        return out;
+        return *prevClip;
     }
 
     nt::Clip out;
@@ -909,21 +879,13 @@ nt::Clip projectClip(const schema::TimelineClip& c,
         out.timeRemap = nt::speed::parseTimeRemap(c.timeRemap->get().toJson());
     }
 
-    // Reuse prevClip's cached `notes` array in raw when `notes` didn't change on a large MIDI clip.
-    if (prevClip && changedFields && !changedFields->contains(QStringLiteral("notes")) &&
-        prevClip->raw.contains(QStringLiteral("notes"))) {
-        schema::TimelineClip withoutNotes = c;
-        withoutNotes.notes.reset();
-        out.raw = withoutNotes.toJson();
-        out.raw.insert(QStringLiteral("notes"), prevClip->raw.value(QStringLiteral("notes")));
-    } else {
-        out.raw = c.toJson();
-    }
-
     if (prevClip && changedFields && !clipSceneFieldsChanged(*changedFields)) {
         out.scene = prevClip->scene;
     } else {
-        out.scene = nt::scene::parseClipScene(out.raw);
+        // The scene parser does not read notes: encode the clip without them.
+        schema::TimelineClip withoutNotes = c;
+        withoutNotes.notes.reset();
+        out.scene = nt::scene::parseClipScene(withoutNotes.toJson());  // json-boundary: ClipScene parser takes JSON
     }
 
     attachMediaPaths(c, media, mattes, out);
@@ -1187,121 +1149,26 @@ std::shared_ptr<const nt::Timeline> projectTimeline(
                 : nullptr;
             if (!prevSameIdx) { clipOrderSame = false; }
             const QSet<QString>* fields = nullptr;
-            const QList<QPair<qsizetype, qsizetype>>* ranges = nullptr;
             if (changes) {
                 const auto fIt = changes->clips.constFind(c.id);
                 if (fIt != changes->clips.cend()) { fields = &fIt.value(); }
-                const auto rIt = changes->noteRanges.constFind(c.id);
-                if (rIt != changes->noteRanges.cend()) { ranges = &rIt.value(); }
             }
-            next->clips.push_back(projectClip(c, media, mattes, prevSameIdx, fields, ranges));
+            next->clips.push_back(projectClip(c, media, mattes, prevSameIdx, fields));
             next->clips.back().node = doc.clips[i];
         }
     }
 
-    // 3. Build derived `raw` cache incrementally (R8) without re-serializing unchanged clips/tracks.
-    if (hasPrev && changes) {
-        QJsonObject raw = prevTimeline->raw;
-        bool otherTopLevelChanged = false;
-        for (const QString& key : changes->documentFields) {
-            if (key != u"clips" && key != u"tracks" && key != u"markers") {
-                otherTopLevelChanged = true;
-                break;
-            }
-        }
-        if (otherTopLevelChanged) {
-            schema::Document headerOnly = doc;
-            headerOnly.clips = {};
-            headerOnly.tracks = {};
-            headerOnly.markers = {};
-            headerOnly.omittedFields_.set(7);
-            headerOnly.omittedFields_.set(8);
-            headerOnly.omittedFields_.set(9);
-            raw = headerOnly.toJson();
-            if (prevTimeline->raw.contains(u"tracks") && !doc.omittedFields_.test(7)) {
-                raw.insert(QStringLiteral("tracks"), prevTimeline->raw.value(u"tracks"));
-            }
-            if (prevTimeline->raw.contains(u"clips") && !doc.omittedFields_.test(8)) {
-                raw.insert(QStringLiteral("clips"), prevTimeline->raw.value(u"clips"));
-            }
-            if (prevTimeline->raw.contains(u"markers") && !doc.omittedFields_.test(9)) {
-                raw.insert(QStringLiteral("markers"), prevTimeline->raw.value(u"markers"));
-            }
-        }
-        if (changes->documentFields.contains(QStringLiteral("tracks"))) {
-            if (doc.omittedFields_.test(7)) {
-                raw.remove(QStringLiteral("tracks"));
-            } else if (!changes->tracksStructural &&
-                       prevRoot->tracks.size() == doc.tracks.size() &&
-                       raw.value(u"tracks").isArray() &&
-                       static_cast<std::size_t>(raw.value(u"tracks").toArray().size()) == doc.tracks.size()) {
-                QJsonArray arr = raw.value(u"tracks").toArray();
-                for (std::size_t i = 0; i < doc.tracks.size(); ++i) {
-                    if (&prevRoot->tracks[i].get() != &doc.tracks[i].get()) {
-                        arr.replace(static_cast<qsizetype>(i), next->tracks[i].raw);
-                    }
-                }
-                raw.insert(QStringLiteral("tracks"), arr);
-            } else {
-                QJsonArray arr;
-                for (const auto& t : next->tracks) { arr.append(t.raw); }
-                raw.insert(QStringLiteral("tracks"), arr);
-            }
-        }
-        if (changes->documentFields.contains(QStringLiteral("clips"))) {
-            if (doc.omittedFields_.test(8)) {
-                raw.remove(QStringLiteral("clips"));
-            } else if (clipOrderSame &&
-                       raw.value(u"clips").isArray() &&
-                       static_cast<std::size_t>(raw.value(u"clips").toArray().size()) == doc.clips.size()) {
-                QJsonArray arr = raw.value(u"clips").toArray();
-                for (std::size_t i = 0; i < doc.clips.size(); ++i) {
-                    if (&prevRoot->clips[i].get() != &doc.clips[i].get()) {
-                        arr.replace(static_cast<qsizetype>(i), next->clips[i].raw);
-                    }
-                }
-                raw.insert(QStringLiteral("clips"), arr);
-            } else {
-                QJsonArray arr;
-                for (const auto& c : next->clips) { arr.append(c.raw); }
-                raw.insert(QStringLiteral("clips"), arr);
-            }
-        }
-        if (changes->documentFields.contains(QStringLiteral("markers"))) {
-            if (doc.omittedFields_.test(9)) {
-                raw.remove(QStringLiteral("markers"));
-            } else {
-                QJsonArray arr;
-                for (const auto& m : doc.markers) { arr.append(m.toJson()); }
-                raw.insert(QStringLiteral("markers"), arr);
-            }
-        }
-        next->raw = std::move(raw);
-    } else {
-        schema::Document headerOnly = doc;
-        headerOnly.clips = {};
-        headerOnly.tracks = {};
-        headerOnly.omittedFields_.set(7);
-        headerOnly.omittedFields_.set(8);
-        QJsonObject raw = headerOnly.toJson();
-        if (!doc.omittedFields_.test(7)) {
-            QJsonArray arr;
-            for (const auto& t : next->tracks) { arr.append(t.raw); }
-            raw.insert(QStringLiteral("tracks"), arr);
-        }
-        if (!doc.omittedFields_.test(8)) {
-            QJsonArray arr;
-            for (const auto& c : next->clips) { arr.append(c.raw); }
-            raw.insert(QStringLiteral("clips"), arr);
-        }
-        next->raw = std::move(raw);
-    }
-
-    // 4. Sequence scene & clip index reuse
+    // 3. Sequence scene & clip index reuse
     if (hasPrev && prevRoot->camera2d == doc.camera2d) {
         next->scene = prevTimeline->scene;
     } else {
-        next->scene = nt::scene::parseSequenceScene(next->raw);
+        // The sequence scene reads only camera2d. A camera2d that is not an
+        // object decodes to extras, and the parser ignores it.
+        QJsonObject sequence;
+        if (doc.camera2d && doc.camera2d->value) {
+            sequence.insert(QStringLiteral("camera2d"), doc.camera2d->value->get().toJson());
+        }
+        next->scene = nt::scene::parseSequenceScene(sequence);  // json-boundary: SequenceScene parser takes JSON
     }
     if (clipOrderSame && prevTimeline->clipIndex) {
         next->clipIndex = prevTimeline->clipIndex;

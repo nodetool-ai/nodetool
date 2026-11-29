@@ -1,6 +1,7 @@
 #include "../../tests/TestAssetCacheRoot.h"
 #include "aiassist/ShotWorkflow.h"
 #include "aiassist/ShotPlan.h"
+#include "model/DocumentFields.h"
 #include "model/TimelineJson.h"
 #include <QDir>
 #include <QFile>
@@ -65,7 +66,7 @@ private slots:
         });
         QFile media(folder.filePath("candidate.bin")); QVERIFY(media.open(QIODevice::WriteOnly)); media.write("fixture"); media.close();
         workflow.setMediaResolver([path = media.fileName()](nt::server::ServerClient&, const QString&, const QJsonObject&, const QJsonObject& raw, nt::assets::MediaProtection& protection, quint64 generation) {
-            nt::Clip result; result.raw = raw;
+            nt::Clip result; result.node = nt::doc::clipNode(raw);
             result.mediaType = raw.value("mediaType") == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;
             if (result.mediaType == nt::MediaType::Audio) { result.audioPath = path.toStdString(); }
             else { result.mediaPath = path.toStdString(); }
@@ -90,7 +91,7 @@ private slots:
         QVERIFY(journalBeforeSend);
         QCOMPARE(writes.load(), 1);
         QCOMPARE(model.undoStack()->count(), 0);
-        QCOMPARE(model.clipsJson().at(0).toObject().value("currentAssetId").toString(), QString("original"));
+        QCOMPARE(model.timeline().document().clips[0].get().currentAssetIdOr(), QString("original"));
         const auto savedBoard = QJsonObject::fromVariantMap(workflow.board());
         const auto shot = savedBoard.value("document").toObject().value("shots").toArray().at(0).toObject();
         QCOMPARE(shot.value("clip").toObject().value("asset_id").toString(), QString("original"));
@@ -101,15 +102,15 @@ private slots:
         QTRY_VERIFY(!workflow.busy());
         QCOMPARE(writes.load(), 2);
         QCOMPARE(model.undoStack()->count(), 1);
-        const auto clips = model.clipsJson();
-        QCOMPARE(clips.at(0).toObject().value("currentAssetId").toString(), QString("candidate"));
-        QCOMPARE(clips.at(1).toObject().value("currentAssetId").toString(), QString("candidate"));
-        QCOMPARE(clips.at(2).toObject().value("currentAssetId").toString(), QString("speech"));
-        QCOMPARE(clips.at(0).toObject().value("durationMs").toDouble(), 2000.0);
+        const auto& clips = model.timeline().document().clips;
+        QCOMPARE(clips[0].get().currentAssetIdOr(), QString("candidate"));
+        QCOMPARE(clips[1].get().currentAssetIdOr(), QString("candidate"));
+        QCOMPARE(clips[2].get().currentAssetIdOr(), QString("speech"));
+        QCOMPARE(clips[0].get().durationMsOr(), 2000.0);
         QVERIFY(!model.timeline().clips.at(0).mediaPath.empty());
         QVERIFY(!model.timeline().clips.at(1).audioPath.empty());
         model.undoStack()->undo();
-        QCOMPARE(model.clipsJson().at(0).toObject().value("currentAssetId").toString(), QString("original"));
+        QCOMPARE(model.timeline().document().clips[0].get().currentAssetIdOr(), QString("original"));
     }
     void cancelledJournalSurvivesAnotherShot_data() {
         QTest::addColumn<int>("switchDocument");
@@ -389,7 +390,7 @@ private slots:
         });
         workflow.setMediaResolver([gate, delayCas, path = media.fileName()](nt::server::ServerClient&, const QString&, const QJsonObject&, const QJsonObject& raw, nt::assets::MediaProtection&, quint64) {
             if (!delayCas && gate->resolutions.fetch_add(1) == 0) { gate->entered.release(); gate->proceed.acquire(); }
-            nt::Clip result; result.raw = raw;
+            nt::Clip result; result.node = nt::doc::clipNode(raw);
             result.mediaType = raw.value("mediaType") == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;
             if (result.mediaType == nt::MediaType::Audio) { result.audioPath = path.toStdString(); } else { result.mediaPath = path.toStdString(); }
             return result;
@@ -397,7 +398,7 @@ private slots:
         const auto candidates = nt::aiassist::appendShotCandidate(board(), "shot", "video", {{"type", "video"}, {"asset_id", "candidate"}, {"duration", 2}});
         workflow.accept(candidates, "shot", "video", 1);
         QTRY_VERIFY_WITH_TIMEOUT(gate->entered.available() > 0, 10000);
-        const auto before = model.clipsJson(); auto edited = before;
+        const auto before = model.clipsJson(); auto edited = before; // json-boundary: commitEdit takes JSON clip arrays
         if (addLinkedClip) {
             edited.append(QJsonObject{{"id", "newly-linked"}, {"trackId", "video"}, {"mediaType", "video"}, {"startMs", 5000}, {"durationMs", 1000},
                 {"currentAssetId", "other-footage"}, {"sourceType", "imported"}, {"status", "generated"}, {"versions", QJsonArray{}}, {"storyboardBoardId", "board"}, {"storyboardShotId", "shot"}});
@@ -409,7 +410,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(workflow.state(), QString("failed"), 10000);
         QTRY_VERIFY(!workflow.busy());
         QCOMPARE(gate->writes.load(), delayCas ? 1 : 0);
-        QCOMPARE(model.clipsJson(), edited);
+        QCOMPARE(model.clipsJson(), edited); // json-boundary: compares with the JSON edit
         QCOMPARE(model.undoStack()->count(), 1);
         QVERIFY(workflow.error().contains("changed"));
         for (const auto& clip : model.timeline().clips) { QVERIFY(clip.mediaPath.empty()); QVERIFY(clip.audioPath.empty()); }

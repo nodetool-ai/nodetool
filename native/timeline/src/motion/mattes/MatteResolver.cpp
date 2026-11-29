@@ -39,10 +39,23 @@ void MatteResolver::scan(bool all) {
         m_protection->protect(QString::fromStdString(clip.mediaPath));
         m_protection->protect(QString::fromStdString(clip.audioPath));
         m_protection->protect(QString::fromStdString(clip.generatedMattePath));
-        const auto matte = clip.raw.value("generatedMatte").toObject();
-        const auto id = matte.value("assetId").toString();
+        const auto& node = clip.node.get();
+        QString id;
+        QString matteMediaPath;
+        QString matteStatus;
+        if (node.generatedMatte) {
+            const auto& matte = node.generatedMatte->get();
+            id = matte.assetIdOr();
+            matteMediaPath = matte.extras.value(u"mediaPath").toString();
+            matteStatus = matte.statusOr(QStringLiteral("ready"));
+        } else {
+            const auto matte = node.extras.value(u"generatedMatte").toObject();
+            id = matte.value("assetId").toString();
+            matteMediaPath = matte.value("mediaPath").toString();
+            matteStatus = matte.value("status").toString("ready");
+        }
         if (nt::server::assetIdForReference(id).isEmpty() || !clip.generatedMattePath.empty() ||
-            !matte.value("mediaPath").toString().isEmpty() || matte.value("status").toString("ready") != "ready" ||
+            !matteMediaPath.isEmpty() || matteStatus != "ready" ||
             m_queued.contains(id)) { continue; }
         m_queued.insert(id);
         m_pending.push_back(id);

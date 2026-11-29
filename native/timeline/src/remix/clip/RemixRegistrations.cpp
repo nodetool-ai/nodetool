@@ -16,7 +16,7 @@ using nt::remix::activeRemix;
 
 QJsonObject clipById(TimelineModel* model, const QString& id) {
     const auto* clip = model ? model->findClip(id) : nullptr;
-    return clip ? clip->raw : QJsonObject{};
+    return clip ? model->clipObject(*clip) : QJsonObject{};  // json-boundary: the remix functions take the clip as JSON
 }
 // The clip an action works on: the one under the pointer, else the first selected audio clip.
 QString target(TimelineModel* model, const QStringList& selection, const QVariantMap& context) {

@@ -1,3 +1,4 @@
+#include "model/DocumentJsonView.h"
 #include "server/AutosaveController.h"
 #include "server/ServerTimelineProbe.h"
 #include "server/AssetCache.h"
@@ -390,8 +391,8 @@ void AutosaveController::fetchExternal(bool recovery) {
 
 bool AutosaveController::applyFetched() {
     const auto& resolved = *m_fetched;
-    const auto& serverRaw = resolved.raw;
-    const QString revision = serverRaw.value("updatedAt").toString();
+    const QString revision = resolved.document().updatedAtOr();
+    const auto serverRaw = DocumentJsonView().document(resolved.root);  // json-boundary: the sync merge and applier take a JSON document
     // web/src/stores/timeline/TimelineStore.ts:1998-2006, and
     // useTimelineExternalSync.ts:107-131: recheck revision AND dirty after fetch.
     const auto candidate = QDateTime::fromString(revision, Qt::ISODateWithMs);
@@ -917,8 +918,8 @@ AutosaveController::Encoded AutosaveController::encodeOnWorker(const nt::schema:
         [root, hook = m_beforeEncode, done = std::move(done)]() mutable {
             if (hook) { hook(); }
             Encoded encoded;
-            encoded.raw = rawOf(root);
-            encoded.content = saveContentOf(encoded.raw);
+            encoded.document = rawOf(root);
+            encoded.content = saveContentOf(encoded.document);
             done.set_value(std::move(encoded));
         }));
     connect(worker.get(), &QThread::finished, &loop, &QEventLoop::quit);
@@ -982,7 +983,7 @@ SaveResult AutosaveController::save(ServerClient& client) {
     // D22: the request holds the root that it captured until its result arrives.
     const auto captured = m_document();
     const Encoded encoded = encodeOnWorker(captured);
-    const QJsonObject& raw = encoded.raw;
+    const QJsonObject& raw = encoded.document;
     QJsonObject input = encoded.content;
     input.insert(QStringLiteral("id"), m_target.timelineId);
     input.insert(QStringLiteral("baseUpdatedAt"), m_base);

@@ -40,7 +40,7 @@ class KeyframeUiSetup : public QObject {
 
   public:
     Q_INVOKABLE void loadPerf3Takes(int count) {
-        if (m_beforePerf3.isEmpty()) { m_beforePerf3 = m_model.timeline().raw; }
+        if (m_beforePerf3.isEmpty()) { m_beforePerf3 = m_model.documentObject(); }  // json-boundary: test reads the JSON document
         QJsonArray versions;
         for (int i = 0; i < count; ++i) {
             versions.append(QJsonObject{{"id", QString::number(i)}, {"assetId", QStringLiteral("asset-%1").arg(i)},

@@ -90,7 +90,7 @@ private slots:
         QVERIFY(!save.discardEarlierCopy());
         QTRY_COMPARE_WITH_TIMEOUT(model.undoStack()->count(), 1, 5000);
         QVERIFY(!save.restoringEarlier());
-        QCOMPARE(model.timeline().raw.value("clips"), backup.value("clips"));
+        QCOMPARE(QJsonValue(model.clipsJson()), backup.value("clips"));  // json-boundary: whole-document comparison
         QTRY_VERIFY_WITH_TIMEOUT(!model.timeline().clips.front().mediaPath.empty(), 3000);
         QTRY_VERIFY_WITH_TIMEOUT(!model.timeline().clips.front().generatedMattePath.empty(), 3000);
         QVERIFY(QFile::exists(QString::fromStdString(model.timeline().clips.front().mediaPath)));
@@ -99,9 +99,9 @@ private slots:
         QVERIFY(model.resolvedMediaPaths().contains(QString::fromStdString(model.timeline().clips.front().generatedMattePath)));
         QCOMPARE(http.countRequests("GET", "/trpc/timeline.get"), 0);
         model.undoStack()->undo();
-        QCOMPARE(model.timeline().raw.value("clips"), document(0).value("clips"));
+        QCOMPARE(QJsonValue(model.clipsJson()), document(0).value("clips"));  // json-boundary: whole-document comparison
         model.undoStack()->redo();
-        QCOMPARE(model.timeline().raw.value("clips"), backup.value("clips"));
+        QCOMPARE(QJsonValue(model.clipsJson()), backup.value("clips"));  // json-boundary: whole-document comparison
         QVERIFY(!model.timeline().clips.front().mediaPath.empty());
         QVERIFY(!model.timeline().clips.front().generatedMattePath.empty());
     }
@@ -125,11 +125,11 @@ private slots:
         save.setQuitFallbackDirs({});
         QVERIFY(save.restoreEarlierCopy(&model));
         QTRY_COMPARE_WITH_TIMEOUT(model.undoStack()->count(), 1, 5000);
-        QCOMPARE(model.timeline().raw.value("clips"), backup.value("clips"));
+        QCOMPARE(QJsonValue(model.clipsJson()), backup.value("clips"));  // json-boundary: whole-document comparison
         QVERIFY(save.earlierCopyError().contains("document was restored"));
         QVERIFY(!QFile::exists(QString::fromStdString(model.timeline().clips.front().mediaPath)));
         model.undoStack()->undo();
-        QCOMPARE(model.timeline().raw.value("clips"), document(0).value("clips"));
+        QCOMPARE(QJsonValue(model.clipsJson()), document(0).value("clips"));  // json-boundary: whole-document comparison
     }
     void registeredRestoreReplacesOnlyDocumentContent() {
         TimelineModel model;
@@ -148,11 +148,11 @@ private slots:
         expected.remove("unknownLoaded");
         expected.insert("unknownRecovered", QJsonObject{{"kept", true}});
         expected.insert("clips", copy.value("clips"));
-        QCOMPARE(model.timeline().raw, expected);
+        QCOMPARE(model.documentObject(), expected);  // json-boundary: whole-document comparison
         model.undoStack()->undo();
-        QCOMPARE(model.timeline().raw, original);
+        QCOMPARE(model.documentObject(), original);  // json-boundary: whole-document comparison
         model.undoStack()->redo();
-        QCOMPARE(model.timeline().raw, expected);
+        QCOMPARE(model.documentObject(), expected);  // json-boundary: whole-document comparison
     }
 
     void bannerRestoresAndDiscardsWithTheRealModel() {
@@ -200,18 +200,18 @@ private slots:
         QVERIFY(QFile::exists(earlier));
         QVERIFY(QMetaObject::invokeMethod(restore, "clicked"));
         QCOMPARE(model.undoStack()->count(), 1);
-        QCOMPARE(model.timeline().raw.value("clips"), document(200).value("clips"));
+        QCOMPARE(QJsonValue(model.clipsJson()), document(200).value("clips"));  // json-boundary: whole-document comparison
         QTRY_COMPARE_WITH_TIMEOUT(http.countRequests("POST", "/trpc/timeline.update"), 1, 2000);
         QTRY_VERIFY_WITH_TIMEOUT(!save.dirty(), 2000);
         QCOMPARE(QJsonDocument::fromJson(http.requests().back().body).object().value("document").toObject(),
-                 documentForSave(model.timeline().raw));
+                 documentForSave(model.root()));
         QVERIFY(QFile::exists(earlier));
         QVERIFY(QMetaObject::invokeMethod(discard, "clicked"));
         QVERIFY(!QFile::exists(earlier));
         QCOMPARE(save.property("earlierCopy").toString(), QString());
         QVERIFY(!restore->isVisible());
         model.undoStack()->undo();
-        QCOMPARE(model.timeline().raw, document(0));
+        QCOMPARE(model.documentObject(), document(0));  // json-boundary: whole-document comparison
         save.setAutosave(false);
     }
 };

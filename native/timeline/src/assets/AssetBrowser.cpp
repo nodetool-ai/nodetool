@@ -193,7 +193,7 @@ void AssetBrowser::reconcileLinkedAudio() {
     }
     // A later drop's captured document can still contain earlier placeholders.
     // Patch them after every command settlement has finished replacing it.
-    auto current = m_timeline->timeline().raw;
+    auto current = m_timeline->documentObject();  // json-boundary: settleLinkedAudio and settleDocument take and return a JSON document
     for (auto it = m_settlements.cbegin(); it != m_settlements.cend(); ++it) {
         const auto clips = current.value("clips").toArray();
         const bool generating = std::any_of(clips.begin(), clips.end(), [&it](const QJsonValue& value) {
@@ -318,11 +318,11 @@ void AssetBrowser::applyAssets(const QJsonArray& next, bool reset) {
 }
 
 QString AssetBrowser::projectId() const {
-    return m_timeline ? m_timeline->timeline().raw.value("projectId").toString() : QString{};
+    return m_timeline ? m_timeline->timeline().document().projectIdOr() : QString{};
 }
 
 QString AssetBrowser::timelineId() const {
-    return m_timeline ? m_timeline->timeline().raw.value("id").toString() : QString{};
+    return m_timeline ? m_timeline->timeline().document().idOr() : QString{};
 }
 
 QString AssetBrowser::libraryScope() const {
@@ -468,8 +468,8 @@ void AssetBrowser::importFiles(const QList<QUrl>& urls) {
     QJsonObject fields;
     if (!m_folderId.isEmpty()) { fields.insert("parent_id", m_folderId); }
     if (m_timeline) {
-        const auto raw = m_timeline->timeline().raw;
-        if (!raw.value("projectId").toString().isEmpty()) { fields.insert("project_id", raw.value("projectId")); }
+        const auto projectId = m_timeline->timeline().document().projectIdOr();
+        if (!projectId.isEmpty()) { fields.insert("project_id", projectId); }
     }
     for (const auto& url : urls) {
         if (url.isLocalFile()) {
@@ -600,7 +600,7 @@ bool AssetBrowser::canDrop(const QVariantMap& asset, const QString& trackId) con
     for (int i = 0; i < m_timeline->tracks()->rowCount(); ++i) {
         const auto* track = m_timeline->tracks()->trackAt(i);
         if (track && QString::fromStdString(track->id) == trackId) {
-            return !track->locked && nt::edit::clipFitsTrack(type, track->raw.value("type").toString());
+            return !track->locked && nt::edit::clipFitsTrack(type, track->node.get().typeOr());
         }
     }
     return false;
@@ -615,10 +615,10 @@ bool AssetBrowser::drop(const QVariantMap& asset, const QString& trackId, double
     for (int i = 0; i < m_timeline->tracks()->rowCount(); ++i) {
         const auto* track = m_timeline->tracks()->trackAt(i);
         if (!track || QString::fromStdString(track->id) != trackId) { continue; }
-        videoTrack = track->raw.value("type").toString() == "video";
+        videoTrack = track->node.get().typeOr() == "video";
         if (track->locked) { m_error = "This track is locked."; }
-        else if (!nt::edit::clipFitsTrack(type, track->raw.value("type").toString())) {
-            m_error = "Cannot drop " + type + " asset onto this " + track->raw.value("type").toString() +
+        else if (!nt::edit::clipFitsTrack(type, track->node.get().typeOr())) {
+            m_error = "Cannot drop " + type + " asset onto this " + track->node.get().typeOr() +
                 " track — use " + (type == "audio" ? "an audio" : "a video or overlay") + " track.";
         }
     }
@@ -665,12 +665,12 @@ bool AssetBrowser::applyDrop(const QJsonObject& payload, const QString& editName
     QSet<QString> existing;
     for (const auto& value : model->clipsJson()) { existing.insert(value.toObject().value("id").toString()); }
     QSet<QString> existingTracks;
-    for (const auto& value : model->timeline().raw.value("tracks").toArray()) {
-        existingTracks.insert(value.toObject().value("id").toString());
+    for (const auto& track : model->root()->tracks) {
+        existingTracks.insert(track.get().idOr());
     }
     const auto token = model->applyEdit(editName, payload);
     if (!token) { return false; }
-    const auto capturedResult = model->timeline().raw;
+    const auto capturedResult = model->documentObject();  // json-boundary: queueLinkedAudio takes a JSON document
     const auto clips = model->clipsJson();
     for (const auto& value : clips) {
         const auto clip = value.toObject();

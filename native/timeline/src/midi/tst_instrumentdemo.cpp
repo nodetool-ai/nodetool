@@ -1,6 +1,7 @@
 // Renders a short phrase for every factory preset of the built-in instruments
 // to 24-bit WAV files in $NT_DEMO_DIR, so a person can judge the sound.
 // Without NT_DEMO_DIR the test only checks that each render is finite and non-silent.
+#include "audio/NodeJson.h"
 #include "model/TimelineJson.h"
 #include "midi/InstrumentEdits.h"
 #include "midi/MultisampleSampler.h"
@@ -164,15 +165,15 @@ private slots:
         QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
         QJsonArray saved = factoryInstruments;
         for (std::size_t i = 0; i < parsed.timeline->tracks.size(); ++i) {
-            const auto instrument = parsed.timeline->tracks[i].raw.value("instrument");
+            const QJsonValue instrument = nt::audio::nodejson::instrumentJson(parsed.timeline->tracks[i].node.get());  // json-boundary: the test checks the JSON round trip
             if (i < static_cast<std::size_t>(factoryInstruments.size())) {
                 QCOMPARE(instrument, factoryInstruments[static_cast<qsizetype>(i)]);
             }
             saved.append(instrument);
         }
-        const auto second = nt::parseTimeline(parsed.timeline->raw);
+        const auto second = nt::parseTimeline(nt::audio::nodejson::documentJson(*parsed.timeline));  // json-boundary: the test checks the JSON round trip
         QVERIFY(second.timeline.has_value());
-        QCOMPARE(second.timeline->raw, parsed.timeline->raw);
+        QCOMPARE(nt::audio::nodejson::documentJson(*second.timeline), nt::audio::nodejson::documentJson(*parsed.timeline));  // json-boundary: the test checks the JSON round trip
         QProcess validator;
         validator.setWorkingDirectory(repo);
         validator.start("node", {"--import", "tsx", "packages/protocol/tests/fixtures/validate-native-instruments.ts"});
@@ -189,7 +190,7 @@ private slots:
         QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
         QFile output(path + ".normalized.json");
         QVERIFY(output.open(QIODevice::WriteOnly));
-        const auto bytes = QJsonDocument(parsed.timeline->raw).toJson();
+        const auto bytes = QJsonDocument(nt::audio::nodejson::documentJson(*parsed.timeline)).toJson();  // json-boundary: the test checks the JSON round trip
         QCOMPARE(output.write(bytes), bytes.size());
         output.close();
         const QString repo = QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath()).absoluteFilePath("../../../..");

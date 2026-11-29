@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "preview/effects/Masks.h"
 #include "preview/effects/ClipEffects.h"
 #include "preview/layers/SceneHooks.h"
@@ -125,11 +126,11 @@ class TestMasks : public QObject {
     }
     void generatedSourceKeepsClipTreatments() {
         nt::Clip clip; clip.durationMs = 1000;
-        clip.raw = {{"generatedMatte", QJsonObject{{"mediaPath", "/tmp/matte.mp4"}}},
+        nt::preview::setClipJson(clip, QJsonObject{{"generatedMatte", QJsonObject{{"mediaPath", "/tmp/matte.mp4"}}},
                     {"effects", QJsonArray{QJsonObject{{"id", "grade"}, {"type", "color"},
                         {"enabled", true}, {"brightness", 0.8}}}},
-                    {"mask", QJsonObject{{"kind", "ellipse"}, {"featherPx", 12}}}};
-        clip.raw.insert("animations", QJsonDocument::fromJson(R"([{
+                    {"mask", QJsonObject{{"kind", "ellipse"}, {"featherPx", 12}}}});
+        nt::preview::setClipField(clip, "animations", QJsonDocument::fromJson(R"([{
             "id":"style","role":"in","preset":"custom","durationMs":1000,
             "custom":{"curves":[{"property":"brightness","keyframes":[{"t":0,"value":0},{"t":1,"value":0.4}]}]},
             "styleTracks":[
@@ -137,8 +138,8 @@ class TestMasks : public QObject {
                 {"target":"mask.featherPx","keyframes":[{"t":0,"value":12},{"t":1,"value":20}]}]
         }])").array());
         nt::Track track;
-        track.raw = {{"effects", QJsonArray{QJsonObject{{"type", "colorCorrection"},
-            {"enabled", true}, {"brightness", 0.4}}}}};
+        nt::preview::setTrackJson(track, QJsonObject{{"effects", QJsonArray{QJsonObject{{"type", "colorCorrection"},
+            {"enabled", true}, {"brightness", 0.4}}}}});
         nt::Timeline timeline;
         const nt::SceneDecorationContext context{timeline, &track, 500, 500, 30, 15};
         for (bool masksFirst : {false, true}) {
@@ -230,7 +231,7 @@ class TestMasks : public QObject {
         QVERIFY(image.pixelColor(16, 8).alpha() < 255);
         nt::Clip clip;
         mask.insert("mediaPath", "/tmp/matte.mp4");
-        clip.raw.insert("generatedMatte", mask);
+        nt::preview::setClipField(clip, "generatedMatte", mask);
         nt::ActiveLayer layer;
         nt::effects::decorateMasks(layer, clip);
         QVERIFY(layer.matte);
@@ -280,7 +281,7 @@ class TestMasks : public QObject {
     void generatedMatteFeatherBounds() {
         QFETCH(double, feather);
         nt::Clip clip;
-        clip.raw.insert("generatedMatte", QJsonObject{{"mediaPath", "/tmp/matte.mp4"},
+        nt::preview::setClipField(clip, "generatedMatte", QJsonObject{{"mediaPath", "/tmp/matte.mp4"},
                                                     {"featherPx", QJsonValue(feather)}});
         nt::ActiveLayer layer;
         nt::effects::decorateMasks(layer, clip);
@@ -292,8 +293,8 @@ class TestMasks : public QObject {
     }
     void assetOnlyMatte() {
         nt::Clip clip;
-        clip.raw = {{"generatedMatte", QJsonObject{{"assetId", "cccccccccccccccccccccccccccccccc"},
-            {"strength", 0.4}, {"invert", true}, {"featherPx", 12}, {"unknown", 42}}}};
+        nt::preview::setClipJson(clip, QJsonObject{{"generatedMatte", QJsonObject{{"assetId", "cccccccccccccccccccccccccccccccc"},
+            {"strength", 0.4}, {"invert", true}, {"featherPx", 12}, {"unknown", 42}}}});
         clip.generatedMattePath = "/cache/matte.mp4";
         nt::ActiveLayer layer;
         layer.sourceTimeMs = 725;
@@ -305,9 +306,9 @@ class TestMasks : public QObject {
         QCOMPARE(requests.front().mediaPath, std::string("/cache/matte.mp4"));
         auto reference = clip;
         reference.generatedMattePath.clear();
-        auto matte = reference.raw.value("generatedMatte").toObject();
+        auto matte = nt::preview::generatedMatteJson(reference.node.get())  /* json-boundary: test edits the matte JSON */;
         matte.insert("mediaPath", "/cache/matte.mp4");
-        reference.raw.insert("generatedMatte", matte);
+        nt::preview::setClipField(reference, "generatedMatte", matte);
         nt::ActiveLayer comparison;
         comparison.sourceTimeMs = 725;
         nt::effects::decorateMasks(comparison, reference);
@@ -322,12 +323,12 @@ class TestMasks : public QObject {
         nt::Clip clip;
         clip.mediaPath = "/tmp/fixtures/picture.mp4";
         clip.generatedMattePath = "/cache/other.mp4";
-        clip.raw = {{"mediaPath", "picture.mp4"},
+        nt::preview::setClipJson(clip, QJsonObject{{"mediaPath", "picture.mp4"},
                     {"generatedMatte", QJsonObject{{"assetId", "id"},
                                                    {"mediaPath", "matte.mp4"},
                                                    {"invert", true},
                                                    {"strength", 0.4},
-                                                   {"featherPx", 12}}}};
+                                                   {"featherPx", 12}}}});
         nt::ActiveLayer layer;
         layer.clipId = "picture";
         layer.sourceTimeMs = 725;
@@ -347,9 +348,9 @@ class TestMasks : public QObject {
         QCOMPARE(requests[0].key, std::string("j-generated-matte"));
         QCOMPARE(requests[0].mediaPath, std::string("/tmp/fixtures/matte.mp4"));
         for (const auto status : {"generating", "failed"}) {
-            auto generated = clip.raw.value("generatedMatte").toObject();
+            auto generated = nt::preview::generatedMatteJson(clip.node.get())  /* json-boundary: test edits the matte JSON */;
             generated.insert("status", status);
-            clip.raw.insert("generatedMatte", generated);
+            nt::preview::setClipField(clip, "generatedMatte", generated);
             nt::ActiveLayer pending;
             nt::effects::decorateMasks(pending, clip);
             QVERIFY(!pending.matte);

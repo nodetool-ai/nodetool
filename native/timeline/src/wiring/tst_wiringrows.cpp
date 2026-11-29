@@ -148,7 +148,7 @@ private slots:
             nt::Track track;
             track.id = "t" + std::to_string(i);
             track.index = i;
-            track.raw = QJsonObject{{"heightPx", 80}};
+            track.node = nt::schema::Box<nt::schema::TimelineTrack>(nt::schema::TimelineTrack::fromJson(QJsonObject{{"heightPx", 80}}));
             timeline.tracks.push_back(std::move(track));
         }
         TrackListModel tracks;

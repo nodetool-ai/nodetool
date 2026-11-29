@@ -1,5 +1,6 @@
 #include <cmath>
 #include "AutomationController.h"
+#include "audio/NodeJson.h"
 #include "Automation.h"
 #include "AutomationRecorder.h"
 #include <QUuid>
@@ -60,17 +61,28 @@ void AutomationController::commitDevice(const QString& deviceId,const QJsonObjec
     }
     const auto snapshot=timeline_->snapshot();
     const auto* track=snapshot->findTrack(trackId.toStdString());
-    const auto channel=master ? snapshot->raw["master"].toObject() : track ? track->raw : QJsonObject{};
+    // The lanes and the mode of the channel. The master channel keeps both as unknown keys.
+    std::vector<nt::schema::AutomationLane> lanes;
+    bool off=false;
+    if (master) {
+        const auto& document=snapshot->document();
+        const QJsonObject extras=document.master ? document.master->get().extras : document.extras.value(u"master").toObject();
+        off=extras.value(u"automationMode").toString()==u"off";
+        for (const auto& value:extras.value(u"automation").toArray()) { lanes.push_back(nt::schema::AutomationLane::fromJson(value.toObject())); }
+    } else if (track) {
+        off=track->node.get().automationModeOr()==u"off";
+        for (const auto& lane:nt::audio::nodejson::automationLanes(track->node.get())) { lanes.push_back(lane); }
+    }
     bool changed=false, driven=false;
     const auto& parameters=master ? snapshot->masterDeviceParameters : track ? track->deviceParameters : snapshot->masterDeviceParameters;
     for (const auto& p:parameters) {
         const auto name=QString::fromStdString(p.name);
         if (p.deviceId==deviceId.toStdString() && values[name].isDouble() && values[name].toDouble()!=p.base) { changed=true; }
     }
-    if (channel["automationMode"]!="off") {
-        for (const auto& value:channel["automation"].toArray()) {
-            const auto lane=value.toObject(),target=lane["target"].toObject();
-            if (lane["enabled"]!=false && target["kind"]=="device" && target["deviceId"]==deviceId && values.contains(target["param"].toString())) { driven=true; }
+    if (!off) {
+        for (const auto& lane:lanes) {
+            const auto target=nt::audio::nodejson::laneTarget(lane);
+            if (nt::audio::nodejson::laneEnabled(lane) && target.kind==u"device" && target.deviceId==deviceId && values.contains(target.param)) { driven=true; }
         }
     }
     if (previewDevices_.remove(deviceId)) { timeline_->setDeviceOverride(master ? QString{} : trackId,deviceId,changed && !driven ? patch : QJsonObject{},changed && !driven); }
@@ -81,9 +93,11 @@ void AutomationController::refresh() {
     QJsonObject channel;
     QJsonArray tracks;
     if (timeline_) {
-        tracks=timeline_->timeline().raw["tracks"].toArray();
-        if (master) { channel=timeline_->timeline().raw["master"].toObject(); }
-        else if (const auto* track=timeline_->timeline().findTrack(trackId.toStdString())) { channel=track->raw; }
+        // json-boundary: channelState_ and tracksState_ feed QML properties and m_channels.apply, which take JSON
+        const auto document=timeline_->documentObject();  // json-boundary: tracksState_ and channelState_ feed QML and m_channels
+        tracks=document["tracks"].toArray();  // json-boundary: tracksState_ feeds m_channels.apply
+        if (master) { channel=document["master"].toObject(); }  // json-boundary: channelState_ is a QML property
+        else if (const auto* track=timeline_->timeline().findTrack(trackId.toStdString())) { channel=timeline_->trackObject(*track); }  // json-boundary: channelState_ is a QML property
     }
     if (channel!=channelState_) { channelState_=channel; emit channelChanged(); }
     if (tracks!=tracksState_) { tracksState_=tracks; m_channels.apply(tracks); emit tracksChanged(); }
@@ -155,13 +169,13 @@ void AutomationController::createWithGesturePoints(const QJsonObject& target, co
 }
 QVariantMap AutomationController::channel() const {
     if (!timeline_) { return {}; }
-    if (master) { return timeline_->timeline().raw["master"].toObject().toVariantMap(); }
+    if (master) { return timeline_->documentObject()["master"].toObject().toVariantMap(); }  // json-boundary: QML property channel
     const auto* track = timeline_->timeline().findTrack(trackId.toStdString());
-    return track ? track->raw.toVariantMap() : QVariantMap{};
+    return track ? timeline_->trackObject(*track).toVariantMap() : QVariantMap{};  // json-boundary: QML property channel
 }
 QVariantList AutomationController::tracks() const {
     if (!timeline_) { return {}; }
-    return timeline_->timeline().raw["tracks"].toArray().toVariantList();
+    return timeline_->documentObject()["tracks"].toArray().toVariantList();  // json-boundary: QML property tracks
 }
 QVariant AutomationController::call(const QString& name, const QJsonArray& args) const {
     if (name==u"moveAutomationPoint") { ++pointMoveCalls_; }
@@ -296,33 +310,43 @@ void AutomationReadout::setClock(PlaybackClock* next) {
     if (clock_) { connect(clock_,&PlaybackClock::timeChanged,this,&AutomationReadout::update); }
     update(); emit sourceChanged();
 }
-void AutomationReadout::setTrackId(const QString& next) { if (trackId_!=next) { trackId_=next; trackState_={}; compile(); emit sourceChanged(); } }
-void AutomationReadout::setTarget(const QJsonObject& next) { if (target_!=next) { target_=next; trackState_={}; compile(); emit sourceChanged(); } }
+void AutomationReadout::setTrackId(const QString& next) { if (trackId_!=next) { trackId_=next; trackNode_.reset(); compile(); emit sourceChanged(); } }
+void AutomationReadout::setTarget(const QJsonObject& next) { if (target_!=next) { target_=next; trackNode_.reset(); compile(); emit sourceChanged(); } }
 void AutomationReadout::compile() {
     const auto* track=timeline_ ? timeline_->timeline().findTrack(trackId_.toStdString()) : nullptr;
-    if (track && track->raw==trackState_) { update(); return; }
-    trackState_=track ? track->raw : QJsonObject{};
+    if (track && trackNode_ && *trackNode_==track->node) { update(); return; }
+    trackNode_=track ? std::optional(track->node) : std::nullopt;
     points_.clear(); base_=0;
     if (!track) { update(); return; }
+    const auto& node=track->node.get();
     const auto kind=target_["kind"].toString(), param=target_["param"].toString();
-    if (kind=="mixer") { base_=track->raw[param].toDouble(); }
+    if (kind=="mixer") { base_=param==u"volumeDb" ? node.volumeDbOr() : param==u"pan" ? node.panOr() : node.extras.value(param).toDouble(); }
     else if (kind=="device" && target_["deviceId"]=="instrument") {
-        for (const auto& item:nt::automation::instrumentAutomationSpecs(track->raw["instrument"].toObject())) {
+        // json-boundary: instrumentAutomationSpecs takes the instrument JSON
+        for (const auto& item:nt::automation::instrumentAutomationSpecs(nt::audio::nodejson::instrumentJson(node))) {
             const auto spec=item.toObject();
             if (spec["target"].toObject()["param"]==param) { base_=spec["value"].toDouble(); break; }
         }
     } else if (kind=="device") {
-        for (const auto& e : track->raw["effects"].toArray()) { if (e.toObject()["id"]==target_["deviceId"]) { base_=e.toObject()[param].toDouble(nt::automation::trackEffectDefaults(e.toObject()["type"].toString())[param].toDouble()); } }
+        for (const auto& effect : nt::audio::nodejson::trackEffects(node)) {
+            const auto info=nt::audio::nodejson::effectIdType(effect);
+            if (info.id!=target_["deviceId"].toString()) { continue; }
+            // json-boundary: the parameter name is a runtime key into a per-type effect object
+            const auto e=nt::schema::toJson_TrackEffect(effect).toObject();
+            base_=e[param].toDouble(nt::automation::trackEffectDefaults(info.type)[param].toDouble());
+        }
     } else {
         const auto property=target_["property"].toString();
         base_=(property=="opacity" || property=="scale" || property=="contrast" || property=="saturation") ? 1 : 0;
     }
-    if (track->raw["automationMode"]!="off") {
-        for (const auto& v : track->raw["automation"].toArray()) {
-            const auto lane=v.toObject();
-            if (lane["enabled"]==false || nt::automation::automationTargetKey(lane["target"].toObject())!=nt::automation::automationTargetKey(target_)) { continue; }
-            for (const auto& p : lane["points"].toArray()) {
-                const auto point=p.toObject(); points_.push_back({point["timeMs"].toDouble(),point["value"].toDouble(),point["easing"].toString("linear").toStdString()});
+    if (node.automationModeOr()!="off") {
+        for (const auto& lane : nt::audio::nodejson::automationLanes(node)) {
+            if (!nt::audio::nodejson::laneEnabled(lane)) { continue; }
+            const auto laneTarget=nt::audio::nodejson::laneTarget(lane);
+            // json-boundary: automationTargetKey takes the target JSON
+            if (nt::automation::automationTargetKey(nt::schema::toJson_AutomationTarget(lane.target).toObject())!=nt::automation::automationTargetKey(target_)) { continue; }
+            for (const auto& p : lane.points) {
+                points_.push_back({p.timeMsOr(),p.valueOr(),p.easing.value_or(p.extras.value(u"easing").toString(QStringLiteral("linear"))).toStdString()});
             }
             break;
         }

@@ -72,9 +72,9 @@ std::optional<double> wholeNumber(const QJsonValue& value, double min, double ma
     return number;
 }
 
-QString resolveTrack(const QString& input, const QJsonArray& tracks, QString* error) {
+QString resolveTrack(const QString& input, const schema::Rows<schema::TimelineTrack>& tracks, QString* error) {
     QStringList ids;
-    for (const auto& value : tracks) ids.append(value.toObject().value("id").toString());
+    for (const auto& track : tracks) ids.append(track->idOr());
     if (const auto match = nt::aiassist::resolveId(input, ids)) return *match;
     static const QRegularExpression shortId(QStringLiteral("^[0-9a-f]{12}$"));
     if (shortId.match(input).hasMatch() &&
@@ -135,11 +135,12 @@ QJsonObject run(const QString& name, const QJsonObject& args, TimelineModel& mod
             if (state.trimming) return failure(QStringLiteral("The person is in trim mode. Try again when they leave it."));
             if (state.recordingTakes) return failure(QStringLiteral("The person is recording take switches. Try again when they stop."));
         }
-        auto outcome = nt::midi::runStepPatternOp(model.timeline().raw, name, args);
+        auto outcome = nt::midi::runStepPatternOp(model.documentObject(),  // json-boundary: runStepPatternOp edits a JSON document
+                                                   name, args);
         if (!outcome.ok) return failure(outcome.error);
         if (outcome.mutated) {
             if (model.readOnly()) return failure(QStringLiteral("This timeline is read-only."));
-            if (outcome.nextDocument != model.timeline().raw &&
+            if (outcome.nextDocument != model.documentObject() &&  // json-boundary: compares JSON documents
                 model.applyEdit(QStringLiteral("Edit Step Pattern"), {},
                     [&outcome, &name, &args](QJsonObject before, const QJsonObject&) {
                         outcome = nt::midi::runStepPatternOp(before, name, args);
@@ -153,7 +154,12 @@ QJsonObject run(const QString& name, const QJsonObject& args, TimelineModel& mod
     }
     const auto* tool = findTool(name);
     if (!tool) return failure(QStringLiteral("There is no music tool %1.").arg(name));
-    const auto& raw = model.timeline().raw;
+    const auto& document = model.timeline().document();
+    const QJsonObject raw = model.documentObject();  // json-boundary: isMusicSequence and sequenceTempo read a JSON sequence
+    // json-boundary: planInputFromJson and tempoFromJson take JSON
+    const QJsonObject tempoObject = document.tempo ? (*document.tempo)->toJson() : QJsonObject{};
+    QJsonArray tracksJson;
+    for (const auto& track : document.tracks) tracksJson.append(track->toJson());
     if (!isMusicSequence(raw)) {
         return failure(QStringLiteral("This sequence is not a music project. A person creates one with File > New Music Project."));
     }
@@ -161,7 +167,7 @@ QJsonObject run(const QString& name, const QJsonObject& args, TimelineModel& mod
         return failure(QStringLiteral("track_id must be a track id from ui_timeline_get_state."));
     }
     QString trackError;
-    const auto trackId = resolveTrack(args.value("track_id").toString(), raw.value("tracks").toArray(), &trackError);
+    const auto trackId = resolveTrack(args.value("track_id").toString(), document.tracks, &trackError);
     if (trackId.isEmpty()) return failure(trackError);
     const auto startBar = wholeNumber(args.value("start_bar"), 1, kMaxBar);
     const auto endBar = wholeNumber(args.value("end_bar"), 1, kMaxBar);
@@ -193,7 +199,7 @@ QJsonObject run(const QString& name, const QJsonObject& args, TimelineModel& mod
 
     // The frame math needs a tempo it can read; the planner states the rule.
     // A sequence with no tempo object reads at DEFAULT_TEMPO, as in the panel and MusicJobs.
-    auto tempo = tempoFromJson(raw.value("tempo").toObject());
+    auto tempo = tempoFromJson(tempoObject);
     if (const auto sequence = sequenceTempo(raw)) tempo = *sequence;
     if (const auto refusal = musicTempoRefusal(tempo); !refusal.empty()) {
         auto refused = failure(QString::fromStdString(refusal));
@@ -204,12 +210,12 @@ QJsonObject run(const QString& name, const QJsonObject& args, TimelineModel& mod
     const auto endFrame = barStartFrame(static_cast<std::int64_t>(*endBar) + 1, tempo);
 
     // The plan the panel shows for this range, for the refusal and the tools that would fit.
-    const QJsonObject planJson{{"tempo", raw.value("tempo")},
+    const QJsonObject planJson{{"tempo", document.tempo ? QJsonValue(tempoObject) : QJsonValue()},
                                {"selection", QJsonObject{{"trackId", trackId},
                                                          {"startFrame", static_cast<double>(startFrame)},
                                                          {"endFrame", static_cast<double>(endFrame)}}},
-                               {"tracks", raw.value("tracks")},
-                               {"clips", model.clipsJson()},
+                               {"tracks", tracksJson},
+                               {"clips", model.clipsJson()},  // json-boundary: planInputFromJson takes JSON
                                {"operation", taskText(tool->task)}};
     auto planInput = planInputFromJson(planJson);
     static_cast<MusicTempo&>(planInput.tempo) = tempo;

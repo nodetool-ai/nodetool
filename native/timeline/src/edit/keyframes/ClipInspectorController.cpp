@@ -114,7 +114,7 @@ QJsonObject ClipInspectorController::selected() const {
         return {};
     }
     const auto* clip = m_timeline->findClip(m_clipId);
-    return clip ? clip->raw : QJsonObject{};
+    return clip ? m_timeline->clipObject(*clip) : QJsonObject{};  // json-boundary: JSON-only API or QML payload
 }
 QVariantMap ClipInspectorController::clip() const {
     if (!m_clipMapValid) {
@@ -135,7 +135,7 @@ bool ClipInspectorController::computeLocked(const QJsonObject& c) const {
     const auto trackId = c["trackId"].toString().toStdString();
     for (const auto& track : m_timeline->timeline().tracks) {
         if (track.id == trackId) {
-            return track.raw["locked"].toBool();
+            return track.node.get().lockedOr();
         }
     }
     return false;
@@ -270,7 +270,7 @@ void ClipInspectorController::preview(const QVariantMap& value) {
         cancelGesture();
         return;
     }
-    auto raw = m_timeline->timeline().raw;
+    auto raw = m_timeline->documentObject();  // json-boundary: JSON-only API or QML payload
     raw.insert("clips", m_before);
     m_preview = nt::keyframes::edit(raw, payload(value))["clips"].toArray();
     m_timeline->replaceClips(m_preview);

@@ -1,16 +1,15 @@
-// typed-document.md step 3.4: counts the reads of the JSON `raw` members in
-// the timeline and the timeline player. The count only falls. Step 3.5 needs
-// zero. Run: node raw-reads.mjs [--list]
+// typed-document.md step 3.5: the JSON `raw` members are gone from the C++
+// timeline and timeline player. Any `.raw` or `->raw` in their C++ fails. Run: node raw-reads.mjs [--list]
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CEILING = 1189;
+const CEILING = 0;
 
 const native = join(dirname(fileURLToPath(import.meta.url)), "../../..");
-const roots = ["timeline/src", "timeline/qml", "timeline/tests", "timeline-player/src", "timeline-player/qml"];
+const roots = ["timeline/src", "timeline/qml", "timeline/tests", "timeline-player/src", "timeline-player/qml", "timeline-player/tests"];
 const pattern = /(\.|->)raw\b/g;
-const extensions = /\.(cpp|h|mm|qml|js)$/;
+const extensions = /\.(cpp|h|mm)$/;
 
 function* files(dir) {
   for (const name of readdirSync(dir)) {

@@ -1,14 +1,19 @@
 #include "FableDeviceWindow.h"
+#include "audio/NodeJson.h"
 
 namespace {
 QJsonObject trackInstrument(const TimelineModel& timeline, const QString& trackId) {
     const auto* track = timeline.timeline().findTrack(trackId.toStdString());
-    return track ? track->raw.value(u"instrument").toObject() : QJsonObject{};
+    return track ? nt::audio::nodejson::instrumentJson(track->node.get()) : QJsonObject{};  // json-boundary: the instrument is a QML property
+}
+QString trackInstrumentType(const TimelineModel& timeline, const QString& trackId) {
+    const auto* track = timeline.timeline().findTrack(trackId.toStdString());
+    return track ? nt::audio::nodejson::instrumentType(track->node.get()) : QString{};
 }
 } // namespace
 
 std::unique_ptr<FableDeviceWindow> FableDeviceWindow::create(TimelineModel& timeline, const QString& trackId) {
-    const auto* device = nt::fable::fableDevice(trackInstrument(timeline, trackId).value(u"type").toString());
+    const auto* device = nt::fable::fableDevice(trackInstrumentType(timeline, trackId));
     if (!device) { return nullptr; }
     return std::make_unique<FableDeviceWindow>(Key{}, timeline, trackId, *device);
 }

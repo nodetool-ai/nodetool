@@ -17,9 +17,9 @@ private slots:
         TranscriptRequest request;
         request.setTimeline(&model);
         request.m_recoveryFile = path;
-        nt::Timeline replacement;
-        replacement.raw = {{"id", "replacement"}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}};
-        model.setTimeline(replacement);
+        const auto replacement = nt::parseTimelineJson(QJsonDocument(QJsonObject{{"id", "replacement"}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}}).toJson());
+        QVERIFY(replacement.timeline.has_value());
+        model.setTimeline(*replacement.timeline);
         QVERIFY(QFile::exists(path));
         request.m_recoveryFile = path;
         request.cancel();
@@ -27,10 +27,9 @@ private slots:
     }
     void candidateStagesAndRejectsChangedDocument() {
         TimelineModel model;
-        nt::Timeline timeline;
-        timeline.raw = {{"id", "sequence"}, {"clips", QJsonArray{QJsonObject{{"id", "clip"}, {"mediaType", "audio"}}}}};
+        QJsonObject timelineJson = {{"id", "sequence"}, {"clips", QJsonArray{QJsonObject{{"id", "clip"}, {"mediaType", "audio"}}}}};
         {
-            auto raw = timeline.raw;
+            auto raw = timelineJson;
             if (!raw.value("clips").toArray().isEmpty()) {
                 raw.insert("tracks", QJsonArray{QJsonObject{{"id", "audio"}, {"type", "audio"}, {"index", 0}}});
                 auto clips = raw.value("clips").toArray();
@@ -50,7 +49,7 @@ private slots:
         TranscriptRequest request;
         request.setTimeline(&model);
         request.m_busy = true; request.m_requestId = "request"; request.m_clipId = "clip";
-        request.m_generation = model.documentGeneration(); request.m_observed = model.timeline().raw;
+        request.m_generation = model.documentGeneration(); request.m_observed = model.documentObject(); // json-boundary: m_observed is a JSON document
         request.receive({{"request_id", "request"}, {"result", QJsonObject{{"words", QJsonArray{QJsonObject{{"word", "hello"}, {"startMs", 0}, {"endMs", 100}}}}}}});
         QVERIFY(request.hasCandidate());
         QCOMPARE(model.undoStack()->count(), 0);
@@ -61,10 +60,9 @@ private slots:
     }
     void captionsAreOneUndoAndStaleResultsRefused() {
         TimelineModel model;
-        nt::Timeline timeline;
-        timeline.raw = {{"id", "sequence"}, {"clips", QJsonArray{QJsonObject{{"id", "clip"}, {"mediaType", "audio"}, {"currentAssetId", "asset"}}}}};
+        QJsonObject timelineJson = {{"id", "sequence"}, {"clips", QJsonArray{QJsonObject{{"id", "clip"}, {"mediaType", "audio"}, {"currentAssetId", "asset"}}}}};
         {
-            auto raw = timeline.raw;
+            auto raw = timelineJson;
             if (!raw.value("clips").toArray().isEmpty()) {
                 raw.insert("tracks", QJsonArray{QJsonObject{{"id", "audio"}, {"type", "audio"}, {"index", 0}}});
                 auto clips = raw.value("clips").toArray();
@@ -84,9 +82,9 @@ private slots:
         const QJsonObject payload{{"clipId", "clip"}, {"words", QJsonArray{QJsonObject{{"word", "hello"}, {"startMs", 0}, {"endMs", 100}}, QJsonObject{{"text", "invalid"}}}}};
         QVERIFY(model.applyEdit("assist.applyTranscription", payload));
         QCOMPARE(model.undoStack()->count(), 1);
-        QCOMPARE(model.timeline().raw.value("clips").toArray().first().toObject().value("caption").toObject().value("words").toArray().size(), 1);
+        QCOMPARE(static_cast<int>(model.timeline().document().clips[0].get().caption->get().words.size()), 1);
         model.undoStack()->undo();
-        QVERIFY(!model.timeline().raw.value("clips").toArray().first().toObject().contains("caption"));
+        QVERIFY(!model.timeline().document().clips[0].get().caption.has_value());
         TranscriptRequest request;
         request.setTimeline(&model);
         request.receive({{"request_id", "other"}, {"result", QJsonObject{{"words", QJsonArray{}}}}});

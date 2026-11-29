@@ -516,7 +516,7 @@ private slots:
         QCOMPARE(clips.count(), 0);
         edits.commit("patchClip", {{"clipId","b"},{"patch",QJsonObject{{"opacity",0.5}}}});
         QCOMPARE(clips.count(), 1);
-        QCOMPARE(model.findClip("b")->raw["opacity"].toDouble(), 0.5);
+        QCOMPARE(model.findClip("b")->node.get().opacityOr(), 0.5);
         QCOMPARE(model.undoStack()->count(), 1);
         QCOMPARE(aChanged.count(), 0);
         QCOMPARE(groups.count(), 0); QCOMPARE(children.count(), 0);

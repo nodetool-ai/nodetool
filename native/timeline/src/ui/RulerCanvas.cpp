@@ -136,7 +136,7 @@ void RulerCanvas::setTimeline(TimelineModel* timeline) {
     m_markerModel.setTimeline(timeline);
     if (m_timeline) {
         m_tempoKey = tempoKey();
-        m_dropFrameKey = m_timeline->timeline().raw.value("dropFrame").toBool();
+        m_dropFrameKey = m_timeline->timeline().document().dropFrameOr();
         connect(m_timeline, &TimelineModel::changed, this, [self=QPointer<RulerCanvas>(this)](const ChangeSet& changes) {
             if (self && (changes.fullReplacement || changes.documentFields.contains("tempo"))) { self->timelineEdited(); }
         });
@@ -148,12 +148,15 @@ void RulerCanvas::setTimeline(TimelineModel* timeline) {
 }
 
 QJsonValue RulerCanvas::tempoKey() const {
-    return m_timeline ? QJsonValue(m_timeline->timeline().raw.value("tempo")) : QJsonValue();
+    if (!m_timeline) { return QJsonValue(); }
+    const auto& document = m_timeline->timeline().document();
+    // json-boundary: the key is the encoded tempo, compared as a whole
+    return document.tempo ? QJsonValue(document.tempo->get().toJson()) : QJsonValue(document.extras.value(u"tempo"));
 }
 
 void RulerCanvas::timelineEdited() {
     const QJsonValue tempo = tempoKey();
-    const bool dropFrame = m_timeline && m_timeline->timeline().raw.value("dropFrame").toBool();
+    const bool dropFrame = m_timeline && m_timeline->timeline().document().dropFrameOr();
     if (tempo == m_tempoKey && dropFrame == m_dropFrameKey) { return; }
     m_tempoKey = tempo;
     m_dropFrameKey = dropFrame;
@@ -181,7 +184,7 @@ std::vector<nt::wiring::RulerTick> RulerCanvas::typedTicks() const {
     request.toMs = request.fromMs + width() * m_msPerPx;
     request.fps = m_fps;
     request.gridDivision = m_gridDivision;
-    if (m_timeline) { request.document = m_timeline->timeline().raw; }
+    if (m_timeline) { request.document = m_timeline->documentObject(); }  // json-boundary: rulerTicks takes a JSON document
     for (const auto& tick : nt::wiring::rulerTicks(m_rulerMode, request)) {
         if (!std::isfinite(tick.timeMs) || tick.timeMs < request.fromMs || tick.timeMs > request.toMs) { continue; }
         result.push_back(tick);

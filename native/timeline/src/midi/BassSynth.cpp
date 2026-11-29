@@ -4,6 +4,8 @@
 // also maintains NodeTool, contributes this code to NodeTool under NodeTool's
 // licence (AGPL-3.0).
 #include "midi/BassSynth.h"
+#include "audio/NodeJson.h"
+#include "model/DocumentFields.h"
 #include "midi/BassSynthPresets.h"
 
 #include "audio/vst/VstAudioStages.h"
@@ -1468,13 +1470,14 @@ void BassSynth::renderBlock(std::span<float> stereo, std::span<const NoteEvent> 
 
 BassSynthProcessor::BassSynthProcessor(const Timeline& timeline, const Track& track) {
     id = "instrument";
-    const QJsonObject instrument = track.raw.value(u"instrument").toObject();
+    const QJsonObject instrument = nt::audio::nodejson::instrumentJson(track.node.get());  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
     synth_.setParams(bassParamsFromJson(instrument));
 
     const double maxGainDb = 20.0 * std::log10(static_cast<double>(std::numeric_limits<float>::max()) / 4.0);
-    const double documentBpm = timeline.raw.value(u"tempo").toObject().value(u"bpm").toDouble(120.0);
+    const double documentBpm = nt::doc::tempoBpm(timeline.document());
     const double bpm = (std::isfinite(documentBpm) && documentBpm > 0.0) ? documentBpm : 120.0;
     std::uint64_t nextNoteId = 1;
+    const nt::audio::nodejson::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
 
     for (const auto& clip : timeline.clips) {
         if (clip.trackId != track.id || clip.mediaType != MediaType::Midi ||
@@ -1482,7 +1485,7 @@ BassSynthProcessor::BassSynthProcessor(const Timeline& timeline, const Track& tr
             continue;
         }
         const auto extracted = audio::vst::extractMidiNoteEvents(
-            clip.raw, bpm, 48000.0, clip.inPointMs, clip.durationMs, timeline.raw);
+            nt::audio::nodejson::clipJson(clip), bpm, 48000.0, clip.inPointMs, clip.durationMs, documentJson.get());  // json-boundary: extractMidiNoteEvents takes the clip JSON
         const auto fades = audio::resolveClipFades(
             clip.fadeInMs, clip.fadeOutMs,
             audio::parseFadeShape(clip.fadeInShape), audio::parseFadeShape(clip.fadeOutShape),

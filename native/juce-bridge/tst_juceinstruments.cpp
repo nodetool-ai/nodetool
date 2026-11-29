@@ -144,7 +144,8 @@ int main(int argc, char** argv) {
         const auto parsed = nt::parseTimeline(QJsonObject{{"tracks", QJsonArray{QJsonObject{{"id", "midi"}, {"type", "midi"}, {"instrument", state}}}},
                                                         {"clips", QJsonArray{}}});
         if (!parsed.timeline) { throw std::runtime_error("document parse failed"); }
-        const auto restored = parsed.timeline->raw.value("tracks").toArray()[0].toObject().value("instrument").toObject();
+        const auto& track = parsed.timeline->tracks[0].node.get();
+        const QJsonObject restored = track.instrument ? nt::schema::toJson_MidiInstrument(track.instrument->get()).toObject() : track.extras.value(u"instrument").toObject();
         require(restored == state, "document state changed");
         nt::jucebridge::JuceInstrument second(restored, notes);
         compareState(state, second.document());

@@ -1,4 +1,5 @@
 #include "AutomationRecorder.h"
+#include "audio/NodeJson.h"
 #include <QStringList>
 #include "Automation.h"
 #include <QUuid>
@@ -11,12 +12,21 @@ QJsonObject targetFor(const QString& param) {
     if (separator<0) { return {{"kind","mixer"},{"param",param}}; }
     return {{"kind","device"},{"deviceId",param.left(separator)},{"param",param.mid(separator+1)}};
 }
+bool laneMatches(const nt::schema::AutomationLane& lane,const QString& param) {
+    const auto target=nt::audio::nodejson::laneTarget(lane);
+    const auto separator=param.indexOf(QChar(0x1f));
+    if (separator<0) { return target.kind==u"mixer" && target.param==param; }
+    return target.kind==u"device" && target.deviceId==param.left(separator) && target.param==param.mid(separator+1);
+}
 double baseFor(TimelineModel* timeline,const QString& id,const QString& param) {
     if (!timeline) { return 0; }
     const auto target=targetFor(param);
     const auto snapshot=timeline->snapshot(); const auto* track=snapshot->findTrack(id.toStdString());
     if (!track) { return 0; }
-    if (target["kind"]=="mixer") { return track->raw[param].toDouble(); }
+    if (target["kind"]=="mixer") {
+        const auto& node=track->node.get();
+        return param==u"volumeDb" ? node.volumeDbOr() : param==u"pan" ? node.panOr() : node.extras.value(param).toDouble();
+    }
     for (const auto& p:track->deviceParameters) {
         if (p.deviceId==target["deviceId"].toString().toStdString() && p.name==target["param"].toString().toStdString()) { return p.base; }
     }
@@ -71,15 +81,16 @@ void AutomationRecorder::setClock(PlaybackClock* next) {
     }
     emit changed();
 }
-QJsonObject AutomationRecorder::track(const QString& id) const {
+const nt::schema::TimelineTrack* AutomationRecorder::track(const QString& id) const {
     const auto* t=timeline_ ? timeline_->timeline().findTrack(id.toStdString()) : nullptr;
-    return t ? t->raw : QJsonObject{};
+    return t ? &t->node.get() : nullptr;
 }
 bool AutomationRecorder::consumes(const QString& id) const {
     if (!clock_ || !clock_->playing()) { return false; }
     const auto t=track(id);
-    const auto mode=nt::automation::automationModeOf(t);
-    return t.isEmpty() || t["locked"].toBool() || mode=="touch" || mode=="latch" || mode=="write";
+    if (!t) { return true; }
+    const auto mode=t->automationModeOr(QStringLiteral("read"));
+    return t->lockedOr() || mode=="touch" || mode=="latch" || mode=="write";
 }
 double AutomationRecorder::value(const QString& id, const QString& param) const {
     for (const auto& p : passes_) { if (p.track==id && p.param==param) { return p.lastValue; } }
@@ -88,11 +99,11 @@ double AutomationRecorder::value(const QString& id, const QString& param) const 
 double AutomationRecorder::curveValue(const QString& id, const QString& param, double timeMs) const {
     const auto t=track(id);
     const double base=baseFor(timeline_,id,param);
-    if (t["automationMode"]=="off") { return base; }
-    for (const auto& v : t["automation"].toArray()) {
-        const auto l=v.toObject(), target=l["target"].toObject();
-        if (l["enabled"]!=false && target==targetFor(param)) {
-            return nt::automation::automationValueAt(l["points"].toArray(),timeMs,base);
+    if (!t || t->automationModeOr()=="off") { return base; }
+    for (const auto& lane : nt::audio::nodejson::automationLanes(*t)) {
+        if (nt::audio::nodejson::laneEnabled(lane) && laneMatches(lane,param)) {
+            // json-boundary: automationValueAt takes a QJsonArray
+            return nt::automation::automationValueAt(nt::audio::nodejson::lanePointsJson(lane),timeMs,base);
         }
     }
     return base;
@@ -100,7 +111,7 @@ double AutomationRecorder::curveValue(const QString& id, const QString& param, d
 void AutomationRecorder::start(const QString& id, const QString& param, const QString& mode, double now) {
     if (!timeline_ || !clock_ || !clock_->playing() || (param!="volumeDb" && param!="pan" && !param.contains(QChar(0x1f)))) { return; }
     const auto t=track(id);
-    if (t.isEmpty() || t["locked"].toBool() || (t["type"]!="audio" && t["type"]!="midi")) { return; }
+    if (!t || t->lockedOr() || (t->typeOr()!="audio" && t->typeOr()!="midi")) { return; }
     for (const auto& p : passes_) { if (p.track==id && p.param==param) { return; } }
     const double v=clampValue(param,curveValue(id,param,now));
     passes_.append({id,param,mode,now,v,QJsonArray{QJsonObject{{"timeMs",now},{"value",v}}}});
@@ -108,7 +119,8 @@ void AutomationRecorder::start(const QString& id, const QString& param, const QS
 }
 bool AutomationRecorder::gestureStart(const QString& id, const QString& param) {
     if (!consumes(id)) { return false; }
-    const auto mode=nt::automation::automationModeOf(track(id));
+    const auto* trackNode=track(id);
+    const auto mode=trackNode ? trackNode->automationModeOr(QStringLiteral("read")) : QStringLiteral("read");
     const auto existing=std::find_if(gestures_.begin(),gestures_.end(),[&](const auto& g) { return g.track==id && g.param==param; });
     if (existing==gestures_.end()) {
         const auto pass=std::find_if(passes_.begin(),passes_.end(),[&](const auto& p) { return p.track==id && p.param==param; });
@@ -161,15 +173,15 @@ void AutomationRecorder::finish(int index, double end, bool write) {
     auto p=passes_.takeAt(index);
     gestures_.removeIf([&](const auto& g) { return g.track==p.track && g.param==p.param; });
     const auto t=track(p.track);
-    if (!write || !timeline_ || t.isEmpty() || t["locked"].toBool()) {
+    if (!write || !timeline_ || !t || t->lockedOr()) {
         if (timeline_) { publishOverride(timeline_,p.track,p.param,std::nullopt); }
         return;
     }
     double after=baseFor(timeline_,p.track,p.param);
-    for (const auto& item:t["automation"].toArray()) {
-        const auto lane=item.toObject(),target=lane["target"].toObject();
-        if (target==targetFor(p.param)) {
-            after=nt::automation::automationValueAt(lane["points"].toArray(),end+200,after);
+    for (const auto& lane:nt::audio::nodejson::automationLanes(*t)) {
+        if (laneMatches(lane,p.param)) {
+            // json-boundary: automationValueAt takes a QJsonArray
+            after=nt::automation::automationValueAt(nt::audio::nodejson::lanePointsJson(lane),end+200,after);
             break;
         }
     }
@@ -186,7 +198,7 @@ void AutomationRecorder::finish(int index, double end, bool write) {
     }
     // Publish the bridge before observers can compile the new curve. Its generation
     // distinguishes a stale plan from one that already contains the written pass.
-    if (nt::automation::automationModeOf(t)=="off" || p.param.contains(QChar(0x1f))) { publishOverride(timeline_,p.track,p.param,std::nullopt); }
+    if (t->automationModeOr(QStringLiteral("read"))=="off" || p.param.contains(QChar(0x1f))) { publishOverride(timeline_,p.track,p.param,std::nullopt); }
     else { timeline_->releaseMixerOverride(p.track,p.param,end,p.lastValue,after); }
     const bool written=timeline_->applyEdit("writeTrackAutomationPass",{{"trackId",p.track},{"param",p.param},{"target",targetFor(p.param)},{"base",baseFor(timeline_,p.track,p.param)},
         {"pass",QJsonObject{{"startMs",samples.first().toObject()["timeMs"]},{"endMs",samples.last().toObject()["timeMs"]},{"samples",samples}}},
@@ -204,8 +216,8 @@ void AutomationRecorder::reconcile() {
     finishing_=true;
     for (qsizetype i=passes_.size(); i-- > 0;) {
         const auto t=track(passes_[i].track);
-        if (t.isEmpty() || t["locked"].toBool()) { finish(static_cast<int>(i),previousTime_,false); }
-        else if (nt::automation::automationModeOf(t)!=passes_[i].mode) { finish(static_cast<int>(i),clock_ ? clock_->currentTimeMs() : previousTime_,!timeline_->undoStack()->canRedo()); }
+        if (!t || t->lockedOr()) { finish(static_cast<int>(i),previousTime_,false); }
+        else if (t->automationModeOr(QStringLiteral("read"))!=passes_[i].mode) { finish(static_cast<int>(i),clock_ ? clock_->currentTimeMs() : previousTime_,!timeline_->undoStack()->canRedo()); }
     }
     finishing_=false;
 }
@@ -216,7 +228,7 @@ void AutomationRecorder::transport() {
     if (!timeline_) { return; }
     QStringList ids;
     for (const auto& t : timeline_->timeline().tracks) {
-        if (nt::automation::automationModeOf(t.raw)=="write") { ids.append(QString::fromStdString(t.id)); }
+        if (t.node.get().automationModeOr(QStringLiteral("read"))=="write") { ids.append(QString::fromStdString(t.id)); }
     }
     for (const auto& id : ids) { start(id,"volumeDb","write",previousTime_); start(id,"pan","write",previousTime_); }
 }

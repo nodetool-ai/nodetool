@@ -7,6 +7,7 @@
 #include <QVariantList>
 #include <QtQmlIntegration/qqmlintegration.h>
 #include <array>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -235,7 +236,7 @@ private:
     QPointer<PlaybackClock> clock_;
     QString trackId_;
     QJsonObject target_;
-    QJsonObject trackState_;
+    std::optional<nt::schema::Box<nt::schema::TimelineTrack>> trackNode_;
     std::vector<Point> points_;
     double base_ = 0, value_ = 0;
     void compile();

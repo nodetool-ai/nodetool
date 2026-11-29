@@ -1,5 +1,7 @@
 #include "scene/TextBlock.h"
 
+#include "model/generated/TimelineSchema.h"
+
 #include <QTextBoundaryFinder>
 
 #include <algorithm>
@@ -71,6 +73,23 @@ TextStyle parseTextStyle(const QJsonObject& o) {
     s.fontFamily = o.value(u"fontFamily").toString();
     s.fontWeight = o.value(u"fontWeight").toDouble(400);
     s.fontStyle = o.value(u"fontStyle").toString();
+    return s;
+}
+
+// A number field decodes only from a JSON number, and any other value stays in
+// `extras`, so the optional members match `number()` above.
+TextStyle parseTextStyle(const schema::ClipTextStyle& t) {
+    TextStyle s;
+    s.text = t.textOr();
+    s.fontSizePx = t.fontSizePxOr(0);
+    s.lineHeight = t.lineHeight;
+    s.letterSpacingPx = t.letterSpacingPx;
+    s.maxWidthFrac = t.maxWidthFrac;
+    s.align = t.alignOr();
+    s.verticalAlign = t.verticalAlignOr();
+    s.fontFamily = t.fontFamilyOr();
+    s.fontWeight = t.fontWeightOr(400);
+    s.fontStyle = t.fontStyleOr();
     return s;
 }
 

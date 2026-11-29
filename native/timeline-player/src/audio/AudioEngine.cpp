@@ -1,4 +1,5 @@
 #include "audio/AudioEngine.h"
+#include "audio/NodeJson.h"
 #include "audio/DenormalGuard.h"
 #include "audio/MasterLimiter.h"
 #include "audio/automation/AutomationCurves.h"
@@ -62,9 +63,15 @@ std::string voiceKey(const VoicePlan& voice) {
     return voice.segmentId.empty() ? voice.clipId : voice.clipId + '\x1f' + voice.segmentId;
 }
 
+// The document without its tracks, as the typed tree compares it.
+schema::Document documentWithoutTracks(const Timeline& timeline) {
+    auto header=timeline.document();
+    header.tracks={};
+    return header;
+}
+
 bool onlyMixerAutomationChanged(const Timeline& before,const Timeline& after) {
-    auto a=before.raw,b=after.raw; a.remove("tracks"); b.remove("tracks");
-    if (a!=b || before.tracks.size()!=after.tracks.size() || before.clips.size()!=after.clips.size() || before.sourcePath!=after.sourcePath) { return false; }
+    if (documentWithoutTracks(before)!=documentWithoutTracks(after) || before.tracks.size()!=after.tracks.size() || before.clips.size()!=after.clips.size() || before.sourcePath!=after.sourcePath) { return false; }
     for (std::size_t i=0;i<before.clips.size();++i) {
         const auto& oldClip=before.clips[i]; const auto& newClip=after.clips[i];
         if (oldClip.mediaPath!=newClip.mediaPath || oldClip.audioPath!=newClip.audioPath || oldClip.originalMediaPath!=newClip.originalMediaPath) { return false; }
@@ -72,21 +79,24 @@ bool onlyMixerAutomationChanged(const Timeline& before,const Timeline& after) {
     for (std::size_t i=0;i<before.tracks.size();++i) {
         const auto& oldTrack=before.tracks[i]; const auto& newTrack=after.tracks[i];
         if (oldTrack.mixerOverride!=newTrack.mixerOverride) { return false; }
-        if (oldTrack.raw==newTrack.raw) { continue; }
+        if (oldTrack.node==newTrack.node) { continue; }
         if (oldTrack.id!=newTrack.id || !oldTrack.mixerOverride ||
             (oldTrack.type!=TrackType::Audio && oldTrack.type!=TrackType::Midi)) { return false; }
-        auto oldRaw=oldTrack.raw,newRaw=newTrack.raw;
-        if ((oldRaw["automationMode"]=="off")!=(newRaw["automationMode"]=="off")) { return false; }
-        const auto inserts=[](const QJsonObject& track) {
-            QJsonArray result;
-            for (const auto& item:track["automation"].toArray()) {
-                if (item.toObject()["target"].toObject()["kind"]!="mixer") { result.append(item); }
+        auto oldNode=oldTrack.node.get(),newNode=newTrack.node.get();
+        if ((oldNode.automationModeOr()=="off")!=(newNode.automationModeOr()=="off")) { return false; }
+        const auto inserts=[](const schema::TimelineTrack& track) {
+            std::vector<schema::AutomationLane> result;
+            for (const auto& lane:nodejson::automationLanes(track)) {
+                if (nodejson::laneTarget(lane).kind!="mixer") { result.push_back(lane); }
             }
             return result;
         };
-        if (inserts(oldRaw)!=inserts(newRaw)) { return false; }
-        for (auto* raw:{&oldRaw,&newRaw}) { raw->remove("automation"); raw->remove("automationMode"); }
-        if (oldRaw!=newRaw) { return false; }
+        if (inserts(oldNode)!=inserts(newNode)) { return false; }
+        for (auto* node:{&oldNode,&newNode}) {
+            node->automation.reset(); node->automationMode.reset();
+            node->extras.remove("automation"); node->extras.remove("automationMode");
+        }
+        if (oldNode!=newNode) { return false; }
     }
     return true;
 }
@@ -101,51 +111,59 @@ bool applyInPlaceEffectBypass(const Timeline& before, const Timeline& after, con
     }
     for (std::size_t i = 0; i < before.clips.size(); ++i) {
         if (before.clips[i].id != after.clips[i].id || before.clips[i].mediaPath != after.clips[i].mediaPath ||
-            before.clips[i].audioPath != after.clips[i].audioPath || before.clips[i].raw != after.clips[i].raw) {
+            before.clips[i].audioPath != after.clips[i].audioPath || before.clips[i].node != after.clips[i].node) {
             return false;
         }
     }
-    auto stripMasterEffects = [](const QJsonObject& raw) {
-        QJsonObject copy = raw;
-        copy.remove(QStringLiteral("tracks"));
-        auto master = copy.value(QStringLiteral("master")).toObject();
-        master.remove(QStringLiteral("effects"));
-        copy.insert(QStringLiteral("master"), master);
+    auto stripMasterEffects = [](const Timeline& timeline) {
+        auto copy = documentWithoutTracks(timeline);
+        if (copy.master) {
+            auto master = copy.master->get();
+            master.effects.reset();
+            master.extras.remove(QStringLiteral("effects"));
+            copy.master = schema::Box<schema::TimelineMasterChannel>(std::move(master));
+        }
         return copy;
     };
-    if (stripMasterEffects(before.raw) != stripMasterEffects(after.raw)) { return false; }
+    if (stripMasterEffects(before) != stripMasterEffects(after)) { return false; }
 
     struct Toggle {
         BlockProcessor* processor;
         bool bypassed;
     };
     std::vector<Toggle> toggles;
-    const auto collect = [&](const QJsonArray& oldFx, const QJsonArray& newFx, const Processors& procs) -> bool {
+    const auto withoutEnabled = [](const schema::TrackEffect& effect) -> schema::TrackEffect {
+        return std::visit(
+            [](const auto& alt) -> schema::TrackEffect {
+                if constexpr (std::is_same_v<std::decay_t<decltype(alt)>, QJsonValue>) {
+                    return alt;
+                } else {
+                    return alt.withEnabled(false);
+                }
+            },
+            effect);
+    };
+    const auto collect = [&](const schema::List<schema::TrackEffect>& oldFx, const schema::List<schema::TrackEffect>& newFx,
+                             const Processors& procs) -> bool {
         if (oldFx.size() != newFx.size()) { return false; }
-        for (qsizetype i = 0; i < oldFx.size(); ++i) {
-            auto a = oldFx[i].toObject();
-            auto b = newFx[i].toObject();
-            const bool aEn = a.value(QStringLiteral("enabled")).toBool(false);
-            const bool bEn = b.value(QStringLiteral("enabled")).toBool(false);
-            a.remove(QStringLiteral("enabled"));
-            b.remove(QStringLiteral("enabled"));
-            if (a != b) { return false; }
-            if (aEn == bEn) { continue; }
-            const std::string id = b.value(QStringLiteral("id")).toString().toStdString();
+        for (std::size_t i = 0; i < oldFx.size(); ++i) {
+            const auto a = nodejson::effectRead(oldFx[i]);
+            const auto b = nodejson::effectRead(newFx[i]);
+            if (withoutEnabled(oldFx[i]) != withoutEnabled(newFx[i])) { return false; }
+            if (a.enabled == b.enabled) { continue; }
+            const std::string id = b.id.toStdString();
             if (id.empty()) { return false; }
             BlockProcessor* found = nullptr;
             for (const auto& proc : procs) {
                 if (proc && proc->id == id) { found = proc.get(); break; }
             }
             if (!found) { return false; }
-            toggles.push_back({found, !bEn});
+            toggles.push_back({found, !b.enabled});
         }
         return true;
     };
 
-    if (!collect(before.raw.value(QStringLiteral("master")).toObject().value(QStringLiteral("effects")).toArray(),
-                 after.raw.value(QStringLiteral("master")).toObject().value(QStringLiteral("effects")).toArray(),
-                 plan.processors)) {
+    if (!collect(nodejson::masterEffects(before), nodejson::masterEffects(after), plan.processors)) {
         return false;
     }
     for (std::size_t i = 0; i < before.tracks.size(); ++i) {
@@ -155,13 +173,15 @@ bool applyInPlaceEffectBypass(const Timeline& before, const Timeline& after, con
             oldT.volumeDb != newT.volumeDb || oldT.pan != newT.pan || oldT.mixerOverride != newT.mixerOverride) {
             return false;
         }
-        auto oldRaw = oldT.raw;
-        auto newRaw = newT.raw;
-        const auto oldFx = oldRaw.value(QStringLiteral("effects")).toArray();
-        const auto newFx = newRaw.value(QStringLiteral("effects")).toArray();
-        oldRaw.remove(QStringLiteral("effects"));
-        newRaw.remove(QStringLiteral("effects"));
-        if (oldRaw != newRaw) { return false; }
+        auto oldNode = oldT.node.get();
+        auto newNode = newT.node.get();
+        const auto oldFx = nodejson::trackEffects(oldNode);
+        const auto newFx = nodejson::trackEffects(newNode);
+        for (auto* node : {&oldNode, &newNode}) {
+            node->effects.reset();
+            node->extras.remove(QStringLiteral("effects"));
+        }
+        if (oldNode != newNode) { return false; }
         if (oldFx == newFx) { continue; }
         const TrackPlan* bus = nullptr;
         for (const auto& tp : plan.tracks) {

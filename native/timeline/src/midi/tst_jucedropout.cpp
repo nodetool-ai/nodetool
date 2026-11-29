@@ -1,3 +1,4 @@
+#include "audio/NodeJson.h"
 #include "MutexProbe.h"
 #include "JuceEditorSession.h"
 #include "JuceEditorWindows.h"
@@ -146,7 +147,7 @@ nt::Timeline loadFixture() {
 }
 
 nt::Timeline timelineWithMidiClip(const nt::Timeline& base, int noteCount = 5) {
-    QJsonObject raw = base.raw;
+    QJsonObject raw = nt::audio::nodejson::documentJson(base);  // json-boundary: the test edits the document JSON and parses it again
     const QString trackId = QString::fromStdString(base.tracks.front().id);
     QJsonArray notes;
     const std::array<int, 5> pitches{60, 64, 67, 71, 74};

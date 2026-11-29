@@ -3,6 +3,7 @@
 #include "model/TimelineJson.h"
 #include "preview/SceneEval.h"
 #include "scene/ClipScene.h"
+#include "motion/TestDocumentJson.h"
 #include "preview/layers/SceneHooks.h"
 #include "preview/effects/ClipEffects.h"
 #include <QFileInfo>
@@ -38,11 +39,11 @@ private slots:
         timeline.clips.resize(1);
         auto& clip = timeline.clips.front();
         clip.startMs = 1000; clip.durationMs = 5000; clip.inPointMs = 0;
-        clip.raw.insert("motionBlur", QJsonObject{{"samplesPerFrame", 4}, {"shutterAngle", 180}});
-        clip.raw.insert("animations", QJsonArray{QJsonObject{{"id", "fade"}, {"enabled", true}, {"role", "in"},
+        nt::testjson::put(clip, "motionBlur", QJsonObject{{"samplesPerFrame", 4}, {"shutterAngle", 180}});
+        nt::testjson::put(clip, "animations", QJsonArray{QJsonObject{{"id", "fade"}, {"enabled", true}, {"role", "in"},
             {"preset", "fade"}, {"durationMs", 1000}, {"easing", "linear"}}});
-        clip.scene = nt::scene::parseClipScene(clip.raw);
-        const QJsonObject before = clip.raw;
+        clip.scene = nt::testjson::parse(clip);
+        const QJsonObject before = nt::testjson::json(clip);
         for (double fps : {0.5, 30.0}) {
             timeline.fps = fps;
             const double frameMs = 1000 / fps;
@@ -61,23 +62,23 @@ private slots:
             qInfo().noquote() << "SCENE_TIME" << QString::number(fps, 'g', 17)
                               << QString::number(tapped.layers[0].sourceTimeMs, 'g', 17);
         }
-        QCOMPARE(clip.raw, before);
-        clip.raw.remove("motionBlur"); clip.scene = nt::scene::parseClipScene(clip.raw);
+        QCOMPARE(nt::testjson::json(clip), before);
+        nt::testjson::drop(clip, "motionBlur"); clip.scene = nt::testjson::parse(clip);
         timeline.fps = 30;
         const auto pinned = nt::evaluateSceneTap(timeline, 1010, 1000, 0, 4);
         const auto base = nt::evaluateScene(timeline, 1000);
         QCOMPARE(pinned.layers.size(), size_t(1));
         QCOMPARE(pinned.layers[0].sourceTimeMs, base.layers[0].sourceTimeMs);
         QCOMPARE(pinned.layers[0].opacity, base.layers[0].opacity);
-        clip.raw.insert("motionBlur", QJsonObject{{"samplesPerFrame", 4}, {"shutterAngle", 180}});
-        clip.raw.insert("steppedTime", QJsonObject{{"fps", 6}});
-        clip.scene = nt::scene::parseClipScene(clip.raw);
+        nt::testjson::put(clip, "motionBlur", QJsonObject{{"samplesPerFrame", 4}, {"shutterAngle", 180}});
+        nt::testjson::put(clip, "steppedTime", QJsonObject{{"fps", 6}});
+        clip.scene = nt::testjson::parse(clip);
         const auto stepped = nt::evaluateSceneTap(timeline, 1052, 1050, 0, 4);
         QCOMPARE(stepped.layers.size(), size_t(1));
         QCOMPARE(stepped.layers[0].sourceTimeMs, 0.0);
         qInfo() << "STEPPED_SOURCE" << stepped.layers[0].sourceTimeMs;
-        clip.raw.remove("motionBlur"); clip.raw.remove("steppedTime");
-        clip.raw.remove("animations"); clip.scene = nt::scene::parseClipScene(clip.raw);
+        nt::testjson::drop(clip, "motionBlur"); nt::testjson::drop(clip, "steppedTime");
+        nt::testjson::drop(clip, "animations"); clip.scene = nt::testjson::parse(clip);
         clip.fadeInMs = 1000;
         const auto faded = nt::evaluateSceneTap(timeline, 1100, 1000, 0, 4);
         const auto sceneFade = nt::evaluateScene(timeline, 1100);
@@ -87,11 +88,11 @@ private slots:
         nt::Clip group = clip;
         group.id = "group"; group.mediaType = nt::MediaType::Group;
         group.fadeInMs = 0;
-        group.raw = QJsonObject{{"mediaType", "group"}, {"animations", QJsonArray{QJsonObject{
+        nt::testjson::set(group, QJsonObject{{"mediaType", "group"}, {"animations", QJsonArray{QJsonObject{
             {"id", "fade"}, {"enabled", true}, {"role", "in"}, {"preset", "fade"},
-            {"durationMs", 1000}, {"easing", "linear"}}}}};
-        group.scene = nt::scene::parseClipScene(group.raw);
-        clip.raw.insert("parentId", "group"); clip.scene = nt::scene::parseClipScene(clip.raw);
+            {"durationMs", 1000}, {"easing", "linear"}}}}});
+        group.scene = nt::testjson::parse(group);
+        nt::testjson::put(clip, "parentId", "group"); clip.scene = nt::testjson::parse(clip);
         timeline.clips.push_back(group);
         const auto grouped = nt::evaluateSceneTap(timeline, 1100, 1000, 0, 4);
         const auto groupReference = nt::evaluateScene(timeline, 1100);
@@ -109,14 +110,14 @@ private slots:
         nt::Clip group; group.id = "g"; group.trackId = "v"; group.mediaType = nt::MediaType::Group;
         group.startMs = 0; group.durationMs = 2000;
         nt::Clip clip; clip.id = "c"; clip.trackId = "v"; clip.startMs = 1000; clip.durationMs = 1000;
-        clip.raw = QJsonObject{{"parentId", "g"}, {"motionBlur", QJsonObject{{"samplesPerFrame", 8}, {"shutterAngle", 90}}}};
+        nt::testjson::set(clip, QJsonObject{{"parentId", "g"}, {"motionBlur", QJsonObject{{"samplesPerFrame", 8}, {"shutterAngle", 90}}}});
         timeline.clips = {group, clip};
         const std::vector<const nt::Clip*> expanded{&timeline.clips[0], &timeline.clips[1]};
         auto shutter = nt::motion::frameShutter(timeline, expanded, 1000, 40);
         QCOMPARE(shutter.samples, 8); QCOMPARE(shutter.angle, 90.0);
-        QCOMPARE(nt::motion::layerShutterTime(clip.raw, 1000, 0, 8, 40), 1000.625);
+        QCOMPARE(nt::motion::layerShutterTime(nt::testjson::json(clip), 1000, 0, 8, 40), 1000.625);
         QCOMPARE(nt::motion::layerShutterTime({}, 1000, 0, 8, 40), 1000.0);
-        const auto layerTime = nt::motion::layerShutterTime(clip.raw, 1000, 0, 8, 40);
+        const auto layerTime = nt::motion::layerShutterTime(nt::testjson::json(clip), 1000, 0, 8, 40);
         qInfo().noquote() << "LAYER_TIME" << QString::number(layerTime, 'g', 17);
 
         timeline.clips[0].durationMs = 500;
@@ -124,7 +125,7 @@ private slots:
         timeline.clips[0].durationMs = 2000;
         timeline.clips[1].trackId = "h";
         QCOMPARE(nt::motion::frameShutter(timeline, expanded, 1000, 40).samples, 1);
-        timeline.clips[0].raw.insert("motionBlur", QJsonObject{{"samplesPerFrame", 6}, {"shutterAngle", 270}});
+        nt::testjson::put(timeline.clips[0], "motionBlur", QJsonObject{{"samplesPerFrame", 6}, {"shutterAngle", 270}});
         const auto groupShutter = nt::motion::frameShutter(timeline, expanded, 1000, 40);
         QCOMPARE(groupShutter.samples, 6);
         QCOMPARE(groupShutter.angle, 270.0);
@@ -212,7 +213,7 @@ private slots:
         nt::Track track; track.id = "v"; timeline.tracks.push_back(track);
         nt::Clip original; original.id = "c"; original.trackId = "v";
         original.startMs = 0; original.durationMs = 100;
-        original.raw = QJsonObject{{"motionBlur", QJsonObject{{"samplesPerFrame", 4}, {"shutterAngle", 180}}}};
+        nt::testjson::set(original, QJsonObject{{"motionBlur", QJsonObject{{"samplesPerFrame", 4}, {"shutterAngle", 180}}}});
         nt::Clip repeated = original; repeated.id = "c:repeat:1"; repeated.startMs = 1000;
         timeline.clips.push_back(original);
         const std::vector<const nt::Clip*> expanded{&timeline.clips[0], &repeated};

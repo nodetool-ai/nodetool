@@ -126,8 +126,8 @@ bool MusicCleanup::scan() {
         setState(QStringLiteral("failed"), QStringLiteral("Open a music project from the server to clean up its takes."));
         return false;
     }
-    const auto snapshot = m_timeline->timeline().raw;
-    const auto sequenceId = snapshot.value(u"id").toString();
+    const auto snapshot = m_timeline->documentObject();  // json-boundary: the cleanup planner reads a JSON sequence
+    const auto sequenceId = m_timeline->timeline().document().idOr();
     QStringList takeAssets;
     for (const auto& take : planTakeCleanup(snapshot, {}, {}).takes) takeAssets.append(take.assetId);
     takeAssets.removeDuplicates();
@@ -191,7 +191,7 @@ void MusicCleanup::scanned(const ScanResult& result) {
     m_contextRows = result.contexts;
     m_sizes = result.sizes;
     // The document as it is now: an edit during the scan is in the list.
-    m_plan = planTakeCleanup(m_timeline->timeline().raw, m_contextRows, jobAssets());
+    m_plan = planTakeCleanup(m_timeline->documentObject(), m_contextRows, jobAssets());  // json-boundary: the cleanup planner reads a JSON sequence
     m_shownRemovals = removalKeys(m_plan);
     m_shownDeletes = {m_plan.deleteAssetIds.cbegin(), m_plan.deleteAssetIds.cend()};
     setState(QStringLiteral("ready"), m_plan.deleteAssetIds.isEmpty() ? QStringLiteral("There is nothing to clean up.") : QString());
@@ -203,7 +203,7 @@ bool MusicCleanup::confirm() {
         setState(QStringLiteral("failed"), QStringLiteral("This timeline does not save to the server, so nothing was removed."));
         return false;
     }
-    const auto plan = planTakeCleanup(m_timeline->timeline().raw, m_contextRows, jobAssets());
+    const auto plan = planTakeCleanup(m_timeline->documentObject(), m_contextRows, jobAssets());  // json-boundary: the cleanup planner reads a JSON sequence
     const QSet<QString> deletes{plan.deleteAssetIds.cbegin(), plan.deleteAssetIds.cend()};
     if (removalKeys(plan) != m_shownRemovals || deletes != m_shownDeletes) {
         // Never remove or delete what the person did not see.
@@ -241,10 +241,9 @@ void MusicCleanup::autosaveChanged() {
     // The server holds this document. A removed take back on its clip is an undo of the
     // clean-up: it cancels every deletion.
     bool undone = false;
-    for (const auto& value : m_timeline->timeline().raw.value(u"clips").toArray()) {
-        const auto clip = value.toObject();
-        for (const auto& version : clip.value(u"versions").toArray()) {
-            undone = undone || m_removed.contains(removalKey(clip.value(u"id").toString(), version.toObject().value(u"id").toString()));
+    for (const auto& clip : m_timeline->timeline().document().clips) {
+        for (const auto& version : clip->versions) {
+            undone = undone || m_removed.contains(removalKey(clip->idOr(), version.idOr()));
         }
     }
     if (undone) {
@@ -254,7 +253,7 @@ void MusicCleanup::autosaveChanged() {
     }
     // Keep whatever the document names again or a job holds.
     const QSet<QString> pending{m_pending.cbegin(), m_pending.cend()};
-    const auto named = namedAssetIds(m_timeline->timeline().raw, pending);
+    const auto named = namedAssetIds(m_timeline->documentObject(), pending);  // json-boundary: the cleanup planner reads a JSON sequence
     const auto held = jobAssets();
     QStringList targets;
     for (const auto& id : m_pending) {

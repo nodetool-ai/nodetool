@@ -204,7 +204,7 @@ void ClipChromeLayer::prepare() {
         const double left = row->startMs/m_scale-x(), w = std::max(4.0,row->durationMs/m_scale);
         if (left+w <= 0 || left >= width()) { continue; }
         ++m_clipCount;
-        QColor base(row->raw.value("labelColor").toString());
+        QColor base(row->node.get().labelColorOr());
         if (!base.isValid()) {
             switch (row->mediaType) {
             case nt::MediaType::Image: case nt::MediaType::Video: base = m_videoFill; break;
@@ -228,7 +228,7 @@ void ClipChromeLayer::prepare() {
         clip.band = band;
         clip.body = body;
         clip.border = band.darker(160);
-        clip.hasEffects = !row->raw.value("effects").toArray().isEmpty();
+        clip.hasEffects = row->node.get().effects && !row->node.get().effects->empty();
         drawChrome(clip, nameFont, durationFont, true, true);
     }
 }

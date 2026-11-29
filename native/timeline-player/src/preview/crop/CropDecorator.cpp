@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "Reframe.h"
 #include "preview/ScenePlaybackHooks.h"
 #include "preview/layers/SceneHooks.h"
@@ -10,19 +11,14 @@ void decorateCrop(ActiveLayer& layer, const Clip& clip, const SceneDecorationCon
         return;
     }
     auto crop = nt::reframe::cropAt(clip, context.timeMs);
-    if (clip.raw.contains("reframe")) {
+    const auto& node = clip.node.get();
+    if (nt::preview::fieldPresent(node.reframe, node.extras, u"reframe")) {
         QJsonObject reframeTrack;
-        const auto trackId = clip.raw.value("reframe").toObject().value("trackId").toString();
+        const auto trackId = nt::preview::reframeTrackId(node);
         if (!trackId.isEmpty()) {
-            for (const auto& value : context.timeline.raw.value("mediaTracks").toArray()) {
-                const auto candidate = value.toObject();
-                if (candidate.value("id").toString() == trackId) {
-                    reframeTrack = candidate;
-                    break;
-                }
-            }
+            reframeTrack = nt::preview::mediaTrackJson(context.timeline.document(), trackId);  // json-boundary: resolveReframeCrop takes a JSON track
         }
-        const auto activeReframe = nt::reframe::renderableReframe(clip.raw, reframeTrack);
+        const auto activeReframe = nt::reframe::renderableReframe(nt::preview::reframeView(node), reframeTrack);  // json-boundary: renderableReframe takes a JSON clip
         if (activeReframe.isObject()) {
             const auto reframe = activeReframe.toObject();
             const auto resolved = nt::reframe::resolveReframeCrop(reframe,

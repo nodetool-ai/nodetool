@@ -626,7 +626,7 @@ CommandAudit auditCommands(const QSet<QString>& registered) {
 void foldUndoEntries(TimelineModel& model, int indexBefore, const QString& label) {
     auto* stack = model.undoStack();
     if (stack->index() - indexBefore <= 1) { return; }
-    const auto after = model.timeline().raw;
+    const auto after = model.documentObject();  // json-boundary: the applyEdit payload takes the whole document
     stack->setIndex(indexBefore);
     if (model.applyEdit(QStringLiteral("assistant.foldedCommand"), {{"document", after}})) {
         const_cast<QUndoCommand*>(stack->command(stack->index() - 1))->setText(label);
@@ -651,7 +651,7 @@ FrameCapture* AssistantCommands::capture() const {
     return m_editor ? m_editor->property("frameCapture").value<FrameCapture*>() : nullptr;
 }
 QString AssistantCommands::timelineId() const {
-    const auto id = m_model.timeline().raw.value("id").toString();
+    const auto id = m_model.timeline().document().idOr();
     return id.isEmpty() ? QStringLiteral("native-local:%1").arg(m_model.documentGeneration()) : id;
 }
 QVariantList AssistantCommands::tools() {
@@ -771,36 +771,42 @@ QVariantMap AssistantCommands::execute(const QString& name, const QVariantMap& a
     return result.toVariantMap();
 }
 QJsonObject AssistantCommands::state(ClipGestureController& gestures) const {
-    const auto& raw = m_model.timeline().raw;
+    const auto& doc = m_model.timeline().document();
     QJsonArray clips;
-    for (const auto& value : raw.value("clips").toArray()) {
-        const auto clip = value.toObject();
-        QJsonObject summary{{"id", clip.value("id")}, {"trackId", clip.value("trackId")}, {"name", clip.value("name")}, {"mediaType", clip.value("mediaType")},
-                            {"startMs", clip.value("startMs")}, {"durationMs", clip.value("durationMs")}};
-        for (const auto* key : {"inPointMs", "outPointMs", "loopLengthMs", "transpose", "velocityOffset", "quantize", "labelColor"}) {
-            if (clip.contains(QLatin1String(key))) { summary.insert(QLatin1String(key), clip.value(QLatin1String(key))); }
-        }
+    for (const auto& box : doc.clips) {
+        const auto& clip = box.get();
+        QJsonObject summary{{"id", clip.idOr()}, {"trackId", clip.trackIdOr()}, {"name", clip.nameOr()}, {"mediaType", clip.mediaTypeOr()},
+                            {"startMs", clip.startMsOr()}, {"durationMs", clip.durationMsOr()}};
+        if (clip.inPointMs) { summary.insert("inPointMs", *clip.inPointMs); }
+        if (clip.outPointMs) { summary.insert("outPointMs", *clip.outPointMs); }
+        if (clip.loopLengthMs) { summary.insert("loopLengthMs", *clip.loopLengthMs); }
+        if (clip.transpose) { summary.insert("transpose", static_cast<qint64>(*clip.transpose)); }
+        if (clip.velocityOffset) { summary.insert("velocityOffset", static_cast<qint64>(*clip.velocityOffset)); }
+        if (clip.quantize) { summary.insert("quantize", clip.quantize->get().toJson()); }  // json-boundary: assistant reply payload
+        if (clip.labelColor) { summary.insert("labelColor", *clip.labelColor); }
         clips.append(summary);
     }
     QJsonArray tracks;
-    for (const auto& value : raw.value("tracks").toArray()) {
-        const auto track = value.toObject();
-        tracks.append(QJsonObject{{"id", track.value("id")}, {"name", track.value("name")}, {"type", track.value("type")}});
+    for (const auto& box : doc.tracks) {
+        const auto& track = box.get();
+        tracks.append(QJsonObject{{"id", track.idOr()}, {"name", track.nameOr()}, {"type", track.typeOr()}});
     }
+    QJsonArray markers;
+    for (const auto& marker : doc.markers) { markers.append(marker.toJson()); }  // json-boundary: assistant reply payload
     QJsonObject out{{"timeline_id", timelineId()},
                     {"playheadMs", m_clock.currentTimeMs()},
                     {"durationMs", m_model.durationMs()},
                     {"selectedClipIds", QJsonArray::fromStringList(gestures.selection())},
                     {"tracks", tracks},
                     {"clips", clips},
-                    {"markers", raw.value("markers").toArray()}};
-    if (raw.contains("tempo")) { out.insert("tempo", raw.value("tempo")); }
-    if (raw.value("music").isObject()) {
-        out.insert("music", raw.value("music"));
+                    {"markers", markers}};
+    if (doc.tempo) { out.insert("tempo", doc.tempo->get().toJson()); }  // json-boundary: assistant reply payload
+    if (doc.music) {
+        out.insert("music", doc.music->get().toJson());  // json-boundary: assistant reply payload
     }
-    out.insert("autoCrossfadeMs", raw.value("music").isObject() ? raw.value("music").toObject().value("autoCrossfadeMs").toDouble(10) : 0);
+    out.insert("autoCrossfadeMs", doc.music ? doc.music->get().autoCrossfadeMsOr(10) : 0);
     // Nothing else shows the master effects' ids.
-    if (raw.contains("master")) { out.insert("master", raw.value("master")); }
+    if (doc.master) { out.insert("master", doc.master->get().toJson()); }  // json-boundary: assistant reply payload
     if (!gestures.selectedGap().isEmpty()) { out.insert("selectedGap", QJsonObject::fromVariantMap(gestures.selectedGap())); }
     if (!gestures.selectedEdit().isEmpty()) { out.insert("selectedEditPoint", QJsonObject::fromVariantMap(gestures.selectedEdit())); }
     if (auto* view = gestures.viewState()) {
@@ -840,10 +846,11 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
     if (editor->trimMode()->active()) { return failure("The person is in trim mode. Try again when they leave it."); }
     // A recording pass amends one undo entry with every take switch.
     if (auto* takes = TakeSwitcher::forTimeline(&m_model); takes && takes->recording()) { return failure("The person is recording take switches. Try again when they stop."); }
-    const auto before = m_model.timeline().raw;
+    const auto before = m_model.documentObject();  // json-boundary: prepare() and the changed check take a JSON document
+    const auto beforeRoot = m_model.documentSnapshot();
     auto params = args.value("params").toObject();
     if (id == u"join_clips" && !params.contains("clips")) { params.insert("clips", QJsonArray::fromStringList(editor->selection())); }
-    const auto prepared = prepare(*command, params, before, m_model.markersJson());
+    const auto prepared = prepare(*command, params, before, m_model.markersJson());  // json-boundary: prepare() takes JSON
     if (!prepared.error.isEmpty()) { return failure(prepared.error); }
     if (command->runs == Runs::Query) {
         if (id == u"audio.getCpuStats") {
@@ -963,13 +970,13 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
                                      {"canRedo", stack->canRedo()}, {"undoCount", stack->index()}}},
                 {"state", state(*editor)}};
     }
-    const bool changed = m_model.timeline().raw != before;
+    const bool changed = m_model.documentObject() != before;  // json-boundary: compares with the JSON snapshot
     if (id == u"join_clips" && changed) {
         QStringList joinedSelection;
         const auto targets = prepared.payload.value("clips").toArray();
-        for (const auto& value : m_model.clipsJson()) {
-            const auto id = value.toObject().value("id");
-            if (targets.contains(id)) { joinedSelection.append(id.toString()); }
+        for (const auto& box : m_model.timeline().document().clips) {
+            const QString clipId = box.get().idOr();
+            if (targets.contains(QJsonValue(clipId))) { joinedSelection.append(clipId); }
         }
         editor->setSelection(joinedSelection);
     }
@@ -999,14 +1006,14 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
     if (id == u"join_clips") {
         const auto targets = prepared.payload.value("clips").toArray();
         QJsonArray converted;
-        for (const auto& value : before.value("clips").toArray()) {
-            const auto c = value.toObject();
-            if (targets.contains(c.value("id")) && c.value("pattern").isObject()) { converted.append(c.value("id")); }
+        for (const auto& box : beforeRoot->clips) {
+            const auto& c = box.get();
+            if (targets.contains(QJsonValue(c.idOr())) && c.pattern) { converted.append(c.idOr()); }
         }
         bool retainsPattern = false;
-        for (const auto& value : m_model.clipsJson()) {
-            const auto c = value.toObject();
-            retainsPattern = retainsPattern || (targets.contains(c.value("id")) && c.value("pattern").isObject());
+        for (const auto& box : m_model.timeline().document().clips) {
+            const auto& c = box.get();
+            retainsPattern = retainsPattern || (targets.contains(QJsonValue(c.idOr())) && c.pattern);
         }
         if (!converted.isEmpty() && !retainsPattern) {
             result.insert("convertedToMidi", true);

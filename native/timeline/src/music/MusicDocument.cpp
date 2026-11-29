@@ -47,7 +47,10 @@ std::optional<std::string> trackMusicRole(const QJsonObject& rawTrack) {
     return isMusicRole(role) ? std::optional<std::string>(role) : std::nullopt;
 }
 
-std::optional<std::string> trackMusicRole(const Track& track) { return trackMusicRole(track.raw); }
+std::optional<std::string> trackMusicRole(const Track& track) {
+    const auto role = track.node.get().musicRoleOr().toStdString();
+    return isMusicRole(role) ? std::optional<std::string>(role) : std::nullopt;
+}
 
 QJsonObject musicGeneration(const QJsonObject& rawVersion) { return rawVersion.value(u"musicGeneration").toObject(); }
 

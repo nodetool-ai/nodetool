@@ -1,3 +1,4 @@
+#include "motion/TestDocumentJson.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 #include "export/OffscreenFrames.h"
@@ -116,7 +117,7 @@ private slots:
         });
         const auto stage = nt::registerEffectStage([] { return std::make_unique<nt::test::SecondSourceStage>(); });
         const auto provider = nt::registerSecondSourceProvider([](const nt::ActiveLayer&, const nt::Clip& clip) {
-            return std::vector<nt::SecondSourceRequest>{{"luma", clip.raw.value("secondaryPath").toString().toStdString()}};
+            return std::vector<nt::SecondSourceRequest>{{"luma", clip.node.get().extras.value(u"secondaryPath").toString().toStdString()}};
         });
         const auto hook = nt::registerLayerDecorator([](nt::ActiveLayer& layer, const nt::Clip&, double) {
             layer.ext.insert("secondSource", true);

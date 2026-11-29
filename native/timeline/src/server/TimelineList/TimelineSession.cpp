@@ -41,7 +41,7 @@ TimelineSession::~TimelineSession() {
 }
 
 bool TimelineSession::canSave() const {
-    return !m_model.timeline().raw.isEmpty() && !m_model.readOnly() && !m_switching && (m_autosave || m_flushLocal);
+    return m_model.timeline().root != nullptr && !m_model.readOnly() && !m_switching && (m_autosave || m_flushLocal);
 }
 
 SaveDocumentResult TimelineSession::saveDocument() {
@@ -276,7 +276,7 @@ void TimelineSession::finishSwitch(const QUrl& server, const QString& timelineId
         m_refreshMedia();
     }
     if (const auto target = serverSaveTarget()) {
-        installAutosave(*target, m_model.timeline().raw.value(u"updatedAt").toString());
+        installAutosave(*target, m_model.timeline().document().updatedAtOr());
         if (preferences) {
             const QString title = !label.isEmpty() ? label : m_model.name();
             preferences->addRecentServer(title.isEmpty() ? QStringLiteral("Untitled video") : title, *target);

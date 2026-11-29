@@ -1,5 +1,6 @@
 #include "FableInstrumentEditor.h"
 #include "FableDeviceWindow.h"
+#include "audio/NodeJson.h"
 
 using nt::jucebridge::JuceEditorWindows;
 using nt::jucebridge::JuceTrackInstrument;
@@ -11,7 +12,7 @@ const auto windowsName = QStringLiteral("fableEditorWindows");
 QHash<QString, JuceTrackInstrument> fableTracks(const TimelineModel& timeline) {
     QHash<QString, JuceTrackInstrument> tracks;
     for (const auto& track : timeline.timeline().tracks) {
-        const auto type = track.raw.value(u"instrument").toObject().value(u"type").toString();
+        const auto type = nt::audio::nodejson::instrumentType(track.node.get());
         if (nt::fable::fableDevice(type)) { tracks.insert(QString::fromStdString(track.id), {type, {}}); }
     }
     return tracks;

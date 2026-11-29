@@ -139,6 +139,18 @@ void MusicJobListModel::tick() {
 
 // ---------------------------------------------------------------- records
 
+namespace {
+// The tempo object and the track list as JSON, for planInputFromJson.
+QJsonValue tempoJson(const schema::Document& document) {
+    return document.tempo ? QJsonValue((*document.tempo)->toJson()) : QJsonValue();
+}
+QJsonArray tracksJson(const schema::Document& document) {
+    QJsonArray out;
+    for (const auto& track : document.tracks) out.append(track->toJson());
+    return out;
+}
+}  // namespace
+
 QJsonObject MusicJobs::Job::toJson() const {
     return {{"id", id},
             {"requestId", requestId},
@@ -315,7 +327,7 @@ bool MusicJobs::canonicalizeTarget() {
         setError(QStringLiteral("Open a server timeline to generate music."));
         return false;
     }
-    const auto canonical = m_timeline->timeline().raw.value("id").toString();
+    const auto canonical = m_timeline->timeline().document().idOr();
     const auto supplied = m_target->timelineId;
     if (!canonical.isEmpty() && supplied == canonical) return true;
     const auto isHex = [](QChar c) { return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f'); };
@@ -387,7 +399,7 @@ QVariantList MusicJobs::bands() const {
 
 QString MusicJobs::barsText(const Job& job) const {
     if (!m_timeline || job.endFrame <= job.startFrame) return {};
-    const auto tempo = sequenceTempo(m_timeline->timeline().raw);
+    const auto tempo = sequenceTempo(m_timeline->documentObject());  // json-boundary: sequenceTempo reads a JSON sequence
     if (!tempo) return {};
     auto bars = barRangeLabel(FrameRange{job.startFrame, job.endFrame}, *tempo);
     bars[0] = bars[0].toLower();
@@ -398,8 +410,8 @@ QString MusicJobs::jobTitle(const Job& job, bool withBars) const {
     const auto task = parseTask(job.operation.toStdString());
     QString title = task ? text(taskLabel(*task)) : job.operation;
     if (m_timeline) {
-        for (const auto& value : m_timeline->timeline().raw.value("tracks").toArray()) {
-            if (value.toObject().value("id").toString() == job.trackId) title += QStringLiteral(" · ") + value.toObject().value("name").toString();
+        for (const auto& track : m_timeline->timeline().document().tracks) {
+            if (track->idOr() == job.trackId) title += QStringLiteral(" · ") + track->nameOr();
         }
     }
     const auto bars = withBars ? barsText(job) : QString();
@@ -633,15 +645,15 @@ QString MusicJobs::submit(const QString& trackId, double startFrame, double endF
             return {};
         }
     }
-    const auto& raw = m_timeline->timeline().raw;
-    QJsonObject planJson{{"tempo", raw.value("tempo")},
+    const auto& document = m_timeline->timeline().document();
+    QJsonObject planJson{{"tempo", tempoJson(document)},  // json-boundary: planInputFromJson takes JSON
                          {"selection", QJsonObject{{"trackId", trackId}, {"startFrame", startFrame}, {"endFrame", endFrame}}},
-                         {"tracks", raw.value("tracks")},
-                         {"clips", m_timeline->clipsJson()}};
+                         {"tracks", tracksJson(document)},
+                         {"clips", m_timeline->clipsJson()}};  // json-boundary: planInputFromJson takes JSON
     if (override) planJson.insert("operation", text(taskName(*override)));
     auto input = planInputFromJson(planJson);
     // A sequence with no tempo object reads at DEFAULT_TEMPO, as in the panel.
-    if (const auto tempo = sequenceTempo(raw)) static_cast<MusicTempo&>(input.tempo) = *tempo;
+    if (const auto tempo = sequenceTempo(m_timeline->documentObject())) static_cast<MusicTempo&>(input.tempo) = *tempo;  // json-boundary: sequenceTempo reads a JSON sequence
     if (const auto refusal = musicTempoRefusal(input.tempo); !refusal.empty()) {
         setError(QString::fromStdString(refusal));
         return {};
@@ -712,8 +724,8 @@ QString MusicJobs::submit(const QString& trackId, double startFrame, double endF
                                            {"start_frame", static_cast<qint64>(plan.splice->startFrame)},
                                            {"end_frame", static_cast<qint64>(plan.splice->endFrame)}});
         job.clipId = QString::fromStdString(*plan.clipId);
-        for (const auto& value : m_timeline->clipsJson()) {
-            if (value.toObject().value("id").toString() == job.clipId) job.clip = value.toObject();
+        if (const auto* found = m_timeline->findClip(job.clipId)) {
+            job.clip = m_timeline->clipObject(*found);  // json-boundary: the job record stores the clip as JSON
         }
     } else {
         job.clipId = newId();
@@ -761,19 +773,18 @@ QString MusicJobs::submit(const QString& trackId, double startFrame, double endF
 
 QString MusicJobs::regenerate(const QString& clipId, const QString& takeId, bool sameSeed) {
     if (!canStart() || !m_target) return {};
-    QJsonObject clip;
-    for (const auto& value : m_timeline->clipsJson()) {
-        if (value.toObject().value("id").toString() == clipId) clip = value.toObject();
+    const auto* found = m_timeline->findClip(clipId);
+    const schema::TimelineClip& clipNode = found ? found->node.get() : *nt::emptyClipNode();
+    schema::ClipVersion versionNode;
+    for (const auto& candidate : clipNode.versions) {
+        if (candidate.idOr() == takeId) versionNode = candidate;
     }
-    QJsonObject version;
-    for (const auto& value : clip.value("versions").toArray()) {
-        if (value.toObject().value("id").toString() == takeId) version = value.toObject();
-    }
-    const auto record = musicGeneration(version);
+    const QJsonObject clip = found ? m_timeline->clipObject(*found) : QJsonObject{};  // json-boundary: the job record stores the clip as JSON
+    const auto record = musicGeneration(versionNode.toJson());  // json-boundary: the generation record helpers read JSON
     const auto task = parseTask(record.value("task").toString().toStdString());
-    const auto model = version.value("model").toString(clip.value("model").toString());
-    const auto prompt = version.value("prompt").toString(clip.value("prompt").toString());
-    if (clip.isEmpty() || !task || model.isEmpty() || prompt.trimmed().isEmpty()) {
+    const auto model = versionNode.modelOr(clipNode.modelOr());
+    const auto prompt = versionNode.promptOr(clipNode.promptOr());
+    if (!found || !task || model.isEmpty() || prompt.trimmed().isEmpty()) {
         setError(QStringLiteral("This take has no generation record to regenerate from."));
         return {};
     }
@@ -806,10 +817,10 @@ QString MusicJobs::regenerate(const QString& clipId, const QString& takeId, bool
     job.id = jobId;
     job.requestId = jobId;
     job.operation = text(taskName(*task));
-    job.provider = version.value("provider").toString(QStringLiteral("acestep"));
+    job.provider = versionNode.providerOr(QStringLiteral("acestep"));
     job.model = model;
     job.prompt = prompt.trimmed();
-    job.trackId = clip.value("trackId").toString();
+    job.trackId = clipNode.trackIdOr();
     job.clipId = clipId;
     job.clip = clip;
     job.startFrame = targetStart;
@@ -830,7 +841,7 @@ QString MusicJobs::regenerate(const QString& clipId, const QString& takeId, bool
         replayTempo.bpm = tempo;
         replayTempo.beatsPerBar = music.value("beats_per_bar").toInt();
         replayTempo.beatUnit = music.value("beat_unit").toInt();
-        if (const auto sequence = sequenceTempo(m_timeline->timeline().raw)) replayTempo.offsetMs = sequence->offsetMs;
+        if (const auto sequence = sequenceTempo(m_timeline->documentObject())) replayTempo.offsetMs = sequence->offsetMs;  // json-boundary: sequenceTempo reads a JSON sequence
         if (segment < 0 || requestFrames <= 0 || (segment + 1) * length > requestFrames ||
             !musicTempoRefusal(replayTempo).empty()) {
             setError(QStringLiteral("The take's record does not fit the project's tempo."));
@@ -1189,8 +1200,8 @@ void MusicJobs::placed(const QString& jobId, const QString& requestId, bool rein
     if (present) {
         // A repeated placement after a reopen: every take is on the clip already.
         QSet<QString> held;
-        for (const auto& value : m_timeline->findClip(job->clipId)->raw.value("versions").toArray()) {
-            held.insert(value.toObject().value("assetId").toString());
+        for (const auto& version : m_timeline->findClip(job->clipId)->node.get().versions) {
+            held.insert(version.assetIdOr());
         }
         for (const auto& value : takes) alreadyPlaced = alreadyPlaced && held.contains(value.toObject().value("assetId").toString());
     }
@@ -1198,10 +1209,12 @@ void MusicJobs::placed(const QString& jobId, const QString& requestId, bool rein
     QString activeLabel;
     if (applied) {
         const auto* clip = m_timeline->findClip(job->clipId);
-        const auto raw = clip ? clip->raw : QJsonObject{};
-        for (const auto& value : raw.value("versions").toArray()) {
-            if (value.toObject().value("id").toString() == raw.value("activeTakeId").toString()) {
-                activeLabel = value.toObject().value("label").toString();
+        if (clip) {
+            const auto& node = clip->node.get();
+            for (const auto& version : node.versions) {
+                if (version.idOr() == node.activeTakeIdOr()) {
+                    activeLabel = version.labelOr();
+                }
             }
         }
     }
@@ -1243,12 +1256,14 @@ bool MusicJobs::cancel(const QString& jobId) {
         job->bounce.reset();
     }
     if (job->operation != u"repaint" && m_timeline) {
-        const auto before = m_timeline->clipsJson();
+        const auto before = m_timeline->clipsJson();  // json-boundary: commitEdit takes JSON clip arrays
+        const auto& rows = m_timeline->timeline().document().clips;
         QJsonArray after;
         bool removed = false;
-        for (const auto& value : before) {
-            const auto clip = value.toObject();
-            if (clip.value("id").toString() == job->clipId && clip.value("status").toString() == u"queued") {
+        for (qsizetype i = 0; i < before.size(); ++i) {
+            const auto& value = before.at(i);
+            if (static_cast<std::size_t>(i) < rows.size() && rows[static_cast<std::size_t>(i)]->idOr() == job->clipId &&
+                rows[static_cast<std::size_t>(i)]->statusOr() == u"queued") {
                 removed = true;
                 continue;
             }

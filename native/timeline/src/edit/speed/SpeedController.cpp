@@ -41,7 +41,7 @@ void SpeedController::beginGesture(const QString& action, const QJsonObject& pay
     if (!m_model) {
         return;
     }
-    m_before = m_model->timeline().raw;
+    m_before = m_model->documentObject();  // json-boundary: JSON-only API or QML payload
     m_preview = m_model->clipsJson();
     m_generation = m_model->documentGeneration();
     m_gesture = true;

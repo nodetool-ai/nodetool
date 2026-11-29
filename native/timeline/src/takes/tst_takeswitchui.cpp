@@ -2,6 +2,7 @@
 // real frame helper. Cases follow FilmCraft's crates/engine/src/multicam_tests.rs
 // (https://github.com/storytold/filmcraft), MIT. See licenses/FilmCraft-MIT.txt.
 #include "app/MenuRegistry.h"
+#include "model/DocumentFields.h"
 #include "takes/TakeGrid.h"
 #include "takes/TakeSwitcher.h"
 #include "export/FrameCapture.h"
@@ -55,7 +56,7 @@ class TakeSwitchUi : public WiringFixture {
         view->rootObject()->property("frameCapture").value<FrameCapture*>()->setExecutable(QStringLiteral(NT_TIMELINE_BINARY));
         switcher()->setMediaResolver([](const QJsonObject& raw, const QString& assetId) {
             nt::Clip media;
-            media.raw = raw;
+            media.node = nt::doc::clipNode(raw);
             media.mediaType = nt::MediaType::Video;
             media.mediaPath = mediaFor(assetId).toStdString();
             return media;
@@ -82,9 +83,8 @@ class TakeSwitchUi : public WiringFixture {
     // The parts on the shot's track as [start, asset], in time order.
     QList<QPair<int, QString>> parts() const {
         QList<QPair<int, QString>> result;
-        for (const auto& value : model.clipsJson()) {
-            const auto c = value.toObject();
-            if (c.value("trackId") == "v") { result.append({c.value("startMs").toInt(), c.value("currentAssetId").toString()}); }
+        for (const auto& row : model.timeline().document().clips) {
+            if (row->trackIdOr() == u"v") { result.append({static_cast<int>(row->startMsOr()), row->currentAssetIdOr()}); }
         }
         std::ranges::sort(result);
         return result;
@@ -102,11 +102,11 @@ private slots:
         monitor()->setDisplayMode("takes");
         QTRY_VERIFY(grid());
         QVERIFY(grid()->clipId().isEmpty());
-        auto after = model.clipsJson();
+        auto after = model.clipsJson();  // json-boundary: commitEdit and whole-list equality take JSON
         auto shot = after[0].toObject();
         shot.insert("versions", fourTakes());
         after[0] = shot;
-        QVERIFY(model.commitEdit("Add takes", model.clipsJson(), after));
+        QVERIFY(model.commitEdit("Add takes", model.clipsJson(), after));  // json-boundary: commitEdit and whole-list equality take JSON
         QTRY_COMPARE(grid()->clipId(), QString("shot"));
     }
 
@@ -140,9 +140,9 @@ private slots:
     }
     void aRefusedSwitchShowsAMessageAndChangesNothing() {
         mount();
-        const auto before = model.clipsJson();
+        const auto before = model.clipsJson();  // json-boundary: commitEdit and whole-list equality take JSON
         key(Qt::Key_3);
-        QCOMPARE(model.clipsJson(), before);
+        QCOMPARE(model.clipsJson(), before);  // json-boundary: commitEdit and whole-list equality take JSON
         QCOMPARE(undo()->count(), 0);
         QCOMPARE(switcher()->message(), QString("Take is shorter than the current cut."));
         auto* status = item("takeMessage");
@@ -151,7 +151,7 @@ private slots:
         QCOMPARE(status->property("message").toString(), QString("Take is shorter than the current cut."));
         key(Qt::Key_9);
         QCOMPARE(switcher()->message(), QString("Take 9 does not exist. This clip has 4 takes."));
-        QCOMPARE(model.clipsJson(), before);
+        QCOMPARE(model.clipsJson(), before);  // json-boundary: commitEdit and whole-list equality take JSON
         key(Qt::Key_2);
         QCOMPARE(switcher()->message(), QString());
         QVERIFY(!status->isVisible());
@@ -159,7 +159,7 @@ private slots:
     void ctrlNumberSplitsAndSwitchesThePartAfter() {
         mount();
         clock.seek(3000);
-        const auto before = model.clipsJson();
+        const auto before = model.clipsJson();  // json-boundary: commitEdit and whole-list equality take JSON
         key(Qt::Key_2, Qt::ControlModifier);
         QCOMPARE(parts(), (Parts{{1000, "asset-a"}, {3000, "asset-b"}}));
         QCOMPARE(undo()->count(), 1);
@@ -170,10 +170,10 @@ private slots:
         QCOMPARE(undo()->count(), 2);
         undo()->undo();
         undo()->undo();
-        QCOMPARE(model.clipsJson(), before);
+        QCOMPARE(model.clipsJson(), before);  // json-boundary: commitEdit and whole-list equality take JSON
         // A refused cut splits nothing.
         key(Qt::Key_3, Qt::ControlModifier);
-        QCOMPARE(model.clipsJson(), before);
+        QCOMPARE(model.clipsJson(), before);  // json-boundary: commitEdit and whole-list equality take JSON
         QCOMPARE(switcher()->message(), QString("Take is shorter than the current cut."));
     }
     void aHeldKeyIsOnePress() {
@@ -185,7 +185,7 @@ private slots:
     }
     void aLivePassIsOneUndoEntry() {
         mount();
-        const auto base = model.clipsJson();
+        const auto base = model.clipsJson();  // json-boundary: commitEdit and whole-list equality take JSON
         const auto seekSerial = clock.seekSerial();
         key(Qt::Key_0);
         QVERIFY(switcher()->recording());
@@ -220,13 +220,11 @@ private slots:
         QCOMPARE(undo()->count(), 1);
         QCOMPARE(undo()->text(0), QString("Record takes"));
         // The parts run on in source time, as one clip played through.
-        const auto clips = model.clipsJson();
         double covered = 0;
-        for (const auto& value : clips) {
-            const auto c = value.toObject();
-            if (c.value("trackId") != "v") { continue; }
-            QCOMPARE(c.value("inPointMs").toDouble(), c.value("startMs").toDouble() - 1000);
-            covered += c.value("durationMs").toDouble();
+        for (const auto& row : model.timeline().document().clips) {
+            if (row->trackIdOr() != u"v") { continue; }
+            QCOMPARE(row->inPointMsOr(), row->startMsOr() - 1000);
+            covered += row->durationMsOr();
         }
         QCOMPARE(covered, 4000.0);
         // A second pass is its own entry.
@@ -238,23 +236,23 @@ private slots:
         undo()->undo();
         QCOMPARE(parts().size(), 4);
         undo()->undo();
-        QCOMPARE(model.clipsJson(), base);
+        QCOMPARE(model.clipsJson(), base);  // json-boundary: commitEdit and whole-list equality take JSON
     }
     void undoDuringAPassStartsANewEntry() {
         mount();
-        const auto base = model.clipsJson();
+        const auto base = model.clipsJson();  // json-boundary: commitEdit and whole-list equality take JSON
         key(Qt::Key_0);
         startPlaying();
         playTo(2000);
         key(Qt::Key_2);
         undo()->undo();
-        QCOMPARE(model.clipsJson(), base);
+        QCOMPARE(model.clipsJson(), base);  // json-boundary: commitEdit and whole-list equality take JSON
         playTo(3000);
         key(Qt::Key_4);
         QCOMPARE(parts(), (Parts{{1000, "asset-a"}, {3000, "asset-d"}}));
         QCOMPARE(undo()->count(), 1);
         undo()->undo();
-        QCOMPARE(model.clipsJson(), base);
+        QCOMPARE(model.clipsJson(), base);  // json-boundary: commitEdit and whole-list equality take JSON
     }
     void anotherEditDuringAPassKeepsBothEntries() {
         mount();

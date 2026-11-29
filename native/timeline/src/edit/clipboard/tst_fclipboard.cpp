@@ -371,7 +371,7 @@ class TestFClipboard : public QObject {
         QVERIFY(model.applyEdit("pasteAttributes", {{"selectedIds", QJsonArray{"t"}}, {"groups", QJsonArray{"speed"}},
             {"source", QJsonObject{{"id", "s"}, {"mediaType", "video"}, {"speedMultiplier", 2.0}}}}));
         QCOMPARE(model.undoStack()->count(), 1);
-        const auto clip = model.timeline().clips.front().raw;
+        const auto clip = model.clipObject(model.timeline().clips.front());  // json-boundary: test reads the JSON document
         QCOMPARE(clip.value("durationMs").toDouble(), 1000.0);
         QCOMPARE(clip.value("speedMultiplier").toDouble(), 2.0);
     }
@@ -386,7 +386,7 @@ class TestFClipboard : public QObject {
         if (action == "paste" || action == "pasteInsert") {
             const auto copy = nt::app::findEdit("copy");
             QVERIFY2(copy, "unknown edit copy");
-            copy(model.timeline().raw, {{"selectedIds", QJsonArray{"c"}}});
+            copy(model.documentObject(), {{"selectedIds", QJsonArray{"c"}}});  // json-boundary: test reads the JSON document
         }
         QJsonObject payload{{"clipId", "g"},
                             {"selectedIds", QJsonArray{"g"}},

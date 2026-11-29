@@ -3,6 +3,8 @@
 #include "audio/effects/fable/FableColorTimeEffects.h"
 #include "audio/effects/fable/FableDynamicsEffects.h"
 #include "audio/Mixer.h"
+#include "audio/NodeJson.h"
+#include "model/DocumentFields.h"
 #include "audio/ParameterSmoother.h"
 #include "nodetool/kernels.h"
 #include <QJsonArray>
@@ -559,11 +561,14 @@ public:
     }
 };
 
-void append(const QJsonArray& effects, Processors& processors, double* tailMs = nullptr, double tempoBpm = 120.0) {
-    for (const auto& value : effects) {
-        const auto e = value.toObject();
-        if (!e.value("enabled").toBool()) { continue; }
-        const auto type = e.value("type").toString();
+template <typename Effects>
+void append(const Effects& effects, Processors& processors, double* tailMs = nullptr, double tempoBpm = 120.0) {
+    for (const auto& effect : effects) {
+        const auto read = nt::audio::nodejson::effectRead(effect);
+        if (!read.enabled) { continue; }
+        const auto& type = read.type;
+        // json-boundary: the effect constructors and fable factories take the effect JSON
+        const auto e = nt::audio::nodejson::effectJson(effect);
         if (type == "fable") {
             if (auto fx = fable::createFableDynamicsEffect(e)) {
                 processors.push_back(std::shared_ptr<BlockProcessor>(std::move(fx)));
@@ -571,7 +576,7 @@ void append(const QJsonArray& effects, Processors& processors, double* tailMs = 
             }
             if (auto fx = fable::createFableColorTimeEffect(e, tempoBpm)) {
                 processors.push_back(std::shared_ptr<BlockProcessor>(std::move(fx)));
-                const auto kind = e.value("kind").toString();
+                const auto& kind = read.kind;
                 if (tailMs && kind == "reverb") {
                     const double size = std::clamp(e.value("params").toObject().value("fx.reverb.size").toDouble(0.5), 0.0, 1.0);
                     const double rt60Sec = (-3.0 * 0.0312) / std::log10(0.7 + 0.28 * size);
@@ -603,13 +608,13 @@ void append(const QJsonArray& effects, Processors& processors, double* tailMs = 
     }
 }
 void stage(const Timeline& tl, MixPlan& plan) {
-    const double rawBpm = tl.raw.value("tempo").toObject().value("bpm").toDouble(120.0);
+    const double rawBpm = nt::doc::tempoBpm(tl.document());
     const double tempoBpm = (std::isfinite(rawBpm) && rawBpm > 0.0) ? rawBpm : 120.0;
     std::unordered_map<std::string, const Clip*> clips;
     for (const auto& c : tl.clips) { clips.emplace(c.id, &c); }
     for (auto& voice : plan.voices) {
         const auto found = clips.find(voice.clipId);
-        if (found != clips.end()) { append(found->second->raw.value("audioEffects").toArray(), voice.processors, &voice.tailMs, tempoBpm); }
+        if (found != clips.end()) { append(nt::audio::nodejson::clipAudioEffects(found->second->node.get()), voice.processors, &voice.tailMs, tempoBpm); }
     }
     std::unordered_map<std::string, const Track*> tracks;
     for (const auto& track : tl.tracks) { tracks.emplace(track.id, &track); }
@@ -618,10 +623,10 @@ void stage(const Timeline& tl, MixPlan& plan) {
         const auto* track = found == tracks.end() ? nullptr : found->second;
         // AudioGraph.updateTracks never applies inserts on video tracks.
         if (track && (track->type == TrackType::Audio || track->type == TrackType::Midi)) {
-            append(track->raw.value("effects").toArray(), bus.processors, nullptr, tempoBpm);
+            append(nt::audio::nodejson::trackEffects(track->node.get()), bus.processors, nullptr, tempoBpm);
         }
     }
-    append(tl.raw.value("master").toObject().value("effects").toArray(), plan.processors, nullptr, tempoBpm);
+    append(nt::audio::nodejson::masterEffects(tl), plan.processors, nullptr, tempoBpm);
 }
 } // namespace
 void ensureRegistered() {

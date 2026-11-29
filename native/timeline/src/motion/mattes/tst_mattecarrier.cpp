@@ -1,3 +1,4 @@
+#include "motion/TestDocumentJson.h"
 #include "export/OffscreenFrames.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
@@ -119,7 +120,7 @@ private slots:
     void previewAndPngExport() {
         auto a = fixture(true), b = fixture(false);
         QVERIFY(!a.clips.empty()); QVERIFY(!b.clips.empty());
-        const auto original = QJsonDocument(a.raw).toJson(QJsonDocument::Compact);
+        const auto original = QJsonDocument(nt::testjson::json(a)).toJson(QJsonDocument::Compact);
         TimelineModel assetModel, pathModel;
         assetModel.setTimeline(std::move(a)); pathModel.setTimeline(std::move(b));
         PlaybackClock clock;

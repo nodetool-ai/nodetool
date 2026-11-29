@@ -116,21 +116,26 @@ void MusicPanelModel::setOperationChoice(const QString& task) {
 }
 
 nt::music::PlanInput MusicPanelModel::planInput(std::optional<nt::music::MusicTask> operation) const {
-    const QJsonObject raw = m_timeline ? m_timeline->timeline().raw : QJsonObject{};
     QJsonObject selection;
     if (m_selection && m_selection->active()) {
         selection = {{"trackId", m_selection->trackId()},
                      {"startFrame", m_selection->startFrameValue()},
                      {"endFrame", m_selection->endFrameValue()}};
     }
-    QJsonObject tempo = raw.value(u"tempo").toObject();
+    // json-boundary: planInputFromJson takes JSON
+    QJsonObject tempo = m_timeline && m_timeline->timeline().document().tempo
+        ? (*m_timeline->timeline().document().tempo)->toJson() : QJsonObject{};
+    QJsonArray tracks;
+    if (m_timeline) {
+        for (const auto& track : m_timeline->timeline().document().tracks) tracks.append(track->toJson());
+    }
     if (tempo.isEmpty()) {
         tempo = {{"bpm", 120}, {"offsetMs", 0}, {"timeSignature", QJsonObject{{"beatsPerBar", 4}, {"beatUnit", 4}}}};
     }
     QJsonObject value{{"tempo", tempo},
                       {"selection", selection},
-                      {"tracks", raw.value(u"tracks").toArray()},
-                      {"clips", raw.value(u"clips").toArray()}};
+                      {"tracks", tracks},
+                      {"clips", m_timeline ? m_timeline->clipsJson() : QJsonArray{}}};  // json-boundary: planInputFromJson takes JSON
     if (operation) {
         value.insert("operation", text(nt::music::taskName(*operation)));
     }
@@ -138,16 +143,18 @@ nt::music::PlanInput MusicPanelModel::planInput(std::optional<nt::music::MusicTa
 }
 
 void MusicPanelModel::refresh() {
-    const QJsonObject raw = m_timeline ? m_timeline->timeline().raw : QJsonObject{};
+    // json-boundary: the plan summary, take list and tempo helpers read a JSON sequence
+    const QJsonObject raw = m_timeline ? m_timeline->documentObject() : QJsonObject{};  // json-boundary: summary, take and tempo helpers read a JSON sequence
     const bool active = m_selection && m_selection->active();
     m_trackId = active ? m_selection->trackId() : QString();
     m_trackName.clear();
     m_trackRole.clear();
-    for (const auto& value : raw.value(u"tracks").toArray()) {
-        const auto track = value.toObject();
-        if (!m_trackId.isEmpty() && track.value(u"id").toString() == m_trackId) {
-            m_trackName = track.value(u"name").toString();
-            m_trackRole = QString::fromStdString(nt::music::trackMusicRole(track).value_or(std::string()));
+    if (m_timeline) {
+        for (const auto& track : m_timeline->timeline().tracks) {
+            if (!m_trackId.isEmpty() && QString::fromStdString(track.id) == m_trackId) {
+                m_trackName = track.node.get().nameOr();
+                m_trackRole = QString::fromStdString(nt::music::trackMusicRole(track).value_or(std::string()));
+            }
         }
     }
     m_startFrame = active ? m_selection->startFrameValue() : 0;

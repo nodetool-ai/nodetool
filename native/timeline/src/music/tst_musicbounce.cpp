@@ -13,6 +13,7 @@
 #include "assets/AssetWav.h"
 #include "audio/AudioEngine.h"
 #include "audio/MasterLimiter.h"
+#include "model/DocumentFields.h"
 #include "music/MusicBounce.h"
 #include "music/MusicTime.h"
 #include "playback/AudioClockFeed.h"
@@ -67,7 +68,8 @@ Track audioTrack(const std::string& id) {
     Track t;
     t.id = id;
     t.type = TrackType::Audio;
-    t.raw = QJsonObject{{"id", QString::fromStdString(id)}, {"type", "audio"}};
+    t.node = schema::Box<schema::TimelineTrack>(
+        schema::TimelineTrack::fromJson(QJsonObject{{"id", QString::fromStdString(id)}, {"type", "audio"}}));
     return t;
 }
 
@@ -80,8 +82,21 @@ Clip audioClip(const std::string& id, const std::string& track, const QString& p
     c.startMs = startMs;
     c.durationMs = durationMs;
     c.mediaPath = path.toStdString();
-    c.raw = QJsonObject{{"id", QString::fromStdString(id)}, {"trackId", QString::fromStdString(track)}, {"mediaType", "audio"}};
+    c.node = nt::doc::clipNode(
+        QJsonObject{{"id", QString::fromStdString(id)}, {"trackId", QString::fromStdString(track)}, {"mediaType", "audio"}});
     return c;
+}
+
+// Sets one document field of a row through its typed node.
+void setField(Track& track, const char* key, const QJsonValue& value) {
+    auto json = track.node.get().toJson();
+    json.insert(QLatin1String(key), value);
+    track.node = schema::Box<schema::TimelineTrack>(schema::TimelineTrack::fromJson(json));
+}
+void setField(Clip& clip, const char* key, const QJsonValue& value) {
+    auto json = clip.node.get().toJson();
+    json.insert(QLatin1String(key), value);
+    clip.node = nt::doc::clipNode(json);
 }
 
 QJsonArray gainEffect(double db) {
@@ -121,11 +136,11 @@ class TestMusicBounce : public QObject {
         tl.tracks = {audioTrack("a"), audioTrack("b"), audioTrack("c")};
         tl.tracks[0].pan = -0.5;
         tl.tracks[0].volumeDb = -3;
-        tl.tracks[0].raw.insert("effects", gainEffect(-2));
+        setField(tl.tracks[0], "effects", gainEffect(-2));
         tl.tracks[1].volumeDb = -6;
         tl.tracks[1].pan = 0.4;
-        tl.tracks[1].raw.insert("effects", gainEffect(-5));
-        tl.tracks[1].raw.insert("automation", panAutomation());
+        setField(tl.tracks[1], "effects", gainEffect(-5));
+        setField(tl.tracks[1], "automation", panAutomation());
         tl.tracks[2].volumeDb = 2;
         Clip a = audioClip("a", "a", m_other, 0, 11000);
         a.fadeInMs = 40;
@@ -134,13 +149,14 @@ class TestMusicBounce : public QObject {
         b.volumeDb = -4;
         b.fadeInMs = 50;
         b.fadeOutMs = 80;
-        b.raw.insert("audioEffects", gainEffect(-1));
+        setField(b, "audioEffects", gainEffect(-1));
         Clip c = audioClip("c", "c", m_other, 2000, 3000);
         c.inPointMs = 100;
         c.fadeOutMs = 30;
         tl.clips = {a, b, c};
         tl.masterVolumeDb = -1.5;
-        tl.raw = QJsonObject{{"master", QJsonObject{{"volumeDb", -1.5}, {"effects", gainEffect(-1)}}}};
+        tl.root = std::make_shared<const schema::Document>(schema::Document::fromJson(
+            QJsonObject{{"master", QJsonObject{{"volumeDb", -1.5}, {"effects", gainEffect(-1)}}}}));
         tl.durationMs = 12000;
         tl.indexClips();
         return tl;
@@ -205,12 +221,13 @@ private slots:
         const auto dry = bounceTimeline(tl, BounceKind::Dry, "b");
         QCOMPARE(dry.tracks.size(), std::size_t(1));
         QCOMPARE(dry.clips.size(), std::size_t(1));
-        QVERIFY(!dry.tracks[0].raw.contains("effects"));
-        QVERIFY(!dry.tracks[0].raw.contains("automation"));
-        QVERIFY(!dry.clips[0].raw.contains("audioEffects"));
-        QVERIFY(!dry.raw.value("master").toObject().contains("effects"));
+        QVERIFY(!dry.tracks[0].node.get().effects.has_value());
+        QVERIFY(!dry.tracks[0].node.get().automation.has_value());
+        QVERIFY(!dry.clips[0].node.get().audioEffects.has_value());
+        QVERIFY(dry.document().master.has_value());
+        QVERIFY(!(*dry.document().master)->effects.has_value());
         QCOMPARE(dry.clips[0].inPointMs, 500.0);
-        QVERIFY(!dry.raw.value("master").toObject().value("limiter").toBool(true));
+        QVERIFY(!(*dry.document().master)->limiterOr(true));
         const auto mix = bounceTimeline(tl, BounceKind::Mix, "b");
         QCOMPARE(mix.tracks.size(), std::size_t(3));
         QVERIFY(mix.tracks[1].muted);
@@ -218,7 +235,7 @@ private slots:
         QCOMPARE(mix.tracks[1].volumeDb, -6.0);
         QCOMPARE(mix.clips.size(), std::size_t(3));
         QVERIFY(!tl.tracks[1].muted);
-        QCOMPARE(tl.tracks[1].raw.value("effects").toArray().size(), 1);
+        QCOMPARE(tl.tracks[1].node.get().effects->size(), std::size_t{1});
     }
 
     // MM5 exit 4, on the null device in real time.

@@ -1,6 +1,7 @@
 #include "motion/tracking/TrackBinding.h"
 #include "model/TimelineJson.h"
 #include "scene/ClipScene.h"
+#include "motion/TestDocumentJson.h"
 #include <QTest>
 #include <QFileInfo>
 #include <QDir>
@@ -25,17 +26,17 @@ private slots:
     void readinessOwnerAndModes() {
         nt::Clip owner, follower;
         owner.id = "owner"; owner.startMs = 1000; owner.inPointMs = 200; owner.speedMultiplier = 2;
-        owner.raw = {{"currentAssetId", "full-source-asset"}};
-        follower.raw = {{"trackBinding", QJsonObject{{"trackId", "full-track-id"}, {"mode", "position_scale"},
-            {"offset", QJsonObject{{"x", 7}, {"y", -3}}}, {"scale", 1.5}, {"rotationOffset", 12}}}};
+        nt::testjson::set(owner, QJsonObject{{"currentAssetId", "full-source-asset"}});
+        nt::testjson::set(follower, QJsonObject{{"trackBinding", QJsonObject{{"trackId", "full-track-id"}, {"mode", "position_scale"},
+            {"offset", QJsonObject{{"x", 7}, {"y", -3}}}, {"scale", 1.5}, {"rotationOffset", 12}}}});
         QJsonObject track{{"id", "full-track-id"}, {"clipId", "owner"}, {"status", "ready"},
             {"sourceAssetId", "full-source-asset"}, {"sourceStartMs", 500}, {"sourceEndMs", 600}, {"samples", samples()}};
         std::unordered_map<std::string, const nt::Clip*> owners{{"owner", &owner}};
-        const auto raw = follower.raw;
+        const auto raw = nt::testjson::json(follower);
         const auto offset = nt::motion::resolveTrackBinding(follower, {track}, owners, 1150, 1000, 500);
         QVERIFY(offset); QVERIFY(std::abs(offset->x - 7) < 1e-8); QVERIFY(std::abs(offset->y - 47) < 1e-8);
         QVERIFY(nt::motion::resolveTrackBinding(follower, {track}, owners, 1000, 1000, 500));
-        QCOMPARE(offset->scale, 1.5); QCOMPARE(offset->rotation, 12.0); QCOMPARE(follower.raw, raw);
+        QCOMPARE(offset->scale, 1.5); QCOMPARE(offset->rotation, 12.0); QCOMPARE(nt::testjson::json(follower), raw);
         for (const auto* status : {"pending", "generating", "failed"}) {
             track.insert("status", status); QVERIFY(!nt::motion::resolveTrackBinding(follower, {track}, owners, 1150, 1000, 500));
         }
@@ -44,7 +45,7 @@ private slots:
         track.insert("sourceAssetId", "full-source-asset");
         QVERIFY(!nt::motion::resolveTrackBinding(follower, {track}, {}, 1150, 1000, 500));
         for (const auto* mode : {"transform", "mask", "effect_region", "reframe"}) {
-            auto binding = follower.raw.value("trackBinding").toObject(); binding.insert("mode", mode); follower.raw.insert("trackBinding", binding);
+            auto binding = follower.node.get().extras.value(u"trackBinding").toObject(); binding.insert("mode", mode); nt::testjson::put(follower, "trackBinding", binding);
             QVERIFY(!nt::motion::resolveTrackBinding(follower, {track}, owners, 1150, 1000, 500));
         }
     }
@@ -53,13 +54,13 @@ private slots:
         QVERIFY(result.timeline); auto& timeline = *result.timeline;
         auto& owner = timeline.clips[0]; auto& clip = timeline.clips[1];
         owner.startMs = 1000; owner.durationMs = 4000; owner.inPointMs = 200; owner.speedMultiplier = 2;
-        owner.raw.insert("currentAssetId", "asset"); clip.startMs = 1000; clip.durationMs = 4000;
+        nt::testjson::put(owner, "currentAssetId", "asset"); clip.startMs = 1000; clip.durationMs = 4000;
         clip.transform = nt::ClipTransform{}; clip.transform->position = {10, 20}; clip.transform->scale = {2, 3};
-        clip.raw.insert("trackBinding", QJsonObject{{"trackId", "track"}, {"mode", "position_scale"}, {"scale", 1.5}});
-        clip.scene = nt::scene::parseClipScene(clip.raw);
-        timeline.raw.insert("mediaTracks", QJsonArray{QJsonObject{{"id", "track"}, {"clipId", QString::fromStdString(owner.id)},
+        nt::testjson::put(clip, "trackBinding", QJsonObject{{"trackId", "track"}, {"mode", "position_scale"}, {"scale", 1.5}});
+        clip.scene = nt::testjson::parse(clip);
+        nt::testjson::put(timeline, "mediaTracks", QJsonArray{QJsonObject{{"id", "track"}, {"clipId", QString::fromStdString(owner.id)},
             {"sourceAssetId", "asset"}, {"status", "ready"}, {"samples", samples()}, {"unknown", 42}}});
-        const auto original = timeline.raw; const auto originalClip = clip.raw;
+        const auto original = nt::testjson::json(timeline); const auto originalClip = nt::testjson::json(clip);
         for (const double time : {1150.0, 1400.0, 1150.0}) {
             const auto frame = nt::activeLayersAt(timeline, time);
             const auto found = std::find_if(frame.begin(), frame.end(), [&](const auto& layer) { return layer.clipId == clip.id; });
@@ -71,25 +72,25 @@ private slots:
                 {"width", timeline.width}, {"height", timeline.height}, {"x", found->transform->position.x},
                 {"y", found->transform->position.y}, {"sx", found->transform->scale.x}, {"sy", found->transform->scale.y}}).toJson(QJsonDocument::Compact));
         }
-        QCOMPARE(timeline.raw, original); QCOMPARE(clip.raw, originalClip);
-        clip.raw.insert("steppedTime", QJsonObject{{"fps", 2}});
-        clip.scene = nt::scene::parseClipScene(clip.raw);
+        QCOMPARE(nt::testjson::json(timeline), original); QCOMPARE(nt::testjson::json(clip), originalClip);
+        nt::testjson::put(clip, "steppedTime", QJsonObject{{"fps", 2}});
+        clip.scene = nt::testjson::parse(clip);
         auto frame = nt::activeLayersAt(timeline, 1400);
         auto found = std::find_if(frame.begin(), frame.end(), [&](const auto& layer) { return layer.clipId == clip.id; });
         QVERIFY(found != frame.end());
         const auto steppedSample = nt::motion::sampleTrack(samples(), nt::clipSourceMsAt(owner, 1000));
         QVERIFY(std::abs(found->transform->position.x - (10 + (steppedSample.value("x").toDouble() - 0.5) * timeline.width)) < 1e-7);
-        clip.raw.insert("animationLinks", QJsonArray{QJsonObject{{"kind", "wiggle"}, {"target", "positionX"}, {"amplitude", 0}}});
-        clip.scene = nt::scene::parseClipScene(clip.raw);
+        nt::testjson::put(clip, "animationLinks", QJsonArray{QJsonObject{{"kind", "wiggle"}, {"target", "positionX"}, {"amplitude", 0}}});
+        clip.scene = nt::testjson::parse(clip);
         frame = nt::activeLayersAt(timeline, 1400);
         found = std::find_if(frame.begin(), frame.end(), [&](const auto& layer) { return layer.clipId == clip.id; });
         QVERIFY(found != frame.end()); QCOMPARE(found->transform->position.x, 0.0);
-        clip.raw.remove("animationLinks");
+        nt::testjson::drop(clip, "animationLinks");
         clip.mediaType = nt::MediaType::Group;
-        clip.raw.insert("mediaType", "group");
-        clip.scene = nt::scene::parseClipScene(clip.raw);
+        nt::testjson::put(clip, "mediaType", "group");
+        clip.scene = nt::testjson::parse(clip);
         auto& child = timeline.clips[2]; child.startMs = 1000; child.durationMs = 4000;
-        child.raw.insert("parentId", QString::fromStdString(clip.id)); child.scene = nt::scene::parseClipScene(child.raw);
+        nt::testjson::put(child, "parentId", QString::fromStdString(clip.id)); child.scene = nt::testjson::parse(child);
         frame = nt::activeLayersAt(timeline, 1400);
         found = std::find_if(frame.begin(), frame.end(), [&](const auto& layer) { return layer.clipId == child.id; });
         QVERIFY(found != frame.end()); QVERIFY(found->parentMatrix);

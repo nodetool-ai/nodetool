@@ -126,11 +126,11 @@ void ProjectFolderState::setAutosave(QObject* object) {
 }
 
 QString ProjectFolderState::documentProject() const {
-    return m_timeline ? m_timeline->timeline().raw.value("projectId").toString() : QString{};
+    return m_timeline ? m_timeline->timeline().document().projectIdOr() : QString{};
 }
 
 QString ProjectFolderState::documentTimeline() const {
-    return m_timeline ? m_timeline->timeline().raw.value("id").toString() : QString{};
+    return m_timeline ? m_timeline->timeline().document().idOr() : QString{};
 }
 
 QString ProjectFolderState::documentSourcePath() const {

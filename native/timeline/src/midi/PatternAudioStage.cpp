@@ -1,4 +1,6 @@
 #include "midi/PatternAudioStage.h"
+#include "audio/NodeJson.h"
+#include "model/DocumentFields.h"
 #include "JuceInstrument.h"
 
 #include "audio/ParameterSmoother.h"
@@ -54,7 +56,7 @@ public:
     ~SubtractiveInstrumentProcessor() override = default;
     SubtractiveInstrumentProcessor(const Timeline& timeline, const Track& track) {
         id = "instrument";
-        const auto instrument = track.raw.value(u"instrument").toObject();
+        const auto instrument = nt::audio::nodejson::instrumentJson(track.node.get());  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
         const auto waveform = instrument.value(u"waveform").toString(QStringLiteral("saw"));
         if (waveform == u"square") { waveform_ = Waveform::Square; }
         if (waveform == u"triangle") { waveform_ = Waveform::Triangle; }
@@ -68,11 +70,12 @@ public:
         cutoff_ = bounded(instrument, "cutoffHz", 4000, 1, maximum);
         resonance_ = bounded(instrument, "resonance", 0.7, 0.0001, maximum);
         gain_ = std::pow(10.0, bounded(instrument, "gainDb", -6, -6000, maxGainDb) / 20.0);
-        const double documentBpm = timeline.raw.value(u"tempo").toObject().value(u"bpm").toDouble(120);
+        const double documentBpm = nt::doc::tempoBpm(timeline.document());
         const double bpm = std::isfinite(documentBpm) && documentBpm > 0 ? documentBpm : 120;
+        const nt::audio::nodejson::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
         for (const auto& clip : timeline.clips) {
             if (clip.trackId != track.id || clip.mediaType != MediaType::Midi || clip.muted || clip.hidden || clip.durationMs <= 0) { continue; }
-            const auto events = audio::vst::extractMidiNoteEvents(clip.raw, bpm, 48000, clip.inPointMs, clip.durationMs, timeline.raw);
+            const auto events = audio::vst::extractMidiNoteEvents(nt::audio::nodejson::clipJson(clip), bpm, 48000, clip.inPointMs, clip.durationMs, documentJson.get());  // json-boundary: extractMidiNoteEvents takes the clip JSON
             const auto fades = audio::resolveClipFades(clip.fadeInMs, clip.fadeOutMs,
                 audio::parseFadeShape(clip.fadeInShape), audio::parseFadeShape(clip.fadeOutShape), clip.durationMs);
             for (const auto& event : events) {
@@ -289,8 +292,8 @@ void runSubtractiveInstrumentsStage(const Timeline& timeline, audio::MixPlan& pl
                 continue;
             }
         }
-        const auto instrument = track.raw.value(u"instrument").toObject();
-        const auto type = instrument.value(u"type").toString();
+        const auto instrument = nt::audio::nodejson::instrumentJson(track.node.get());  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
+        const auto type = nt::audio::nodejson::instrumentType(track.node.get());
         // Mixer-only plan snapshots share prepared DSP with the active renderer.
         std::shared_ptr<audio::BlockProcessor> processor;
         if (type.isEmpty() || type == u"subtractive") {
@@ -301,14 +304,15 @@ void runSubtractiveInstrumentsStage(const Timeline& timeline, audio::MixPlan& pl
             processor = std::make_shared<BassSynthProcessor>(timeline, track);
         } else if (type == u"wavetable") {
             processor = std::make_shared<WavetableSynthProcessor>(timeline, track);
-        } else if (type == u"sampler" && !instrument.value(u"zones").toArray().isEmpty()) {
+        } else if (type == u"sampler" && nt::audio::nodejson::samplerHasZones(track.node.get())) {
             processor = std::make_shared<MultisampleSamplerProcessor>(timeline, track);
         } else if (type == u"juce") {
             std::vector<jucebridge::Note> notes;
-            const double bpm = timeline.raw.value("tempo").toObject().value("bpm").toDouble(120);
+            const nt::audio::nodejson::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
+            const double bpm = nt::doc::tempoBpm(timeline.document());
             for (const auto& clip : timeline.clips) {
                 if (clip.trackId != track.id || clip.mediaType != MediaType::Midi || clip.muted || clip.hidden || clip.durationMs <= 0) { continue; }
-                for (const auto& note : audio::vst::extractMidiNoteEvents(clip.raw, bpm, 48000, clip.inPointMs, clip.durationMs, timeline.raw)) {
+                for (const auto& note : audio::vst::extractMidiNoteEvents(nt::audio::nodejson::clipJson(clip), bpm, 48000, clip.inPointMs, clip.durationMs, documentJson.get())) {  // json-boundary: extractMidiNoteEvents takes the clip JSON
                     notes.push_back({clip.startMs + static_cast<double>(note.startFrame) / 48.0,
                                      clip.startMs + static_cast<double>(note.gateOffFrame) / 48.0, note.pitch, note.velocity});
                 }
@@ -533,13 +537,31 @@ bool supportsDeviceParam(const QString& type, const QString& param) {
 bool trackHasPatternDeviceAutomation(const Timeline& timeline, const std::string& trackId) {
     for (const Clip& clip : timeline.clips) {
         if (clip.trackId != trackId || clip.muted || clip.hidden || clip.durationMs <= 0.0) continue;
-        const auto patVal = clip.raw.value(u"pattern");
-        if (!patVal.isObject()) continue;
-        for (const auto& rv : patVal.toObject().value(u"rows").toArray()) {
-            const auto assign = rv.toObject().value(u"assignment").toObject();
-            if (assign.value(u"type").toString() == u"automation" &&
-                assign.value(u"target").toObject().value(u"kind").toString() == u"device") {
-                return true;
+        const auto& node = clip.node.get();
+        if (!nt::audio::nodejson::isPatternClip(node)) continue;
+        if (!node.pattern) {
+            for (const auto& rv : node.extras.value(u"pattern").toObject().value(u"rows").toArray()) {
+                const auto assign = rv.toObject().value(u"assignment").toObject();
+                if (assign.value(u"type").toString() == u"automation" &&
+                    assign.value(u"target").toObject().value(u"kind").toString() == u"device") {
+                    return true;
+                }
+            }
+            continue;
+        }
+        for (const auto& row : node.pattern->get().rows) {
+            if (const auto* automation = std::get_if<schema::StepRowAssignmentAutomation>(&row.assignment)) {
+                if (std::holds_alternative<schema::StepAutomationTargetDevice>(automation->target)) { return true; }
+                if (const auto* value = std::get_if<QJsonValue>(&automation->target);
+                    value && value->toObject().value(u"kind").toString() == u"device") {
+                    return true;
+                }
+            } else if (const auto* value = std::get_if<QJsonValue>(&row.assignment)) {
+                const auto assign = value->toObject();
+                if (assign.value(u"type").toString() == u"automation" &&
+                    assign.value(u"target").toObject().value(u"kind").toString() == u"device") {
+                    return true;
+                }
             }
         }
     }
@@ -549,27 +571,29 @@ bool trackHasPatternDeviceAutomation(const Timeline& timeline, const std::string
 }  // namespace
 
 void runPatternDeviceAutomationStage(const Timeline& timeline, audio::MixPlan& plan) {
-    const auto clipsArr = timeline.raw.value(u"clips").toArray();
+    const auto clipsArr = nt::audio::nodejson::clipsJson(timeline);  // json-boundary: deriveTrackAutomationFromPatterns takes the clips JSON
+    const nt::audio::nodejson::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
     for (auto& bus : plan.tracks) {
         const Track* track = timeline.findTrack(bus.trackId);
-        if (!track || track->raw.value(u"automationMode").toString() == u"off" ||
+        if (!track || track->node.get().automationModeOr() == u"off" ||
             (track->type != TrackType::Audio && track->type != TrackType::Midi)) {
             continue;
         }
         if (!trackHasPatternDeviceAutomation(timeline, track->id)) continue;
 
-        const QJsonArray mergedLanes = deriveTrackAutomationFromPatterns(track->raw, clipsArr, timeline.raw);
+        const QJsonArray mergedLanes = deriveTrackAutomationFromPatterns(nt::audio::nodejson::trackJson(*track), clipsArr, documentJson.get());  // json-boundary: deriveTrackAutomationFromPatterns takes the track JSON
         if (mergedLanes.isEmpty()) continue;
 
-        const auto effects = track->raw.value(u"effects").toArray();
+        const auto& effects = nt::audio::nodejson::trackEffects(track->node.get());
         for (auto& processor : bus.processors) {
             if (!processor || processor->id.empty() || processor->drivesDeviceAutomation()) continue;
             QString type;
             const bool instrument = processor->id == "instrument";
             if (instrument) type = QStringLiteral("instrument");
             for (const auto& fx : effects) {
-                if (fx.toObject().value(u"id").toString().toStdString() == processor->id) {
-                    type = fx.toObject().value(u"type").toString();
+                const auto info = nt::audio::nodejson::effectIdType(fx);
+                if (info.id.toStdString() == processor->id) {
+                    type = info.type;
                     break;
                 }
             }

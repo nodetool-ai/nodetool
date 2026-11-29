@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "render2d/LayerStyle.h"
 #include "render2d/Paint.h"
 #include "render2d/Rasterizer.h"
@@ -127,28 +128,31 @@ int unitCount(const QString& unit, const scene::TextStyle& style, QSize size) {
     return scene::countWords(style.text);
 }
 struct Compiled {
-    QJsonObject raw;
+    schema::Box<schema::TimelineClip> node = emptyClipNode();  // the clip node the entry compiled
     QSize size;
     QString unit;
     int count = 0;
     std::vector<scene::CompiledAnimation> animations;
 };
+bool sameNode(const schema::Box<schema::TimelineClip>& a, const schema::Box<schema::TimelineClip>& b) {
+    return &a.get() == &b.get() || a.get() == b.get();
+}
 const Compiled& compiledFor(const Clip& clip, QSize size) {
     // native-rules #14: thread_local mutable cache
     thread_local std::unordered_map<std::string, Compiled> cache;
     if (const auto it = cache.find(clip.id);
-        it != cache.end() && it->second.raw == clip.raw && it->second.size == size) {
+        it != cache.end() && sameNode(it->second.node, clip.node) && it->second.size == size) {
         return it->second;
     }
     if (cache.size() >= 512) {
         cache.clear();
     }
     Compiled compiled;
-    compiled.raw = clip.raw;
+    compiled.node = clip.node;
     compiled.size = size;
-    const auto animations = clip.raw.value(u"animations").toArray();
+    const auto animations = preview::animationsJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path (see requests/5.md)
     compiled.unit = unitOf(animations);
-    compiled.count = unitCount(compiled.unit, scene::parseTextStyle(clip.raw.value(u"textStyle").toObject()), size);
+    compiled.count = unitCount(compiled.unit, scene::parseTextStyle(preview::textStyleJson(clip.node.get())), size);  // json-boundary: style tracks edit text and shape styles by dotted path (see requests/5.md)
     compiled.animations =
         scene::compileAnimations(scene::parseAnimations(animations), clip.durationMs,
                                  {static_cast<double>(size.width()), static_cast<double>(size.height()), compiled.count,
@@ -242,19 +246,21 @@ void decorateLayer(ActiveLayer& layer, const Clip& clip, double timeMs) {
         return;
     }
     double local = timeMs - clip.startMs;
-    const auto stepped = clip.raw.value(u"steppedTime").toObject().value(u"fps");
-    if (stepped.isDouble() && stepped.toDouble() > 0) {
-        const double step = 1000 / stepped.toDouble();
+    const auto& steppedNode = clip.node.get();
+    const double steppedFps = steppedNode.steppedTime ? steppedNode.steppedTime->get().fps
+                                                      : steppedNode.extras.value(u"steppedTime").toObject().value(u"fps").toDouble();
+    if (steppedFps > 0) {
+        const double step = 1000 / steppedFps;
         local = std::floor(std::max(0.0, local) / step) * step;
     }
     if (layer.kind == "caption") {
         layer.ext.insert("caption",
-                         captionAt(clip.raw.value(u"caption").toObject(), timeMs - clip.startMs, clip.durationMs));
+                         captionAt(preview::captionJson(clip.node.get()), timeMs - clip.startMs, clip.durationMs));  // json-boundary: style tracks edit text and shape styles by dotted path (see requests/5.md)
         return;
     }
     const auto& compiled = compiledFor(clip, {layer.sourceWidth, layer.sourceHeight});
-    const auto animations = clip.raw.value(u"animations").toArray();
-    auto text = clip.raw.value(u"textStyle").toObject(), shape = clip.raw.value(u"shapeStyle").toObject();
+    const auto animations = preview::animationsJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path (see requests/5.md)
+    auto text = preview::textStyleJson(clip.node.get()), shape = preview::shapeStyleJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path (see requests/5.md)
     for (const auto& value : animations) {
         const auto raw = value.toObject();
         const auto* animation = byId(compiled, raw);

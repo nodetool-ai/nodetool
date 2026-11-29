@@ -2,6 +2,8 @@
 // Copyright (C) 2025 tiagolr (tilr) — GNU General Public License v3.0 (GPL-3.0).
 // Compatible with NodeTool's AGPL-3.0; see native/timeline/licenses/GPL-3.0.txt.
 #include "midi/modal/ModalSynth.h"
+#include "audio/NodeJson.h"
+#include "model/DocumentFields.h"
 #include "midi/modal/ModalPresets.h"
 
 #include "audio/vst/VstAudioStages.h"
@@ -1741,13 +1743,13 @@ void ModalSynth::renderBlock(std::span<float> stereo, std::span<const NoteEvent>
 // ---------- ModalSynthProcessor (nt::audio::BlockProcessor) ----------
 
 ModalSynthProcessor::ModalSynthProcessor(const Timeline& timeline, const Track& track)
-    : timelineRaw_(timeline.raw) {
+    : timelineRaw_(nt::audio::nodejson::documentJson(timeline)) {  // json-boundary: timelineRaw_ is the document JSON for extractMidiNoteEvents
     id = "instrument";
-    const QJsonObject instrument = track.raw.value(u"instrument").toObject();
+    const QJsonObject instrument = nt::audio::nodejson::instrumentJson(track.node.get());  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
     synth_.setParams(modalParamsFromJson(instrument));
 
     const double maxGainDb = 20.0 * std::log10(static_cast<double>(std::numeric_limits<float>::max()) / 4.0);
-    const double documentBpm = timeline.raw.value(u"tempo").toObject().value(u"bpm").toDouble(120.0);
+    const double documentBpm = nt::doc::tempoBpm(timeline.document());
     bpm_ = (std::isfinite(documentBpm) && documentBpm > 0.0) ? documentBpm : 120.0;
 
     for (const auto& clip : timeline.clips) {
@@ -1767,7 +1769,7 @@ ModalSynthProcessor::ModalSynthProcessor(const Timeline& timeline, const Track& 
         env.fades = fades;
         env.hasFades = (fades.fadeInMs > 0.0 || fades.fadeOutMs > 0.0);
 
-        clipSources_.push_back(MidiClipSource{clip.raw, clip.startMs, clip.inPointMs, clip.durationMs, env});
+        clipSources_.push_back(MidiClipSource{nt::audio::nodejson::clipJson(clip), clip.startMs, clip.inPointMs, clip.durationMs, env});  // json-boundary: MidiClipSource holds the clip JSON for extractMidiNoteEvents
     }
 
     // Build initial schedule at 48 kHz so hasPendingOutput(0) works before prepare(rate).
@@ -1786,7 +1788,7 @@ void ModalSynthProcessor::rebuildEvents(double sampleRate) {
     std::uint64_t nextNoteId = 1;
     for (const auto& clip : clipSources_) {
         const auto extracted = audio::vst::extractMidiNoteEvents(
-            clip.raw, bpm_, sr, clip.inPointMs, clip.durationMs, timelineRaw_);
+            clip.json, bpm_, sr, clip.inPointMs, clip.durationMs, timelineRaw_);
         const double clipEndMs = clip.startMs + clip.durationMs;
 
         for (const auto& ev : extracted) {

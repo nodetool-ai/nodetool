@@ -1,7 +1,9 @@
 #include "midi/StepSequencerController.h"
 
 #include "audio/automation/Automation.h"
+#include "audio/NodeJson.h"
 #include "midi/PatternOps.h"
+#include "model/DocumentFields.h"
 #include "model/TimelineModel.h"
 
 #include <QCoreApplication>
@@ -265,10 +267,9 @@ void StepSequencerController::setTimeline(TimelineModel* timeline) {
 void StepSequencerController::updateFirstMidiTrack() {
     QString id;
     if (m_timeline) {
-        for (const auto& value : m_timeline->timeline().raw.value(u"tracks").toArray()) {
-            const auto track = value.toObject();
-            if (track.value(u"type").toString() == u"midi") {
-                id = track.value(u"id").toString();
+        for (const auto& track : m_timeline->timeline().tracks) {
+            if (track.type == nt::TrackType::Midi) {
+                id = QString::fromStdString(track.id);
                 break;
             }
         }
@@ -287,11 +288,16 @@ QVariantMap StepSequencerController::createPatternRegion(const QString& trackId,
     }
     double bars = 1;
     if (durationMs > 0 && m_timeline) {
-        const auto tempo = m_timeline->timeline().raw.value(u"tempo").toObject();
-        const auto ts = tempo.value(u"timeSignature").toObject();
-        const double bpm = tempo.value(u"bpm").toDouble(120.0);
-        const double beatUnit = ts.value(u"beatUnit").toDouble(4.0);
-        const double barMs = ts.value(u"beatsPerBar").toDouble(4.0) * (60000.0 / (bpm > 0 ? bpm : 120.0)) * (4.0 / (beatUnit > 0 ? beatUnit : 4.0));
+        const auto& timelineDocument = m_timeline->timeline().document();
+        const double bpm = nt::doc::tempoBpm(timelineDocument);
+        double beatUnit = 4.0;
+        double beatsPerBar = 4.0;
+        if (timelineDocument.tempo) {
+            const auto& signature = timelineDocument.tempo->get().timeSignature;
+            beatUnit = signature.beatUnitOr(4);
+            beatsPerBar = signature.beatsPerBarOr(4);
+        }
+        const double barMs = beatsPerBar * (60000.0 / (bpm > 0 ? bpm : 120.0)) * (4.0 / (beatUnit > 0 ? beatUnit : 4.0));
         if (barMs > 0) bars = durationMs / barMs;
     }
     QVariantMap args{{"trackId", target}, {"bars", bars}};
@@ -358,58 +364,61 @@ void StepSequencerController::onTimelineChanged() {
     // both; a full change reports every id as touched).
     // A tempo or track property edit marks no ids, so compare those inputs too.
     if (m_timeline && !m_clipId.isEmpty() && !m_timeline->clipTouched(m_clipId) &&
-        (m_trackId.isEmpty() || !m_timeline->trackTouched(m_trackId)) && m_tempoDoc == tempoDoc() && m_trackRaw == trackRaw()) {
+        (m_trackId.isEmpty() || !m_timeline->trackTouched(m_trackId)) && m_tempoDoc == tempoDoc() && m_trackNode == trackNode()) {
         return;
     }
     reload();
 }
 
 QJsonObject StepSequencerController::tempoDoc() const {
-    return m_timeline ? QJsonObject{{QStringLiteral("tempo"), m_timeline->timeline().raw.value(u"tempo")}} : QJsonObject{};
+    return m_timeline ? QJsonObject{{QStringLiteral("tempo"), m_timeline->documentObject().value(u"tempo")}} : QJsonObject{};  // json-boundary: tempoDoc feeds patternStepSpans, which takes JSON
 }
 
-QJsonObject StepSequencerController::trackRaw() const {
-    if (!m_timeline || m_trackId.isEmpty()) return {};
-    for (const auto& value : m_timeline->timeline().raw.value(u"tracks").toArray()) {
-        if (value.toObject().value(u"id").toString() == m_trackId) return value.toObject();
-    }
-    return {};
+std::optional<nt::schema::Box<nt::schema::TimelineTrack>> StepSequencerController::trackNode() const {
+    if (!m_timeline || m_trackId.isEmpty()) return std::nullopt;
+    const auto* track = m_timeline->timeline().findTrack(m_trackId.toStdString());
+    return track ? std::optional(track->node) : std::nullopt;
 }
 
 void StepSequencerController::reload() {
     ++m_reloadCount;
     const nt::Clip* clip = m_timeline && !m_clipId.isEmpty() ? m_timeline->findClip(m_clipId) : nullptr;
-    const auto raw = clip ? clip->raw : QJsonObject{};
-    const bool midi = clip && raw.value(u"mediaType").toString() == u"midi";
-    m_clipRaw = raw;
-    m_valid = midi && raw.value(u"pattern").isObject();
+    const auto& clipNode = clip ? clip->node.get() : nt::emptyClipNode().get();
+    const bool midi = clip && clipNode.mediaTypeOr() == u"midi";
+    m_clipStartMs = clip ? clip->startMs : 0.0;
+    m_clipRaw = clip ? m_timeline->clipObject(*clip) : QJsonObject{};  // json-boundary: patternStepSpans takes the clip JSON
+    m_valid = midi && nt::audio::nodejson::isPatternClip(clipNode);
     m_convertible = midi && !m_valid;
-    m_clipName = raw.value(u"name").toString();
-    m_locked = raw.value(u"locked").toBool();
-    m_trackId = raw.value(u"trackId").toString();
+    m_clipName = clipNode.nameOr();
+    m_locked = clipNode.lockedOr();
+    m_trackId = clipNode.trackIdOr();
     m_trackName.clear();
     m_trackColor.clear();
     const auto previousInstrument = m_instrument;
     const auto previousEffects = m_effects;
     m_instrument = {};
     m_effects = {};
-    m_trackRaw = trackRaw();
-    if (midi && !m_trackRaw.isEmpty()) {
-        m_locked = m_locked || m_trackRaw.value(u"locked").toBool();
-        m_trackName = m_trackRaw.value(u"name").toString();
-        m_trackColor = m_trackRaw.value(u"color").toString();
-        m_instrument = m_trackRaw.value(u"instrument").toObject();
-        m_effects = m_trackRaw.value(u"effects").toArray();
+    m_trackNode = trackNode();
+    if (const auto* trackRow = midi ? m_timeline->timeline().findTrack(m_trackId.toStdString()) : nullptr) {
+        const auto& trackNode = trackRow->node.get();
+        m_locked = m_locked || trackNode.lockedOr();
+        m_trackName = trackNode.nameOr();
+        m_trackColor = trackNode.extras.value(u"color").toString();
+        m_instrument = nt::audio::nodejson::instrumentJson(trackNode);  // json-boundary: m_instrument is a QML property
+        m_effects = QJsonArray{};
+        for (const auto& effect : nt::audio::nodejson::trackEffects(trackNode)) {
+            m_effects.append(nt::schema::toJson_TrackEffect(effect));  // json-boundary: m_effects is a QML property
+        }
     }
     m_tempoDoc = tempoDoc();
-    const auto pattern = m_valid ? nt::midi::normalizePattern(raw.value(u"pattern").toObject()) : QJsonObject{};
+    const auto pattern = m_valid ? nt::midi::normalizePattern(nt::audio::nodejson::patternJson(clipNode)) : QJsonObject{};  // json-boundary: normalizePattern takes the pattern JSON
     m_settings.clear();
     m_patternText.clear();
     QVariantList rows;
     if (m_valid) {
         auto settings = pattern;
         settings.remove(QStringLiteral("rows"));
-        settings.insert(QStringLiteral("patternPhaseTicks"), raw.value(u"patternPhaseTicks").toDouble(0));
+        settings.insert(QStringLiteral("patternPhaseTicks"), static_cast<double>(clipNode.patternPhaseTicksOr()));
         m_settings = settings.toVariantMap();
         for (const auto& value : pattern.value(u"rows").toArray()) {
             const auto row = value.toObject();
@@ -483,7 +492,7 @@ QVariantMap StepSequencerController::runOps(const QVariantList& ops) {
     if (readOnlyOps) {
         nt::midi::StepPatternOpOutcome outcome;
         for (const auto& [op, payload] : calls) {
-            outcome = nt::midi::runStepPatternOp(m_timeline->timeline().raw, op, payload);
+            outcome = nt::midi::runStepPatternOp(m_timeline->documentObject(), op, payload);
             if (!outcome.ok) return failWith(outcome.error);
         }
         setLastError({});
@@ -501,7 +510,7 @@ QVariantMap StepSequencerController::runOps(const QVariantList& ops) {
         return doc;
     });
     if (!outcome.ok) return failWith(outcome.error);
-    if (token == 0 && outcome.nextDocument != m_timeline->timeline().raw) return failWith(tr("Could not apply the step sequencer edit."));
+    if (token == 0 && outcome.nextDocument != m_timeline->documentObject()) return failWith(tr("Could not apply the step sequencer edit."));
     setLastError({});
     return outcome.result.toVariantMap();
 }
@@ -515,7 +524,7 @@ void StepSequencerController::ensureSpans() {
 int StepSequencerController::stepAt(const QString& rowId, double ms) {
     if (!m_valid || ms < 0) return -1;
     ensureSpans();
-    const double tick = (ms - m_clipRaw.value(u"startMs").toDouble()) * m_spans.ticksPerMs;
+    const double tick = (ms - m_clipStartMs) * m_spans.ticksPerMs;
     if (!(tick >= 0) || tick >= static_cast<double>(m_spans.clipLengthTicks)) return -1;
     const auto it = m_spans.rows.constFind(rowId);
     if (it == m_spans.rows.constEnd()) return -1;

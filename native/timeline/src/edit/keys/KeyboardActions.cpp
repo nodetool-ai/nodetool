@@ -244,7 +244,7 @@ bool changeVolume(ClipGestureController& gestures, double db, const QVariantMap&
     if (!edit) return false;
     const auto doc = gestures.editDoc();
     const auto ids = withLinks(gestures, doc, gestures.selection());
-    auto raw = gestures.timeline()->timeline().raw;
+    auto raw = gestures.timeline()->documentObject();  // json-boundary: JSON-only API or QML payload
     const auto before = gestures.timeline()->clipsJson();
     raw.insert("clips", before);
     const auto next = edit(std::move(raw), {{"selectedIds", QJsonArray::fromStringList(ids)}, {"db", db}, {"mode", "adjust"}});
@@ -314,8 +314,8 @@ std::optional<MediaTarget> clipMediaAtPlayhead(ClipGestureController& gestures) 
     const auto doc = gestures.editDoc();
     const double at = playhead(gestures);
     QHash<QString, int> order;
-    for (const auto& t : gestures.timeline()->timeline().raw.value(u"tracks").toArray()) {
-        order.insert(t.toObject().value(u"id").toString(), t.toObject().value(u"index").toInt());
+    for (const auto& t : gestures.timeline()->timeline().document().tracks) {
+        order.insert(t.get().idOr(), static_cast<int>(t.get().indexOr()));
     }
     std::optional<QJsonObject> top;
     for (const auto& c : clipsAtTime(doc, targetedTracks(doc), at)) {

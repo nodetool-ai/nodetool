@@ -1,3 +1,4 @@
+#include "audio/NodeJson.h"
 #include "audio/automation/AutomationCurves.h"
 #include "audio/effects/fable/FableColorTimeEffects.h"
 #include "audio/effects/fable/FableDynamicsEffects.h"
@@ -44,7 +45,7 @@ public:
     // RenderLease on the shared prepared mix grants one renderer access to this cache.
     struct Glide {
         bool prepared=false,live=false;
-        double raw=0,from=0,target=0,start=0,offset=0;
+        double lastValue=0,from=0,target=0,start=0,offset=0;
         double renderTime=0,blockTime=0,step=0,sampleRate=48000,timeScale=1;
         int frames=0;
         MixerReturn::Snapshot release;
@@ -68,12 +69,12 @@ public:
         const auto previousGeneration=g.release.generation;
         (gain_ ? state_->volumeReturn : state_->panReturn).read(g.release);
         const bool live=std::isfinite(raw);
-        if (!g.prepared || live!=g.live || (live && raw!=g.raw) || (!live && g.release.generation!=previousGeneration)) {
+        if (!g.prepared || live!=g.live || (live && raw!=g.lastValue) || (!live && g.release.generation!=previousGeneration)) {
             g.from=previous; g.start=g.renderTime;
             g.target=live ? (gain_ ? std::pow(10.,raw/20.) : raw) : 0;
             g.offset=live ? 0 : previous-curveAt(time,base,g.release);
         }
-        g.live=live; g.raw=raw; g.prepared=true;
+        g.live=live; g.lastValue=raw; g.prepared=true;
     }
     double valueAt(double time,double base) const noexcept override {
         const auto& g=*glide_;
@@ -270,17 +271,20 @@ void attach(const nt::Timeline& tl,audio::MixPlan& plan) {
     refreshMixerAutomation(tl,plan);
     for (auto& bus : plan.tracks) {
         const auto* track=tl.findTrack(bus.trackId);
-        if (!track || track->raw["automationMode"] == "off" || (track->type!=TrackType::Audio && track->type!=TrackType::Midi)) { continue; }
-        const auto lanes=track->raw["automation"].toArray();
+        if (!track || track->node.get().automationModeOr() == "off" || (track->type!=TrackType::Audio && track->type!=TrackType::Midi)) { continue; }
+        const auto& lanes=nt::audio::nodejson::automationLanes(track->node.get());
         for (auto& processor : bus.processors) {
             if (processor->drivesDeviceAutomation()) { continue; }
             QString type = processor->id == "instrument" ? QStringLiteral("instrument") : QString{};
-            for (const auto& fx : track->raw["effects"].toArray()) { if (fx.toObject()["id"].toString().toStdString()==processor->id) { type=fx.toObject()["type"].toString(); break; } }
+            for (const auto& fx : nt::audio::nodejson::trackEffects(track->node.get())) {
+                const auto info=nt::audio::nodejson::effectIdType(fx);
+                if (info.id.toStdString()==processor->id) { type=info.type; break; }
+            }
             std::vector<Parameter> parameters;
-            for (const auto& v : lanes) {
-                const auto lane=v.toObject(),target=lane["target"].toObject();
-                const auto points=lane["points"].toArray(); const auto param=target["param"].toString();
-                if (lane["enabled"]==false || points.empty() || target["kind"]!="device" || target["deviceId"].toString().toStdString()!=processor->id || !supports(type,param)) { continue; }
+            for (const auto& lane : lanes) {
+                const auto target=nt::audio::nodejson::laneTarget(lane); const auto& param=target.param;
+                if (!nt::audio::nodejson::laneEnabled(lane) || lane.points.empty() || target.kind!="device" || target.deviceId.toStdString()!=processor->id || !supports(type,param)) { continue; }
+                const auto points=nt::audio::nodejson::lanePointsJson(lane);  // json-boundary: Ramp feeds automationBreakpoints, which takes a QJsonArray
                 const bool gain=type=="gain";
                 const bool curved=gain || (type=="eq3" && param.endsWith("Freq")) || (type=="filter" && param=="frequency")
                                   || (type=="fable" && isFableLogParam(param));
@@ -307,11 +311,12 @@ void refreshMixerAutomation(const nt::Timeline& tl,audio::MixPlan& plan) {
         const auto gainGlide=previousGain ? previousGain->glide() : nullptr;
         const auto panGlide=previousPan ? previousPan->glide() : nullptr;
         std::unique_ptr<const audio::ParameterSource> gainCurve,panCurve;
-        if (track->raw["automationMode"]!="off") {
-            for (const auto& v:track->raw["automation"].toArray()) {
-                const auto lane=v.toObject(),target=lane["target"].toObject(); const auto points=lane["points"].toArray();
-                if (lane["enabled"]==false || points.empty() || target["kind"]!="mixer") { continue; }
-                const bool gain=target["param"]=="volumeDb";
+        if (track->node.get().automationModeOr()!="off") {
+            for (const auto& lane:nt::audio::nodejson::automationLanes(track->node.get())) {
+                const auto target=nt::audio::nodejson::laneTarget(lane);
+                if (!nt::audio::nodejson::laneEnabled(lane) || lane.points.empty() || target.kind!="mixer") { continue; }
+                const auto points=nt::audio::nodejson::lanePointsJson(lane);  // json-boundary: Ramp feeds automationBreakpoints, which takes a QJsonArray
+                const bool gain=target.param=="volumeDb";
                 auto source=std::make_unique<Ramp>(points,gain,gain,!gain);
                 if (gain) { gainCurve=std::move(source); } else { panCurve=std::move(source); }
             }

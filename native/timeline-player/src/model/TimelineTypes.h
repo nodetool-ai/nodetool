@@ -4,9 +4,9 @@
 // `timelineTrack`, `timelineClip`, `clipTransform` in
 // packages/protocol/src/api-schemas/timeline.ts). Field names match the schema.
 //
-// Each Timeline, Track and Clip keeps its raw JSON object (`raw`). The server
-// replaces whole document arrays on save, so a native save must start from
-// `raw` and write back only the fields this model owns (DESIGN.md D4).
+// Each Timeline, Track and Clip projects a node of the typed document tree
+// (`root`, `node`; native/timeline/docs/typed-document.md). Read the node for
+// any field that this projection does not hold.
 
 #include "model/generated/TimelineSchema.h"
 
@@ -156,7 +156,6 @@ struct Track {
     bool solo = false;
     double volumeDb = 0.0;
     double pan = 0.0;
-    QJsonObject raw;
     // The typed track that this row projects.
     schema::Box<schema::TimelineTrack> node = emptyTrackNode();
     // Runtime only. Model and mix plans share the atomic handoff lifetime.
@@ -223,10 +222,9 @@ struct Clip {
     // Resolved for this session only; never serialized into the document.
     std::string generatedMattePath;
     // Groups, animations, repeaters, mattes and the other scene fields,
-    // parsed once from `raw` (src/scene/ClipScene.h). Null: none of them.
+    // parsed once from `node` (src/scene/ClipScene.h). Null: none of them.
     // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
     std::shared_ptr<const scene::ClipScene> scene;
-    QJsonObject raw;
     // The typed clip that this row projects.
     schema::Box<schema::TimelineClip> node = emptyClipNode();
 
@@ -247,10 +245,9 @@ struct Timeline {
     double masterVolumeDb = 0.0;  // `master.volumeDb`
     std::vector<Track> tracks;
     std::vector<Clip> clips;
-    // The scene camera (camera2d), parsed from `raw` (src/scene/ClipScene.h).
+    // The scene camera (camera2d), parsed from `root` (src/scene/ClipScene.h).
     // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
     std::shared_ptr<const scene::SequenceScene> scene;
-    QJsonObject raw;  // the whole sequence object, tracks and clips included
     // The typed root that this snapshot projects. It is shared with the model
     // and the history and is immutable, so any thread can read it (D8).
     // Null for a timeline that no document produced.
@@ -264,9 +261,9 @@ struct Timeline {
     // in the same order. Null: not built; findClip then scans.
     std::shared_ptr<const std::unordered_map<std::string, std::size_t>> clipIndex;
 
-    // Viewer-only qualifier matte selection. Never serialized into raw.
+    // Viewer-only qualifier matte selection. Never serialized.
     std::string matteClipId, matteEffectId;
-    // Local file path when loaded from disk. Never serialized into raw.
+    // Local file path when loaded from disk. Never serialized.
     QString sourcePath;
 
     // Builds `clipIndex` from `clips`. Call it after the ids or their order change.

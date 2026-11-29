@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "../../../tests/TestAssetCacheRoot.h"
 #include "GizmoMath.h"
 #include "TransformGizmoController.h"
@@ -520,7 +521,7 @@ TransformGizmoController { width: 200; height: 100; selection: ["picture"] })", 
         bind(controller, model, clock);
         QTemporaryDir folder;
         const auto path = folder.filePath("timeline.json");
-        auto raw = model.timeline().raw;
+        auto raw = model.timeline().document().toJson();  // json-boundary: test builds a JSON fixture
         auto tracks = raw.value("tracks").toArray();
         tracks.append(QJsonObject{{"id", "m"}, {"name", "Midi"}, {"type", "midi"}});
         raw.insert("tracks", tracks);

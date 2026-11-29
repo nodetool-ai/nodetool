@@ -50,7 +50,7 @@ void TimelineChatHost::setSelection(const QStringList& ids) {
     emit contextChanged();
 }
 QVariantMap TimelineChatHost::context() const {
-    auto id = m_model.timeline().raw.value("id").toString();
+    auto id = m_model.timeline().document().idOr();
     if (id.isEmpty()) id = QStringLiteral("native-local:%1").arg(m_model.documentGeneration());
     return {{"timeline_id", id}, {"name", m_model.name()}, {"selected_clip_ids", m_selection}};
 }
@@ -73,7 +73,7 @@ QVariantMap TimelineChatHost::execute(const QString& name, const QVariantMap& ar
         return failure("The requested timeline is not open in this native editor.");
     }
     if (name == "ui_timeline_get_state") {
-        auto result = m_model.timeline().raw.toVariantMap();
+        auto result = m_model.documentObject().toVariantMap();  // json-boundary: the state reply carries the whole document
         result.insert("ok", true);
         result.insert("timeline_id", timelineId);
         result.insert("playheadMs", m_clock.currentTimeMs());

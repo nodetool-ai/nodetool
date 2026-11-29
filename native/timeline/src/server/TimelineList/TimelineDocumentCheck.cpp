@@ -64,7 +64,7 @@ void drive(QQuickWindow *window, QQuickItem *editor, const QString &mode) {
     const auto finish = [window, model, menu] {
         const auto menus =
             nt::app::shellMenuDescription(menu->keyboardPreset(), menu->preferences()->recentTimelines());
-        QJsonObject result{{"id", model->timeline().raw.value("id")},
+        QJsonObject result{{"id", model->timeline().document().idOr()},
                            {"width", model->canvasWidth()},
                            {"height", model->canvasHeight()},
                            {"fps", model->fps()},

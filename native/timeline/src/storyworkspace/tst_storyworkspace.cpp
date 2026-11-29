@@ -1,3 +1,5 @@
+#include "model/DocumentEdit.h"
+#include "model/DocumentJsonView.h"
 #include "../../tests/TestAssetCacheRoot.h"
 #include <QFontInfo>
 #include "StoryWorkspace.h"
@@ -29,7 +31,7 @@ QJsonObject board(const QString& id = "board", const QString& revision = "rev1")
         {"entityIds", QJsonArray{}}}}};
 }
 nt::Timeline timeline(const QString& id = "timeline") {
-    nt::Timeline result; result.raw = {{"id", id}, {"projectId", "project"}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}}; return result;
+    nt::Timeline result; result.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(QJsonObject{{"id", id}, {"projectId", "project"}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}})); return result;
 }
 QString action(const StoryWorkspace& workspace) {
     return QJsonObject::fromVariantMap(workspace.resource()).value("document").toObject().value("shots").toArray().first().toObject().value("action").toString();
@@ -480,11 +482,11 @@ private slots:
         bool orphan = false;
         for (const auto& row : controller.scriptRows()) { if (row.toMap().value("draftOrphan").toBool()) { orphan = true; QCOMPARE(row.toMap().value("text").toString(), QString("Keep this text")); } }
         QVERIFY(orphan); QVERIFY(controller.scriptDirty());
-        const auto before = model.timeline().raw;
+        const auto before = model.documentObject();  // json-boundary: whole-document comparison
         QVERIFY(!controller.discardScriptDrafts("missing")); QVERIFY(controller.scriptDirty());
         QVERIFY(controller.discardScriptDrafts(scriptId.left(12)));
         QVERIFY(!controller.scriptDirty()); QVERIFY(controller.scriptRows().isEmpty());
-        QCOMPARE(writes, 0); QCOMPARE(model.timeline().raw, before); QCOMPARE(model.undoStack()->count(), 0);
+        QCOMPARE(writes, 0); QCOMPARE(model.documentObject(), before); QCOMPARE(model.undoStack()->count(), 0);  // json-boundary: whole-document comparison
     }
     void alreadyRemovedPendingDeletionCanBeDiscardedWithoutRows() {
         TimelineModel model; model.setTimeline(timeline());
@@ -512,18 +514,19 @@ private slots:
         int calls = 0;
         controller.setCall([&](bool, const QString&, const QJsonObject&) { ++calls; return nt::server::QueryResult{script, {}}; });
         QVERIFY(controller.openScript("script")); QTRY_VERIFY(!controller.busy());
-        const auto before = model.timeline().raw;
+        const auto before = model.documentObject();  // json-boundary: whole-document comparison
         QVERIFY(!controller.applyScriptRevision("script")); QCOMPARE(calls, 1);
-        QVERIFY(controller.error().contains("Link this script")); QCOMPARE(model.timeline().raw, before); QCOMPARE(model.undoStack()->count(), 0);
+        QVERIFY(controller.error().contains("Link this script")); QCOMPARE(model.documentObject(), before); QCOMPARE(model.undoStack()->count(), 0);  // json-boundary: whole-document comparison
     }
     void linkedScriptOpenAndSaveWaitForExplicitApply() {
         auto source = timeline();
-        source.raw.insert("tracks", QJsonArray{QJsonObject{{"id", "audio"}, {"type", "audio"}, {"index", 0}}});
-        source.raw.insert("clips", QJsonArray{QJsonObject{{"id", "clip"}, {"trackId", "audio"}, {"mediaType", "audio"},
+        auto sourceJson = DocumentJsonView().document(source.root);  // json-boundary: parseTimelineJson takes JSON bytes
+        sourceJson.insert("tracks", QJsonArray{QJsonObject{{"id", "audio"}, {"type", "audio"}, {"index", 0}}});
+        sourceJson.insert("clips", QJsonArray{QJsonObject{{"id", "clip"}, {"trackId", "audio"}, {"mediaType", "audio"},
             {"scriptId", "script"}, {"scriptLineId", "deleted-line"}, {"startMs", 0}, {"durationMs", 1000}}});
-        const auto parsed = nt::parseTimelineJson(QJsonDocument(source.raw).toJson());
+        const auto parsed = nt::parseTimelineJson(QJsonDocument(sourceJson).toJson());
         QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
-        TimelineModel model; model.setTimeline(*parsed.timeline); const auto before = model.timeline().raw;
+        TimelineModel model; model.setTimeline(*parsed.timeline); const auto before = model.documentObject();  // json-boundary: whole-document comparison
         AssistController controller(m_testCache.root()); controller.setModel(&model); controller.setProperty("documentOnly", true);
         StoryWorkspace workspace; workspace.setController(&controller);
         QJsonObject stored{{"id", "script"}, {"timelineId", "timeline"}, {"updatedAt", "rev1"}, {"document", QJsonObject{
@@ -533,13 +536,13 @@ private slots:
             return nt::server::QueryResult{stored, {}};
         });
         QVERIFY(controller.openScript("script")); QTRY_VERIFY(!controller.busy());
-        QCOMPARE(model.timeline().raw, before); QCOMPARE(model.undoStack()->count(), 0);
+        QCOMPARE(model.documentObject(), before); QCOMPARE(model.undoStack()->count(), 0);  // json-boundary: whole-document comparison
         QVERIFY(workspace.patchSpeaker("speaker", "name", "Alice Smith"));
         QVERIFY(workspace.save()); QTRY_VERIFY(!controller.busy());
-        QVERIFY(!workspace.dirty()); QCOMPARE(model.timeline().raw, before); QCOMPARE(model.undoStack()->count(), 0);
+        QVERIFY(!workspace.dirty()); QCOMPARE(model.documentObject(), before); QCOMPARE(model.undoStack()->count(), 0);  // json-boundary: whole-document comparison
         QVERIFY(controller.applyScriptRevision("script")); QTRY_VERIFY(!controller.busy());
-        QVERIFY(model.timeline().raw.value("clips").toArray().isEmpty()); QCOMPARE(model.undoStack()->count(), 1);
-        model.undoStack()->undo(); QCOMPARE(model.timeline().raw, before);
+        QVERIFY(QJsonValue(model.clipsJson()).toArray().isEmpty()); QCOMPARE(model.undoStack()->count(), 1);  // json-boundary: whole-document comparison
+        model.undoStack()->undo(); QCOMPARE(model.documentObject(), before);  // json-boundary: whole-document comparison
     }
     void explicitSaveUsesSharedControllerCasAndKeepsCut() {
         TimelineModel model; model.setTimeline(timeline());
@@ -552,7 +555,7 @@ private slots:
             return nt::server::QueryResult{stored, {}};
         });
         QVERIFY(controller.openStoryboard("board")); QTRY_VERIFY(!controller.busy());
-        const auto before = model.timeline().raw;
+        const auto before = model.documentObject();  // json-boundary: whole-document comparison
         QVERIFY(workspace.patchShot("shot", "action", "Draft shot"));
         QVERIFY(workspace.dirty()); QCOMPARE(controller.result().toMap().value("document").toMap().value("shots").toList().first().toMap().value("action").toString(), QString("Original"));
         QVERIFY(submitted.isEmpty());
@@ -560,7 +563,7 @@ private slots:
         QVERIFY(!workspace.dirty()); QCOMPARE(action(workspace), QString("Draft shot"));
         QCOMPARE(procedure, QString("storyboards.update")); QCOMPARE(submitted.value("baseUpdatedAt").toString(), QString("rev1"));
         QCOMPARE(submitted.value("document"), QJsonObject::fromVariantMap(workspace.resource()).value("document"));
-        QCOMPARE(model.timeline().raw, before); QCOMPARE(model.undoStack()->count(), 0);
+        QCOMPARE(model.documentObject(), before); QCOMPARE(model.undoStack()->count(), 0);  // json-boundary: whole-document comparison
     }
     void draftsSurviveResourceAndTimelineSwitches() {
         TimelineModel first; first.setTimeline(timeline());
@@ -666,7 +669,7 @@ private slots:
     void contextBrowseUsesExactProjectAndTimelineIds() {
         const QString projectId = "abcdef123456abcdef123456abcdef12";
         const QString timelineId = "123456789abc123456789abc12345678";
-        auto source = timeline(timelineId); source.raw.insert("projectId", projectId);
+        auto source = timeline(timelineId); source.root = std::make_shared<const nt::schema::Document>(source.root->withProjectId(projectId));
         TimelineModel model; model.setTimeline(source);
         AssistController controller(m_testCache.root()); controller.setModel(&model);
         QString called; QJsonObject payload;
@@ -681,7 +684,7 @@ private slots:
         QVERIFY(controller.listContextResources("storyboards", true)); QTRY_VERIFY(!controller.busy());
         QCOMPARE(called, QString("storyboards.list")); QCOMPARE(payload, (QJsonObject{{"projectId", projectId}}));
         QVERIFY(!controller.listContextResources("assets", true));
-        auto local = timeline(); local.raw.remove("projectId"); model.setTimeline(local);
+        auto local = timeline(); { auto json = DocumentJsonView().document(local.root); json.remove("projectId"); local.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(json)); }  // json-boundary: drop a schema field through JSON model.setTimeline(local);
         QVERIFY(!controller.listContextResources("storyboards", false));
         QVERIFY(controller.error().contains("project timeline"));
     }

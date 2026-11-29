@@ -456,13 +456,14 @@ int LaneClipModel::rowCount(const QModelIndex& parent) const {
 QVariant LaneClipModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid() || index.row() < 0 || index.row() >= rowCount()) return {};
     const nt::Clip& c = *m_rows[static_cast<size_t>(index.row())];
-    const auto activeTake = [&c] {
-        QJsonObject byAsset;
-        for (const auto& value : c.raw.value("versions").toArray()) {
-            const auto take = value.toObject();
-            if (take.value("assetId") != c.raw.value("currentAssetId")) { continue; }
-            if (take.value("id") == c.raw.value("activeTakeId")) { return take; }
-            if (byAsset.isEmpty()) { byAsset = take; }
+    const auto& node = c.node.get();
+    const auto activeTake = [&node]() -> const nt::schema::ClipVersion* {
+        const nt::schema::ClipVersion* byAsset = nullptr;
+        for (const auto& version : node.versions) {
+            const auto& take = version;
+            if (take.assetIdOr() != node.currentAssetIdOr()) { continue; }
+            if (take.idOr() == node.activeTakeIdOr()) { return &take; }
+            if (!byAsset) { byAsset = &take; }
         }
         return byAsset;
     };
@@ -471,26 +472,30 @@ QVariant LaneClipModel::data(const QModelIndex& index, int role) const {
         const auto order = m_stackingIndices.find(c.id);
         return order == m_stackingIndices.end() ? 0 : order->second;
     }
-    case TakeBadgeRole: return nt::takes::takeBadge(c.raw);
-    case ActiveTakeLabelRole: return activeTake().value("label").toString();
-    case HasActiveTakeRole: return !activeTake().isEmpty();
-    case ActiveTakeDriftingRole: return activeTake().value("musicGeneration").toObject().value("alignment").toObject().value("drifting").toBool();
-    case LabelColorRole: return c.raw.value("labelColor").toString();
-    case LoopLengthMsRole: return c.raw.value("loopLengthMs").toDouble();
+    case TakeBadgeRole: return nt::takes::takeBadge(m_timeline->clipObject(c));  // json-boundary: takeBadge takes a JSON clip
+    case ActiveTakeLabelRole: { const auto* take = activeTake(); return take ? take->labelOr() : QString(); }
+    case HasActiveTakeRole: return activeTake() != nullptr;
+    case ActiveTakeDriftingRole: {
+        const auto* take = activeTake();
+        if (!take || !take->musicGeneration || !take->musicGeneration->get().alignment) { return false; }
+        return take->musicGeneration->get().alignment->get().driftingOr();
+    }
+    case LabelColorRole: return node.labelColorOr();
+    case LoopLengthMsRole: return node.loopLengthMsOr();
     case SpeedMultiplierRole: return c.speedMultiplier;
     case SpeedBakedRole: return c.speedBaked;
-    case HasEffectsRole: return !c.raw.value("effects").toArray().isEmpty();
-    case HasAnimationsRole: return !c.raw.value("animations").toArray().isEmpty();
-    case HasTimeRemapRole: return c.raw.value("timeRemap").isObject();
-    case AudioRoleRole: return c.raw.value("audioRole").toString();
+    case HasEffectsRole: return node.effects && !node.effects->empty();
+    case HasAnimationsRole: return node.animations && !node.animations->empty();
+    case HasTimeRemapRole: return node.timeRemap.has_value();
+    case AudioRoleRole: return node.audioRoleOr();
     case ClipIdRole: return QString::fromStdString(c.id);
     case NameRole: return QString::fromStdString(c.name);
     case StartMsRole: return c.startMs;
     case DurationMsRole: return c.durationMs;
     case MediaTypeRole: return mediaTypeName(c.mediaType);
     case HiddenRole: return c.hidden;
-    case LockedRole: return c.raw.value(QStringLiteral("locked")).toBool(false);
-    case StatusRole: return c.raw.value(QStringLiteral("status")).toString();
+    case LockedRole: return node.lockedOr();
+    case StatusRole: return node.statusOr();
     case FadeInMsRole: return c.fadeInMs;
     case FadeOutMsRole: return c.fadeOutMs;
     case FadeInShapeRole: return QString::fromStdString(c.fadeInShape.empty() ? "linear" : c.fadeInShape);
@@ -502,8 +507,7 @@ QVariant LaneClipModel::data(const QModelIndex& index, int role) const {
                                                                                                    : c.mediaPath);
     case InPointMsRole: return c.inPointMs;
     case SourceOutMsRole: {
-        const QJsonValue out = c.raw.value(QStringLiteral("outPointMs"));
-        if (out.isDouble()) return out.toDouble();
+        if (node.outPointMs.has_value()) return *node.outPointMs;
         const double rate = c.speedBaked ? 1.0 : std::max(0.0001, c.speedMultiplier);
         return c.inPointMs + c.durationMs * rate;
     }

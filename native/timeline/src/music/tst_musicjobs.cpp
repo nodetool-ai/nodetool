@@ -55,7 +55,7 @@ QString schemaError(const TimelineModel& timeline) {
     validator.setWorkingDirectory(root);
     validator.start("node", {QDir(root).filePath("node_modules/tsx/dist/cli.mjs"), QDir(root).filePath("native/timeline/src/ai/schema-check.ts")});
     if (!validator.waitForStarted()) return validator.errorString();
-    auto document = nt::server::documentForSave(timeline.timeline().raw);
+    auto document = nt::server::documentForSave(timeline.documentObject());  // json-boundary: documentForSave takes JSON
     // `mediaPath` is the prototype's local file (TimelineTypes.h), which a
     // server document never holds; the fixtures use it to give the bounce audio.
     QJsonArray clips;

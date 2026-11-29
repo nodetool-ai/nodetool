@@ -18,12 +18,14 @@ namespace nt::exporting {
 nt::Timeline pictureTimeline(const nt::Timeline& timeline) {
     auto picture = timeline;
     for (auto& clip : picture.clips) {
-        auto matte = clip.raw.value("generatedMatte").toObject();
-        if (!matte.isEmpty() && !matte.value("mediaPath").toString().isEmpty()) {
+        if (clip.node.get().generatedMatte && !clip.node.get().generatedMatte->get().extras.value(u"mediaPath").toString().isEmpty()) {
             const QString resolved = nt::effects::resolvedGeneratedMattePath(clip);
             if (!resolved.isEmpty()) {
-                matte.insert("mediaPath", resolved);
-                clip.raw.insert("generatedMatte", matte);
+                auto matte = clip.node.get().generatedMatte->get();
+                matte.extras.insert(QStringLiteral("mediaPath"), resolved);
+                auto node = clip.node.get();
+                node.generatedMatte = nt::schema::Box<nt::schema::ClipGeneratedMatte>(std::move(matte));
+                clip.node = nt::schema::Box<nt::schema::TimelineClip>(std::move(node));
             }
         }
         if ((clip.mediaType == MediaType::Video || clip.mediaType == MediaType::Image) &&

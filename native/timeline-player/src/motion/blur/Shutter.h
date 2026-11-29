@@ -6,6 +6,7 @@
 #include <unordered_set>
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 namespace nt::motion {
@@ -27,6 +28,21 @@ inline Shutter resolveShutter(const QJsonObject& options) {
     return out;
 }
 
+// The shutter a typed clip node authors, or nothing when its `motionBlur` is not an object.
+inline std::optional<Shutter> clipShutter(const schema::TimelineClip& node) {
+    if (node.motionBlur) {
+        const auto& blur = node.motionBlur->get();
+        return resolveShutter(QJsonObject{
+            {QStringLiteral("samplesPerFrame"), blur.omittedFields_.test(0) ? blur.extras.value(u"samplesPerFrame")
+                                                                            : QJsonValue(static_cast<double>(blur.samplesPerFrame))},
+            {QStringLiteral("shutterAngle"), blur.omittedFields_.test(1) ? blur.extras.value(u"shutterAngle")
+                                                                         : QJsonValue(blur.shutterAngle)}});
+    }
+    const auto value = node.extras.value(u"motionBlur");
+    if (!value.isObject()) return std::nullopt;
+    return resolveShutter(value.toObject());
+}
+
 inline std::vector<double> shutterTimes(double timeMs, double frameMs, Shutter shutter) {
     if (shutter.samples <= 1) return {timeMs};
     std::vector<double> times;
@@ -46,9 +62,9 @@ inline Shutter frameShutter(const Timeline& timeline, const std::vector<const Cl
     for (const auto& track : timeline.tracks) if (track.visible) visible.insert(track.id);
     for (const auto& clip : timeline.clips) if (clip.mediaType == MediaType::Group) groups.emplace(clip.id, &clip);
     for (const auto* clip : expanded) {
-        const auto value = clip->raw.value(u"motionBlur");
-        if (!value.isObject() || !visible.contains(clip->trackId)) continue;
-        const auto own = resolveShutter(value.toObject());
+        const auto ownShutter = clipShutter(clip->node.get());
+        if (!ownShutter || !visible.contains(clip->trackId)) continue;
+        const auto own = *ownShutter;
         const double end = timeMs + own.angle / 360.0 * frameMs;
         const auto overlaps = [&](const Clip& candidate) {
             return (candidate.startMs < end || (end == timeMs && candidate.startMs <= timeMs)) &&
@@ -56,11 +72,11 @@ inline Shutter frameShutter(const Timeline& timeline, const std::vector<const Cl
         };
         if (!overlaps(*clip)) continue;
         std::unordered_set<std::string> visited;
-        std::string parent = clip->raw.value(u"parentId").toString().toStdString();
+        std::string parent = clip->node.get().parentIdOr().toStdString();
         bool active = true;
         while (!parent.empty() && groups.contains(parent)) {
             if (!visited.insert(parent).second || !overlaps(*groups.at(parent))) { active = false; break; }
-            parent = groups.at(parent)->raw.value(u"parentId").toString().toStdString();
+            parent = groups.at(parent)->node.get().parentIdOr().toStdString();
         }
         if (!active) continue;
         result.samples = std::max(result.samples, own.samples);

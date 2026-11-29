@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include "model/DocumentJsonView.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
@@ -68,7 +69,7 @@ class TestSpeed : public QObject {
         auto parsed = nt::parseTimelineJson(document());
         QVERIFY(parsed.timeline);
         model.setTimeline(*parsed.timeline);
-        auto clip = model.findClip("c")->raw;
+        auto clip = model.clipObject(*model.findClip("c"));  // json-boundary: test reads the JSON document
         clip.insert("storyboardBoardId", "board");
         QVERIFY(model.patchClips({clip}));
         TestAssetCacheRoot cache;
@@ -109,7 +110,7 @@ class TestSpeed : public QObject {
         SpeedController controller;
         controller.setModel(&model);
         const auto id = QString::fromStdString(model.timeline().clips.front().id);
-        auto clip = model.findClip(id)->raw;
+        auto clip = model.clipObject(*model.findClip(id));  // json-boundary: test reads the JSON document
         clip.insert("speedMultiplier", 2);
         QVERIFY(model.patchClips({clip}));
         QCOMPARE(controller.clipDurationMs(id), model.findClip(id)->durationMs);
@@ -227,7 +228,7 @@ class TestSpeed : public QObject {
         QVERIFY2(parsed.timeline, qPrintable(parsed.error));
         const std::array<double, 7> times{0, 100, 350, 600, 850, 1100, 1200};
         const auto& clip = parsed.timeline->clips[0];
-        QCOMPARE(clip.raw.value("timeRemap").toObject().value("keyframes").toArray(), frames);
+        QCOMPARE(DocumentJsonView().clip(clip.node).value("timeRemap").toObject().value("keyframes").toArray(), frames);
         for (std::size_t i = 0; i < times.size(); ++i) {
             QCOMPARE(nt::clipSourceMsAt(clip, times[i]), expected[i]);
             if (times[i] >= 100 && times[i] < 1100) {

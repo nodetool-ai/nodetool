@@ -1,5 +1,6 @@
 #include "JuceInstrumentEditor.h"
 #include <QJsonObject>
+#include "audio/NodeJson.h"
 #include <stdexcept>
 
 using nt::jucebridge::JuceEditorWindows;
@@ -11,10 +12,9 @@ const auto windowsName = QStringLiteral("juceEditorWindows");
 QHash<QString, JuceTrackInstrument> juceTracks(const TimelineModel& timeline) {
     QHash<QString, JuceTrackInstrument> tracks;
     for (const auto& track : timeline.timeline().tracks) {
-        const auto instrument = track.raw.value(u"instrument").toObject();
-        if (instrument.value(u"type").toString() != u"juce") { continue; }
-        tracks.insert(QString::fromStdString(track.id),
-                      {instrument.value(u"device").toString(), instrument.value(u"state").toString()});
+        const auto* juce = nt::audio::nodejson::juceInstrument(track.node.get());
+        if (!juce || juce->typeOr() != u"juce") { continue; }
+        tracks.insert(QString::fromStdString(track.id), {juce->deviceOr(), juce->stateOr()});
     }
     return tracks;
 }
@@ -32,8 +32,8 @@ void attach(JuceEditorWindows& windows, TimelineModel& timeline) {
                          if (!model || model->readOnly()) { return; }
                          for (const auto& track : model->timeline().tracks) {
                              if (QString::fromStdString(track.id) != trackId) { continue; }
-                             auto instrument = track.raw.value(u"instrument").toObject();
-                             if (instrument.value(u"type").toString() != u"juce") { return; }
+                             auto instrument = nt::audio::nodejson::instrumentJson(track.node.get());  // json-boundary: the setTrackInstrument payload takes the instrument JSON
+                             if (nt::audio::nodejson::instrumentType(track.node.get()) != u"juce") { return; }
                              instrument.insert(u"state", state);
                              model->applyEdit(QStringLiteral("setTrackInstrument"),
                                               QJsonObject{{"trackId", trackId}, {"instrument", instrument}});

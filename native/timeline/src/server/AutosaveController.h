@@ -247,7 +247,7 @@ private:
     SaveResult keepConflictCopy();
     SaveResult save(ServerClient& client);
     struct Encoded {
-        QJsonObject raw;      // the full sequence of the captured root
+        QJsonObject document;  // the full sequence of the captured root
         QJsonObject content;  // saveContent of the captured root
     };
     // Encodes `root` on a worker while this thread runs its event loop (D8, D22).

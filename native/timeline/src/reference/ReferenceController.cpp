@@ -306,11 +306,11 @@ bool ReferenceController::useTake(const QString& clipId, const QString& takeId) 
     const auto* timeline = model();
     const auto* clip = timeline ? timeline->findClip(clipId) : nullptr;
     if (!clip) return false;
-    const auto versions = clip->raw.value("versions").toArray();
+    const auto& versions = clip->node.get().versions;
     QString id = takeId;
     if (id.isEmpty()) {
         // The take after the one showing, so the menu item walks through them.
-        const auto available = takesOf(clip->raw);
+        const auto available = takesOf(timeline->clipObject(*clip));  // json-boundary: takesOf takes a JSON clip
         if (available.isEmpty()) return false;
         qsizetype next = 0;
         if (m_target && m_target->clipId == clipId) {
@@ -321,8 +321,8 @@ bool ReferenceController::useTake(const QString& clipId, const QString& takeId) 
         id = available[next].toMap().value("value").toString();
     }
     QString label;
-    for (int i = 0; i < versions.size(); ++i) {
-        if (versions[i].toObject().value("id").toString() == id) label = takeLabel(versions[i].toObject(), i);
+    for (size_t i = 0; i < versions.size(); ++i) {
+        if (versions[i].idOr() == id) label = takeLabel(versions[i].toJson(), static_cast<int>(i));  // json-boundary: takeLabel takes a JSON take
     }
     if (label.isEmpty()) return false;
     const double rate = fps();
@@ -383,7 +383,7 @@ void ReferenceController::startTake(const Target& target) {
         failed(tr("The clip with this take is no longer on the timeline."), target);
         return;
     }
-    const auto projection = nt::ai::applyTake(clip->raw, target.takeId);
+    const auto projection = nt::ai::applyTake(model()->clipObject(*clip), target.takeId);  // json-boundary: applyTake takes a JSON clip
     if (!projection.error.isEmpty()) {
         failed(projection.error, target);
         return;
@@ -405,7 +405,8 @@ void ReferenceController::startTake(const Target& target) {
     connect(thread, &QThread::finished, this, [this, run, target, media] {
         if (run != m_run) return;
         const auto* current = model() ? model()->findClip(target.clipId) : nullptr;
-        const auto projected = current ? nt::ai::applyTake(current->raw, target.takeId) : nt::ai::TakeResult{};
+        const auto projected = current ? nt::ai::applyTake(model()->clipObject(*current), target.takeId) :  // json-boundary: applyTake takes a JSON clip
+             nt::ai::TakeResult{};
         if (!current || !projected.error.isEmpty()) {
             failed(current ? projected.error : tr("The clip with this take is no longer on the timeline."), target);
             return;
@@ -488,7 +489,7 @@ void ReferenceController::setTakeClipId(const QString& clipId) {
 QVariantList ReferenceController::takes() const {
     const auto id = takeClipId();
     const auto* clip = model() && !id.isEmpty() ? model()->findClip(id) : nullptr;
-    return clip ? takesOf(clip->raw) : QVariantList{};
+    return clip ? takesOf(model()->clipObject(*clip)) : QVariantList{};  // json-boundary: takesOf takes a JSON clip
 }
 QVariantList ReferenceController::takesOf(const QJsonObject& clip) {
     QVariantList out;

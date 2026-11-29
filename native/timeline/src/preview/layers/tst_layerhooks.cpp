@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "preview/layers/SceneHooks.h"
 #include "model/TimelineModel.h"
 #include "preview/layers/TestStill.h"
@@ -5,6 +6,7 @@
 #include <QGuiApplication>
 #include "model/TimelineJson.h"
 #include <QJsonArray>
+#include <cmath>
 #include <QJsonDocument>
 #include <QtTest>
 
@@ -155,7 +157,7 @@ private slots:
     void registeredMediaReplacesSyntheticSource() {
         auto timeline = captionDocument();
         auto& clip = timeline.clips.front();
-        clip.raw.remove("caption");
+        nt::preview::removeClipField(clip, "caption");
         clip.scene.reset();
         TimelineModel model; model.setTimeline(timeline);
         nt::test::Still still;
@@ -301,6 +303,20 @@ private slots:
         QCOMPARE(cropped.layers.size(), size_t{1});
         QCOMPARE(reference.layers.size(), size_t{1});
         QCOMPARE(cropped.layers.front().matrix, reference.layers.front().matrix);
+    }
+    void animationLinkThatFailedDecodeIsStillHonored() {
+        // `frequencyHz` is required, so this wiggle stays in the list as a QJsonValue.
+        auto timeline = *nt::parseTimelineJson(R"({"fps":30,"width":64,"height":32,"durationMs":1000,
+          "tracks":[{"id":"v","type":"video"}],"clips":[{"id":"a","trackId":"v","mediaType":"shape",
+          "startMs":0,"durationMs":1000,"width":64,"height":32,"shapeStyle":{"kind":"rect"},
+          "animationLinks":[{"target":"positionX","kind":"wiggle","amplitude":10,"seed":1}]}]})").timeline;
+        const auto& links = timeline.clips.front().node.get().animationLinks;
+        QVERIFY(links && links->size() == 1);
+        QVERIFY(std::holds_alternative<QJsonValue>((*links)[0]));
+        const double n = std::sin(1 * 127.1) * 43758.5453123;
+        const double expected = 10 * ((n - std::floor(n)) * 2 - 1);
+        QVERIFY(std::abs(expected) > 1e-6);
+        QCOMPARE(nt::evaluateScene(timeline, 100).layers.front().transform->position.x, expected);
     }
     void textMeasurerSeparatesFallbackCache() {
         auto timeline = document();

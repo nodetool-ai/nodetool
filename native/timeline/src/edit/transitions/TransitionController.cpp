@@ -40,7 +40,7 @@ bool TransitionController::apply(const QString& action, const QJsonObject& paylo
 void TransitionController::beginGesture(const QString& action, const QJsonObject& payload) {
     if (!m_model) { return; }
     m_cancelled = false;
-    m_before = m_model->timeline().raw;
+    m_before = m_model->documentObject();  // json-boundary: JSON-only API or QML payload
     m_lastPreview = m_model->clipsJson();
     m_generation = m_model->documentGeneration(); m_action = action; m_payload = withSourceCaps(payload); m_gesture = true;
 }

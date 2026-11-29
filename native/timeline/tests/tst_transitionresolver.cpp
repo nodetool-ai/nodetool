@@ -1,6 +1,7 @@
 #include "model/TimelineJson.h"
 #include "preview/transitions/TransitionResolver.h"
 #include "scene/ClipScene.h"
+#include "TestDocument.h"
 
 #include <QDir>
 #include <QFile>
@@ -358,7 +359,7 @@ private slots:
                     clip.transitionIn = nt::ClipTransitionIn{
                         types[random() % types.size()], static_cast<double>(static_cast<int>(random() % 8) * 200 - 200),
                         easings[random() % easings.size()]};
-                    clip.raw.insert(QStringLiteral("transitionIn"), QJsonObject{
+                    setClipField(clip, QStringLiteral("transitionIn"), QJsonObject{
                         {QStringLiteral("blur"), 13.7}, {QStringLiteral("amount"), 0.73},
                         {QStringLiteral("color"), QStringLiteral("#123456")},
                         {QStringLiteral("map"), QStringLiteral("noise")}, {QStringLiteral("scale"), 2.3},

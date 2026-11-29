@@ -61,7 +61,7 @@ void TrackListModel::reset(const nt::Timeline* timeline) {
 void TrackListModel::updateAnySolo() {
     bool solo = false;
     for (const auto* track : m_rows) {
-        if (track->raw.value(QStringLiteral("solo")).toBool(false)) { solo = true; break; }
+        if (track->node.get().soloOr()) { solo = true; break; }
     }
     if (solo == m_anySolo) { return; }
     m_anySolo = solo;
@@ -149,6 +149,7 @@ QVariant TrackListModel::data(const QModelIndex& index, int role) const {
         return {};
     }
     const nt::Track& t = *m_rows[static_cast<size_t>(index.row())];
+    const auto& node = t.node.get();
     switch (role) {
     case TrackIdRole: return QString::fromStdString(t.id);
     case NameRole: return QString::fromStdString(t.name);
@@ -157,14 +158,14 @@ QVariant TrackListModel::data(const QModelIndex& index, int role) const {
     case VisibleRole: return t.visible;
     case LockedRole: return t.locked;
     case MutedRole: return t.muted;
-    case SoloRole: return t.raw.value(QStringLiteral("solo")).toBool(false);
-    case HeightPxRole: return t.raw.value(QStringLiteral("heightPx")).toDouble(64.0);
-    case ColorRole: return t.raw.value("color").toString();
-    case VolumeRole: return t.raw.value("volumeDb").toDouble(0.0);
-    case PanRole: return t.raw.value("pan").toDouble(0.0);
-    case AutomationModeRole: return t.raw.value("automationMode").toString("read");
-    case HasAutomationRole: return !t.raw.value("automation").toArray().isEmpty();
-    case MusicRoleRole: return t.raw.value("musicRole").toString();
+    case SoloRole: return node.soloOr();
+    case HeightPxRole: return node.heightPxOr(64.0);
+    case ColorRole: return node.extras.value(u"color").toString();
+    case VolumeRole: return node.volumeDbOr(0.0);
+    case PanRole: return node.panOr(0.0);
+    case AutomationModeRole: return node.automationModeOr(QStringLiteral("read"));
+    case HasAutomationRole: return node.automation && !node.automation->empty();
+    case MusicRoleRole: return node.musicRoleOr();
     case TypedIndexRole: return m_typedIndex[static_cast<size_t>(index.row())];
     default: return {};
     }

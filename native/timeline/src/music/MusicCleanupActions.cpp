@@ -16,7 +16,7 @@ ClipGestureController* gesturesOf(const QVariantMap& context) {
 // A music project that saves to a server: the only place its take audio lives.
 bool canClean(const QVariantMap& context) {
     auto* gestures = gesturesOf(context);
-    return gestures && gestures->timeline() && nt::music::isMusicSequence(gestures->timeline()->timeline().raw) &&
+    return gestures && gestures->timeline() && nt::music::isMusicSequence(gestures->timeline()->documentObject()) &&  // json-boundary: isMusicSequence reads a JSON sequence
            nt::server::serverSaveTarget().has_value();
 }
 

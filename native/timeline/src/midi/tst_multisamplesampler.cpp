@@ -5,6 +5,7 @@
 // preparation, atomic zone swap without allocation or glitch, document round trip,
 // zero audio-thread allocations (TestAllocationCounter.h), and a polyphonic CPU bound.
 
+#include "audio/NodeJson.h"
 #include "../../tests/RequireValue.h"
 #include "audio/Mixer.h"
 #include "audio/TestAllocationCounter.h"
@@ -752,7 +753,7 @@ private slots:
         const auto& tl = requireValue(parsed.timeline);
         QCOMPARE(tl.tracks.size(), std::size_t{1});
 
-        const SamplerInstrumentSpec restored = samplerSpecFromJson(tl.tracks[0].raw.value(u"instrument").toObject());
+        const SamplerInstrumentSpec restored = samplerSpecFromJson(nt::audio::nodejson::instrumentJson(tl.tracks[0].node.get()));  // json-boundary: samplerSpecFromJson takes the instrument JSON
         QCOMPARE(restored.params.oneShot, original.params.oneShot);
         QVERIFY(std::abs(restored.params.attackMs - original.params.attackMs) < 1e-4f);
         QVERIFY(std::abs(restored.params.decayMs - original.params.decayMs) < 1e-4f);

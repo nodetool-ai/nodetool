@@ -213,11 +213,11 @@ private slots:
         ruler.setWidth(400); ruler.setHeight(24);
         ruler.setTimeline(&model);
         QSignalSpy changed(&ruler, &RulerCanvas::changed);
-        auto document = model.timeline().raw;
+        auto document = model.documentObject();  // json-boundary: settleDocument takes a JSON document
         document.insert("title", "renamed");
         QVERIFY(model.settleDocument(document));
         QCOMPARE(changed.count(), 0);
-        document.insert("dropFrame", !document.value("dropFrame").toBool());
+        document.insert("dropFrame", !model.timeline().document().dropFrameOr());
         QVERIFY(model.settleDocument(document));
         QVERIFY(changed.count() > 0);
     }

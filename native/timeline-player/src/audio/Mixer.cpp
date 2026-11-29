@@ -1,5 +1,7 @@
 #include "audio/Mixer.h"
 #include "audio/DenormalGuard.h"
+#include "audio/NodeJson.h"
+#include "model/DocumentFields.h"
 #include "audio/SincResampler.h"
 #include "audio/effects/Effects.h"
 #include "scene/Animation.h"
@@ -596,7 +598,7 @@ void projectAutoCrossfades(std::vector<Clip>& clips, double durationMs) {
     std::unordered_map<std::string, std::vector<std::size_t>> tracks;
     for (std::size_t i = 0; i < clips.size(); ++i) {
         if (clips[i].mediaType == MediaType::Audio && clips[i].durationMs > 0 &&
-            !clips[i].muted && !clips[i].raw.value("hidden").toBool() && hasEffectiveAsset(clips[i])) { tracks[clips[i].trackId].push_back(i); }
+            !clips[i].muted && !clips[i].node.get().hiddenOr() && hasEffectiveAsset(clips[i])) { tracks[clips[i].trackId].push_back(i); }
     }
     const auto want = [](auto& values, std::size_t i, double ms, FadeShape shape) {
         if (ms > 0 && (!values[i] || ms < values[i]->first)) { values[i] = Want{ms, shape}; }
@@ -651,10 +653,7 @@ void projectAutoCrossfades(std::vector<Clip>& clips, double durationMs) {
 }
 
 bool masterLimiterEnabled(const Timeline& timeline) noexcept {
-    const auto master = timeline.raw.value(QStringLiteral("master"));
-    if (!master.isObject()) { return true; }
-    const auto limiter = master.toObject().value(QStringLiteral("limiter"));
-    return limiter.isBool() ? limiter.toBool() : true;
+    return nodejson::masterLimiter(timeline);
 }
 
 int planLatencySamples(const MixPlan& plan) noexcept {
@@ -665,8 +664,8 @@ int planLatencySamples(const MixPlan& plan) noexcept {
 
 MixPlan buildMixPlan(const Timeline& document, RenderMode mode, double sampleRate, int deviceBlockFrames) {
     std::optional<Timeline> projected;
-    if (document.raw.value("music").isObject()) {
-        const double ms = document.raw.value("music").toObject().value("autoCrossfadeMs").toDouble(10);
+    if (nodejson::hasMusic(document)) {
+        const double ms = nodejson::autoCrossfadeMs(document, 10);
         if (std::isfinite(ms) && ms > 0) {
             projected = document;
             projectAutoCrossfades(projected->clips, ms);
@@ -677,7 +676,7 @@ MixPlan buildMixPlan(const Timeline& document, RenderMode mode, double sampleRat
     plan.renderMode = mode;
     plan.masterGain = dbToGain(tl.masterVolumeDb);
     plan.masterLimiterEnabled = masterLimiterEnabled(tl);
-    const double rawBpm = tl.raw.value("tempo").toObject().value("bpm").toDouble(120.0);
+    const double rawBpm = nt::doc::tempoBpm(tl.document());
     plan.tempoBpm = (std::isfinite(rawBpm) && rawBpm > 0.0) ? rawBpm : 120.0;
 
     const auto isSoundTrack = [](const Track& t) { return t.type == TrackType::Audio || t.type == TrackType::Midi; };
@@ -709,7 +708,7 @@ MixPlan buildMixPlan(const Timeline& document, RenderMode mode, double sampleRat
     for (const Clip& c : tl.clips) {
         const Track* t = tl.findTrack(c.trackId);
         if (!t || !isSoundTrack(*t) || t->muted || (soloed && !t->solo)) continue;
-        if (c.muted || c.raw.value("hidden").toBool() || c.startMs + c.durationMs <= 0.0) continue;
+        if (c.muted || c.node.get().hiddenOr() || c.startMs + c.durationMs <= 0.0) continue;
         if (c.mediaType != MediaType::Audio || !hasEffectiveAsset(c)) continue;
         VoicePlan v = voiceFor(c);
         v.trackGain = dbToGain(t->volumeDb);

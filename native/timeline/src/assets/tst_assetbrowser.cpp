@@ -560,7 +560,7 @@ private slots:
         if (outcome == "silent") {
             QCOMPARE(model.clipCount(), 1);
             QVERIFY(!model.clipsJson().first().toObject().contains("linkId"));
-            QCOMPARE(model.timeline().raw.value("tracks").toArray().size(), 1);
+            QCOMPARE(static_cast<int>(model.root()->tracks.size()), 1);
         } else {
             const auto audio = model.clipsJson().last().toObject();
             QCOMPARE(audio.value("status").toString(), outcome == "failed" ? QString("failed") : QString("generated"));
@@ -602,18 +602,18 @@ private slots:
         browser.m_target.reset();
         nt::app::registerEdit("testAddTrack", nt::tracks::addTrack);
         QVERIFY(model.applyEdit("testAddTrack", {{"type", "audio"}}));
-        const auto added = model.timeline().raw["tracks"].toArray().last().toObject();
+        const auto added = model.root()->tracks.back().get().idOr();
         AssetBrowser::Result result;
         result.settlement = {{"outcome", "silent"}};
         complete(result);
-        QCOMPARE(model.timeline().raw["tracks"].toArray().size(), 2);
-        QCOMPARE(model.timeline().raw["tracks"].toArray().last().toObject()["id"], added["id"]);
+        QCOMPARE(static_cast<int>(model.root()->tracks.size()), 2);
+        QCOMPARE(model.root()->tracks.back().get().idOr(), added);
         QCOMPARE(model.undoStack()->count(), 2);
         model.undoStack()->undo();
-        QCOMPARE(model.timeline().raw["tracks"].toArray().size(), 1);
+        QCOMPARE(static_cast<int>(model.root()->tracks.size()), 1);
         model.undoStack()->redo();
-        QCOMPARE(model.timeline().raw["tracks"].toArray().size(), 2);
-        QCOMPARE(model.timeline().raw["tracks"].toArray().last().toObject()["id"], added["id"]);
+        QCOMPARE(static_cast<int>(model.root()->tracks.size()), 2);
+        QCOMPARE(model.root()->tracks.back().get().idOr(), added);
     }
 
     void documentSwitchProtectsMedia_data() {
@@ -811,7 +811,7 @@ private slots:
         QVERIFY(parsed.timeline);
         TimelineModel model;
         model.setTimeline(*parsed.timeline);
-        const auto before = model.timeline().raw;
+        const auto before = model.documentObject();  // json-boundary: whole-document comparison
         AssetBrowser browser(m_testCache.root());
         browser.setTimeline(&model);
         browser.m_target = nt::server::SaveTarget{};
@@ -830,7 +830,7 @@ private slots:
         if (later) { model.addMarker(500, "Later edit"); }
         if (scenario == "undone" || scenario == "later-undone") { model.undoStack()->undo(); }
         if (scenario == "deleted") { model.replaceClips({}); }
-        const auto atSettlement = model.timeline().raw;
+        const auto atSettlement = model.documentObject();  // json-boundary: whole-document comparison
         AssetBrowser::Result result;
         result.settlement = {{"outcome", scenario == "silent" ? "silent" : "audio"},
             {"asset", QJsonObject{{"id", "extracted-wav"}, {"duration", 1.5}}}};
@@ -839,19 +839,19 @@ private slots:
             QCOMPARE(model.clipsJson().size(), 0);
             return;
         }
-        if (scenario == "undone") { QCOMPARE(model.timeline().raw, atSettlement); }
+        if (scenario == "undone") { QCOMPARE(model.documentObject(), atSettlement); }  // json-boundary: whole-document comparison
         if (!later) {
             if (scenario != "undone") { model.undoStack()->undo(); }
-            QCOMPARE(model.timeline().raw, before);
+            QCOMPARE(model.documentObject(), before);  // json-boundary: whole-document comparison
             model.undoStack()->redo();
         } else {
-            QCOMPARE(model.timeline().raw.value("markers"), atSettlement.value("markers"));
+            QCOMPARE(model.documentObject().value("markers"), atSettlement.value("markers"));  // json-boundary: whole-document comparison
         }
         const auto clips = model.clipsJson();
         if (scenario == "silent") {
             QCOMPARE(clips.size(), 1);
             QVERIFY(!clips.first().toObject().contains("linkId"));
-            QCOMPARE(model.timeline().raw.value("tracks").toArray().size(), 1);
+            QCOMPARE(static_cast<int>(model.root()->tracks.size()), 1);
         } else {
             const auto audio = clips.last().toObject();
             QCOMPARE(audio.value("status").toString(), QString("generated"));
@@ -2010,7 +2010,7 @@ int main(int argc, char** argv) {
         const bool undone = model.documentJson() == before;
         model.undoStack()->redo();
         const QJsonObject report{{"runtime", runtime}, {"runtimeRedone", runtimePaths()},
-            {"redoneDocument", model.timeline().raw}, {"accepted", accepted}, {"deferred", deferred},
+            {"redoneDocument", model.documentObject()}, {"accepted", accepted}, {"deferred", deferred},  // json-boundary: whole-document comparison
             {"finished", !browser.busy()}, {"undoCount", undoCount}, {"undone", undone},
             {"redone", model.documentJson() == after}, {"unchangedAfterAction", afterAction == after}, {"document", QJsonDocument::fromJson(after).object()}};
         std::printf("%s\n", QJsonDocument(report).toJson(QJsonDocument::Compact).constData());

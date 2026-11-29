@@ -223,7 +223,7 @@ bool AssistantSession::send(const QString &text) {
   m_error.clear();
   m_busy = true;
   sendFrame(message(text, m_threadId,
-                    m_timeline->timeline().raw.value("id").toString(),
+                    m_timeline->timeline().document().idOr(),
                     m_selected, m_provider, m_model));
   emit changed();
   return true;
@@ -267,7 +267,7 @@ void AssistantSession::receive(const QJsonObject &frame) {
     m_planningTimeout.stop();
     if (!m_timeline ||
         m_timeline->documentGeneration() != m_planningGeneration ||
-        m_timeline->timeline().raw != m_planningObserved) {
+        m_timeline->documentObject() != m_planningObserved) { // json-boundary: change check against the stored JSON snapshot
       m_error = "The timeline changed while the Director was planning.";
       m_planningReview = {};
     } else if (frame.value("error").isObject()) {
@@ -361,6 +361,16 @@ void AssistantSession::receive(const QJsonObject &frame) {
 }
 
 namespace {
+// A typed subtree for a reply payload. Undefined when the document lacks it.
+template <class T>
+QJsonValue subtreePayload(const std::optional<nt::schema::Box<T>> &node) {
+  return node ? QJsonValue(node->get().toJson()) : QJsonValue(); // json-boundary: assistant reply payload
+}
+// The setup subtree for a reply payload.
+QJsonValue setupPayload(const TimelineModel &model) {
+  const auto &doc = model.timeline().document();
+  return doc.setup ? QJsonValue(doc.setup->get().toJson()) : QJsonValue(); // json-boundary: assistant reply payload
+}
 bool productionPrefix(const QString &value) {
   static const QRegularExpression prefix("^[0-9a-f]{12}$");
   return value.size() == 12 && prefix.match(value).hasMatch();
@@ -763,7 +773,7 @@ QJsonObject AssistantSession::normalizePlanningReferences(
           const bool current = self->m_historyEpoch == epoch && model &&
                                self->m_timeline == model &&
                                model->documentGeneration() == generation &&
-                               model->timeline().raw == original;
+                               model->documentObject() == original; // json-boundary: change check against the JSON snapshot
           if (self->m_historyEpoch == epoch) {
             self->m_loadingHistory = false;
           }
@@ -783,7 +793,7 @@ QJsonObject AssistantSession::normalizePlanningReferences(
                          "The normalized beat plan could not be committed."}};
             } else {
               result = {{"ok", true},
-                        {"setup", model->timeline().raw.value("setup")},
+                        {"setup", setupPayload(*model)},
                         {"clipsCreated", 0},
                         {"jobsStarted", 0}};
             }
@@ -850,8 +860,9 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
   if (!m_timeline || m_generation != m_timeline->documentGeneration()) {
     return failure("The timeline changed. Read its state again.");
   }
-  const auto raw = m_timeline->timeline().raw;
-  auto sequenceId = raw.value("id").toString();
+  const auto raw = m_timeline->documentObject(); // json-boundary: planning functions take a JSON document
+  const auto &doc = m_timeline->timeline().document();
+  auto sequenceId = doc.idOr();
   if (sequenceId.isEmpty()) {
     sequenceId = QStringLiteral("native-local:%1")
                      .arg(m_timeline->documentGeneration());
@@ -929,7 +940,7 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
       return failure("The plan could not be committed.");
     }
     return {{"ok", true},
-            {"setup", m_timeline->timeline().raw.value("setup")},
+            {"setup", setupPayload(*m_timeline)},
             {"clipsCreated", 0},
             {"jobsStarted", 0}};
   }
@@ -967,8 +978,11 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
       return failure("Wait for the current planning or generation batch.");
     }
     auto choices = args;
+    const auto &currentSetup = m_timeline->timeline().document().setup;
     const auto settings =
-        raw.value("setup").toObject().value("generation_settings").toObject();
+        currentSetup && currentSetup->get().generation_settings
+            ? currentSetup->get().generation_settings->get().toJson()
+            : QJsonObject{}; // json-boundary: settings are compared and merged as JSON below
     QSettings remembered;
     if (settings.isEmpty()) {
       for (const auto *field : {"provider", "model"}) {
@@ -1055,8 +1069,8 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
     auto payload = args;
     if (args.contains("trackId")) {
       QStringList ids;
-      for (const auto &value : raw.value("tracks").toArray()) {
-        ids.append(value.toObject().value("id").toString());
+      for (const auto &box : doc.tracks) {
+        ids.append(box.get().idOr());
       }
       const auto resolved =
           nt::aiassist::resolveId(args.value("trackId").toString(), ids);
@@ -1094,28 +1108,36 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
   if (name == "ui_timeline_get_state") {
     QJsonArray tracks;
     QHash<QString, int> clipCounts;
-    for (const auto &value : raw.value("clips").toArray()) {
-      ++clipCounts[value.toObject().value("trackId").toString()];
+    for (const auto &box : doc.clips) {
+      ++clipCounts[box.get().trackIdOr()];
     }
-    for (const auto &value : raw.value("tracks").toArray()) {
-      auto track = value.toObject();
-      track.insert("clipCount", clipCounts.value(track.value("id").toString()));
-      tracks.append(track);
+    for (const auto &track : m_timeline->timeline().tracks) {
+      auto row = m_timeline->trackObject(track); // json-boundary: assistant reply payload
+      row.insert("clipCount", clipCounts.value(track.node.get().idOr()));
+      tracks.append(row);
     }
     QJsonArray clips;
-    for (const auto &value : raw.value("clips").toArray()) {
-      auto clip = value.toObject();
-      clip.insert("endMs", clip.value("startMs").toDouble() +
-                               clip.value("durationMs").toDouble());
-      clips.append(clip);
+    for (const auto &clip : m_timeline->timeline().clips) {
+      auto row = m_timeline->clipObject(clip); // json-boundary: assistant reply payload
+      row.insert("endMs", clip.node.get().startMsOr() +
+                              clip.node.get().durationMsOr());
+      clips.append(row);
+    }
+    QJsonArray markersPayload;
+    for (const auto &marker : doc.markers) { markersPayload.append(marker.toJson()); } // json-boundary: assistant reply payload
+    QJsonValue mediaTracksPayload;
+    if (doc.mediaTracks) {
+      QJsonArray rows;
+      for (const auto &row : *doc.mediaTracks) { rows.append(row.toJson()); } // json-boundary: assistant reply payload
+      mediaTracksPayload = rows;
     }
     return {{"ok", true},
             {"sequenceId", sequenceId},
-            {"tempo", raw.value("tempo")},
-            {"master", raw.value("master")},
-            {"masterLimiter", raw.value("master").isObject() ? raw.value("master").toObject().value("limiter").toBool(true) : true},
-            {"music", raw.value("music")},
-            {"autoCrossfadeMs", raw.value("music").isObject() ? raw.value("music").toObject().value("autoCrossfadeMs").toDouble(10) : 0},
+            {"tempo", subtreePayload(doc.tempo)},
+            {"master", subtreePayload(doc.master)},
+            {"masterLimiter", doc.master ? doc.master->get().limiterOr(true) : true},
+            {"music", subtreePayload(doc.music)},
+            {"autoCrossfadeMs", doc.music ? doc.music->get().autoCrossfadeMsOr(10) : 0},
             {"fps", m_timeline->fps()},
             {"width", m_timeline->canvasWidth()},
             {"height", m_timeline->canvasHeight()},
@@ -1124,10 +1146,10 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
             {"selectedClipIds", QJsonArray::fromStringList(m_selected)},
             {"tracks", tracks},
             {"clips", clips},
-            {"markers", raw.value("markers")},
-            {"mediaTracks", raw.value("mediaTracks")},
+            {"markers", markersPayload},
+            {"mediaTracks", mediaTracksPayload},
             {"generation", generationState()},
-            {"setup", raw.value("setup")},
+            {"setup", subtreePayload(doc.setup)},
             {"planningReview", m_planningReview},
             {"pendingDocumentRead", m_loadingHistory},
             {"assistantError", m_error}};
@@ -1151,9 +1173,8 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
     target = m_selected.first();
   }
   QStringList ids;
-  const auto clips = raw.value("clips").toArray();
-  for (const auto &clip : clips) {
-    ids.append(clip.toObject().value("id").toString());
+  for (const auto &box : doc.clips) {
+    ids.append(box.get().idOr());
   }
   auto resolved = nt::aiassist::resolveId(target, ids);
   if (!resolved) {
@@ -1162,11 +1183,10 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
       return failure("Clip prefix is missing or ambiguous.");
     }
     QStringList matches;
-    for (const auto &value : clips) {
-      const auto clip = value.toObject();
-      if (clip.value("name").toString().compare(target, Qt::CaseInsensitive) ==
-          0) {
-        matches.append(clip.value("id").toString());
+    for (const auto &box : doc.clips) {
+      const auto &clip = box.get();
+      if (clip.nameOr().compare(target, Qt::CaseInsensitive) == 0) {
+        matches.append(clip.idOr());
       }
     }
     if (matches.size() == 1) {
@@ -1213,13 +1233,13 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
         takeIds.append(take.value("id").toString());
       }
     }
-    for (const auto &value : clips) {
-      const auto clip = value.toObject();
-      if (clip.value("id").toString() != *resolved) {
+    for (const auto &box : doc.clips) {
+      const auto &clip = box.get();
+      if (clip.idOr() != *resolved) {
         continue;
       }
-      for (const auto &take : clip.value("versions").toArray()) {
-        takeIds.append(take.toObject().value("id").toString());
+      for (const auto &take : clip.versions) {
+        takeIds.append(take.idOr());
       }
     }
     takeIds.removeDuplicates();
@@ -1240,9 +1260,9 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
   }
   if (name == "ui_timeline_set_clip_binding") {
     bool generated = false;
-    for (const auto &value : clips) {
-      if (value.toObject().value("id").toString() == *resolved) {
-        generated = value.toObject().value("sourceType") == "generated";
+    for (const auto &box : doc.clips) {
+      if (box.get().idOr() == *resolved) {
+        generated = box.get().sourceTypeOr() == "generated";
         break;
       }
     }
@@ -1278,8 +1298,8 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
   }
   if (payload.contains("trackId")) {
     QStringList trackIds;
-    for (const auto &value : raw.value("tracks").toArray()) {
-      trackIds.append(value.toObject().value("id").toString());
+    for (const auto &box : doc.tracks) {
+      trackIds.append(box.get().idOr());
     }
     const auto trackId =
         nt::aiassist::resolveId(payload.value("trackId").toString(), trackIds);
@@ -1375,7 +1395,7 @@ bool AssistantSession::listThreads(bool more) {
   }
   return queryHistory(
       "threads.list",
-      threadListInput(m_timeline->timeline().raw.value("id").toString(),
+      threadListInput(m_timeline->timeline().document().idOr(),
                       more ? m_threadCursor : QString{}),
       more);
 }
@@ -1387,7 +1407,7 @@ bool AssistantSession::loadThread(const QString &id) {
   if (id.size() == 12 && prefix.match(id).hasMatch()) {
     return queryHistory(
         "threads.resolve",
-        {{"workflow_id", m_timeline->timeline().raw.value("id")},
+        {{"workflow_id", QJsonValue(m_timeline->timeline().document().idOr())},
          {"thread_id", id}},
         false);
   }
@@ -1429,7 +1449,7 @@ bool AssistantSession::queryHistory(const QString &procedure,
     };
   }
   const auto generation = m_timeline->documentGeneration();
-  const auto snapshot = m_timeline->timeline().raw;
+  const auto snapshot = m_timeline->documentObject(); // json-boundary: change check against the JSON snapshot
   const QPointer<TimelineModel> model = m_timeline;
   const QPointer<AssistantSession> guard(this);
   const auto epoch = ++m_historyEpoch;
@@ -1498,7 +1518,7 @@ bool AssistantSession::queryHistory(const QString &procedure,
           guard->m_loadingHistory = false;
           if (!model || guard->m_timeline != model ||
               model->documentGeneration() != generation ||
-              model->timeline().raw != snapshot || guard->m_busy) {
+              model->documentObject() != snapshot || guard->m_busy) { // json-boundary: change check against the JSON snapshot
             guard->m_error = "The timeline changed. Refresh previous chats.";
           } else if (!response.ok()) {
             guard->m_error = response.describe();
@@ -1619,7 +1639,7 @@ bool AssistantSession::approvePlanning(bool approve) {
     return true;
   }
   if (!m_timeline || m_timeline->documentGeneration() != m_planningGeneration ||
-      m_timeline->timeline().raw != m_planningObserved) {
+      m_timeline->documentObject() != m_planningObserved) { // json-boundary: change check against the stored JSON snapshot
     m_error = "The timeline changed after this review. Prepare and review the "
               "request again.";
     m_planningReview = {};
@@ -1690,14 +1710,14 @@ bool AssistantSession::approvePlanning(bool approve) {
     emit changed();
     return false;
   }
-  if (m_timeline->timeline().raw != m_preparedDocument &&
+  if (m_timeline->documentObject() != m_preparedDocument && // json-boundary: compares with the stored JSON document
       !m_timeline->applyEdit("assistant.commitBeatGeneration",
                              {{"document", m_preparedDocument}})) {
     m_error = "The prepared cut could not be committed.";
     emit changed();
     return false;
   }
-  m_preparedDocument = m_timeline->timeline().raw;
+  m_preparedDocument = m_timeline->documentObject(); // json-boundary: the stored prepared document is JSON
   m_planningReview.insert("kind", "generationRunning");
   m_planningReview.insert("requiresApproval", false);
   m_generationQueueActive = true;
@@ -1744,7 +1764,7 @@ void AssistantSession::advanceBeatGeneration() {
   }
   if (m_generationRequests.isEmpty()) {
     m_generationQueueActive = false;
-    auto document = m_timeline->timeline().raw;
+    auto document = m_timeline->documentObject(); // json-boundary: settleDocument takes the whole JSON document
     auto setup = document.value("setup").toObject();
     auto prepared = setup.value("prepared_generation").toObject();
     prepared.insert("status", "submitted");
@@ -1774,15 +1794,14 @@ void AssistantSession::advanceBeatGeneration() {
       break;
     }
   }
-  for (const auto &value : m_timeline->clipsJson()) {
-    if (value.toObject().value("id").toString() == clipId) {
-      current = value.toObject();
+  for (const auto &box : m_timeline->timeline().document().clips) {
+    if (box.get().idOr() == clipId) {
+      current = m_timeline->clipObject(*m_timeline->timeline().findClip(clipId.toStdString())); // json-boundary: compared field by field with the prepared JSON clip
       break;
     }
   }
   const auto preparedSetup = m_preparedDocument.value("setup").toObject(),
-             currentSetup =
-                 m_timeline->timeline().raw.value("setup").toObject();
+             currentSetup = setupPayload(*m_timeline).toObject();
   for (const auto *field :
        {"beats", "generation_settings", "creative_context", "voiceover"}) {
     if (preparedSetup.value(field) != currentSetup.value(field)) {
@@ -1896,7 +1915,7 @@ bool AssistantSession::restorePlanningCheckpoint(
     return false;
   }
   if (checkpoint.value("timelineId") !=
-      m_timeline->timeline().raw.value("id")) {
+      QJsonValue(m_timeline->timeline().document().idOr())) {
     return false;
   }
   m_preparedDocument = checkpoint.value("document").toObject();
@@ -1907,10 +1926,10 @@ bool AssistantSession::restorePlanningCheckpoint(
     emit changed();
     return false;
   }
-  const auto current = m_timeline->timeline().raw;
+  const auto current = m_timeline->documentObject(); // json-boundary: used below as the JSON document
   QSet<QString> ids;
-  for (const auto &value : current.value("clips").toArray()) {
-    ids.insert(value.toObject().value("id").toString());
+  for (const auto &box : m_timeline->timeline().document().clips) {
+    ids.insert(box.get().idOr());
   }
   bool present = true;
   for (const auto &request : m_generationRequests) {
@@ -1930,11 +1949,8 @@ bool AssistantSession::restorePlanningCheckpoint(
           break;
         }
       }
-      for (const auto &value : current.value("clips").toArray()) {
-        if (value.toObject().value("id").toString() == clipId) {
-          currentClip = value.toObject();
-          break;
-        }
+      if (const auto *found = m_timeline->timeline().findClip(clipId.toStdString())) {
+        currentClip = m_timeline->clipObject(*found); // json-boundary: compared field by field with the reviewed JSON clip
       }
       bool unchanged = !reviewedClip.isEmpty() && !currentClip.isEmpty();
       for (const auto *field :
@@ -1977,7 +1993,7 @@ bool AssistantSession::restorePlanningCheckpoint(
       }
     }
     const auto reviewedSetup = reviewedDocument.value("setup").toObject(),
-               currentSetup = current.value("setup").toObject();
+               currentSetup = setupPayload(*m_timeline).toObject();
     for (const auto *field :
          {"beats", "generation_settings", "creative_context", "voiceover"}) {
       if (reviewedSetup.value(field) != currentSetup.value(field)) {
@@ -1988,8 +2004,10 @@ bool AssistantSession::restorePlanningCheckpoint(
         return false;
       }
     }
-    for (const auto *field : {"width", "height"}) {
-      if (reviewedDocument.value(field) != current.value(field)) {
+    const auto &currentDoc = m_timeline->timeline().document();
+    for (const auto &[field, value] : {std::pair<const char *, double>{"width", currentDoc.width},
+                                       std::pair<const char *, double>{"height", currentDoc.height}}) {
+      if (reviewedDocument.value(field) != QJsonValue(value)) {
         m_error = "The reviewed canvas changed. Prepare a fresh batch.";
         m_planningReview = {};
         emit changed();

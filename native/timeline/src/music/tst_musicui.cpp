@@ -1063,7 +1063,7 @@ private slots:
 
     void musicRepeatMenuMakesCountedCopiesOnce() {
         openDocument(musicDocument(false));
-        const auto before = model.timeline().raw;
+        const auto before = model.documentObject();  // json-boundary: whole-document equality
         QTest::mouseClick(view.get(), Qt::RightButton, {}, lanePoint("b", 5000));
         QTRY_VERIFY(item("clipMenu-repeatClip"));
         click("clipMenu-repeatClip");
@@ -1083,7 +1083,7 @@ private slots:
         std::sort(starts.begin(), starts.end());
         QCOMPARE(starts, QList<double>({4000, 8000, 8000, 12000, 16000}));
         model.undoStack()->undo();
-        QCOMPARE(model.timeline().raw, before);
+        QCOMPARE(model.documentObject(), before);  // json-boundary: whole-document equality
     }
 
     void sectionClipboardActions_data() {
@@ -1093,7 +1093,7 @@ private slots:
     void sectionClipboardActions() {
         QFETCH(QString, action);
         openDocument(musicDocument(false));
-        const auto before = model.timeline().raw;
+        const auto before = model.documentObject();  // json-boundary: whole-document equality
         gestures()->setActiveTool("range");
         drag(lanePoint("a", 2000), lanePoint("b", 4000));
         QVERIFY(!gestures()->property("sectionRange").toMap().isEmpty());
@@ -1105,7 +1105,7 @@ private slots:
         if (action == "copy-paste") {
             QVERIFY(run("copy"));
             QVERIFY(accepted);
-            QCOMPARE(model.timeline().raw, before);
+            QCOMPARE(model.documentObject(), before);  // json-boundary: whole-document equality
             QCOMPARE(model.undoStack()->count(), 0);
             const QVariantMap context{{"gestures", QVariant::fromValue(static_cast<QObject*>(gestures()))}};
             bool pasteEnabled = false;
@@ -1120,7 +1120,7 @@ private slots:
         QCOMPARE(model.undoStack()->count(), 1);
         QCOMPARE(clip("d1").value("startMs").toDouble(), action == "cut" || action == "delete" ? 14000.0 : 18000.0);
         model.undoStack()->undo();
-        QCOMPARE(model.timeline().raw, before);
+        QCOMPARE(model.documentObject(), before);  // json-boundary: whole-document equality
     }
 
     void mediaPlacementAcceptsBarAddress_data() {
@@ -1286,7 +1286,7 @@ private slots:
         const auto parsed = nt::parseTimeline(musicDocument(false));
         QVERIFY(parsed.timeline);
         model.setTimeline(requireValue(parsed.timeline));
-        const auto before = model.timeline().raw;
+        const auto before = model.documentObject();  // json-boundary: whole-document equality
         QJsonObject payload{{"fromBar", 2}, {"toBar", 3}};
         if (operation == "insert_time") { payload = {{"atBar", 2}, {"bars", 1}}; }
         if (operation == "paste_range") {
@@ -1304,12 +1304,12 @@ private slots:
             operation == "loop_clip" ? "Loop clip" : operation == "duplicate_clip" ? "Repeat clip" :
             operation == "move_clip" ? "Move clip" : operation == "split_clip" ? "Split clip" : "Trim clip";
         QCOMPARE(model.undoStack()->undoText(), label);
-        const auto after = model.timeline().raw;
+        const auto after = model.documentObject();  // json-boundary: whole-document equality
         QVERIFY(after != before);
         model.undoStack()->undo();
-        QCOMPARE(model.timeline().raw, before);
+        QCOMPARE(model.documentObject(), before);  // json-boundary: whole-document equality
         model.undoStack()->redo();
-        QCOMPARE(model.timeline().raw, after);
+        QCOMPARE(model.documentObject(), after);  // json-boundary: whole-document equality
     }
 
 

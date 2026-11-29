@@ -1,6 +1,7 @@
 #include "ClipInspectorController.h"
 #include "Keyframes.h"
 #include "app/EditRegistry.h"
+#include "model/DocumentJsonView.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 #include "preview/SceneEval.h"
@@ -15,6 +16,10 @@
 #include <QSignalSpy>
 #include <QtTest>
 
+static QJsonObject docJson(const nt::Timeline& timeline) {
+    DocumentJsonView view;
+    return view.document(timeline.root);
+}
 static nt::Timeline fixture() {
     auto parsed = nt::parseTimelineJson(
         R"({"name":"Inspector","width":640,"height":360,"fps":30,"durationMs":2000,"tracks":[{"id":"v","type":"video","name":"Video"}],"clips":[{"id":"c","trackId":"v","mediaType":"image","name":"Picture","startMs":0,"durationMs":2000,"opacity":0.8,"customField":"keep"}]})");
@@ -76,14 +81,15 @@ class TestKeyframes : public QObject {
     void inspectorCrossingExcludesDenseArrays() {
         TimelineModel model;
         auto doc = fixture();
-        auto clips = doc.raw.value("clips").toArray();
+        auto clips = docJson(doc).value("clips").toArray();
         auto clip = clips[0].toObject();
         clip.insert("notes", QJsonArray{QJsonObject{{"pitch", 60}}});
         clip.insert("controllers", QJsonArray{QJsonObject{{"value", 0.5}}});
         clip.insert("versions", QJsonArray{QJsonObject{{"id", "take"}}});
         clips[0] = clip;
-        doc.raw.insert("clips", clips);
-        QVERIFY(model.settleDocument(doc.raw));
+        auto settled = docJson(doc);
+        settled.insert("clips", clips);
+        QVERIFY(model.settleDocument(settled));
         ClipInspectorController inspector;
         inspector.setTimeline(&model);
         inspector.setClipId("c");
@@ -93,7 +99,7 @@ class TestKeyframes : public QObject {
         const auto fields = inspector.clip();
         for (const auto* field : {"notes", "controllers", "versions"}) {
             QVERIFY(!fields.contains(field));
-            QVERIFY(model.findClip("c")->raw.contains(field));
+            QVERIFY(model.clipObject(*model.findClip("c")).contains(field));  // json-boundary: test reads the JSON document
         }
     }
     void nullAnimationEasingKeepsLinearGraphFallback() {
@@ -103,7 +109,7 @@ class TestKeyframes : public QObject {
             "easing":null,"params":{"keyframed":true},"custom":{"curves":[{"property":"offsetX",
             "keyframes":[{"t":0,"value":0},{"t":1,"value":100}]}]}}]}]})");
         QVERIFY(parsed.timeline);
-        const auto clip = parsed.timeline->raw.value("clips").toArray()[0].toObject();
+        const auto clip = docJson(*parsed.timeline).value("clips").toArray()[0].toObject();
         const auto keys = nt::keyframes::rowGraphKeys(clip, "position").value("keys").toArray();
         QCOMPARE(keys.size(), 2);
         QCOMPARE(keys[0].toObject().value("easing").toString(), QStringLiteral("linear"));
@@ -145,7 +151,7 @@ class TestKeyframes : public QObject {
         controller.rowGraphKeys("position");
         auto* typedRow = controller.row("position");
         controller.setActive(false);
-        auto raw = model.timeline().raw;
+        auto raw = model.documentObject();  // json-boundary: test reads the JSON document
         auto clips = raw.value("clips").toArray();
         auto clip = clips[0].toObject();
         clip.insert("startMs", 1000);
@@ -169,7 +175,7 @@ class TestKeyframes : public QObject {
         for (int i = 0; i < 500; ++i) {
             keys.append(QJsonObject{{"t", double(i) / 499}, {"value", double(i)}, {"easing", "linear"}});
         }
-        auto raw = doc.raw;
+        auto raw = docJson(doc);
         auto clips = raw.value("clips").toArray();
         auto clip = clips[0].toObject();
         clip.insert("paramCurves", QJsonArray{QJsonObject{{"property", "offsetX"}, {"keyframes", keys}}});
@@ -337,7 +343,7 @@ class TestKeyframes : public QObject {
     void lockedClipAndTrack() {
         for (const bool trackLock : {false, true}) {
             TimelineModel model;
-            auto doc = fixture().raw;
+            auto doc = docJson(fixture());
             auto array = doc[trackLock ? "tracks" : "clips"].toArray();
             auto item = array[0].toObject();
             item.insert("locked", true);
@@ -727,7 +733,7 @@ class TestKeyframes : public QObject {
         for (int i = 0; i < nt::scene::kMaxParamCurves; ++i) {
             list.append(QJsonObject{{"property", QString("future:%1").arg(i)}, {"keyframes", QJsonArray{QJsonObject{{"t", 0}, {"value", i}}}}});
         }
-        auto document = fixture().raw;
+        auto document = docJson(fixture());
         auto clips = document["clips"].toArray();
         auto c = clips[0].toObject();
         c.insert("paramCurves", list);
@@ -747,7 +753,7 @@ class TestKeyframes : public QObject {
     // A name this build does not read stays through edits and changes nothing else.
     void unknownParamCurveNamesStay() {
         const QJsonObject future{{"property", "future:thing"}, {"keyframes", QJsonArray{QJsonObject{{"t", 0.5}, {"value", 3}}}}};
-        auto document = fixture().raw;
+        auto document = docJson(fixture());
         auto clips = document["clips"].toArray();
         auto c = clips[0].toObject();
         c.insert("paramCurves", QJsonArray{future});
@@ -863,7 +869,7 @@ class TestKeyframes : public QObject {
         QCOMPARE(*depth(head, 500), 30.0);
     }
     void lockedClipRefusesNewRows() {
-        auto document = fixture().raw;
+        auto document = docJson(fixture());
         auto clips = document["clips"].toArray();
         auto locked = clips[0].toObject();
         locked.insert("locked", true);
@@ -946,7 +952,7 @@ class TestKeyframes : public QObject {
         while (model.undoStack()->canUndo()) { model.undoStack()->undo(); }
         QCOMPARE(model.documentJson(), before);
         // A lock refuses the edit.
-        auto document = model.timeline().raw;
+        auto document = model.documentObject();  // json-boundary: test reads the JSON document
         auto clips = document["clips"].toArray();
         auto locked = clips[0].toObject();
         locked.insert("locked", true);
@@ -1006,7 +1012,7 @@ class TestKeyframes : public QObject {
         QVERIFY(model.applyEdit("keyframes.stopwatch", {{"clipId", "c"}, {"row", "position"}, {"atMs", 0}}));
         QVERIFY(model.applyEdit("keyframes.stopwatch", {{"clipId", "c"}, {"row", "depth"}, {"atMs", 0}}));
         QVERIFY(model.applyEdit("keyframes.input", {{"clipId", "c"}, {"row", "depth"}, {"input", 0}, {"value", 100}, {"atMs", 1000}}));
-        auto raw = model.timeline().raw;
+        auto raw = model.documentObject();  // json-boundary: test reads the JSON document
         auto clips = raw["clips"].toArray();
         auto clip = clips[0].toObject();
         auto animations = clip["animations"].toArray();
@@ -1083,7 +1089,7 @@ class TestKeyframes : public QObject {
         QCOMPARE(nt::keyframes::inputValue(right, "cropLeft", 0, 500), 0.9);
     }
     void effectRowsKeyTheParameter() {
-        auto document = fixture().raw;
+        auto document = docJson(fixture());
         auto clips = document["clips"].toArray();
         auto c = clips[0].toObject();
         c.insert("effects", QJsonArray{QJsonObject{{"id", "e"}, {"type", "blur"}, {"enabled", true}, {"radius", 4}, {"sigma", 2}},
@@ -1129,7 +1135,7 @@ class TestKeyframes : public QObject {
         QCOMPARE(model.documentJson(), before);
     }
     void effectKeysOnASwitchedOffEffect() {
-        auto document = fixture().raw;
+        auto document = docJson(fixture());
         auto clips = document["clips"].toArray();
         auto c = clips[0].toObject();
         c.insert("effects", QJsonArray{QJsonObject{{"id", "e"}, {"type", "blur"}, {"enabled", true}, {"radius", 4}}});
@@ -1152,7 +1158,7 @@ class TestKeyframes : public QObject {
     }
     // Review findings on effect rows.
     void wholeNumberParamsStayWholeOffTheKeys() {
-        auto document = fixture().raw;
+        auto document = docJson(fixture());
         auto clips = document["clips"].toArray();
         auto c = clips[0].toObject();
         c.insert("effects", QJsonArray{QJsonObject{{"id", "n"}, {"type", "denoise"}, {"enabled", true}, {"radius", 1}, {"lumaStrength", 0.5}}});
@@ -1168,7 +1174,7 @@ class TestKeyframes : public QObject {
         QVERIFY(radius == 2 || radius == 3);
     }
     void bulkEditsRefuseASwitchedOffEffect() {
-        auto document = fixture().raw;
+        auto document = docJson(fixture());
         auto clips = document["clips"].toArray();
         auto c = clips[0].toObject();
         c.insert("effects", QJsonArray{QJsonObject{{"id", "e"}, {"type", "blur"}, {"enabled", true}, {"radius", 4}}});
@@ -1192,7 +1198,7 @@ class TestKeyframes : public QObject {
         QCOMPARE(nt::keyframes::edit(document, {{"clipId", "c"}, {"action", "easingMany"}, {"keys", keys}, {"easing", "hold"}}), document);
     }
     void styleTrackedParamTakesNoKeys() {
-        auto document = fixture().raw;
+        auto document = docJson(fixture());
         auto clips = document["clips"].toArray();
         auto c = clips[0].toObject();
         c.insert("effects", QJsonArray{QJsonObject{{"id", "e"}, {"type", "blur"}, {"enabled", true}, {"radius", 8}}});

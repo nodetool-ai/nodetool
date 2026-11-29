@@ -170,14 +170,14 @@ private slots:
         if (!saveOk) { QCOMPARE(result.value("error").toString(), QStringLiteral("Local save failed")); }
         QCOMPARE(model.undoStack()->count(), 2);
         model.undoStack()->undo();
-        QCOMPARE(model.markersJson().size(), 2);
+        QCOMPARE(static_cast<int>(model.timeline().document().markers.size()), 2);
         model.undoStack()->undo();
-        QCOMPARE(model.markersJson().size(), 1);
+        QCOMPARE(static_cast<int>(model.timeline().document().markers.size()), 1);
     }
 
     void compactNoteIdsRoundTrip() {
         const QString full = "abcdef01234567890123456789012345";
-        auto raw = model.timeline().raw;
+        auto raw = model.documentObject(); // json-boundary: registered edits take JSON
         auto clips = raw.value("clips").toArray(); auto clip = clips[0].toObject();
         const QJsonObject note{{"id", full}, {"pitch", 60}, {"velocity", 90}, {"startTick", 0}, {"durationTick", 480}};
         clip.insert("mediaType", "midi"); clip.insert("notes", QJsonArray{note}); clips[0] = clip; raw.insert("clips", clips);
@@ -215,7 +215,7 @@ private slots:
     }
 
     void notePatchCommandsUseRegisteredEdits() {
-        auto raw = model.timeline().raw;
+        auto raw = model.documentObject(); // json-boundary: registered edits take JSON
         auto clips = raw.value("clips").toArray();
         auto clip = clips[0].toObject();
         clip.insert("mediaType", "midi");
@@ -240,10 +240,10 @@ private slots:
             params.insert("clip_id", CLIP_A);
             auto expectedPayload = payload;
             expectedPayload.insert("clipId", CLIP_A);
-            const auto expected = nt::app::findEdit(name)(model.timeline().raw, expectedPayload);
+            const auto expected = nt::app::findEdit(name)(model.documentObject() /* json-boundary: registered edits take JSON */, expectedPayload);
             const auto result = run(name, params);
             QVERIFY2(result.value("error").toString().isEmpty(), qPrintable(result.value("error").toString()));
-            QCOMPARE(model.timeline().raw, expected);
+            QCOMPARE(model.documentObject(), expected); // json-boundary: compares with the edit result
             QCOMPARE(coarse.size(), 0);
             const auto properties = commandEntry(name).value("parameters").toMap().value("properties").toMap();
             const auto itemSchema = properties.value(name == "midi.removeNotes" ? "noteIds" : "notes").toMap().value("items").toMap();
@@ -466,7 +466,7 @@ for line in sys.stdin:
         QCOMPARE(this->track(TRACK_V).value("name").toString(), QString("Picture"));
         const auto marker = run("markers.remove", {{"marker_ids", QStringList{MARKER.left(12)}}});
         QVERIFY2(marker.value("ok").toBool(), qPrintable(marker.value("error").toString()));
-        QVERIFY(model.markersJson().isEmpty());
+        QVERIFY(model.timeline().document().markers.empty());
     }
 
     // Acceptance: a disabled command returns a clear error and changes nothing.

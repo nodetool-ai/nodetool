@@ -1,4 +1,5 @@
 #include "audio/Mixer.h"
+#include "preview/ClipFieldJson.h"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QtTest>
@@ -11,6 +12,12 @@ using namespace nt;
 using namespace nt::audio;
 
 namespace {
+void setDocumentField(Timeline& tl, const QString& key, const QJsonValue& value) {
+    QJsonObject json = tl.document().toJson();
+    json.insert(key, value);
+    tl.root = std::make_shared<const schema::Document>(schema::Document::fromJson(json));
+}
+
 Timeline document() {
     Timeline tl;
     Track track;
@@ -61,7 +68,7 @@ private slots:
         if (effect.value("followDistortion").toBool()) {
             chain.append(QJsonObject{{"id", "drive"}, {"enabled", true}, {"type", "distortion"}, {"driveDb", 12}, {"outputDb", -6}});
         }
-        tl.clips[0].raw.insert("audioEffects", chain);
+        nt::preview::setClipField(tl.clips[0], "audioEffects", chain);
         const auto whole = buildMixPlan(tl), fragmented = buildMixPlan(tl);
         std::vector<float> input(8192), expected(8192), actual(8192);
         for (std::size_t i = 0; i < input.size(); ++i) { input[i] = .3f * std::sin(i * .123); }
@@ -83,10 +90,10 @@ private slots:
     void seekResetsClipsButKeepsMaster() {
         auto tl = document();
         const QJsonObject echo{{"id", "e"}, {"type", "echo"}, {"enabled", true}, {"delayMs", 10}, {"feedback", 0}, {"mix", 1}};
-        tl.clips[0].raw.insert("audioEffects", QJsonArray{echo});
+        nt::preview::setClipField(tl.clips[0], "audioEffects", QJsonArray{echo});
         auto clipPlan = buildMixPlan(tl);
-        tl.clips[0].raw.remove("audioEffects");
-        tl.raw.insert("master", QJsonObject{{"effects", QJsonArray{echo}}});
+        nt::preview::removeClipField(tl.clips[0], "audioEffects");
+        setDocumentField(tl, "master", QJsonObject{{"effects", QJsonArray{echo}}});
         auto masterPlan = buildMixPlan(tl);
         std::vector<float> input(2048, 0), out(2048, 0);
         input[0] = 1; input[1] = .5f;
@@ -104,7 +111,7 @@ private slots:
     }
     void automationUsesPreparedInsert() {
         auto tl = document();
-        tl.clips[0].raw.insert("audioEffects", QJsonArray{QJsonObject{{"id", "gain"}, {"type", "gain"}, {"enabled", true}, {"gainDb", 0}}});
+        nt::preview::setClipField(tl.clips[0], "audioEffects", QJsonArray{QJsonObject{{"id", "gain"}, {"type", "gain"}, {"enabled", true}, {"gainDb", 0}}});
         const auto plan = buildMixPlan(tl);
         QCOMPARE(plan.voices[0].processors.size(), std::size_t(1));
         auto& processor = *plan.voices[0].processors[0];
@@ -117,7 +124,7 @@ private slots:
     }
     void maximumDelayPreservesStereoAndLiveTailCap() {
         auto tl = document(); tl.clips[0].durationMs = 1;
-        tl.clips[0].raw.insert("audioEffects", QJsonArray{QJsonObject{{"id", "echo"}, {"type", "echo"}, {"enabled", true},
+        nt::preview::setClipField(tl.clips[0], "audioEffects", QJsonArray{QJsonObject{{"id", "echo"}, {"type", "echo"}, {"enabled", true},
             {"delayMs", 5000}, {"feedback", .95}, {"mix", 1}}});
         const auto offline = buildMixPlan(tl), live = buildMixPlan(tl);
         QCOMPARE(offline.voices[0].tailMs, 20000.);

@@ -18,7 +18,7 @@ private slots:
           {"id":"f","type":"midi","instrument":{"type":"future","custom":42}}
         ]})");
         QVERIFY2(r.timeline.has_value(), qPrintable(r.error));
-        const auto tracks = r.timeline->raw.value("tracks").toArray();
+        const auto tracks = r.timeline->document().toJson().value("tracks").toArray();  // json-boundary: the test checks the instrument JSON shape that decode keeps
         const auto drum = tracks[0].toObject().value("instrument").toObject();
         QCOMPARE(drum.value("kit").toString(), QString("uzu"));
         QCOMPARE(drum.value("baseNote").toInt(), 36);
@@ -33,11 +33,11 @@ private slots:
         QCOMPARE(vst.value("plugin").toObject().value("uid").toString(), QString("test"));
         QCOMPARE(vst.value("state").toString(), QString("saved"));
         QCOMPARE(tracks[5].toObject().value("instrument").toObject().value("custom").toInt(), 42);
-        const auto again = nt::parseTimeline(r.timeline->raw);
+        const auto again = nt::parseTimeline(r.timeline->document().toJson());  // json-boundary: whole-document JSON equals the expected JSON
         QVERIFY(again.timeline.has_value());
-        QCOMPARE(again.timeline->raw, r.timeline->raw);
+        QCOMPARE(again.timeline->document().toJson(), r.timeline->document().toJson());  // json-boundary: whole-document JSON equals the expected JSON
         for (qsizetype i = 0; i < tracks.size(); ++i) {
-            QCOMPARE(r.timeline->tracks[static_cast<std::size_t>(i)].raw, tracks[i].toObject());
+            QCOMPARE(r.timeline->tracks[static_cast<std::size_t>(i)].node.get().toJson(), tracks[i].toObject());  // json-boundary: clip JSON equals the expected JSON
         }
     }
     void parsesThreeTracksFixture() {
@@ -66,9 +66,9 @@ private slots:
         const auto r = nt::loadTimelineFile(QStringLiteral(NT_FIXTURES_DIR "/three-tracks.json"));
         QVERIFY(r.timeline.has_value());
         // Fields the model does not own survive in `raw`.
-        QCOMPARE(r.timeline->raw.value(u"projectId").toString(), QStringLiteral("native-prototype"));
-        QCOMPARE(r.timeline->tracks[0].raw.value(u"id").toString(), QStringLiteral("track-v1"));
-        QCOMPARE(r.timeline->clips[0].raw.value(u"status").toString(), QStringLiteral("generated"));
+        QCOMPARE(r.timeline->document().projectIdOr(), QStringLiteral("native-prototype"));
+        QCOMPARE(r.timeline->tracks[0].node.get().idOr(), QStringLiteral("track-v1"));
+        QCOMPARE(r.timeline->clips[0].node.get().statusOr(), QStringLiteral("generated"));
     }
 
     void resolvesMediaPathAgainstFixtureDir() {

@@ -191,10 +191,10 @@ private slots:
     QVERIFY2(result.value("ok").toBool(),
              qPrintable(result.value("error").toString()));
     QCOMPARE(model.undoStack()->count(), 1);
-    QCOMPARE(model.clipsJson().at(0).toObject().value("startMs").toDouble(),
+    QCOMPARE(model.timeline().document().clips[0].get().startMsOr(),
              250.0);
     model.undoStack()->undo();
-    QCOMPARE(model.clipsJson().at(0).toObject().value("startMs").toDouble(),
+    QCOMPARE(model.timeline().document().clips[0].get().startMsOr(),
              0.0);
     model.setTimeline(*parsed.timeline);
     result =
@@ -290,9 +290,9 @@ private slots:
     QVERIFY(!result.value("started").toBool());
     QCOMPARE(model.clipCount(), 2);
     QCOMPARE(model.undoStack()->count(), 2);
-    const auto draft = model.clipsJson().last().toObject();
-    QCOMPARE(draft.value("width").toInt(), 1024);
-    QCOMPARE(draft.value("trackId").toString(), QString("video"));
+    const auto &draft = model.timeline().document().clips.back().get();
+    QCOMPARE(static_cast<int>(draft.widthOr()), 1024);
+    QCOMPARE(draft.trackIdOr(), QString("video"));
     const auto state =
         session
             .executeTool("ui_timeline_get_state", {{"timeline_id", sequenceId}})
@@ -402,16 +402,12 @@ private slots:
              QString("planCandidate"));
     QVERIFY(session.approvePlanning(true));
     QCOMPARE(model.undoStack()->count(), 1);
-    QVERIFY(model.timeline().raw.value("clips").toArray().isEmpty());
-    QCOMPARE(model.timeline()
-                 .raw.value("setup")
-                 .toObject()
-                 .value("stage")
-                 .toString(),
+    QVERIFY(model.timeline().document().clips.empty());
+    QCOMPARE(model.timeline().document().setup->get().stageOr(),
              QString("review"));
     const auto state = session.executeTool("ui_timeline_get_state",
                                            {{"timeline_id", "sequence"}});
-    QCOMPARE(state.value("setup"), model.timeline().raw.value("setup"));
+    QCOMPARE(state.value("setup"), QJsonValue(model.timeline().document().setup->get().toJson())); // json-boundary: compared with the reply payload
   }
   void reviewedBatchPersistsBeforeSpendAndResumesOnlyRemainingIds() {
     const QJsonObject beat{{"id", "123456789abc123456789abc12345678"},
@@ -497,7 +493,7 @@ private slots:
                                  .toObject()
                                  .value("clip_id")
                                  .toString();
-    auto altered = model.timeline().raw;
+    auto altered = model.documentObject(); // json-boundary: the JSON edit input
     auto alteredClips = altered.value("clips").toArray();
     for (qsizetype i = 0; i < alteredClips.size(); ++i) {
       auto clip = alteredClips.at(i).toObject();
@@ -550,7 +546,7 @@ private slots:
     QVERIFY(!reopened.m_generationQueueActive);
     QCOMPARE(generator.submittedIds.size(), 2);
     model.undoStack()->undo();
-    QVERIFY(model.clipsJson().isEmpty());
+    QVERIFY(model.timeline().document().clips.empty());
   }
   void planningSnapshotAndFailedCheckpointPreventSpend() {
     const QJsonObject raw{
@@ -739,7 +735,7 @@ private slots:
                                             {"durationMs", 1000},
                                             {"production", production}}}}});
       QVERIFY(!result.value("ok").toBool());
-      QCOMPARE(model.timeline().raw, raw);
+      QCOMPARE(model.documentObject(), raw); // json-boundary: compares with the JSON fixture
       QCOMPARE(model.undoStack()->count(), 0);
       QVERIFY(!model.applyEdit(
           "assistant.ui_timeline_plan_beats",
@@ -818,31 +814,18 @@ private slots:
     QCOMPARE(model.undoStack()->count(), 0);
     QTRY_VERIFY(!session.loadingHistory());
     QCOMPARE(model.undoStack()->count(), 1);
-    const auto saved = model.timeline()
-                           .raw.value("setup")
-                           .toObject()
-                           .value("beats")
-                           .toArray()
-                           .first()
-                           .toObject()
-                           .value("production")
-                           .toObject();
-    const auto binding =
-        saved.value("reference_bindings").toArray().first().toObject();
-    QCOMPARE(binding.value("asset_id").toString(), asset);
-    QCOMPARE(binding.value("entity_id").toString(), entity);
-    const auto speech = saved.value("speech_binding").toObject();
-    QCOMPARE(speech.value("audio_asset_id").toString(), audio);
-    QCOMPARE(speech.value("script_line_id").toString(), line);
-    QCOMPARE(speech.value("speaker_id").toString(), speaker);
-    QCOMPARE(saved.value("references")
-                 .toArray()
-                 .first()
-                 .toObject()
-                 .value("uri")
-                 .toString(),
+    const auto &saved = (*model.timeline().document().setup->get().beats)[0]
+                            .production->get();
+    const auto &binding = (*saved.reference_bindings)[0];
+    QCOMPARE(binding.asset_id, asset);
+    QCOMPARE(binding.entity_id.value_or(QString()), entity);
+    const auto &speech = saved.speech_binding->get();
+    QCOMPARE(speech.audio_asset_id.value_or(QString()), audio);
+    QCOMPARE(speech.script_line_id.value_or(QString()), line);
+    QCOMPARE(speech.speaker_id.value_or(QString()), speaker);
+    QCOMPARE((*saved.references)[0].uri,
              "asset://" + asset + ".png");
-    QVERIFY(model.clipsJson().isEmpty());
+    QVERIFY(model.timeline().document().clips.empty());
     bool queriedPrefix = false;
     for (const auto &request : *requests) {
       if (request.value("procedure") == "assets.get" &&
@@ -900,7 +883,7 @@ private slots:
                                             {"production", production}}}}});
       QVERIFY(result.value("deferred").toBool());
       QTRY_VERIFY(!session.loadingHistory());
-      QCOMPARE(model.timeline().raw, raw);
+      QCOMPARE(model.documentObject(), raw); // json-boundary: compares with the JSON fixture
       QCOMPARE(model.undoStack()->count(), 0);
       QVERIFY(!session.error().isEmpty());
     }
@@ -943,15 +926,17 @@ private slots:
                                          {"asset_id", "aaaaaaaaaaaa"}}}}}}}}}});
     QVERIFY(result.value("deferred").toBool());
     QTRY_VERIFY(started->load());
-    auto next = *parsed.timeline;
-    next.raw.insert("id", "replacement");
-    model.setTimeline(next);
+    auto replacementRaw = raw;
+    replacementRaw.insert("id", "replacement");
+    const auto next = nt::parseTimelineJson(QJsonDocument(replacementRaw).toJson());
+    QVERIFY(next.timeline.has_value());
+    model.setTimeline(*next.timeline);
     release->release();
     QTRY_VERIFY(finished->load());
     QTest::qWait(20);
-    QCOMPARE(model.timeline().raw.value("id").toString(),
+    QCOMPARE(model.timeline().document().idOr(),
              QString("replacement"));
-    QVERIFY(!model.timeline().raw.contains("setup"));
+    QVERIFY(!model.timeline().document().setup.has_value());
     QCOMPARE(model.undoStack()->count(), 0);
   }
   void historyWireContractAndTextProjection() {
@@ -978,10 +963,10 @@ private slots:
   void historyLoadsOnlyAuthorizedTimelineThread() {
     const QString sequenceId = "123456789abc123456789abc12345678";
     const QString threadId = "abcdefabcdef123456789abc12345678";
-    nt::Timeline document;
-    document.raw = {{"id", sequenceId}};
+    const auto document = nt::parseTimelineJson(QJsonDocument(QJsonObject{{"id", sequenceId}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}}).toJson());
+    QVERIFY(document.timeline.has_value());
     TimelineModel model;
-    model.setTimeline(document);
+    model.setTimeline(*document.timeline);
     AssistantSession session;
     session.setTimeline(&model);
     session.setHistoryCall([sequenceId, threadId](const QString &procedure,
@@ -1024,7 +1009,7 @@ private slots:
     QTRY_VERIFY(!session.loadingHistory());
     QCOMPARE(session.history(), QString("Assistant:\nSaved answer\n\n"));
     QVERIFY(!session.hasOlderMessages());
-    model.setTimeline(document);
+    model.setTimeline(*document.timeline);
     QVERIFY(session.history().isEmpty());
     QVERIFY(session.threads().isEmpty());
   }

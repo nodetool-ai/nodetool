@@ -1,4 +1,6 @@
 #include "midi/MultisampleSampler.h"
+#include "audio/NodeJson.h"
+#include "model/DocumentFields.h"
 
 #include "audio/AudioSource.h"
 #include "audio/SincResampler.h"
@@ -2004,9 +2006,9 @@ void MultisampleSampler::renderBlock(std::span<float> stereo, std::span<const Mi
 
 MultisampleSamplerProcessor::MultisampleSamplerProcessor(const Timeline& timeline, const Track& track,
                                                          SampleResolver resolver)
-    : spec_(samplerSpecFromJson(track.raw.value(u"instrument").toObject())),
+    : spec_(samplerSpecFromJson(nt::audio::nodejson::instrumentJson(track.node.get()))),  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
       resolver_(std::move(resolver)),
-      timelineRaw_(timeline.raw) {
+      timelineRaw_(nt::audio::nodejson::documentJson(timeline)) {  // json-boundary: timelineRaw_ is the document JSON for extractMidiNoteEvents
     id = "instrument";
     if (!resolver_) {
         const QString projectDir = timeline.sourcePath.isEmpty()
@@ -2015,7 +2017,7 @@ MultisampleSamplerProcessor::MultisampleSamplerProcessor(const Timeline& timelin
         // Capture already-resolved clip asset paths from the timeline snapshot.
         std::unordered_map<std::string, std::string> clipAssetPaths;
         for (const auto& clip : timeline.clips) {
-            const std::string aid = clip.raw.value(u"currentAssetId").toString().toStdString();
+            const std::string aid = clip.node.get().currentAssetIdOr().toStdString();
             if (aid.empty()) continue;
             const std::string& p = !clip.audioPath.empty() ? clip.audioPath : clip.mediaPath;
             if (!p.empty()) {
@@ -2033,7 +2035,7 @@ MultisampleSamplerProcessor::MultisampleSamplerProcessor(const Timeline& timelin
     }
     sampler_.setParams(spec_.params);
 
-    const double documentBpm = timeline.raw.value(u"tempo").toObject().value(u"bpm").toDouble(120.0);
+    const double documentBpm = nt::doc::tempoBpm(timeline.document());
     bpm_ = std::isfinite(documentBpm) && documentBpm > 0.0 ? documentBpm : 120.0;
 
     for (const auto& clip : timeline.clips) {
@@ -2042,7 +2044,7 @@ MultisampleSamplerProcessor::MultisampleSamplerProcessor(const Timeline& timelin
             continue;
         }
         clips_.push_back(MidiClipSnapshot{
-            clip.raw,
+            nt::audio::nodejson::clipJson(clip),  // json-boundary: MidiClipSnapshot holds the clip JSON for extractMidiNoteEvents
             clip.startMs,
             clip.durationMs,
             clip.inPointMs,
@@ -2090,7 +2092,7 @@ void MultisampleSamplerProcessor::rebuildEventsForRate(double rate) {
 
     for (const auto& clip : clips_) {
         const auto noteEvents = audio::vst::extractMidiNoteEvents(
-            clip.raw, bpm_, targetRate, clip.inPointMs, clip.durationMs, timelineRaw_);
+            clip.json, bpm_, targetRate, clip.inPointMs, clip.durationMs, timelineRaw_);
         const double clipEndMs = clip.startMs + clip.durationMs;
         for (const auto& ev : noteEvents) {
             const double startMs = clip.startMs + static_cast<double>(ev.startFrame) / framesPerMs;

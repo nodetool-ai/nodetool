@@ -112,7 +112,7 @@ private slots:
         QVERIFY(model.applyEdit("frameHold.insertSegment", {{"clipId", "c"}, {"atMs", 1500}, {"durationMs", 500}}));
         QCOMPARE(model.undoStack()->count(), 1);
         const auto after = model.documentJson();
-        const auto edited = model.timeline().raw;
+        const auto edited = model.documentObject();  // json-boundary: test reads the JSON document
         QCOMPARE(byId(edited, "sync").value("startMs").toDouble(), 2000.0);
         QCOMPARE(byId(edited, "off").value("startMs").toDouble(), 1500.0);
         int holds = 0;
@@ -393,7 +393,7 @@ private slots:
         QVERIFY(result.value("ok").toBool());
         QCOMPARE(model.undoStack()->count(), 1);
         const auto ids = result.value("clipIds").toStringList();
-        QCOMPARE(ids.size(), 1); QVERIFY(nt::framehold::isHold(byId(model.timeline().raw, ids[0])));
+        QCOMPARE(ids.size(), 1); QVERIFY(nt::framehold::isHold(byId(model.documentObject(), ids[0])));  // json-boundary: test reads the JSON document
         QVERIFY(controller.setOptions({{"clipIds", ids}, {"enabled", false}}).value("ok").toBool());
         QCOMPARE(model.undoStack()->count(), 2);
         auto curve = byId(raw, "c");

@@ -177,6 +177,36 @@ private slots:
         QFETCH_GLOBAL(bool, fp16);
         testFormat = fp16 ? nt::WorkingFormat::Rgba16F : nt::WorkingFormat::Rgba8;
     }
+    // The picture comparison sees every change a clip key can make, and ignores the mix-only keys.
+    void visualComparisonCoversEveryClipKey() {
+        TimelineModel model;
+        model.setTimeline(picture());
+        PreviewCompositor compositor;
+        compositor.setTimeline(&model);
+        const auto edit = [&](const QString& key, const QJsonValue& value) {
+            QJsonArray clips = model.clipsJson();  // json-boundary: the test drives commitEdit
+            auto first = clips.at(0).toObject();
+            first.insert(key, value);
+            clips.replace(0, first);
+            QVERIFY(model.commitEdit("Edit", model.clipsJson(), clips));  // json-boundary: the test drives commitEdit
+        };
+        const int base = compositor.visualEditCount();
+        for (const QString& key : {QStringLiteral("volumeDb"), QStringLiteral("muted"), QStringLiteral("name"),
+                                   QStringLiteral("audioPath"), QStringLiteral("linkId")}) {
+            edit(key, key == "volumeDb" ? QJsonValue(-3.0) : key == "muted" ? QJsonValue(true) : QJsonValue("x"));
+            QCOMPARE(compositor.visualEditCount(), base);
+        }
+        int expected = base;
+        const QList<QPair<QString, QJsonValue>> visual{
+            {"opacity", 0.5}, {"hidden", true}, {"startMs", 100.0},
+            {"crop", QJsonObject{{"left", 0.1}, {"right", 0}, {"top", 0}, {"bottom", 0}}},
+            {"effects", QJsonArray{QJsonObject{{"id", "e"}, {"type", "gain"}, {"enabled", true}}}},
+            {"futureField", 7}};
+        for (const auto& [key, value] : visual) {
+            edit(key, value);
+            QCOMPARE(compositor.visualEditCount(), ++expected);
+        }
+    }
     void defaultPresentationBaseline() {
         Monitor monitor;
         for (const int denominator : {1, 2, 4, 8}) {

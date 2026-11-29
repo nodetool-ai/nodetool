@@ -31,14 +31,14 @@ bool ducked(const QString& role) { return role == u"music" || role == u"ambience
 QJsonObject analysisKey(const nt::Timeline& timeline, bool keepVolumes, const QSet<QString>& ignoreVolumeOf) {
     QJsonArray clips;
     for (const auto& clip : timeline.clips) {
-        auto raw = clip.raw;
+        auto raw = clip.node.get().toJson();
         if (!keepVolumes || ignoreVolumeOf.contains(QString::fromStdString(clip.id))) raw.remove("volumeDb");
         clips.append(QJsonObject{{"clip", raw}, {"media", QString::fromStdString(clip.mediaPath)},
                                  {"audio", QString::fromStdString(clip.audioPath)}});
     }
     QJsonArray tracks;
     for (const auto& track : timeline.tracks) {
-        auto raw = track.raw;
+        auto raw = track.node.get().toJson();
         raw.remove("automation");
         if (!keepVolumes) raw.remove("volumeDb");
         tracks.append(raw);
@@ -151,7 +151,7 @@ void AudioRoles::dismissMessage() {
 QString AudioRoles::roleOf(const QString& clipId) const {
     if (!m_timeline) return {};
     const auto* clip = m_timeline->timeline().findClip(clipId.toStdString());
-    return clip && soundingType(clip->raw.value("mediaType").toString()) ? effectiveRole(clip->raw) : QString();
+    return clip && soundingType(clip->node.get().mediaTypeOr()) ? effectiveClipRole(clip->node.get()) : QString();
 }
 
 QVariantMap AudioRoles::roleSummary(const QStringList& ids) const {
@@ -161,9 +161,9 @@ QVariantMap AudioRoles::roleSummary(const QStringList& ids) const {
     for (const auto& id : ids) {
         if (!m_timeline) break;
         const auto* clip = m_timeline->timeline().findClip(id.toStdString());
-        if (!clip || !soundingType(clip->raw.value("mediaType").toString())) continue;
-        const auto role = effectiveRole(clip->raw);
-        if (isRole(clip->raw.value("audioRole").toString())) ++explicitCount;
+        if (!clip || !soundingType(clip->node.get().mediaTypeOr())) continue;
+        const auto role = effectiveClipRole(clip->node.get());
+        if (isRole(clip->node.get().audioRoleOr())) ++explicitCount;
         if (count == 0) shared = role;
         else if (role != shared) mixed = true;
         ++count;
@@ -188,13 +188,13 @@ QStringList AudioRoles::soundingIds(const QStringList& ids, const std::function<
     for (const auto& clip : timeline.clips) {
         const auto id = QString::fromStdString(clip.id);
         if (!all && !chosen.contains(id)) continue;
-        if (!soundingType(clip.raw.value("mediaType").toString())) continue;
+        if (!soundingType(clip.node.get().mediaTypeOr())) continue;
         const auto* track = timeline.findTrack(clip.trackId);
-        if (clip.raw.value("locked").toBool() || (track && track->locked)) {
+        if (clip.node.get().lockedOr() || (track && track->locked)) {
             if (!all && skippedLocked) ++*skippedLocked;
             continue;
         }
-        if (!wantRole(effectiveRole(clip.raw))) {
+        if (!wantRole(effectiveClipRole(clip.node.get()))) {
             if (!all && skippedNoRole) ++*skippedNoRole;
             continue;
         }
@@ -278,7 +278,7 @@ void AudioRoles::matchLoudness(const QStringList& ids) {
         // native-rules #12: lambda captures raw this and runs on the worker thread, writes m_measurements
         [this, snapshot, list, settingsTargets](const CancelFn& cancelled, const ProgressFn& progress) {
             const Goal goal{[settingsTargets](const nt::Clip& clip) {
-                return settingsTargets.value(effectiveRole(clip.raw), defaultTargetLufs({})).toDouble();
+                return settingsTargets.value(effectiveClipRole(clip.node.get()), defaultTargetLufs({})).toDouble();
             }, false};
             m_measurements = measureClips(*snapshot, list, goal, cancelled, progress);
         },

@@ -4,6 +4,7 @@
 // MIDI clips through ToneInstrument.vst3, and offline processing of audio tracks
 // and master bus through GainEffect.vst3 (with bypass, wet/dry, and built-in chaining).
 #include "../../../tests/RequireValue.h"
+#include "audio/NodeJson.h"
 #include "audio/AudioEngine.h"
 #include "audio/vst/VstAudioStages.h"
 #include "audio/vst/VstEdits.h"
@@ -156,14 +157,14 @@ for line in sys.stdin:
         QSignalSpy restored(client.get(), &VstHostClient::stateRestored);
         emit client->pluginStateChanged("inst:m1", "edit-one");
         emit client->pluginStateChanged("inst:m1", "edit-two");
-        QCOMPARE(timeline.timeline().raw.value("tracks").toArray()[0].toObject().value("instrument").toObject().value("state").toString(),
+        QCOMPARE(nt::audio::nodejson::vstInstrument(timeline.timeline().tracks[0].node.get()).state,
                  QStringLiteral("edit-two"));
         QTest::qWait(200);
         QCOMPARE(restored.count(), 0);
         QVERIFY(!QFileInfo::exists(helper.fileName() + ".requests"));
         timeline.undoStack()->undo();
         emit client->pluginStateChanged("inst:m1", "edit-during-restore");
-        QCOMPARE(timeline.timeline().raw.value("tracks").toArray()[0].toObject().value("instrument").toObject().value("state").toString(),
+        QCOMPARE(nt::audio::nodejson::vstInstrument(timeline.timeline().tracks[0].node.get()).state,
                  QStringLiteral("edit-one"));
         QVERIFY(timeline.undoStack()->canRedo());
         QTRY_COMPARE(restored.count(), 1);
@@ -174,13 +175,13 @@ for line in sys.stdin:
         timeline.undoStack()->redo();
         emit client->pluginStateChanged("inst:m1", "late-undo", 1);
         QTRY_COMPARE(restored.count(), 2);
-        QCOMPARE(timeline.timeline().raw.value("tracks").toArray()[0].toObject().value("instrument").toObject().value("state").toString(),
+        QCOMPARE(nt::audio::nodejson::vstInstrument(timeline.timeline().tracks[0].node.get()).state,
                  QStringLiteral("edit-two"));
         QFile helperState(helper.fileName() + ".state");
         QVERIFY(helperState.open(QIODevice::ReadOnly));
         QCOMPARE(helperState.readAll(), QByteArray("edit-two"));
         emit client->pluginStateChanged("inst:m1", "fresh-edit", 2);
-        QCOMPARE(timeline.timeline().raw.value("tracks").toArray()[0].toObject().value("instrument").toObject().value("state").toString(),
+        QCOMPARE(nt::audio::nodejson::vstInstrument(timeline.timeline().tracks[0].node.get()).state,
                  QStringLiteral("fresh-edit"));
         QTest::qWait(100);
         QCOMPARE(restored.count(), 2);
@@ -971,9 +972,9 @@ for line in sys.stdin:
             {"gainDb", -3.0},
         };
         QVERIFY(model.applyEdit("setTrackInstrument", {{"trackId", "m1"}, {"instrument", vstInst}}));
-        QCOMPARE(model.timeline().findTrack("m1")->raw.value("instrument").toObject().value("type").toString(),
+        QCOMPARE(nt::audio::nodejson::instrumentType(model.timeline().findTrack("m1")->node.get()),
                  QStringLiteral("vst"));
-        QCOMPARE(model.timeline().findTrack("m1")->raw.value("instrument").toObject().value("gainDb").toDouble(), -3.0);
+        QCOMPARE(nt::audio::nodejson::vstInstrument(model.timeline().findTrack("m1")->node.get()).gainDb, -3.0);
 
         // No-op when unchanged.
         QVERIFY(!model.applyEdit("setTrackInstrument", {{"trackId", "m1"}, {"instrument", vstInst}}));
@@ -983,12 +984,12 @@ for line in sys.stdin:
 
         // Updates saved base64 state cleanly.
         QVERIFY(model.applyEdit("setTrackInstrumentState", {{"trackId", "m1"}, {"state", "AAAA"}}));
-        QCOMPARE(model.timeline().findTrack("m1")->raw.value("instrument").toObject().value("state").toString(),
+        QCOMPARE(nt::audio::nodejson::vstInstrument(model.timeline().findTrack("m1")->node.get()).state,
                  QStringLiteral("AAAA"));
         QVERIFY(!model.applyEdit("setTrackInstrumentState", {{"trackId", "m1"}, {"state", "AAAA"}}));
 
         model.undoStack()->undo();
-        QVERIFY(model.timeline().findTrack("m1")->raw.value("instrument").toObject().value("state").isNull());
+        QVERIFY(nt::audio::nodejson::vstInstrument(model.timeline().findTrack("m1")->node.get()).state.isEmpty());
     }
 
     void extractsMidiNoteEventsInClipWindow() {
@@ -2297,7 +2298,7 @@ for line in sys.stdin:
 
             // Live AudioEngine bypass toggle on VST effect: PDC drops 512 -> 0 -> 512 in place!
             auto activeTl = std::make_shared<nt::Timeline>(makeTl(state512));
-            auto bypassedRaw = activeTl->raw;
+            auto bypassedRaw = nt::audio::nodejson::documentJson(*activeTl);  // json-boundary: the test edits the document JSON and parses it again
             auto tracks = bypassedRaw.value(u"tracks").toArray();
             auto t0 = tracks[0].toObject();
             auto fxArr = t0.value(u"effects").toArray();
@@ -3410,7 +3411,7 @@ for line in sys.stdin:
         };
 
         auto buildIsolatedLivePlan = [&](const nt::Timeline& tl, VstLivePool& pool) {
-            QJsonObject rawNoInst = tl.raw;
+            QJsonObject rawNoInst = nt::audio::nodejson::documentJson(tl);  // json-boundary: the test edits the document JSON and parses it again
             auto tracks = rawNoInst.value(u"tracks").toArray();
             for (int i = 0; i < tracks.size(); ++i) {
                 auto t = tracks[i].toObject();
@@ -3488,7 +3489,7 @@ for line in sys.stdin:
 
             auto tlMixed = makeMidiTl(true, false, true);
             // Pan armed track m1 hard left (-1.0) and playback track m2 hard right (+1.0).
-            QJsonObject mixedRaw = tlMixed.raw;
+            QJsonObject mixedRaw = nt::audio::nodejson::documentJson(tlMixed);  // json-boundary: the test edits the document JSON and parses it again
             QJsonArray mixedTracks = mixedRaw.value(u"tracks").toArray();
             auto tr0 = mixedTracks[0].toObject();
             tr0.insert(QStringLiteral("pan"), -1.0);
@@ -3790,7 +3791,7 @@ for line in sys.stdin:
                                                                  {"startTick", 0}, {"durationTick", 5760}}}}}}}});
         };
         auto buildLivePlan = [&](const nt::Timeline& tl, VstLivePool& pool) {
-            QJsonObject rawNoInst = tl.raw;
+            QJsonObject rawNoInst = nt::audio::nodejson::documentJson(tl);  // json-boundary: the test edits the document JSON and parses it again
             auto tracks = rawNoInst.value(u"tracks").toArray();
             auto t0 = tracks[0].toObject();
             t0.remove(QStringLiteral("instrument"));

@@ -2,6 +2,7 @@
 #include "activity/local/LocalActivityStore.h"
 #include "assets/AssetMedia.h"
 #include "export/ExportCapabilities.h"
+#include "model/DocumentFields.h"
 #include "preview/effects/Masks.h"
 #include "server/ServerSource.h"
 #include <QCoreApplication>
@@ -15,19 +16,20 @@
 #include <algorithm>
 
 QJsonObject nt::exporting::exportSnapshot(const TimelineModel& model) {
-    auto raw = model.timeline().raw;
+    auto raw = model.documentObject();  // json-boundary: the export snapshot is a JSON document
     QJsonArray clips;
     double duration = model.timeline().clips.empty() ? model.timeline().durationMs : 0;
     for (const auto& clip : model.timeline().clips) {
         duration = std::max(duration, clip.endMs());
-        auto json = clip.raw;
+        auto json = model.clipObject(clip);  // json-boundary: the snapshot row is JSON
         const auto& picture = clip.originalMediaPath.empty() ? clip.mediaPath : clip.originalMediaPath;
         if (!picture.empty()) json.insert("mediaPath", QString::fromStdString(picture));
         if (!clip.originalMediaPath.empty()) json.insert("originalMediaPath", QString::fromStdString(clip.originalMediaPath));
         if (!clip.audioPath.empty()) json.insert("audioPath", QString::fromStdString(clip.audioPath));
         const auto mattePath = nt::effects::resolvedGeneratedMattePath(clip);
         if (!mattePath.isEmpty()) {
-            auto matte = json.value("generatedMatte").toObject();
+            const auto& source = clip.node.get().generatedMatte;
+            auto matte = source ? source->get().toJson() : QJsonObject{};
             matte.insert("mediaPath", mattePath);
             json.insert("generatedMatte", matte);
         }
@@ -42,7 +44,7 @@ QString nt::exporting::unavailableOriginalMedia(const nt::Timeline& timeline, bo
     for (const auto& clip : timeline.clips) {
         const auto label = QString::fromStdString(clip.name.empty() ? clip.id : clip.name);
         if (videoOutput && (clip.mediaType == nt::MediaType::Video || clip.mediaType == nt::MediaType::Image)) {
-            const auto assetId = clip.raw.value("currentAssetId").toString();
+            const auto assetId = clip.node.get().currentAssetIdOr();
             if (!assetId.isEmpty() && clip.originalMediaPath.empty()) {
                 return QStringLiteral("The original media for %1 is unavailable. Reconnect and reload the timeline before exporting.").arg(label);
             }
@@ -50,9 +52,10 @@ QString nt::exporting::unavailableOriginalMedia(const nt::Timeline& timeline, bo
                 return QStringLiteral("The original media for %1 is missing from the cache. Reconnect and reload the timeline before exporting.").arg(label);
             }
         }
-        const auto matte = clip.raw.value("generatedMatte").toObject();
-        if (videoOutput && !matte.value("assetId").toString().isEmpty() && matte.value("mediaPath").toString().isEmpty() &&
-            matte.value("status").toString("ready") == "ready") {
+        const auto& matte = clip.node.get().generatedMatte;
+        if (videoOutput && !nt::doc::generatedMatteAssetId(clip.node.get()).isEmpty() &&
+            (!matte || matte->get().extras.value(u"mediaPath").toString().isEmpty()) &&
+            (!matte || matte->get().statusOr(QStringLiteral("ready")) == "ready")) {
             if (clip.generatedMattePath.empty() || !QFileInfo::exists(QString::fromStdString(clip.generatedMattePath))) {
                 return QStringLiteral("The original generated matte for %1 is unavailable. Reconnect and reload the timeline before exporting.").arg(label);
             }

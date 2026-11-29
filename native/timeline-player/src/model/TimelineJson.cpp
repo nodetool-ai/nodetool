@@ -333,7 +333,6 @@ ParseResult parseTimeline(const QJsonObject& root, const QString& baseDir) {
             result.error = QStringLiteral("track %1: invalid step template").arg(QString::fromStdString(track.id));
             return result;
         }
-        track.raw = t;
         tl.tracks.push_back(std::move(track));
     }
 
@@ -415,7 +414,6 @@ ParseResult parseTimeline(const QJsonObject& root, const QString& baseDir) {
         if (!originalMediaPath.isEmpty()) clip.originalMediaPath = local(originalMediaPath);
         const QString audioPath = c.value(u"audioPath").toString();
         if (!audioPath.isEmpty()) clip.audioPath = local(audioPath);
-        clip.raw = c;
         clip.scene = scene::parseClipScene(c);
         if (!tl.findTrack(clip.trackId)) {
             result.error = QStringLiteral("clip %1: unknown trackId").arg(QString::fromStdString(clip.id));
@@ -470,11 +468,11 @@ ParseResult parseTimeline(const QJsonObject& root, const QString& baseDir) {
     }
 
     tl.scene = scene::parseSequenceScene(root);
-    tl.raw = root;
-    tl.raw.insert("clips", normalizedClips);
-    tl.raw.insert("tracks", normalizedTracks);
+    QJsonObject normalized = root;
+    normalized.insert("clips", normalizedClips);
+    normalized.insert("tracks", normalizedTracks);
     // The typed root of the normalized document (typed-document.md, D11).
-    tl.root = std::make_shared<const schema::Document>(schema::Document::fromJson(tl.raw));
+    tl.root = std::make_shared<const schema::Document>(schema::Document::fromJson(normalized));
     if (tl.root->tracks.size() == tl.tracks.size()) {
         for (std::size_t i = 0; i < tl.tracks.size(); ++i) { tl.tracks[i].node = tl.root->tracks[i]; }
     }

@@ -7,6 +7,8 @@
 #include <array>
 #include <chrono>
 #include <stdexcept>
+#include <type_traits>
+#include <variant>
 extern "C" {
 #include <libavutil/frame.h>
 #include <libswscale/swscale.h>
@@ -168,9 +170,24 @@ void ClipAnalysisController::setModel(TimelineModel* model) {
 void ClipAnalysisController::setClipId(const QString& id) { if (m_clipId==id) { return; } cancel(); m_clipId=id; m_error.clear(); emit contextChanged(); refresh(); }
 void ClipAnalysisController::setEffectId(const QString& id) { if (m_effectId==id) { return; } cancel(); m_effectId=id; m_error.clear(); emit contextChanged(); refresh(); }
 void ClipAnalysisController::setLocked(bool locked) { if (m_locked==locked) { return; } m_locked=locked; if (locked) { cancel(); } emit contextChanged(); refresh(); }
+namespace {
+template <typename T> struct IsVariant : std::false_type {};
+template <typename... Ts> struct IsVariant<std::variant<Ts...>> : std::true_type {};
+// The id of an effect. A nested variant is walked, and the QJsonValue fallback is read as the list stores it.
+template <typename T> QString effectIdOf(const T& value) {
+    if constexpr (std::is_same_v<T, QJsonValue>) {
+        return value.toObject().value("id").toString();
+    } else if constexpr (IsVariant<T>::value) {
+        return std::visit([](const auto& inner) { return effectIdOf(inner); }, value);
+    } else {
+        return value.idOr();
+    }
+}
+}  // namespace
 QJsonObject ClipAnalysisController::effect() const {
     const auto* clip=m_model ? m_model->findClip(m_clipId) : nullptr;
-    if (clip) { for (const auto& value : clip->raw.value("effects").toArray()) { const auto e=value.toObject(); if (e.value("id")==m_effectId) { return e; } } }
+    const auto& effects = clip ? clip->node.get().effects : std::optional<nt::schema::List<nt::schema::ClipEffect>>{};
+    if (effects) { for (const auto& e : *effects) { if (effectIdOf(e)==m_effectId) { return nt::schema::toJson_ClipEffect(e).toObject(); } } }  // json-boundary: the effect leaves as a JSON object for the QML panel
     return {};
 }
 QString ClipAnalysisController::status() const {
@@ -195,7 +212,7 @@ QString ClipAnalysisController::status() const {
 }
 bool ClipAnalysisController::clipLocked() const {
     const auto* clip=m_model ? m_model->findClip(m_clipId) : nullptr;
-    return m_locked || !clip || clip->raw.value("locked").toBool() ||
+    return m_locked || !clip || clip->node.get().lockedOr() ||
         std::any_of(m_model->timeline().tracks.begin(),m_model->timeline().tracks.end(),
                     [&](const auto& track) { return track.id==clip->trackId && track.locked; });
 }

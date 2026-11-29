@@ -2,6 +2,7 @@
 // TypeScript sources (Node): `toFixed`, the thousands grouping, the SVG path
 // parser and bounds, the text block box, and one Yoga row. The whole layout is
 // checked against the web by scripts/plan-conformance.mjs (fixtures/scene-flex.json).
+#include "TestDocument.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 #include "preview/SceneEval.h"
@@ -28,11 +29,11 @@ namespace {
 Clip flexClip(const char* id, const char* json) {
     Clip c;
     c.id = id;
-    c.raw = QJsonDocument::fromJson(QByteArray(json)).object();
-    const QString type = c.raw.value(u"mediaType").toString();
+    c.node = nt::doc::clipNode(QJsonDocument::fromJson(QByteArray(json)).object());
+    const QString type = c.node.get().mediaTypeOr();
     c.mediaType = type == u"group" ? MediaType::Group : type == u"text" ? MediaType::Text : MediaType::Shape;
     auto scene = std::make_shared<ClipScene>();
-    scene->parentId = c.raw.value(u"parentId").toString().toStdString();
+    scene->parentId = c.node.get().parentIdOr().toStdString();
     c.scene = scene;
     return c;
 }
@@ -237,9 +238,8 @@ private slots:
         // An edit: a first child 70 px wider moves the second 70 px right in a
         // row that grows by 70 px about its centre: 35 px.
         Timeline edited = tl;
-        QJsonObject raw = edited.clips[1].raw;
-        raw.insert(QStringLiteral("flexItem"), QJsonObject{{QStringLiteral("width"), 120}, {QStringLiteral("height"), 20}});
-        edited.clips[1].raw = raw;
+        setClipField(edited.clips[1], QStringLiteral("flexItem"),
+                     QJsonObject{{QStringLiteral("width"), 120}, {QStringLiteral("height"), 20}});
         edited.revision = nextTimelineRevision();
         QCOMPARE(bX(evaluateScene(edited, 900)), x0 + 35);
         // Revision 0 (a document no model owns) is never cached.

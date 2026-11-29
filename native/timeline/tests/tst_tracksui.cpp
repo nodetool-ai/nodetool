@@ -8,6 +8,7 @@
 // TracksRegionWheelZoom, TracksRegionHorizontalVirtualization,
 // TracksRegionVirtualization, TimelineScrollbar and timelineWheel.
 #include "TestAssetCacheRoot.h"
+#include "TestDocument.h"
 #include "measure/StressDocument.h"
 #include "model/LaneClipModel.h"
 #include "aiassist/AssistController.h"
@@ -701,7 +702,7 @@ private slots:
         auto overlapping = makeTimeline({1, 5000});
         for (auto& clip : overlapping.clips) {
             clip.startMs = 0;
-            clip.raw.insert("startMs", 0);
+            setClipField(clip, QStringLiteral("startMs"), 0);
         }
         doc.setTimeline(std::move(overlapping));
         chrome.prepare();
@@ -1251,7 +1252,7 @@ private slots:
         QVERIFY(lane.rowCount() <= 16);
         QVERIFY(lane.clipIds().isEmpty());
         const std::weak_ptr<const nt::Timeline> previous = doc.snapshot();
-        auto raw = doc.timeline().raw;
+        auto raw = doc.documentObject();  // json-boundary: whole-document JSON equals the expected JSON
         raw["name"] = "Rename while pooled";
         QVERIFY(doc.settleDocument(raw));
         doc.trackClipIndices("track-0");
@@ -1287,7 +1288,7 @@ private slots:
         lane.setTrackId("track-0");
         lane.setTimeline(&doc);
         const std::weak_ptr<const nt::Timeline> previous = doc.snapshot();
-        auto raw = doc.timeline().raw;
+        auto raw = doc.documentObject();  // json-boundary: whole-document JSON equals the expected JSON
         raw["name"] = "Renamed sequence";
         QVERIFY(doc.settleDocument(raw));
         doc.trackClipIndices("track-0");
@@ -1349,7 +1350,7 @@ private slots:
         lane.setTrackId("track-0");
         lane.setTimeline(&doc);
         QSignalSpy updates(&lane, &QAbstractItemModel::dataChanged);
-        auto clip = doc.findClip("c-0-0")->raw;
+        auto clip = doc.clipObject(*doc.findClip("c-0-0"));  // json-boundary: clip JSON equals the expected JSON
         clip.insert("labelColor", "#123456");
         clip.insert("loopLengthMs", 400);
         clip.insert("speedMultiplier", 2);
@@ -2406,7 +2407,7 @@ private slots:
         const int seams=itemsNamed("musicLoopRepeats-").size();
         qInfo()<<"PERF2 observed non-loop seam canvases"<<seams;
         QCOMPARE(seams,0);
-        auto clip=model->findClip("c-0-0")->raw;
+        auto clip=model->clipObject(*model->findClip("c-0-0"));  // json-boundary: clip JSON equals the expected JSON
         clip["durationMs"]=1000000;
         clip["loopLengthMs"]=1000;
         QVERIFY(model->patchClips({clip}));
@@ -2433,7 +2434,7 @@ private slots:
         LaneClipModel lane; lane.setTrackId("track-1"); lane.setTimeline(&doc);
         const auto before=lane.rebuildCount();
         auto clips=doc.clipsJson();
-        auto added=doc.findClip("c-0-0")->raw; added["id"]="added"; clips.append(added);
+        auto added=doc.clipObject(*doc.findClip("c-0-0")); added["id"]="added"; clips.append(added);  // json-boundary: clip JSON equals the expected JSON
         QVERIFY(doc.replaceClips(clips));
         const auto rebuilds=lane.rebuildCount()-before;
         qInfo()<<"PERF2 observed unrelated insertion lane rebuilds"<<rebuilds;
@@ -2468,14 +2469,14 @@ private slots:
         }
         QVERIFY2(visits<1500,qPrintable(QString::number(visits)));
         const auto untouched=lanes[1]->rebuildCount();
-        auto clip=doc.findClip("c-0-0")->raw;
+        auto clip=doc.clipObject(*doc.findClip("c-0-0"));  // json-boundary: clip JSON equals the expected JSON
         clip.insert("name","renamed");
         const auto indexBefore=doc.trackIndexVisits();
         QVERIFY(doc.patchClips({clip}));
         QVERIFY(doc.trackIndexVisits()-indexBefore<=200);
         QCOMPARE(lanes[1]->rebuildCount(),untouched);
         auto clips=doc.clipsJson();
-        auto added=doc.findClip("c-0-0")->raw; added["id"]="added";
+        auto added=doc.clipObject(*doc.findClip("c-0-0")); added["id"]="added";  // json-boundary: clip JSON equals the expected JSON
         clips.append(added);
         QVERIFY(doc.replaceClips(clips));
         QCOMPARE(lanes[1]->rebuildCount(),untouched);
@@ -2486,7 +2487,7 @@ private slots:
         TimelineModel doc; doc.setTimeline(makeTimeline({2,200}));
         LaneClipModel lane; lane.setTrackId("track-1"); lane.setTimeline(&doc);
         const std::weak_ptr<const nt::Timeline> before=doc.snapshot();
-        auto clip=doc.findClip("c-0-0")->raw; clip["name"]="foreign edit";
+        auto clip=doc.clipObject(*doc.findClip("c-0-0")); clip["name"]="foreign edit";  // json-boundary: clip JSON equals the expected JSON
         QVERIFY(doc.patchClips({clip}));
         QVERIFY(before.expired());
         const auto* empty=&doc.trackClipIndices("missing-0");
@@ -2560,9 +2561,9 @@ private slots:
         nt::Clip media = doc.snapshot()->clips.front();
         media.mediaPath = "/resolved/video.mp4";
         media.audioPath = "/resolved/audio.wav";
-        const QJsonObject raw = media.raw;
+        const QJsonObject raw = doc.clipObject(media);  // json-boundary: clip JSON equals the expected JSON
         doc.registerMedia(media);
-        QCOMPARE(doc.snapshot()->clips.front().raw, raw);
+        QCOMPARE(doc.clipObject(doc.snapshot()->clips.front()), raw);  // json-boundary: clip JSON equals the expected JSON
         QCOMPARE(changed.count(), 1);
         const auto roles = changed.front().at(2).value<QList<int>>();
         QVERIFY(roles.isEmpty() || roles.contains(LaneClipModel::MediaSourceRole));
@@ -2708,7 +2709,7 @@ private slots:
         frame();
         const QJsonArray before = model->clipsJson();
         const QByteArray documentBefore = model->documentJson();
-        const QJsonObject rawBefore = model->timeline().raw;
+        const QJsonObject rawBefore = model->documentObject();  // json-boundary: whole-document JSON equals the expected JSON
         const auto previousEdits = nt::app::edits();
         const auto previousOverrides = nt::app::editOverrides();
         const auto restore = qScopeGuard([previousEdits, previousOverrides] {
@@ -4266,7 +4267,8 @@ private slots:
         model.setTimeline(makeTimeline({1, 2}));
         nt::account::CloudTimelineSaver saver(model, rig.session, rig.options());
         QTRY_VERIFY(!model.readOnly());
-        const auto committed = model.timeline().raw.value("tracks").toArray();
+        QJsonArray committed;
+        for (const auto& row : model.timeline().tracks) { committed.append(model.trackObject(row)); }  // json-boundary: previewTrackEffects takes a JSON track array
         auto track = committed[0].toObject();
         track.insert("effects", QJsonArray{QJsonObject{{"id", "preview"}, {"type", "gain"}}});
         QVERIFY(model.previewTrackEffects(QJsonArray{track}));
@@ -4493,7 +4495,7 @@ private slots:
         auto* document = qobject_cast<nodetool::account::qt::CloudDocument*>(saver.document());
         QTRY_VERIFY(!model.readOnly());
         QTRY_COMPARE(QJsonDocument::fromJson(document->content().toUtf8()).object().value("fps").toInt(), 25);
-        QCOMPARE(model.timeline().raw.value("clips").toArray().size(), 1);
+        QCOMPARE(model.timeline().document().clips.size(), std::size_t{1});
         QCOMPARE(QJsonDocument::fromJson(document->content().toUtf8()).object().value("clips").toArray().size(), 1);
     }
 
@@ -4635,7 +4637,7 @@ private slots:
         load({1, 1});
         TestHttpServer http;
         QUndoStack undo;
-        QJsonObject raw = model->timeline().raw;
+        QJsonObject raw = model->documentObject();  // json-boundary: whole-document JSON equals the expected JSON
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         QFile blocker(dir.filePath("blocked"));
@@ -5640,12 +5642,12 @@ private slots:
             QVERIFY2(edit && edit.isTyped(), qPrintable(name));
             TimelineModel doc;
             doc.setTimeline(*parsed.timeline);
-            const QJsonObject beforeRaw = doc.timeline().raw;
+            const QJsonObject beforeRaw = doc.documentObject();  // json-boundary: whole-document JSON equals the expected JSON
             nt::app::resetJsonEditAdapterCount();
             doc.applyEdit(name, payload);
             QCOMPARE(nt::app::jsonEditAdapterCount(), quint64{0});
             const QJsonObject expectedRaw = edit(beforeRaw, payload);
-            QCOMPARE(doc.timeline().raw, expectedRaw);
+            QCOMPARE(doc.documentObject(), expectedRaw);  // json-boundary: whole-document JSON equals the expected JSON
         }
     }
 

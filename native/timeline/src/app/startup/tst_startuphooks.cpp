@@ -1,3 +1,4 @@
+#include "model/DocumentJsonView.h"
 #include "app/startup/DecodeDefault.h"
 #include "app/startup/LocalDocumentSaver.h"
 #include "model/TimelineJson.h"
@@ -27,7 +28,7 @@ private slots:
         // owned by the worker. Flush must wait and write the newer checkpoint.
         QCoreApplication::processEvents();
         model.addMarker(2, "second");
-        const auto committed = model.timeline().raw;
+        const auto committed = model.documentObject();  // json-boundary: whole-document comparison
         model.replaceMarkers(QJsonArray{});
         QVERIFY(saver.flush());
         QFile file(path);
@@ -65,16 +66,16 @@ private slots:
         QVERIFY(saver.flush());
         { QFile file(path); QVERIFY(file.open(QIODevice::ReadOnly)); QCOMPARE(file.readAll(), initial); }
         model.addMarker(12, "edit");
-        QTRY_VERIFY_WITH_TIMEOUT(nt::loadTimelineFile(path).timeline->raw == model.timeline().raw, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(DocumentJsonView().document(nt::loadTimelineFile(path).timeline->root) == model.documentObject(), 2000);  // json-boundary: whole-document comparison
         auto saved = nt::loadTimelineFile(path);
         QVERIFY(saved.timeline);
-        QVERIFY2(saved.timeline->raw == model.timeline().raw, "local file must contain the edited document");
+        QVERIFY2(DocumentJsonView().document(saved.timeline->root) == model.documentObject(), "local file must contain the edited document");  // json-boundary: whole-document comparison
         model.undoStack()->undo();
         QVERIFY(saver.flush());
-        QCOMPARE(nt::loadTimelineFile(path).timeline->raw, model.timeline().raw);
+        QCOMPARE(DocumentJsonView().document(nt::loadTimelineFile(path).timeline->root), model.documentObject());  // json-boundary: whole-document comparison
         model.undoStack()->redo();
         QVERIFY(saver.flush());
-        QCOMPARE(nt::loadTimelineFile(path).timeline->raw, model.timeline().raw);
+        QCOMPARE(DocumentJsonView().document(nt::loadTimelineFile(path).timeline->root), model.documentObject());  // json-boundary: whole-document comparison
     }
     void settlementIsSavedAndPendingEditFlushesAtDestruction() {
         QTemporaryDir dir;
@@ -88,14 +89,14 @@ private slots:
             auto clip = QJsonObject{{"id","drop"},{"trackId","v"},{"mediaType","video"},{"startMs",0},{"durationMs",1000}};
             const auto token = model.commitEdit("drop", {}, QJsonArray{clip});
             QVERIFY(saver.flush());
-            auto settled = model.timeline().raw;
+            auto settled = model.documentObject();  // json-boundary: whole-document comparison
             settled.insert("name", "settled");
             QVERIFY(model.settleCommand(token, settled));
             QVERIFY(saver.flush());
-            QCOMPARE(nt::loadTimelineFile(path).timeline->raw, settled);
+            QCOMPARE(DocumentJsonView().document(nt::loadTimelineFile(path).timeline->root), settled);  // json-boundary: whole-document comparison
             model.addMarker(25, "pending at quit");
         }
-        QCOMPARE(nt::loadTimelineFile(path).timeline->raw, model.timeline().raw);
+        QCOMPARE(DocumentJsonView().document(nt::loadTimelineFile(path).timeline->root), model.documentObject());  // json-boundary: whole-document comparison
     }
     // A project folder holds `Timelines/<name>.timeline.json`: the sequence
     // settings beside `document`, with no name (the file name is the name).
@@ -163,7 +164,7 @@ private slots:
         // The saved file opens to the edited document.
         const auto reopened = nt::loadTimelineFile(path);
         QVERIFY(reopened.timeline);
-        QCOMPARE(reopened.timeline->raw, model.timeline().raw);
+        QCOMPARE(DocumentJsonView().document(reopened.timeline->root), model.documentObject());  // json-boundary: whole-document comparison
     }
     void unknownTimelineFileVersionDoesNotOpen() {
         QTemporaryDir dir;

@@ -1,6 +1,7 @@
 #include "../../tests/TestAssetCacheRoot.h"
 #include "aiassist/AssistController.h"
 #include <QtTest>
+#include "model/DocumentFields.h"
 #include "model/TimelineJson.h"
 #include <QJsonDocument>
 #include <QSemaphore>
@@ -22,7 +23,7 @@ private slots:
         QCOMPARE(controller.linkedResources().size(), 1);
         controller.setLinkedResourcesActive(false);
         QVERIFY(controller.linkedResources().isEmpty());
-        auto clip = model.findClip("c")->raw;
+        auto clip = model.clipObject(*model.findClip("c")); // json-boundary: patchClips takes JSON
         clip.insert("scriptId", "second");
         QVERIFY(model.patchClips({clip}));
         QVERIFY(controller.linkedResources().isEmpty());
@@ -31,10 +32,9 @@ private slots:
     }
     void casAndServerContracts() {
         TimelineModel model;
-        nt::Timeline timeline;
-        timeline.raw = {{"id", "sequence"}, {"clips", QJsonArray{}}};
+        QJsonObject timelineJson = {{"id", "sequence"}, {"clips", QJsonArray{}}};
         {
-            auto raw = timeline.raw;
+            auto raw = timelineJson;
             if (!raw.value("clips").toArray().isEmpty()) {
                 raw.insert("tracks", QJsonArray{QJsonObject{{"id", "audio"}, {"type", "audio"}, {"index", 0}}});
                 auto clips = raw.value("clips").toArray();
@@ -69,10 +69,9 @@ private slots:
     }
     void explicitScriptReconciliationIsUndoable() {
         TimelineModel model;
-        nt::Timeline timeline;
-        timeline.raw = {{"id", "sequence"}, {"clips", QJsonArray{QJsonObject{{"id", "clip"}, {"scriptId", "script"}, {"scriptLineId", "removed"}, {"startMs", 0}, {"durationMs", 100}}}}};
+        QJsonObject timelineJson = {{"id", "sequence"}, {"clips", QJsonArray{QJsonObject{{"id", "clip"}, {"scriptId", "script"}, {"scriptLineId", "removed"}, {"startMs", 0}, {"durationMs", 100}}}}};
         {
-            auto raw = timeline.raw;
+            auto raw = timelineJson;
             if (!raw.value("clips").toArray().isEmpty()) {
                 raw.insert("tracks", QJsonArray{QJsonObject{{"id", "audio"}, {"type", "audio"}, {"index", 0}}});
                 auto clips = raw.value("clips").toArray();
@@ -89,7 +88,7 @@ private slots:
             QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
             model.setTimeline(*parsed.timeline);
         }
-        const auto before = model.timeline().raw;
+        const auto before = model.documentObject(); // json-boundary: JSON snapshot
         AssistController controller(m_testCache.root());
         controller.setModel(&model);
         const QJsonObject script{{"id", "script"}, {"timelineId", "sequence"}, {"updatedAt", "revision"}, {"document", QJsonObject{{"sections", QJsonArray{}}}}};
@@ -99,23 +98,22 @@ private slots:
         QVERIFY(controller.saveScript(script));
         QTRY_VERIFY(!controller.busy());
         QCOMPARE(model.undoStack()->count(), 1);
-        QVERIFY(model.timeline().raw.value("clips").toArray().isEmpty());
+        QVERIFY(model.timeline().document().clips.empty());
         model.undoStack()->undo();
-        QCOMPARE(model.timeline().raw, before);
+        QCOMPARE(model.documentObject(), before); // json-boundary: compares with the JSON snapshot
         QVERIFY(controller.refreshLinkedScript());
         QTRY_VERIFY(!controller.busy());
-        QCOMPARE(model.timeline().raw, before);
+        QCOMPARE(model.documentObject(), before); // json-boundary: compares with the JSON snapshot
         QVERIFY(controller.applyScriptRevision("script"));
         QTRY_VERIFY(!controller.busy());
         QCOMPARE(model.undoStack()->index(), 1);
-        QVERIFY(model.timeline().raw.value("clips").toArray().isEmpty());
+        QVERIFY(model.timeline().document().clips.empty());
     }
     void storyboardAssemblyUsesCasAndOneUndo() {
         TimelineModel model;
-        nt::Timeline timeline;
-        timeline.raw = {{"id", "sequence"}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}};
+        QJsonObject timelineJson = {{"id", "sequence"}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}};
         {
-            auto raw = timeline.raw;
+            auto raw = timelineJson;
             if (!raw.value("clips").toArray().isEmpty()) {
                 raw.insert("tracks", QJsonArray{QJsonObject{{"id", "audio"}, {"type", "audio"}, {"index", 0}}});
                 auto clips = raw.value("clips").toArray();
@@ -132,7 +130,7 @@ private slots:
             QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
             model.setTimeline(*parsed.timeline);
         }
-        const auto before = model.timeline().raw;
+        const auto before = model.documentObject(); // json-boundary: JSON snapshot
         const QJsonObject shot{{"id", "shot"}, {"index", 0}, {"clip", QJsonObject{{"asset_id", "video"}, {"duration", 3}}}};
         const QJsonObject board{{"id", "board"}, {"updatedAt", "revision"}, {"document", QJsonObject{{"shots", QJsonArray{shot}}}}};
         AssistController controller(m_testCache.root());
@@ -141,7 +139,7 @@ private slots:
         QTemporaryFile resolvedFile; QVERIFY(resolvedFile.open());
         const auto path = resolvedFile.fileName().toStdString();
         controller.setMediaResolver([path](const QJsonObject& raw) {
-            nt::Clip media; media.raw = raw;
+            nt::Clip media; media.node = nt::doc::clipNode(raw);
             media.mediaType = raw.value("mediaType") == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;
             media.mediaPath = path; media.audioPath = path; return media;
         });
@@ -154,12 +152,12 @@ private slots:
         QCOMPARE(linkedInput.value("baseUpdatedAt").toString(), QString("revision"));
         QCOMPARE(linkedInput.value("timelineId").toString(), QString("sequence"));
         QCOMPARE(model.undoStack()->count(), 1);
-        QCOMPARE(model.timeline().raw.value("clips").toArray().size(), 2);
+        QCOMPARE(static_cast<int>(model.timeline().document().clips.size()), 2);
         for (const auto& clip : model.timeline().clips) {
             QVERIFY(clip.mediaType == nt::MediaType::Audio ? !clip.audioPath.empty() : !clip.mediaPath.empty());
         }
         model.undoStack()->undo();
-        QCOMPARE(model.timeline().raw, before);
+        QCOMPARE(model.documentObject(), before); // json-boundary: compares with the JSON snapshot
     }
     void undoDuringAssemblyLookupPreventsBackendLink() {
         const QJsonObject clip{{"id", "clip"}, {"trackId", "audio"}, {"mediaType", "audio"}, {"startMs", 0}, {"durationMs", 1000}};
@@ -167,7 +165,7 @@ private slots:
         const auto parsed = nt::parseTimelineJson(QJsonDocument(document).toJson());
         QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
         TimelineModel model; model.setTimeline(*parsed.timeline);
-        const auto beforeMove = model.timeline().raw;
+        const auto beforeMove = model.documentObject(); // json-boundary: JSON snapshot
         QVERIFY(model.moveClip("clip", 100));
         AssistController controller(m_testCache.root()); controller.setModel(&model);
         const QJsonObject shot{{"id", "shot"}, {"index", 0}, {"clip", QJsonObject{{"asset_id", "video"}, {"duration", 3}}}};
@@ -187,11 +185,11 @@ private slots:
         QVERIFY(controller.assembleStoryboard(board));
         QTRY_VERIFY(started->load());
         model.undoStack()->undo();
-        QCOMPARE(model.timeline().raw, beforeMove);
+        QCOMPARE(model.documentObject(), beforeMove); // json-boundary: compares with the JSON snapshot
         release->release();
         QTRY_VERIFY(!controller.busy());
         QCOMPARE(writes->load(), 0);
-        QCOMPARE(model.timeline().raw, beforeMove);
+        QCOMPARE(model.documentObject(), beforeMove); // json-boundary: compares with the JSON snapshot
         QCOMPARE(model.undoStack()->index(), 0);
         QVERIFY(!controller.error().isEmpty());
     }
@@ -278,7 +276,7 @@ private slots:
         QVERIFY(controller.saveScriptLineDraft("script", "line")); QTRY_VERIFY(!controller.busy());
         QVERIFY(!controller.hasScriptLineDraft("script", "line"));
         QCOMPARE(controller.result().toMap().value("document").toMap().value("sections").toList().first().toMap().value("lines").toList().first().toMap().value("text").toString(), QString("Typed retained"));
-        QCOMPARE(model.timeline().raw, document);
+        QCOMPARE(model.documentObject(), document); // json-boundary: compares with the JSON snapshot
     }
     void newerDraftAndScriptIdentitySurviveAsyncReply() {
         const QJsonObject document{{"id", "sequence"}, {"tracks", QJsonArray{}}, {"clips", QJsonArray{}}};
@@ -364,14 +362,13 @@ private slots:
         QCOMPARE(controller.scriptHeader().value("lineCount").toInt(), 1);
         QCOMPARE(writes->load(), 3);
         QVERIFY(correctCas->load());
-        QCOMPARE(model.timeline().raw, document);
+        QCOMPARE(model.documentObject(), document); // json-boundary: compares with the JSON snapshot
     }
     void staleResponseCannotReachReplacementDocument() {
         TimelineModel model;
-        nt::Timeline timeline;
-        timeline.raw = {{"id", "first"}, {"clips", QJsonArray{}}};
+        QJsonObject timelineJson = {{"id", "first"}, {"clips", QJsonArray{}}};
         {
-            auto raw = timeline.raw;
+            auto raw = timelineJson;
             if (!raw.value("clips").toArray().isEmpty()) {
                 raw.insert("tracks", QJsonArray{QJsonObject{{"id", "audio"}, {"type", "audio"}, {"index", 0}}});
                 auto clips = raw.value("clips").toArray();
@@ -399,8 +396,8 @@ private slots:
         });
         QVERIFY(controller.openScript("script"));
         QTRY_VERIFY(started->load());
-        timeline.raw.insert("id", "replacement"); {
-            auto raw = timeline.raw;
+        timelineJson.insert("id", "replacement"); {
+            auto raw = timelineJson;
             if (!raw.value("clips").toArray().isEmpty()) {
                 raw.insert("tracks", QJsonArray{QJsonObject{{"id", "audio"}, {"type", "audio"}, {"index", 0}}});
                 auto clips = raw.value("clips").toArray();

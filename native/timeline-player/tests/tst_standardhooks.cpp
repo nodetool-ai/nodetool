@@ -5,6 +5,7 @@
 // decorator fails one of them.
 #include "audio/Mixer.h"
 #include "model/TimelineJson.h"
+#include "preview/ClipFieldJson.h"
 #include "preview/SceneEval.h"
 #include "preview/StandardHooks.h"
 #include "preview/layers/SceneHooks.h"
@@ -141,7 +142,7 @@ private slots:
     void effectsUseTheCroppedSourceRectangle() {
         const auto hooks = nt::registerStandardHooks();
         auto document = playbackDocument();
-        document.clips.front().raw.insert("effects", QJsonArray{QJsonObject{{"enabled", true}, {"type", "invert"}}});
+        nt::preview::setEffectsJson(document.clips.front(), QJsonArray{QJsonObject{{"enabled", true}, {"type", "invert"}}});
         const auto frame = nt::evaluateScene(document, 500);
         QCOMPARE(frame.layers.size(), std::size_t{1});
         QCOMPARE(frame.layers[0].ext.value("effectSourceRect").toArray(), (QJsonArray{0.25, 0, 0.5, 1}));

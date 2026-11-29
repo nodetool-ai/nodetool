@@ -1,3 +1,4 @@
+#include "preview/ClipFieldJson.h"
 #include "preview/PlaybackHooks.h"
 #include "audio/hooks/MixerHooks.h"
 
@@ -15,9 +16,9 @@ HookRegistrations registerPlaybackHooks() {
     }
     const auto loops = audio::registerVoiceExpander("clipLoops", [](const Clip& clip, const audio::VoicePlan& voice)
         -> std::optional<std::vector<audio::VoiceSegment>> {
-        const double period = clip.raw.value(u"loopLengthMs").toDouble();
+        const double period = clip.node.get().loopLengthMsOr();
         if (clip.mediaType != MediaType::Audio || !std::isfinite(period) || period <= 0 ||
-            period >= clip.durationMs || clip.raw.value(u"timeRemap").isObject()) { return std::nullopt; }
+            period >= clip.durationMs || nt::preview::fieldIsObject(clip.node.get().timeRemap, clip.node.get().extras, u"timeRemap")) { return std::nullopt; }
         // Control-thread values become plan-owned voices. The audio thread only reads them.
         std::vector<audio::VoiceSegment> segments;
         for (int k = 0; k * period < clip.durationMs; ++k) {

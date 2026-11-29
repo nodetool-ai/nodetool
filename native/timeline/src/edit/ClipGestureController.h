@@ -176,7 +176,7 @@ public:
     }
     Q_INVOKABLE QString clipLinkIdFor(const QString& id) const {
         const auto* clip = m_timeline ? m_timeline->findClip(id) : nullptr;
-        return clip ? clip->raw.value("linkId").toString() : QString();
+        return clip ? clip->node.get().linkIdOr() : QString();
     }
     QVariantMap selectedGap() const { return m_selectedGap; }
     QString trimSourceClipId() const { return m_trimSourceRange.value("clipId").toString(); }

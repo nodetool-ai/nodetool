@@ -446,7 +446,7 @@ private slots:
         next[4] = later;
         const quint64 token = model.commitEdit("Drop", clips(), next);
         QVERIFY(token != 0);
-        const QJsonObject staleDocument = model.timeline().raw;
+        const QJsonObject staleDocument = model.documentObject();  // json-boundary: test reads the JSON document
         press(Qt::Key_L);
         m_fakeClock = 500;
         trim()->advance();

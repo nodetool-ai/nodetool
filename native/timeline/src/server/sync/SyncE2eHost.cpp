@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "open: %s\n", qPrintable(opened.error));
         return 1;
     }
-    const auto base = opened.timeline->raw.value("updatedAt").toString();
+    const auto base = opened.timeline->document().updatedAtOr();
     TimelineModel model;
     model.setTimeline(std::move(*opened.timeline));
     PlaybackClock clock;

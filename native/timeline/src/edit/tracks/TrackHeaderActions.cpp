@@ -30,9 +30,9 @@ int TrackHeaderActions::position(TimelineModel* timeline, const QString& trackId
     if (!timeline) {
         return -1;
     }
-    const auto tracks = timeline->timeline().raw.value("tracks").toArray();
-    for (qsizetype i = 0; i < tracks.size(); ++i) {
-        if (tracks[i].toObject().value("id") == trackId) {
+    const auto& tracks = timeline->timeline().document().tracks;
+    for (std::size_t i = 0; i < tracks.size(); ++i) {
+        if (tracks[i].get().idOr() == trackId) {
             return static_cast<int>(i);
         }
     }

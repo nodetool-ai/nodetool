@@ -202,14 +202,14 @@ private slots:
                                                        QJsonObject{{"clipId", "k5"}, {"takeId", "t12"}}}}};
         QVERIFY(timeline->applyEdit("music.removeTakes", payload));
         QCOMPARE(timeline->undoStack()->count(), 1);
-        const auto& raw = timeline->timeline().raw;
+        const auto raw = timeline->documentObject();  // json-boundary: clipIn and takeIds are JSON test helpers
         QCOMPARE(takeIds(clipIn(raw, "k1")), QStringList({"t1", "t3", "t4"}));
         QCOMPARE(takeIds(clipIn(raw, "k3")), QStringList({"t9"}));
         QCOMPARE(takeIds(clipIn(raw, "k4")), QStringList({"t10", "t11", "t13"}));
         QCOMPARE(takeIds(clipIn(raw, "k5")), QStringList());
-        QCOMPARE(clipIn(raw, "k1").value("activeTakeId").toString(), QString("t1"));
+        QCOMPARE(timeline->findClip("k1")->node.get().activeTakeIdOr(), QString("t1"));
         timeline->undoStack()->undo();
-        QCOMPARE(takeIds(clipIn(timeline->timeline().raw, "k1")), QStringList({"t1", "t2", "t3", "t4"}));
+        QCOMPARE(takeIds(clipIn(timeline->documentObject(), "k1")), QStringList({"t1", "t2", "t3", "t4"}));  // json-boundary: clipIn and takeIds are JSON test helpers
         // Nothing to remove is no edit.
         QVERIFY(!timeline->applyEdit("music.removeTakes", {{"takes", QJsonArray{QJsonObject{{"clipId", "k1"}, {"takeId", "t1"}}}}}));
         QVERIFY(!timeline->applyEdit("music.removeTakes", {}));
@@ -305,7 +305,7 @@ private slots:
         QVERIFY(cleanup.confirm());
         QCOMPARE(cleanup.state(), QString("saving"));
         QCOMPARE(timeline->undoStack()->count(), 1);
-        QCOMPARE(takeIds(clipIn(timeline->timeline().raw, "k1")), QStringList({"t1", "t3", "t4"}));
+        QCOMPARE(takeIds(clipIn(timeline->documentObject(), "k1")), QStringList({"t1", "t3", "t4"}));  // json-boundary: clipIn and takeIds are JSON test helpers
         QVERIFY(save.dirty());
         QTest::qWait(100);
         QVERIFY(deletes.isEmpty());
@@ -344,16 +344,16 @@ private slots:
         QCOMPARE(cleanup.removeCount(), 5);
         // Another take becomes unused after the listing: confirm shows the new list and changes nothing.
         QVERIFY(timeline->applyEdit("music.removeTakes", {{"takes", QJsonArray{QJsonObject{{"clipId", "k5"}, {"takeId", "t12"}}}}}));
-        const auto before = timeline->timeline().raw;
+        const auto before = timeline->documentObject();  // json-boundary: whole-document equality
         QVERIFY(!cleanup.confirm());
         QCOMPARE(cleanup.state(), QString("ready"));
         QVERIFY(cleanup.message().contains("changed"));
-        QCOMPARE(timeline->timeline().raw, before);
+        QCOMPARE(timeline->documentObject(), before);  // json-boundary: whole-document equality
         QCOMPARE(cleanup.removeCount(), 4);
         // Without an autosave nothing is removed.
         cleanup.setAutosave(nullptr);
         QVERIFY(!cleanup.confirm());
-        QCOMPARE(timeline->timeline().raw, before);
+        QCOMPARE(timeline->documentObject(), before);  // json-boundary: whole-document equality
     }
 };
 

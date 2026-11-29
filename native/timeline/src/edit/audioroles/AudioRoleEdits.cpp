@@ -2,6 +2,7 @@
 
 #include "app/EditRegistry.h"
 #include "audio/automation/Automation.h"
+#include "model/TimelineTypes.h"
 
 #include <QPair>
 #include <QSet>
@@ -25,6 +26,14 @@ QString effectiveRole(const QJsonObject& clip) {
     const auto role = clip.value("audioRole").toString();
     if (isRole(role)) return role;
     const auto kind = clip.value("bindingKind").toString();
+    if (kind == u"text-to-audio") return QStringLiteral("dialogue");
+    if (kind == u"text-to-music") return QStringLiteral("music");
+    return {};
+}
+QString effectiveClipRole(const schema::TimelineClip& clip) {
+    const auto role = clip.audioRoleOr();
+    if (isRole(role)) return role;
+    const auto kind = clip.bindingKindOr();
     if (kind == u"text-to-audio") return QStringLiteral("dialogue");
     if (kind == u"text-to-music") return QStringLiteral("music");
     return {};

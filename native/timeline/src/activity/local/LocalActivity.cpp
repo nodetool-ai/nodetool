@@ -12,7 +12,7 @@ void LocalActivity::setTimeline(TimelineModel* timeline) {
     m_scope.clear();
     if (m_timeline) {
         m_scopeInputs = scopeInputs();
-        m_scope = nt::activity::localScope(m_timeline->timeline().raw);
+        m_scope = nt::activity::localScope(m_timeline->documentObject());  // json-boundary: localScope takes a JSON document
         connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
             if (changes.fullReplacement || changes.documentFields.contains("id") || changes.documentFields.contains("projectId") ||
                 changes.documentFields.contains("project_id")) { syncScope(); }
@@ -22,9 +22,9 @@ void LocalActivity::setTimeline(TimelineModel* timeline) {
 }
 QString LocalActivity::scopeInputs() const {
     if (!m_timeline) { return {}; }
-    const auto& raw = m_timeline->timeline().raw;
-    const auto project = raw.value("projectId").toString(raw.value("project_id").toString());
-    const auto timeline = raw.value("id").toString();
+    const auto& document = m_timeline->timeline().document();
+    const auto project = document.projectIdOr(document.extras.value(u"project_id").toString());
+    const auto timeline = document.idOr();
     QString targetKey = QStringLiteral("file");
     if (const auto target = nt::server::serverSaveTarget()) {
         targetKey = target->server.toString() + QChar(0) + target->token + QChar(0) + target->expectedInstance;
@@ -36,7 +36,7 @@ QString LocalActivity::resolvedScope() const {
     const auto inputs = scopeInputs();
     if (inputs != m_scopeInputs || m_scope.isEmpty()) {
         m_scopeInputs = inputs;
-        m_scope = nt::activity::localScope(m_timeline->timeline().raw);
+        m_scope = nt::activity::localScope(m_timeline->documentObject());  // json-boundary: localScope takes a JSON document
     }
     return m_scope;
 }
@@ -45,7 +45,7 @@ void LocalActivity::syncScope() {
     const auto inputs = scopeInputs();
     if (inputs == m_scopeInputs) { return; }
     m_scopeInputs = inputs;
-    m_scope = nt::activity::localScope(m_timeline->timeline().raw);
+    m_scope = nt::activity::localScope(m_timeline->documentObject());  // json-boundary: localScope takes a JSON document
     emit changed();
 }
 QVariantList LocalActivity::rows() const {

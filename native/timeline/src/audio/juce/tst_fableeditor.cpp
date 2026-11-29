@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QUndoStack>
 #include <QtTest>
+#include "audio/NodeJson.h"
 #include <cmath>
 #include <set>
 
@@ -24,7 +25,7 @@ nt::Timeline timelineWith(const QJsonObject& instrument) {
 }
 
 QJsonObject instrumentOf(const TimelineModel& model) {
-    return model.timeline().findTrack("m1")->raw.value(u"instrument").toObject();
+    return nt::audio::nodejson::instrumentJson(model.timeline().findTrack("m1")->node.get());  // json-boundary: the test compares the instrument JSON
 }
 
 bool near(const fui::Parameter& p, double a, double b) {

@@ -1,6 +1,7 @@
 #include "DocumentApplier.h"
 #include "TimelineMerge.h"
 #include "app/EditRegistry.h"
+#include "model/DocumentEdit.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 
@@ -9,12 +10,6 @@
 #include <QJsonDocument>
 
 namespace {
-QString mediaKey(const QJsonObject& raw) {
-    // Same identity as TimelineModel's resolved-media table. JSON encoding
-    // preserves boundaries even when a path contains a separator character.
-    return QString::fromUtf8(QJsonDocument(QJsonArray{raw.value("mediaType"), raw.value("mediaPath"),
-        raw.value("originalMediaPath"), raw.value("audioPath"), raw.value("currentAssetId")}).toJson(QJsonDocument::Compact));
-}
 const bool registered = [] {
     nt::server::sync::setMediaRegistrar([](QObject* timeline, const nt::Clip& media) {
         if (auto* model = qobject_cast<TimelineModel*>(timeline)) {
@@ -33,16 +28,16 @@ const bool registered = [] {
         QHash<QString, const nt::Clip*> resolved;
         QHash<QString, const nt::Clip*> current;
         for (const auto& clip : server.clips) {
-            resolved.insert(mediaKey(clip.raw), &clip);
+            resolved.insert(nt::app::mediaKey(clip.node.get()), &clip);
         }
         for (const auto& clip : model->timeline().clips) {
             current.insert(QString::fromStdString(clip.id), &clip);
         }
         for (auto& clip : parsed.timeline->clips) {
-            const auto* source = resolved.value(mediaKey(clip.raw), nullptr);
+            const auto* source = resolved.value(nt::app::mediaKey(clip.node.get()), nullptr);
             if (!source) {
                 const auto* previous = current.value(QString::fromStdString(clip.id), nullptr);
-                if (previous && mediaKey(previous->raw) == mediaKey(clip.raw)) {
+                if (previous && nt::app::mediaKey(previous->node.get()) == nt::app::mediaKey(clip.node.get())) {
                     source = previous;
                 }
             }
@@ -56,7 +51,7 @@ const bool registered = [] {
         }
         // The delta from the draft to the adopted document rebases undo, so a
         // server write no longer costs the local history (B54).
-        const auto draft = model->timeline().raw;
+        const auto draft = model->documentObject();
         model->adoptExternalTimeline(std::move(*parsed.timeline), [&draft, &raw](const QJsonObject& snapshot) {
             return nt::server::sync::rebaseHistoryDocument(snapshot, draft, raw);
         });

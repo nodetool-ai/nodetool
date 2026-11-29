@@ -250,7 +250,7 @@ QVariant TrackWindowModel::data(const QModelIndex& index, int role) const {
     case BaseRowHeightRole: return m_tracks->data(m_tracks->index(source), TrackListModel::HeightPxRole).toDouble() * m_layoutZoom;
     case TrackRole: {
         const auto* track = m_tracks->trackAt(source);
-        return track ? track->raw.toVariantMap() : QVariantMap{};
+        return track ? track->node.get().toJson().toVariantMap() : QVariantMap{};  // json-boundary: the QML track map
     }
     default: return m_tracks->data(m_tracks->index(source), role);
     }

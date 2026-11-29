@@ -406,7 +406,7 @@ public:
 
 private:
     struct MidiClipSource {
-        QJsonObject raw;
+        QJsonObject json;
         double startMs = 0.0;
         double inPointMs = 0.0;
         double durationMs = 0.0;

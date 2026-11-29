@@ -13,18 +13,16 @@
 
 namespace {
 // The audio clip on the range's track that holds the whole range, as the music panel's take list finds it.
-QJsonObject clipUnderRange(const QJsonObject& raw, const MusicSelection& range) {
-    for (const auto& value : raw.value(u"clips").toArray()) {
-        const auto clip = value.toObject();
-        const double start = clip.value(u"startMs").toDouble();
-        const auto first = nt::music::msToFrame(start);
-        const auto last = nt::music::msToFrame(start + clip.value(u"durationMs").toDouble());
-        if (clip.value(u"trackId").toString() == range.trackId() && clip.value(u"mediaType").toString() == u"audio" &&
+const nt::schema::TimelineClip* clipUnderRange(const nt::Timeline& timeline, const MusicSelection& range) {
+    for (const auto& row : timeline.document().clips) {
+        const auto first = nt::music::msToFrame(row->startMsOr());
+        const auto last = nt::music::msToFrame(row->startMsOr() + row->durationMsOr());
+        if (row->trackIdOr() == range.trackId() && row->mediaTypeOr() == u"audio" &&
             first <= range.startFrame() && last >= range.endFrame()) {
-            return clip;
+            return &*row;
         }
     }
-    return {};
+    return nullptr;
 }
 
 // Makes the next (`step` 1) or previous (-1) take of the clip under the music
@@ -34,21 +32,23 @@ bool stepTake(ClipGestureController& gestures, int step) {
     auto* timeline = gestures.timeline();
     auto* range = gestures.musicSelection();
     if (!timeline || !range || !range->active()) return false;
-    const auto clip = clipUnderRange(timeline->timeline().raw, *range);
-    const auto versions = clip.value(u"versions").toArray();
-    if (versions.size() < 2) return false;
+    const auto* clip = clipUnderRange(timeline->timeline(), *range);
+    if (!clip) return false;
+    const auto& versions = clip->versions;
+    const auto count = static_cast<qsizetype>(versions.size());
+    if (count < 2) return false;
     // The take the clip plays: its activeTakeId when that take holds its asset, else the take that does.
-    const auto asset = clip.value(u"currentAssetId").toString();
+    const auto asset = clip->currentAssetIdOr();
     qsizetype at = -1;
-    for (qsizetype i = 0; i < versions.size(); ++i) {
-        const auto take = versions[i].toObject();
-        if (take.value(u"assetId").toString() != asset) continue;
-        if (at < 0 || take.value(u"id").toString() == clip.value(u"activeTakeId").toString()) at = i;
+    for (qsizetype i = 0; i < count; ++i) {
+        const auto& take = versions[static_cast<std::size_t>(i)];
+        if (take.assetIdOr() != asset) continue;
+        if (at < 0 || take.idOr() == clip->activeTakeIdOr()) at = i;
     }
     if (at < 0) at = 0;
-    const auto next = versions[(at + step + versions.size()) % versions.size()].toObject();
+    const auto& next = versions[static_cast<std::size_t>((at + step + count) % count)];
     return timeline->applyEdit(QStringLiteral("music.selectTake"),
-                               {{"clipId", clip.value(u"id")}, {"takeId", next.value(u"id")}}) != 0;
+                               {{"clipId", clip->idOr()}, {"takeId", next.idOr()}}) != 0;
 }
 
 const bool rangeTool = nt::wiring::registerKeyAction({QStringLiteral("rangeTool"),

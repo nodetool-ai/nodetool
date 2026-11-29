@@ -3,6 +3,7 @@
 #include "assets/AssetImport.h"
 #include "assets/AssetWav.h"
 #include "audio/AudioEngine.h"
+#include "model/DocumentEdit.h"
 #include "music/MusicTime.h"
 #include "server/ServerClient.h"
 
@@ -16,6 +17,16 @@
 
 namespace nt::music {
 
+namespace {
+
+template <typename Node> void dropFields(Node& node, std::initializer_list<const char*> fields) {
+    for (const auto* field : fields) {
+        node.extras.remove(QLatin1String(field));
+    }
+}
+
+}  // namespace
+
 Timeline bounceTimeline(const Timeline& source, BounceKind kind, const std::string& targetTrackId) {
     Timeline copy = source;
     // A new snapshot that no model owns, so no cache keyed by revision is reused.
@@ -24,13 +35,24 @@ Timeline bounceTimeline(const Timeline& source, BounceKind kind, const std::stri
         for (auto& track : copy.tracks) {
             if (track.id == targetTrackId) {
                 track.muted = true;
-                track.raw.insert("muted", true);
+                auto node = track.node.get();
+                node.muted = true;
+                dropFields(node, {"muted"});
+                track.node = schema::Box<schema::TimelineTrack>(std::move(node));
             }
+        }
+        if (copy.root) {
+            copy.root = app::updateTrack(copy.root, QString::fromStdString(targetTrackId), [](schema::TimelineTrack t) {
+                t.muted = true;
+                dropFields(t, {"muted"});
+                return t;
+            });
         }
         copy.indexClips();
         return copy;
     }
     std::vector<Track> tracks;
+    schema::Rows<schema::TimelineTrack> trackRows;
     for (auto track : copy.tracks) {
         if (track.id != targetTrackId) {
             continue;
@@ -39,12 +61,20 @@ Timeline bounceTimeline(const Timeline& source, BounceKind kind, const std::stri
         track.solo = false;
         track.volumeDb = 0.0;
         track.pan = 0.0;
-        for (const auto* field : {"effects", "automation", "volumeDb", "pan", "muted", "solo"}) {
-            track.raw.remove(QLatin1String(field));
-        }
+        auto node = track.node.get();
+        node.effects.reset();
+        node.automation.reset();
+        node.volumeDb.reset();
+        node.pan.reset();
+        node.muted.reset();
+        node.solo.reset();
+        dropFields(node, {"effects", "automation", "volumeDb", "pan", "muted", "solo"});
+        track.node = schema::Box<schema::TimelineTrack>(std::move(node));
+        trackRows = trackRows.push_back(track.node);
         tracks.push_back(std::move(track));
     }
     std::vector<Clip> clips;
+    schema::Rows<schema::TimelineClip> clipRows;
     for (auto clip : copy.clips) {
         if (clip.trackId != targetTrackId || clip.mediaType != MediaType::Audio) {
             continue;
@@ -57,32 +87,41 @@ Timeline bounceTimeline(const Timeline& source, BounceKind kind, const std::stri
         clip.fadeOutShape.clear();
         // Keyed Volume lives in the parsed scene (Mixer.cpp clipVolumeEnvelope).
         clip.scene.reset();
-        for (const auto* field : {"audioEffects", "volumeDb", "fadeInMs", "fadeOutMs", "fadeInShape", "fadeOutShape", "muted"}) {
-            clip.raw.remove(QLatin1String(field));
-        }
+        auto node = clip.node.get();
+        node.audioEffects.reset();
+        node.volumeDb.reset();
+        node.fadeInMs.reset();
+        node.fadeOutMs.reset();
+        node.fadeInShape.reset();
+        node.fadeOutShape.reset();
+        node.muted.reset();
+        dropFields(node, {"audioEffects", "volumeDb", "fadeInMs", "fadeOutMs", "fadeInShape", "fadeOutShape", "muted"});
+        clip.node = schema::Box<schema::TimelineClip>(std::move(node));
+        clipRows = clipRows.push_back(clip.node);
         clips.push_back(std::move(clip));
     }
     copy.tracks = std::move(tracks);
     copy.clips = std::move(clips);
     copy.masterVolumeDb = 0.0;
-    auto music = copy.raw.value("music").toObject();
-    if (copy.raw.value("music").isObject()) { music.insert("autoCrossfadeMs", 0); copy.raw.insert("music", music); }
-    auto master = copy.raw.value("master").toObject();
-    master.remove("effects");
-    master.remove("volumeDb");
-    // Dry context must preserve asset PCM, including peaks above the master ceiling.
-    master.insert("limiter", false);
-    copy.raw.insert("master", master);
-    QJsonArray rawTracks;
-    for (const auto& track : copy.tracks) {
-        rawTracks.append(track.raw);
+    if (copy.root) {
+        copy.root = app::updateRoot(copy.root, [&](schema::Document doc) {
+            if (doc.music) {
+                auto music = **doc.music;
+                music.autoCrossfadeMs = 0.0;
+                doc.music = schema::Box<schema::TimelineMusic>(std::move(music));
+            }
+            schema::TimelineMasterChannel master = doc.master ? **doc.master : schema::TimelineMasterChannel{};
+            master.effects.reset();
+            master.volumeDb = 0.0;
+            dropFields(master, {"effects", "volumeDb"});
+            // Dry context must preserve asset PCM, including peaks above the master ceiling.
+            master.limiter = false;
+            doc.master = schema::Box<schema::TimelineMasterChannel>(std::move(master));
+            doc.tracks = std::move(trackRows);
+            doc.clips = std::move(clipRows);
+            return doc;
+        });
     }
-    QJsonArray rawClips;
-    for (const auto& clip : copy.clips) {
-        rawClips.append(clip.raw);
-    }
-    copy.raw.insert("tracks", rawTracks);
-    copy.raw.insert("clips", rawClips);
     copy.indexClips();
     return copy;
 }

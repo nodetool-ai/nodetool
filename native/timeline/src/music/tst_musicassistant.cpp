@@ -96,6 +96,12 @@ public:
 
 }  // namespace
 
+// The step pattern of a clip as JSON, for comparison with the pattern that the test sent.
+QJsonObject patternOf(TimelineModel& model, const QString& clipId) {
+    const auto* clip = model.findClip(clipId);
+    return clip && clip->node.get().pattern ? (*clip->node.get().pattern)->toJson() : QJsonObject{};
+}
+
 class TestMusicAssistant : public QObject {
     Q_OBJECT
     QTemporaryDir m_dir;
@@ -141,10 +147,10 @@ private slots:
         auto timeline = model(sequence(QJsonArray{t}, QJsonArray{QJsonObject{{"id", kClip}, {"trackId", kDrums},
             {"mediaType", "midi"}, {"startMs", 0}, {"durationMs", 2000}, {"pattern", nt::midi::normalizePattern()}}}));
         MusicJobs jobs;
-        const auto before = timeline->timeline().raw;
+        const auto before = timeline->documentObject();  // json-boundary: whole-document equality
         const auto result = run("add_pattern_rows", {{"clipId", kClip}, {"rows", QJsonArray{QJsonObject{{"pitch", 60}, {field, value}}}}}, *timeline, jobs);
         QVERIFY(!result.value("ok").toBool());
-        QCOMPARE(timeline->timeline().raw, before);
+        QCOMPARE(timeline->documentObject(), before);  // json-boundary: whole-document equality
         QCOMPARE(timeline->undoStack()->count(), 0);
     }
     void reviewF26ClearStepRate() {
@@ -157,11 +163,11 @@ private slots:
         const auto result = run("set_steps", {{"clipId", kClip}, {"row", "r"}, {"steps", QJsonArray{1}},
             {"values", QJsonObject{{"stepRate", QJsonValue::Null}}}}, *timeline, jobs);
         QVERIFY2(result.value("ok").toBool(), qPrintable(result.value("error").toString()));
-        const auto step = timeline->findClip(kClip)->raw.value("pattern").toObject().value("rows").toArray().first().toObject().value("steps").toArray().first().toObject();
+        const auto step = patternOf(*timeline, kClip).value("rows").toArray().first().toObject().value("steps").toArray().first().toObject();
         QVERIFY(!step.contains("stepRate"));
         QVERIFY(step.value("on").toBool());
         timeline->undoStack()->undo();
-        QCOMPARE(timeline->findClip(kClip)->raw.value("pattern"), QJsonValue(pattern));
+        QCOMPARE(QJsonValue(patternOf(*timeline, kClip)), QJsonValue(pattern));
     }
     void reviewF22BusyGuards_data() {
         QTest::addColumn<int>("busy");
@@ -176,10 +182,10 @@ private slots:
             {"mediaType", "midi"}, {"startMs", 0}, {"durationMs", 2000}, {"pattern", nt::midi::normalizePattern()}}}));
         MusicJobs jobs;
         const nt::music::assistant::EditState state{busy == 0, busy == 1, busy == 2};
-        const auto before = timeline->timeline().raw;
+        const auto before = timeline->documentObject();  // json-boundary: whole-document equality
         const auto result = nt::music::assistant::run("set_pattern", {{"clipId", kClip}, {"name", "Edited"}}, *timeline, jobs, state);
         QVERIFY(!result.value("ok").toBool());
-        QCOMPARE(timeline->timeline().raw, before);
+        QCOMPARE(timeline->documentObject(), before);  // json-boundary: whole-document equality
         QCOMPARE(timeline->undoStack()->count(), 0);
         const auto read = nt::music::assistant::run("get_pattern", {{"clipId", kClip}}, *timeline, jobs, state);
         QVERIFY(read.value("ok").toBool());
@@ -190,9 +196,9 @@ private slots:
         MusicJobs jobs;
         const auto result = run("apply_step_pattern", {{"trackId", kDrums}, {"pattern", "Boom Bap"}}, *timeline, jobs);
         QVERIFY2(result.value("ok").toBool(), qPrintable(result.value("error").toString()));
-        const auto clips = timeline->timeline().raw.value("clips").toArray();
-        QCOMPARE(clips.size(), 1);
-        QCOMPARE(result.value("clip").toObject().value("id"), clips.first().toObject().value("id"));
+        const auto& clips = timeline->timeline().document().clips;
+        QCOMPARE(clips.size(), std::size_t{1});
+        QCOMPARE(result.value("clip").toObject().value("id").toString(), clips[0]->idOr());
         const auto read = run("get_pattern", {{"clipId", result.value("clip").toObject().value("id")}}, *timeline, jobs);
         QVERIFY(read.value("ok").toBool());
     }
@@ -215,7 +221,7 @@ private slots:
         QMetaObject::Connection connection;
         connection = connect(timeline.get(), &TimelineModel::beforeCommand, timeline.get(), [&] {
             disconnect(connection);
-            auto updated = timeline->timeline().raw;
+            auto updated = timeline->documentObject();  // json-boundary: nt::parseTimeline takes JSON
             updated.insert("name", "Committed by listener");
             const auto parsed = nt::parseTimeline(updated);
             QVERIFY(parsed.timeline.has_value());
@@ -223,10 +229,10 @@ private slots:
         });
         const auto result = nt::music::assistant::run("ui_timeline_set_pattern", {{"clipId", kClip}, {"name", "Edited"}}, *timeline, jobs);
         QVERIFY2(result.value("ok").toBool(), qPrintable(result.value("error").toString()));
-        QCOMPARE(timeline->timeline().raw.value("name").toString(), QString("Committed by listener"));
+        QCOMPARE(timeline->timeline().document().nameOr(), QString("Committed by listener"));
         timeline->undoStack()->undo();
-        QCOMPARE(timeline->timeline().raw.value("name").toString(), QString("Committed by listener"));
-        QCOMPARE(timeline->findClip(kClip)->raw.value("pattern").toObject().value("name"), pat.value("name"));
+        QCOMPARE(timeline->timeline().document().nameOr(), QString("Committed by listener"));
+        QCOMPARE(patternOf(*timeline, kClip).value("name"), pat.value("name"));
     }
     void initTestCase() {
         QVERIFY(m_dir.isValid());
@@ -523,7 +529,7 @@ private slots:
                        *timeline, jobs);
         QVERIFY2(res.value("ok").toBool(), qPrintable(res.value("error").toString()));
         QCOMPARE(timeline->undoStack()->count(), 1);
-        const auto kickSteps = timeline->findClip(kPatClip)->raw.value("pattern").toObject()
+        const auto kickSteps = patternOf(*timeline, kPatClip)
                                    .value("rows").toArray().at(0).toObject().value("steps").toArray();
         QCOMPARE(kickSteps.at(0).toObject().value("velocity").toInt(), 20);
         QCOMPARE(kickSteps.at(1).toObject().value("velocity").toInt(), 40);
@@ -546,14 +552,14 @@ private slots:
                   {{"clipId", kPatClip}, {"text", "Clap: .... X... .... X..."}, {"mode", "merge"}},
                   *timeline, jobs);
         QVERIFY2(res.value("ok").toBool(), qPrintable(res.value("error").toString()));
-        QCOMPARE(timeline->findClip(kPatClip)->raw.value("pattern").toObject().value("rows").toArray().size(), 3);
+        QCOMPARE(patternOf(*timeline, kPatClip).value("rows").toArray().size(), 3);
 
         // 4. SQ52: clear_pattern scope "row" mode "velocity" keeps steps on, clears velocity.
         res = run("ui_timeline_clear_pattern",
                   {{"clipId", kPatClip}, {"scope", "row"}, {"row", "Kick"}, {"mode", "velocity"}},
                   *timeline, jobs);
         QVERIFY2(res.value("ok").toBool(), qPrintable(res.value("error").toString()));
-        const auto kickAfterClear = timeline->findClip(kPatClip)->raw.value("pattern").toObject()
+        const auto kickAfterClear = patternOf(*timeline, kPatClip)
                                         .value("rows").toArray().at(0).toObject().value("steps").toArray();
         QVERIFY(kickAfterClear.at(0).toObject().value("on").toBool());
         QVERIFY(!kickAfterClear.at(0).toObject().contains("velocity"));
@@ -563,7 +569,7 @@ private slots:
                   {{"clipId", kPatClip}, {"lengthSteps", 32}, {"stepRate", "1/8"}, {"swing", 40}},
                   *timeline, jobs);
         QVERIFY2(res.value("ok").toBool(), qPrintable(res.value("error").toString()));
-        const auto patAfterSet = timeline->findClip(kPatClip)->raw.value("pattern").toObject();
+        const auto patAfterSet = patternOf(*timeline, kPatClip);
         QCOMPARE(patAfterSet.value("lengthSteps").toInt(), 32);
         QCOMPARE(patAfterSet.value("stepRate").toString(), QStringLiteral("1/8"));
         QCOMPARE(patAfterSet.value("rows").toArray().at(0).toObject().value("stepRate").toString(), QStringLiteral("1/8"));
@@ -574,7 +580,7 @@ private slots:
                   {{"clipId", kPatClip}, {"rows", QJsonArray{QJsonObject{{"cc", 74}, {"name", "Cutoff"}}}}},
                   *timeline, jobs);
         QVERIFY2(res.value("ok").toBool(), qPrintable(res.value("error").toString()));
-        QCOMPARE(timeline->findClip(kPatClip)->raw.value("pattern").toObject().value("rows").toArray().size(), 4);
+        QCOMPARE(patternOf(*timeline, kPatClip).value("rows").toArray().size(), 4);
 
         QJsonArray overflowRows;
         for (int i = 0; i < 126; ++i) overflowRows.append(QJsonObject{{"pitch", 36 + (i % 48)}});
@@ -587,29 +593,30 @@ private slots:
                   {{"clipIds", QJsonArray{kMidiClip}}, {"stepRate", "1/16"}},
                   *timeline, jobs);
         QVERIFY2(res.value("ok").toBool(), qPrintable(res.value("error").toString()));
-        const auto convertedPatClip = timeline->findClip(kMidiClip)->raw;
-        QVERIFY(!convertedPatClip.contains("notes"));
-        QVERIFY(convertedPatClip.value("pattern").isObject());
-        QCOMPARE(convertedPatClip.value("pattern").toObject().value("rows").toArray().size(), 1);
+        const auto& convertedPatClip = timeline->findClip(kMidiClip)->node.get();
+        QVERIFY(convertedPatClip.notes.value_or(nt::schema::List<nt::schema::MidiNote>{}).empty());
+        QVERIFY(convertedPatClip.pattern.has_value());
+        QCOMPARE((*convertedPatClip.pattern)->rows.size(), std::size_t{1});
 
         // 8. SQ20: convert_pattern_to_midi converts back to exact four-on-the-floor notes.
         res = run("ui_timeline_convert_pattern_to_midi", {{"clipIds", QJsonArray{kMidiClip}}}, *timeline, jobs);
         QVERIFY2(res.value("ok").toBool(), qPrintable(res.value("error").toString()));
-        const auto backClip = timeline->findClip(kMidiClip)->raw;
-        QVERIFY(!backClip.contains("pattern"));
-        const auto backNotes = backClip.value("notes").toArray();
-        QCOMPARE(backNotes.size(), 4);
-        QCOMPARE(backNotes.at(0).toObject().value("pitch").toInt(), 36);
-        QCOMPARE(backNotes.at(1).toObject().value("startTick").toInt(), 960);
-        QCOMPARE(backNotes.at(2).toObject().value("startTick").toInt(), 1920);
-        QCOMPARE(backNotes.at(3).toObject().value("startTick").toInt(), 2880);
+        const auto& backClip = timeline->findClip(kMidiClip)->node.get();
+        QVERIFY(!backClip.pattern.has_value());
+        QVERIFY(backClip.notes.has_value());
+        const auto& backNotes = *backClip.notes;
+        QCOMPARE(backNotes.size(), std::size_t{4});
+        QCOMPARE(static_cast<int>(backNotes[0].pitchOr()), 36);
+        QCOMPARE(static_cast<int>(backNotes[1].startTickOr()), 960);
+        QCOMPARE(static_cast<int>(backNotes[2].startTickOr()), 1920);
+        QCOMPARE(static_cast<int>(backNotes[3].startTickOr()), 2880);
 
         // 9. SQ54: apply_step_pattern "Boom Bap" loads factory library pattern onto clip and onto track.
         res = run("ui_timeline_apply_step_pattern",
                   {{"clipId", kPatClip}, {"pattern", "Boom Bap"}},
                   *timeline, jobs);
         QVERIFY2(res.value("ok").toBool(), qPrintable(res.value("error").toString()));
-        const auto boomBap = timeline->findClip(kPatClip)->raw.value("pattern").toObject();
+        const auto boomBap = patternOf(*timeline, kPatClip);
         QCOMPARE(boomBap.value("name").toString(), QStringLiteral("Boom Bap"));
         QCOMPARE(boomBap.value("swing").toInt(), 36);
         QVERIFY(boomBap.value("rows").toArray().size() >= 3);
@@ -623,7 +630,7 @@ private slots:
 
         // Undo reverses apply_step_pattern cleanly.
         timeline->undoStack()->undo();
-        QCOMPARE(timeline->findClip(kPatClip)->raw.value("pattern").toObject().value("name").toString(), QStringLiteral("Beat"));
+        QCOMPARE(patternOf(*timeline, kPatClip).value("name").toString(), QStringLiteral("Beat"));
     }
 };
 

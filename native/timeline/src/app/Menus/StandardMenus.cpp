@@ -45,7 +45,7 @@ const bool saveRegistered = registerShellMenuItem({"File", "saveDocument", "Save
     [](const QVariantMap& context) {
         auto* host = saveHost(context);
         auto* model = qobject_cast<TimelineModel*>(context.value("timeline").value<QObject*>());
-        return model && !model->timeline().raw.isEmpty() && host && host->property("canSaveDocument").toBool();
+        return model && model->timeline().root != nullptr && host && host->property("canSaveDocument").toBool();
     }, {}, [](const QVariantMap& context) {
         auto* host = saveHost(context);
         QVariant result;

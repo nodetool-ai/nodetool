@@ -2,6 +2,8 @@
 #include "audio/vst/VstAudioStages.h"
 
 #include "audio/FadeCurves.h"
+#include "audio/NodeJson.h"
+#include "model/DocumentFields.h"
 #include "midi/PatternExpand.h"
 #include "midi/RegionParams.h"
 
@@ -26,8 +28,7 @@ constexpr double kMidiPpq = 960.0;
 constexpr int kLiveBlockTimeoutMs = 25;
 
 double resolveBpm(const Timeline& timeline) {
-    const QJsonObject tempo = timeline.raw.value(u"tempo").toObject();
-    const double bpm = tempo.value(u"bpm").toDouble(120.0);
+    const double bpm = nt::doc::tempoBpm(timeline.document());
     return (std::isfinite(bpm) && bpm > 0.0) ? bpm : 120.0;
 }
 
@@ -40,10 +41,6 @@ bool hasSoloedSoundTrack(const Timeline& timeline) {
         if (isSoundTrack(t) && t.solo) return true;
     }
     return false;
-}
-
-bool isValidVstPlugin(const QJsonObject& plugin) {
-    return !plugin.value(u"path").toString().isEmpty() && !plugin.value(u"uid").toString().isEmpty();
 }
 
 void writeLe16(char* dst, std::uint16_t v) {
@@ -269,17 +266,18 @@ MidiTrackStream buildStream(const Timeline& timeline, const std::string& trackId
                                          parseFadeShape(clip.fadeOutShape), clip.durationMs);
             envelopes->push_back(env);
         }
-        const bool isPatternClip = clip.raw.value(u"pattern").isObject();
+        const bool isPatternClip = nodejson::isPatternClip(clip.node.get());
         const QJsonObject expandedPattern =
-            isPatternClip ? nt::midi::expandPatternClipForPlayback(clip.raw, timeline.raw) : QJsonObject{};
+            isPatternClip ? nt::midi::expandPatternClipForPlayback(nodejson::clipJson(clip), nodejson::documentJson(timeline))  // json-boundary: expandPatternClipForPlayback takes JSON
+                          : QJsonObject{};
         const double windowStart = isPatternClip ? 0.0 : std::max(0.0, clip.inPointMs);
-        const auto projected = isPatternClip ? QJsonObject{} : nt::midi::applyRegionParams(clip.raw, bpm,
-            timeline.raw.value("tempo").toObject().value("offsetMs").toDouble());
+        const auto projected = isPatternClip ? QJsonObject{} : nt::midi::applyRegionParams(nodejson::clipJson(clip), bpm,  // json-boundary: applyRegionParams takes JSON
+            nt::doc::tempoOffsetMs(timeline.document()));
         const QJsonArray notes = isPatternClip ? expandedPattern.value(u"notes").toArray()
                                                : projected.value(u"notes").toArray();
         const QJsonArray controllers = isPatternClip ? expandedPattern.value(u"controllers").toArray()
                                                      : projected.value(u"controllers").toArray();
-        const double loop = isPatternClip ? 0.0 : clip.raw.value(u"loopLengthMs").toDouble();
+        const double loop = isPatternClip ? 0.0 : clip.node.get().loopLengthMsOr();
         const double period = std::isfinite(loop) && loop > 0 && loop < clip.durationMs ? loop : clip.durationMs;
         for (int k = 0; k * period < clip.durationMs; ++k) {
             const double offset = k * period;
@@ -674,13 +672,12 @@ namespace {
 
 bool isLowLatencyInstrumentTrack(const Track& track) {
     if (track.type != TrackType::Midi) return false;
-    const auto& r = track.raw;
-    const QJsonObject inst = r.value(u"instrument").toObject();
+    const auto& r = track.node.get().extras;
     return r.value(u"recordArmed").toBool(false) ||
            r.value(u"liveMonitor").toBool(false) ||
            r.value(u"inputMonitoring").toBool(false) ||
            r.value(u"inputMonitor").toBool(false) ||
-           inst.value(u"liveMonitor").toBool(false);
+           nodejson::instrumentExtras(track.node.get()).value(u"liveMonitor").toBool(false);
 }
 
 int resolveAsyncLookahead(bool lowLatency, int deviceBlockFrames) noexcept {
@@ -1219,13 +1216,10 @@ private:
     VstDryDelayLine m_dryDelay;
 };
 
-bool hasEnabledVstEffect(const QJsonArray& effects) {
+bool hasEnabledVstEffect(const schema::List<schema::TrackEffect>& effects) {
     for (const auto& entry : effects) {
-        const QJsonObject e = entry.toObject();
-        if (e.value(u"enabled").toBool(false) && e.value(u"type").toString() == u"vst" &&
-            isValidVstPlugin(e.value(u"plugin").toObject())) {
-            return true;
-        }
+        const auto e = nodejson::effectRead(entry);
+        if (e.enabled && e.type == u"vst" && !e.path.isEmpty() && !e.uid.isEmpty()) { return true; }
     }
     return false;
 }
@@ -1233,7 +1227,7 @@ bool hasEnabledVstEffect(const QJsonArray& effects) {
 bool timelineUsesVstInstrument(const Timeline& timeline) {
     for (const Track& track : timeline.tracks) {
         if (track.type == TrackType::Midi &&
-            track.raw.value(u"instrument").toObject().value(u"type").toString() == u"vst") {
+            nodejson::instrumentType(track.node.get()) == u"vst") {
             return true;
         }
     }
@@ -1241,18 +1235,18 @@ bool timelineUsesVstInstrument(const Timeline& timeline) {
 }
 
 bool timelineUsesVstEffect(const Timeline& timeline) {
-    if (hasEnabledVstEffect(timeline.raw.value(u"master").toObject().value(u"effects").toArray())) {
+    if (hasEnabledVstEffect(nodejson::masterEffects(timeline))) {
         return true;
     }
     for (const Track& track : timeline.tracks) {
-        if (isSoundTrack(track) && hasEnabledVstEffect(track.raw.value(u"effects").toArray())) {
+        if (isSoundTrack(track) && hasEnabledVstEffect(nodejson::trackEffects(track.node.get()))) {
             return true;
         }
     }
     return false;
 }
 
-void interleaveVstEffects(const QJsonArray& effects, const QString& instancePrefix,
+void interleaveVstEffects(const schema::List<schema::TrackEffect>& effects, const QString& instancePrefix,
                           Processors& processors, VstHostClient& client, VstLivePool& pool,
                           bool offline, bool lowLatency) {
     if (!hasEnabledVstEffect(effects)) return;
@@ -1271,24 +1265,23 @@ void interleaveVstEffects(const QJsonArray& effects, const QString& instancePref
 
     Processors ordered = std::move(leading);
     for (const auto& entry : effects) {
-        const QJsonObject e = entry.toObject();
-        if (!e.value(u"enabled").toBool(false)) continue;
-        const QString id = e.value(u"id").toString();
-        const QString type = e.value(u"type").toString();
+        const auto e = nodejson::effectRead(entry);
+        if (!e.enabled) continue;
+        const QString id = e.id;
+        const QString type = e.type;
         if (type == u"vst") {
-            const QJsonObject plugin = e.value(u"plugin").toObject();
-            if (!isValidVstPlugin(plugin)) continue;
+            if (e.path.isEmpty() || e.uid.isEmpty()) continue;
             const QString instance = instancePrefix + id;
-            const QString path = plugin.value(u"path").toString();
-            const QString uid = plugin.value(u"uid").toString();
-            const QString state = e.value(u"state").toString();
+            const QString path = e.path;
+            const QString uid = e.uid;
+            const QString state = e.state;
             // D11: Keep offline export channels isolated from live pooled channels so
             // synchronous offline export never interleaves with live playback state.
             auto channel = offline
                 ? VstLiveChannel::open(client, makeOfflineInstanceKey(instance), path, uid, state, kVstRenderSampleRate)
                 : pool.acquire(client, instance, path, uid, state, kVstRenderSampleRate);
             if (!channel) continue;
-            const double wet = e.value(u"wet").toDouble(1.0);
+            const double wet = e.wet;
             ordered.push_back(std::make_shared<VstLiveEffectProcessor>(
                 id.toStdString(), std::move(channel), wet, offline, lowLatency, offline ? &client : nullptr));
         } else {
@@ -1435,17 +1428,16 @@ void runVstInstrumentsStage(const Timeline& timeline, MixPlan& plan, VstHostClie
 
     for (const Track& track : timeline.tracks) {
         if (track.type != TrackType::Midi || track.muted || (soloed && !track.solo)) continue;
-        const QJsonObject inst = track.raw.value(u"instrument").toObject();
-        if (inst.value(u"type").toString() != u"vst") continue;
-        const QJsonObject plugin = inst.value(u"plugin").toObject();
-        if (!isValidVstPlugin(plugin)) continue;
+        const auto inst = nodejson::vstInstrument(track.node.get());
+        if (!inst.isVst) continue;
+        if (inst.path.isEmpty() || inst.uid.isEmpty()) continue;
 
         std::vector<ClipEnvelope> envelopes;
         auto stream = buildStream(timeline, track.id, bpm, &envelopes);
         const QString instance = QStringLiteral("inst:") + QString::fromStdString(track.id);
-        const QString path = plugin.value(u"path").toString();
-        const QString uid = plugin.value(u"uid").toString();
-        const QString state = inst.value(u"state").toString();
+        const QString path = inst.path;
+        const QString uid = inst.uid;
+        const QString state = inst.state;
         // D11: Keep offline export channels isolated from live pooled channels.
         auto channel = offline
             ? VstLiveChannel::open(client, makeOfflineInstanceKey(instance), path, uid, state, kVstRenderSampleRate)
@@ -1461,7 +1453,7 @@ void runVstInstrumentsStage(const Timeline& timeline, MixPlan& plan, VstHostClie
             plan.tracks.push_back(std::move(bus));
         }
 
-        const double gain = dbToGain(inst.value(u"gainDb").toDouble(0.0));
+        const double gain = dbToGain(inst.gainDb);
         const bool lowLatency = !offline && isLowLatencyInstrumentTrack(track);
         auto processor = std::make_shared<VstLiveInstrumentProcessor>(
             std::move(channel), std::move(stream), std::move(envelopes), gain,
@@ -1480,11 +1472,11 @@ void runVstEffectsStage(const Timeline& timeline, MixPlan& plan, VstHostClient& 
         if (!track || !isSoundTrack(*track)) continue;
         const QString prefix = QStringLiteral("fx:") + QString::fromStdString(track->id) + QChar(':');
         const bool lowLatency = !offline && isLowLatencyInstrumentTrack(*track);
-        interleaveVstEffects(track->raw.value(u"effects").toArray(), prefix, bus.processors, client, pool,
+        interleaveVstEffects(nodejson::trackEffects(track->node.get()), prefix, bus.processors, client, pool,
                              offline, lowLatency);
     }
 
-    const QJsonArray masterEffects = timeline.raw.value(u"master").toObject().value(u"effects").toArray();
+    const auto& masterEffects = nodejson::masterEffects(timeline);
     interleaveVstEffects(masterEffects, QStringLiteral("master-fx:"), plan.processors, client, pool,
                          offline, /*lowLatency=*/false);
 }

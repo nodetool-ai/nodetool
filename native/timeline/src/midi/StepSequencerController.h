@@ -1,7 +1,9 @@
 #pragma once
 
 #include "midi/PatternExpand.h"
+#include "model/generated/TimelineSchema.h"
 
+#include <optional>
 #include <QAbstractListModel>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -210,7 +212,7 @@ class StepSequencerController : public QObject {
     void setLastError(const QString& error);
     void ensureSpans();
     QJsonObject tempoDoc() const;
-    QJsonObject trackRaw() const;
+    std::optional<nt::schema::Box<nt::schema::TimelineTrack>> trackNode() const;
     int stepAt(const QString& rowId, double ms);
 
     QPointer<TimelineModel> m_timeline;
@@ -230,8 +232,9 @@ class StepSequencerController : public QObject {
     QString m_patternText;
     QString m_lastError;
     QJsonObject m_clipRaw;
+    double m_clipStartMs = 0.0;
     QJsonObject m_tempoDoc;
-    QJsonObject m_trackRaw;
+    std::optional<nt::schema::Box<nt::schema::TimelineTrack>> m_trackNode;
     nt::midi::PatternStepSpans m_spans;
     bool m_spansDirty = true;
     double m_playheadMs = -1;

@@ -138,7 +138,7 @@ bool TakeSwitcher::switchClips(ClipGestureController& gestures, int index, doubl
         setMessage(QStringLiteral("No clip with takes here. Select one, or move the playhead over one."));
         return true;
     }
-    const auto before = m_model->clipsJson();
+    const auto before = m_model->clipsJson();  // json-boundary: commitEdit takes JSON clip arrays
     QString refused;
     int switched = 0;
     for (const auto& id : targets) {
@@ -170,7 +170,7 @@ bool TakeSwitcher::cutClip(ClipGestureController& gestures, int index, double ti
     const auto edit = cutToTake(doc, id, at.timeMs, index, !live);
     setMessage(edit.error);
     if (!edit.error.isEmpty() || !edit.changed) { return true; }
-    const auto before = m_model->clipsJson();
+    const auto before = m_model->clipsJson();  // json-boundary: commitEdit takes JSON clip arrays
     const auto after = toArray(edit.clips);
     if (live) {
         commitPass(before, after);
@@ -192,7 +192,7 @@ bool TakeSwitcher::cutClip(ClipGestureController& gestures, int index, double ti
 void TakeSwitcher::commitPass(const QJsonArray& before, const QJsonArray& after) {
     auto* stack = m_model->undoStack();
     if (m_passToken != 0 && stack->index() == stack->count()) {
-        auto document = m_model->timeline().raw;
+        auto document = m_model->documentObject();  // json-boundary: settleCommand takes a JSON document
         document.insert(QStringLiteral("clips"), after);
         if (m_model->settleCommand(m_passToken, document)) { return; }
     }
@@ -253,9 +253,8 @@ void TakeSwitcher::resolveNext() {
             self->m_resolving.clear();
             if (media.mediaPath.empty() && media.audioPath.empty()) {
                 self->m_failed.insert(request.assetId);
-                const auto clips = self->m_model->clipsJson();
-                for (const auto& value : clips) {
-                    if (value.toObject().value(u"currentAssetId").toString() == request.assetId) {
+                for (const auto& row : self->m_model->timeline().document().clips) {
+                    if (row->currentAssetIdOr() == request.assetId) {
                         self->setMessage(QStringLiteral("The take's media could not be loaded. Check the server connection."));
                         break;
                     }
@@ -282,7 +281,7 @@ QString TakeSwitcher::mediaPath(const QString& assetId, bool audio) const {
     };
     if (const auto it = m_resolved.constFind(assetId); it != m_resolved.constEnd()) { return pick(*it); }
     for (const auto& clip : m_model->timeline().clips) {
-        if (clip.raw.value(u"currentAssetId").toString() == assetId && !pick(clip).isEmpty()) { return pick(clip); }
+        if (clip.node.get().currentAssetIdOr() == assetId && !pick(clip).isEmpty()) { return pick(clip); }
     }
     return {};
 }
@@ -298,5 +297,5 @@ TakeSwitcher* TakeInfo::switcherFor(TimelineModel* timeline) const {
 
 QString TakeInfo::badge(TimelineModel* timeline, const QString& clipId) const {
     const auto* clip = timeline ? timeline->findClip(clipId) : nullptr;
-    return clip ? takeBadge(clip->raw) : QString{};
+    return clip ? takeBadge(timeline->clipObject(*clip)) : QString{};  // json-boundary: takeBadge reads a JSON clip
 }
