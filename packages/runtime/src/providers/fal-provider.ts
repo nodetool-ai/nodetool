@@ -1235,10 +1235,13 @@ export class FalProvider extends BaseProvider {
     fields: Record<string, unknown>
   ): Promise<EncodedAudioResult> {
     if (source.byteLength === 0) throw new Error("source audio is empty");
+    const signal = combineSignals(params.signal, params.timeoutSeconds);
+    signal?.throwIfAborted();
     const url = await this.upload(
       source,
       params.sourceMimeType || sniffAudioMime(source)
     );
+    signal?.throwIfAborted();
     // The edit endpoints' schemas are known (FAL_MUSIC_EDIT_ENDPOINTS), so
     // the body is written directly: unset fields are left out.
     const input: Record<string, unknown> = { audio_url: url };
@@ -1252,10 +1255,11 @@ export class FalProvider extends BaseProvider {
     const result = await client.subscribe(modelId, {
       input,
       logs: true,
-      onQueueUpdate: this.makeQueueUpdateHandler()
+      onQueueUpdate: this.makeQueueUpdateHandler(),
+      abortSignal: signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data));
+    const bytes = await downloadBytes(extractAudioUrl(data), signal);
     return { data: bytes, mimeType: sniffAudioMime(bytes) };
   }
 

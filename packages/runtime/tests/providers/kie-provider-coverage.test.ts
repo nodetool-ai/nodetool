@@ -906,6 +906,59 @@ describe("KieProvider — music editing (Suno upload endpoints)", () => {
     ).rejects.toThrow("time window");
   });
 
+  it("passes the caller's abort signal to the upload, the submit and the download", async () => {
+    const calls = [
+      (p: KieProvider, signal: AbortSignal) =>
+        p.musicCover(mp3, {
+          model: { id: "upload-and-cover-audio", name: "c", provider: "kie" },
+          prompt: "x",
+          signal
+        }),
+      (p: KieProvider, signal: AbortSignal) =>
+        p.musicExtend(mp3, {
+          model: { id: "upload-and-extend-audio", name: "e", provider: "kie" },
+          prompt: "x",
+          continueAtSeconds: 3,
+          signal
+        }),
+      (p: KieProvider, signal: AbortSignal) =>
+        p.musicInpaint(mp3, {
+          model: { id: "add-vocals", name: "v", provider: "kie" },
+          mode: "layer",
+          prompt: "x",
+          signal
+        })
+    ];
+    for (const call of calls) {
+      const { fetchMock } = mockSunoFlow();
+      const { p, upload } = provider();
+      const controller = new AbortController();
+      await call(p, controller.signal);
+      const signals = [
+        upload.mock.calls[0]![0].signal,
+        ...fetchMock.mock.calls.map(([, init]) => init?.signal)
+      ];
+      expect(signals.length).toBeGreaterThanOrEqual(3);
+      controller.abort();
+      expect(signals.map((signal) => signal?.aborted)).toEqual(signals.map(() => true));
+    }
+  });
+
+  it("stops before the upload when the run is already cancelled", async () => {
+    const { fetchMock } = mockSunoFlow();
+    const p = new KieProvider({ KIE_API_KEY: "k" });
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      p.musicCover(mp3, {
+        model: { id: "upload-and-cover-audio", name: "c", provider: "kie" },
+        prompt: "x",
+        signal: controller.signal
+      })
+    ).rejects.toThrow();
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes("/api/v1/generate"))).toEqual([]);
+  });
+
   it("refuses an edit endpoint for text-to-music and the wrong task", async () => {
     const { p } = provider();
     await expect(
