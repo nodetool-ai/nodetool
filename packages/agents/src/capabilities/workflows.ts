@@ -116,6 +116,7 @@ import {
   validateWorkflowSpec,
   startBackgroundJobSpec,
   getExampleWorkflowSpec,
+  searchExamplesSpec,
   exportWorkflowDigraphSpec,
   setWorkflowSetupSpec,
   planWorkflowSpec,
@@ -1066,6 +1067,40 @@ const getExampleWorkflow: CapabilityExport = {
         error: `No example named "${exampleName}" in package "${packageName}".`
       }
     );
+  }
+};
+
+// ---------------------------------------------------------------------------
+// search_examples
+// ---------------------------------------------------------------------------
+
+const searchExamples: CapabilityExport = {
+  spec: searchExamplesSpec,
+  impl: async (run, params) => {
+    if (!run.examples) return NO_EXAMPLES;
+    const query = isString(params["query"]) ? params["query"].trim() : "";
+    if (!query) {
+      return { error: "search_examples needs a query: say what the workflow should do." };
+    }
+    const requested = Number(params["limit"] ?? 3);
+    const limit = Number.isFinite(requested)
+      ? Math.min(5, Math.max(1, Math.floor(requested)))
+      : 3;
+    const { exampleIndexFor, renderExampleHit } = await import(
+      "../examples/example-search.js"
+    );
+    const index = await exampleIndexFor(run.examples);
+    const hits = index.search(query, { limit });
+    const result: Record<string, unknown> = {
+      query,
+      indexed: index.size,
+      examples: hits.map((hit) => renderExampleHit(hit, run.exportDsl))
+    };
+    if (hits.length === 0) {
+      result["note"] =
+        "No example matched. Try the task in other words, or search_nodes for the nodes it needs.";
+    }
+    return result;
   }
 };
 
@@ -2170,6 +2205,7 @@ export const WORKFLOW_CAPABILITIES: readonly CapabilityExport[] = [
   resolveWorkflowEscalation,
   validateWorkflow,
   getExampleWorkflow,
+  searchExamples,
   exportWorkflowDigraph,
   startBackgroundJob,
   setWorkflowSetup,
@@ -2206,6 +2242,7 @@ export {
   resolveWorkflowEscalation,
   validateWorkflow,
   getExampleWorkflow,
+  searchExamples,
   exportWorkflowDigraph,
   startBackgroundJob,
   setWorkflowSetup,

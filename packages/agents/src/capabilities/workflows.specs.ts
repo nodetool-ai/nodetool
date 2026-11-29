@@ -650,6 +650,37 @@ export const getExampleWorkflowSpec: CapabilitySpec = {
     `Loading example ${params["package_name"]}/${params["example_name"]}`
 };
 
+export const searchExamplesSpec: CapabilitySpec = {
+  name: "search_examples",
+  description:
+    "Find shipped example workflows similar to what you are about to build, " +
+    "returned as @nodetool-ai/sandbox-dsl programs. Ranks every example by " +
+    "its name, description, notes and node types against the query, and " +
+    "returns the best few with the program that rebuilds each graph. Read " +
+    "one before authoring a graph from scratch: it shows which nodes do the " +
+    "job and how they are wired.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      query: {
+        type: "string",
+        description:
+          "What the workflow should do, in plain words: \"transcribe a " +
+          "meeting and list action items\", \"resize and watermark images\"."
+      },
+      limit: {
+        type: "integer",
+        minimum: 1,
+        maximum: 5,
+        description: "How many examples to return. Defaults to 3."
+      }
+    },
+    required: ["query"]
+  },
+  category: "read",
+  userMessage: (params) => `Searching examples for "${params["query"]}"`
+};
+
 export const exportWorkflowDigraphSpec: CapabilitySpec = {
   name: "export_workflow_digraph",
   description:
@@ -1041,6 +1072,7 @@ export const workflowsSpecs: readonly CapabilitySpec[] = [
   validateWorkflowSpec,
   startBackgroundJobSpec,
   getExampleWorkflowSpec,
+  searchExamplesSpec,
   exportWorkflowDigraphSpec,
   setWorkflowSetupSpec,
   planWorkflowSpec,

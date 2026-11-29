@@ -536,6 +536,22 @@ export type {
 } from "./evals/graph-e2e-eval.js";
 export { GRAPH_E2E_EVAL_CASES } from "./evals/graph-e2e-cases.js";
 export {
+  GRAPH_EXAMPLE_EVAL_CASES,
+  heldOutExampleKeys
+} from "./evals/graph-examples.js";
+export type { GraphExampleEvalCase } from "./evals/graph-examples.js";
+export {
+  AuthoringMetricsRecorder,
+  summarizeAuthoringMetrics,
+  formatAuthoringMetricsLine,
+  formatAuthoringMetricsMarkdown
+} from "./evals/authoring-metrics.js";
+export type {
+  AuthoringMetrics,
+  AuthoringMetricsSummary,
+  AuthoringMetricsRow
+} from "./evals/authoring-metrics.js";
+export {
   judgeGoalAchievement,
   parseJudgeVerdict,
   renderValueForJudge
@@ -1073,3 +1089,22 @@ export type {
 export { nativeCapabilityTool } from "./capabilities/lazy-tool.js";
 
 export { GAME_TOOL_LOOP_CASES, createGameToolBridge, GAME_3D_TOOL_LOOP_CASES, createGame3DToolBridge } from "./evals/surfaces/game.js";
+
+// Example retrieval for graph authoring (`search_examples`)
+export {
+  ExampleSearchIndex,
+  exampleDocumentFromWorkflow,
+  exampleIndexFor,
+  exampleKey,
+  loadExampleDocuments,
+  renderExampleHit,
+  catalogWithout,
+  tokenize as tokenizeExampleText,
+  MAX_EXAMPLE_DSL_CHARS
+} from "./examples/example-search.js";
+export type {
+  ExampleDocument,
+  ExampleSearchHit,
+  ExampleSearchOptions,
+  RenderedExample
+} from "./examples/example-search.js";

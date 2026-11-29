@@ -3523,7 +3523,7 @@ nodetool reliability update-goldens linear-text-pipeline
 Run one of the agent evaluation suites against a provider and model, and report
 its metrics — success rate, expectation score, tool calls, duration, and cost.
 
-**Suites:** `graph-planner`, `graph-e2e`, `code-gen`, `task-planner`, `subtask`,
+**Suites:** `graph-planner`, `graph-e2e`, `graph-examples`, `code-gen`, `task-planner`, `subtask`,
 `codeact`, `app-build`, `tool-loop`, `workflow-escalation`, `script-tools`,
 `jsscript-tools`, `sketch-tools`, `timeline-tools`, `storyboard-tools`,
 `model3d-tools`, `svg-tools`, `audio-tools`, `app-tools`, `memory-tools`,
@@ -3542,6 +3542,8 @@ its metrics — success rate, expectation score, tool calls, duration, and cost.
 - `--system-prompt <text>` — the caller preamble the planner suites plan behind (default: the AgentNode's own prompt).
 - `--no-agent-prompt` — plan with no caller preamble, which scores the bare planner contract.
 - `--judge-model <provider/model>` — the model that judges outputs in the self-judging suites (`graph-e2e`, `app-build`). Defaults to the run's own provider and model, which grades its own work.
+- `--examples` — give the graph author `search_examples` over the shipped examples (`graph-planner`, `graph-e2e`, `graph-examples`). Held-out examples and each case's own reference example stay out of the index.
+- `--split <name>` — which `graph-examples` cases to run: `dev` (default), `held-out` or `all`.
 - `--min-success <rate>` — exit non-zero when the success rate falls below this threshold (0..1).
 - `--min-score <rate>` — exit non-zero when the mean expectation score falls below this threshold (0..1).
 - `--min-cases <n>` — exit non-zero when fewer than `n` cases ran. Skipped cases do not count.
@@ -3559,6 +3561,10 @@ nodetool eval graph-planner --list
 nodetool eval graph-planner -p anthropic -m claude-sonnet-5
 nodetool eval timeline-tools -p openai -m gpt-5.4-mini --cases cut-and-trim,titles-with-motion
 nodetool eval graph-e2e -p anthropic -m claude-sonnet-5 --timeout 600000
+
+# Measure example retrieval: the same dev cases with and without search_examples
+nodetool eval graph-examples -p anthropic -m claude-sonnet-5 --split dev
+nodetool eval graph-examples -p anthropic -m claude-sonnet-5 --split dev --examples
 nodetool eval codeact -p anthropic -m claude-sonnet-5 --json --out report.json
 
 # Gate a run in CI

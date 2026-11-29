@@ -466,4 +466,134 @@ describe("workflowToDsl", () => {
     // Both are terminals with no edges
     expect(source).toContain("workflow(alpha, beta)");
   });
+
+  test("several edges into one handle export as an array of handles", () => {
+    const source = workflowToDsl({
+      nodes: [
+        { id: "a", type: "nodetool.constant.String", properties: { value: "x" } },
+        { id: "b", type: "nodetool.constant.String", properties: { value: "y" } },
+        {
+          id: "rank",
+          type: "nodetool.text.Rerank",
+          properties: { query: "q" }
+        }
+      ],
+      edges: [
+        { source: "a", sourceHandle: "output", target: "rank", targetHandle: "documents" },
+        { source: "b", sourceHandle: "output", target: "rank", targetHandle: "documents" }
+      ]
+    });
+    expect(source).toMatch(/documents: \[\w+\.output\(\), \w+\.output\(\)\]/);
+  });
+});
+
+describe("workflowToDsl sandbox target", () => {
+  const graph = {
+    nodes: [
+      {
+        id: "in_1",
+        type: "nodetool.input.StringInput",
+        properties: { name: "first", value: "" }
+      },
+      {
+        id: "cat_1",
+        type: "nodetool.text.Concat",
+        properties: { a: "", b: "!" }
+      },
+      {
+        id: "custom_1",
+        type: "custom.Transform",
+        properties: { suffix: "?" },
+        outputs: { text: "str" }
+      },
+      {
+        id: "out_1",
+        type: "nodetool.output.Output",
+        properties: { name: "result" }
+      }
+    ],
+    edges: [
+      { source: "in_1", sourceHandle: "output", target: "cat_1", targetHandle: "a" },
+      { source: "cat_1", sourceHandle: "output", target: "custom_1", targetHandle: "text" },
+      { source: "custom_1", sourceHandle: "text", target: "out_1", targetHandle: "value" }
+    ]
+  };
+
+  test("emits a guest program: subpath imports, no type arguments, return workflow()", () => {
+    const source = workflowToDsl(graph, { target: "sandbox" });
+    expect(source).toContain(
+      'import { createNode, workflow } from "@nodetool-ai/sandbox-dsl";'
+    );
+    expect(source).toContain(
+      'import { stringInput } from "@nodetool-ai/sandbox-dsl/nodetool.input";'
+    );
+    expect(source).toContain(
+      'import { concat } from "@nodetool-ai/sandbox-dsl/nodetool.text";'
+    );
+    // Editor ids are the TypeScript target's default, not the guest's.
+    expect(source).not.toMatch(/\bid: "/);
+    expect(source).not.toContain("@nodetool-ai/dsl\"");
+    expect(source).not.toContain("createNode<");
+    expect(source).toContain('createNode("custom.Transform"');
+    expect(source.trimEnd().endsWith("return workflow(resultOutput);")).toBe(true);
+    expect(source).not.toContain("export const");
+  });
+
+  test("names input and output nodes after the name a run addresses them by", () => {
+    const source = workflowToDsl(graph, { target: "sandbox" });
+    expect(source).toContain("const firstInput = stringInput({");
+    expect(source).toContain("const resultOutput = output({");
+  });
+
+  test("includeIds: true pins editor ids on a guest program", () => {
+    const source = workflowToDsl(graph, { target: "sandbox", includeIds: true });
+    expect(source).toContain('{ id: "cat_1" }');
+    expect(source).toContain("// cat_1 — nodetool.text.Concat");
+  });
+
+  test("factories that share a name across namespaces import under aliases", () => {
+    const source = workflowToDsl(
+      {
+        nodes: [
+          { id: "t", type: "nodetool.text.Concat", properties: { a: "x", b: "y" } },
+          { id: "v", type: "nodetool.video.Concat", properties: {} },
+          { id: "w", type: "nodetool.constant.Workflow", properties: {} }
+        ],
+        edges: []
+      },
+      { target: "sandbox" }
+    );
+    expect(source).toContain(
+      'import { concat as textConcat } from "@nodetool-ai/sandbox-dsl/nodetool.text";'
+    );
+    expect(source).toContain(
+      'import { concat as videoConcat } from "@nodetool-ai/sandbox-dsl/nodetool.video";'
+    );
+    // `workflow` is the builder; a factory of that name cannot shadow it.
+    expect(source).toContain(
+      'import { workflow as constantWorkflow } from "@nodetool-ai/sandbox-dsl/nodetool.constant";'
+    );
+    expect(source).toContain("= textConcat({");
+    expect(source).toContain("= constantWorkflow({");
+  });
+
+  test("omitDefaults leaves out unwired values equal to the declared default", () => {
+    const full = workflowToDsl(graph, { target: "sandbox" });
+    const lean = workflowToDsl(graph, { target: "sandbox", omitDefaults: true });
+    // StringInput.value defaults to "", so only the lean program drops it.
+    expect(full).toMatch(/name: "first",\s+value: ""/);
+    expect(lean).not.toMatch(/value: ""/);
+    // A non-default literal and every wired input stay.
+    expect(lean).toContain('b: "!"');
+    expect(lean).toContain("a: firstInput.output()");
+    // A node with no metadata keeps every property.
+    expect(lean).toContain('suffix: "?"');
+  });
+
+  test("the TypeScript target is unchanged by default", () => {
+    const source = workflowToDsl(graph);
+    expect(source).toContain('from "@nodetool-ai/dsl";');
+    expect(source).toContain('{ id: "cat_1" }');
+    expect(source).toContain("export const exportedWorkflow = workflow(");
+  });
 });
