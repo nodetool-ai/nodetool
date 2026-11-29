@@ -6,6 +6,7 @@ import {
 } from "./provider-model-prop.js";
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type { ImageRef } from "@nodetool-ai/node-sdk";
+import { readCredentialEnv } from "@nodetool-ai/runtime";
 import { tagAsServer } from "@nodetool-ai/nodes-utils";
 import { isString } from "@nodetool-ai/node-sdk";
 
@@ -14,7 +15,7 @@ const XAI_API_BASE = "https://api.x.ai/v1";
 type ImageRefLike = { data?: unknown; uri?: string };
 
 function getApiKey(secrets: Record<string, string>): string {
-  const key = secrets.XAI_API_KEY || process.env.XAI_API_KEY || "";
+  const key = secrets.XAI_API_KEY || readCredentialEnv("XAI_API_KEY") || "";
   if (!key) throw new Error("XAI_API_KEY is not configured");
   return key;
 }
