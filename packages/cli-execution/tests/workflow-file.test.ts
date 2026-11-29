@@ -38,6 +38,13 @@ try { await importWorkflowFile(${JSON.stringify(file)}); } catch (error) { proce
     await writeFile(file, 'const nodes: unknown[] = []; export default { nodes, edges: [] };');
     expect(await importWorkflowFile(file)).toEqual({ nodes: [], edges: [] });
   });
+  it("loads a callable typed workflow definition as its graph", async () => {
+    // `workflow(schema, callback)` returns a function that carries `nodes`
+    // and `edges`. validate, debug and `workflows run` must accept it.
+    const file = join(root, "typed.ts");
+    await writeFile(file, 'export const typed = Object.assign(() => ({}), { nodes: [{ id: "a" }], edges: [] });');
+    expect(await importWorkflowFile(file)).toEqual({ nodes: [{ id: "a" }], edges: [] });
+  });
   it("loads JSON emitted by legacy DSL files", async () => {
     const file = join(root, "printed.ts");
     await writeFile(file, 'const value: string = "hello"; console.log(JSON.stringify({ nodes: [{id: value}], edges: [] }));');

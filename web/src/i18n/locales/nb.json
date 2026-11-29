@@ -20331,6 +20331,8 @@
     "nextStep": "Start {{agents}} på nytt, og spør:",
     "examplePrompt": "Bruk NodeTool til å liste arbeidsflytene mine.",
     "copyPrompt": "Kopier prompt",
+    "codePromptIntro": "For å bygge en arbeidsflyt som kode, spør:",
+    "codePrompt": "Bruk NodeTool til å bygge en arbeidsflyt som en TypeScript-fil. Start med npx nodetool workflows init, sjekk den med tsc og lagre den med nodetool dsl push.",
     "done": "Ferdig",
     "dismiss": "Skjul",
     "connected": "Tilkoblet",

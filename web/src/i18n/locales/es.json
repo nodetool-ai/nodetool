@@ -20643,6 +20643,8 @@
     "nextStep": "Reinicia {{agents}} y pregúntale:",
     "examplePrompt": "Usa NodeTool para listar mis workflows.",
     "copyPrompt": "Copiar prompt",
+    "codePromptIntro": "Para crear un workflow como código, pregunta:",
+    "codePrompt": "Usa NodeTool para crear un workflow como archivo TypeScript. Empieza con npx nodetool workflows init, compruébalo con tsc y guárdalo con nodetool dsl push.",
     "done": "Listo",
     "dismiss": "Ocultar",
     "connected": "Conectado",

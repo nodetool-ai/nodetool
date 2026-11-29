@@ -390,6 +390,52 @@ nodetool run workflow.ts
 nodetool run workflow.ts --json
 ```
 
+### `nodetool workflows init <name>`
+
+Scaffolds a TypeScript workflow project for a person or a coding agent to edit:
+a workflow file named after `<name>`, `tsconfig.json`, a `package.json` that
+depends on `@nodetool-ai/dsl`, and an `AGENTS.md` (with a `CLAUDE.md` that
+points to it) describing the loop. The scaffold runs without API keys.
+
+**Options:**
+
+- `--dir <path>` — directory to create. Default: `./<name as a slug>`.
+- `--force` — write into a directory that is not empty.
+- `--json` — print the created directory and files as JSON.
+
+```bash
+nodetool workflows init "Caption images"
+cd caption-images
+npm install
+npx tsc --noEmit                 # type-check the graph
+npx nodetool run caption-images.ts
+npm run push                     # nodetool dsl push caption-images.ts --name "Caption images"
+```
+
+The tested recipes for streaming, map, choose, Code and Template dynamic
+handles, and model refs ship with the package in
+`node_modules/@nodetool-ai/dsl/recipes/`.
+
+### `nodetool dsl push <file>`
+
+Validates a TypeScript DSL workflow file with the checks `nodetool validate`
+runs, then saves it to the local library. The graph is stored in the shape the
+editor opens, with every node placed. A second push of the same name in the
+same project updates that workflow and keeps the replaced graph as the version
+"Before dsl push". Prints the workflow ID.
+
+**Options:**
+
+- `--name <name>` — workflow name. Default: the file name without its extension.
+- `--id <workflow_id>` — update this workflow instead of matching by name.
+- `--project <project_id>` — project to save into. Default: Personal.
+- `--description <text>`, `--tag <tag...>` — workflow description and tags.
+- `--force` — save even when validation reports errors.
+- `--json` — print the result, including the validation report, as JSON.
+
+A file that does not validate is not saved, and the command exits 1 with the
+report.
+
 ## Supervised runs
 
 `--supervise` puts an agent on the failure path: when a node invocation throws

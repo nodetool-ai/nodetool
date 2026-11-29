@@ -44,6 +44,19 @@ export const MCP_SANDBOX_PROBE_SNIPPET = `const listed = await nodetool.workflow
 const hits = await nodetool.searchTools("validate_workflow");
 return { count: listed.workflows.length, tools: hits.map((h) => h.name) };`;
 
+/**
+ * How a client with its own shell and file system builds a workflow it keeps:
+ * as a TypeScript file it type-checks before anything runs. Server
+ * `instructions` only: the \`execute_code\` description stays short.
+ */
+export const MCP_LOCAL_WORKFLOW_SECTION = `# Building a workflow to keep
+
+With a shell, write the workflow as a TypeScript file instead of a graph in \`execute_code\`:
+1. \`npx nodetool workflows init "<name>"\` scaffolds the project, then \`npm install\`. Its AGENTS.md has the loop.
+2. Edit the \`.ts\` file with \`@nodetool-ai/dsl\` node factories. Run \`npx tsc --noEmit\` and fix every error before running.
+3. \`npx nodetool run <file>.ts\` runs it. \`npx nodetool dsl push <file>.ts\` saves it to the library; pushing again updates it.
+Recipes for streaming, map, choose, Code nodes and model refs: \`node_modules/@nodetool-ai/dsl/recipes/\`.`;
+
 /** Lead-in every MCP client is supposed to inject next to the system prompt. */
 export const MCP_GUEST_CONTRACT = `# Guest JavaScript (not Node)
 
@@ -67,6 +80,9 @@ Rules:
 - This is a chat turn: there is no \`finish()\`. A plain assistant message ends the turn.
 - \`fetch\`, \`workspace\`, \`media\`, and \`getSecret\` are not available here. Files and assets go through \`nodetool.*\`: feed a generation result into \`image.*\`, save with \`nodetool.media.toImage(handle)\`. The guest holds handles, never encoded bytes. \`nodetool.assets.read/save\` the library, \`nodetool.web.fetch\` the network.
 - Full guest surface: resource \`${MCP_SANDBOX_RESOURCE_URI}\`. Tool catalog: \`nodetool://capabilities\`.`;
+
+/** The MCP server `instructions`: the guest contract, then the local workflow loop. */
+export const MCP_SERVER_INSTRUCTIONS = `${MCP_GUEST_CONTRACT}\n\n${MCP_LOCAL_WORKFLOW_SECTION}`;
 
 export interface McpSandboxBridge {
   name: string;

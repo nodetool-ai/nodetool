@@ -20955,6 +20955,8 @@
     "nextStep": "Uruchom ponownie {{agents}}, a potem zapytaj:",
     "examplePrompt": "Użyj NodeTool, aby wyświetlić moje workflowy.",
     "copyPrompt": "Kopiuj prompt",
+    "codePromptIntro": "Aby zbudować workflow jako kod, poproś:",
+    "codePrompt": "Użyj NodeTool, aby zbudować workflow jako plik TypeScript. Zacznij od npx nodetool workflows init, sprawdź go przez tsc i zapisz przez nodetool dsl push.",
     "done": "Gotowe",
     "dismiss": "Ukryj",
     "connected": "Połączono",

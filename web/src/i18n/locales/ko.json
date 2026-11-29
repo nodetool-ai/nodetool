@@ -20331,6 +20331,8 @@
     "nextStep": "{{agents}}을(를) 다시 시작한 뒤 이렇게 물어보세요:",
     "examplePrompt": "NodeTool로 내 워크플로 목록을 보여줘.",
     "copyPrompt": "프롬프트 복사",
+    "codePromptIntro": "워크플로를 코드로 만들려면 이렇게 요청하세요:",
+    "codePrompt": "NodeTool로 워크플로를 TypeScript 파일로 만들어 줘. npx nodetool workflows init으로 시작하고, tsc로 검사한 뒤 nodetool dsl push로 저장해 줘.",
     "done": "완료",
     "dismiss": "숨기기",
     "connected": "연결됨",

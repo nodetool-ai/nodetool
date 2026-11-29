@@ -11,7 +11,7 @@ Run one command to give Claude Code, Codex, OpenCode, or Antigravity access to N
 npx -y @nodetool-ai/cli-mcp install
 ```
 
-Restart the harness, then ask it: "Use NodeTool to list my workflows."
+Restart the harness, then ask it: "Use NodeTool to list my workflows." To have it build a workflow it keeps, see [Workflows as TypeScript files](#workflows-as-typescript-files).
 
 In the desktop app, the home screen finds Claude Code, Codex, and Antigravity on the machine and offers **Connect**, which writes the same entries.
 
@@ -96,6 +96,26 @@ The agent works with your NodeTool data and providers:
 - It opens your mini apps (see [Mini apps in the host](#mini-apps-in-the-host)).
 
 The agent does the rest by writing JavaScript that NodeTool runs in a sandbox. The full list of tools is in the [MCP Tool Reference](developer/mcp-tools.md).
+
+## Workflows as TypeScript files
+
+An agent with a shell, such as Claude Code, Codex or Antigravity, can keep a
+workflow as a TypeScript file instead of a graph built in `execute_code`. The
+TypeScript compiler then catches a wrong input name, value type or output slot
+before anything runs. The server instructions tell the agent this loop:
+
+```bash
+npx nodetool workflows init "Caption images"   # scaffold, then npm install
+npx tsc --noEmit                               # type-check the graph
+npx nodetool run caption-images.ts             # run it locally
+npx nodetool dsl push caption-images.ts        # save it to the library
+```
+
+The scaffold's `AGENTS.md` describes the loop for the agent. Pushing again
+updates the workflow. The commands need the workflow feature:
+`nodetool packs add cli-workflow --yes`. See
+[`nodetool workflows init`](cli.md#nodetool-workflows-init-name) and the
+[TypeScript DSL guide](developer/ts-dsl-guide.md).
 
 ## Provider keys
 
