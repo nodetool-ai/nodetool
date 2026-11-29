@@ -250,7 +250,9 @@ ${renderGenericNodeList(genericNodes)}
   many values, and each downstream node runs once per value. Put \`collect\`
   (\`nodetool.control\`) before an \`output\` that should hold the whole list.
   Otherwise the run result keeps only the last value. An Agent's \`text\` is
-  the single final value.`;
+  the single final value.
+- Worked programs for each of these, plus dynamic Code/Template handles and
+  model refs, ship in the \`recipes/sandbox/\` folder of \`@nodetool-ai/dsl\`.`;
 }
 
 /**
