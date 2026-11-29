@@ -281,7 +281,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     });
     batchProducer.join();
 
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
     while ((completed.load(std::memory_order_acquire) < kBatches || loop->stats().framesRendered < 60) &&
            std::chrono::steady_clock::now() < deadline) {
         std::this_thread::sleep_for(std::chrono::milliseconds{5});

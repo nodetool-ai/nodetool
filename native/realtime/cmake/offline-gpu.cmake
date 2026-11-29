@@ -85,6 +85,10 @@ add_executable(realtime-surface-presenter-test tests/wgpu_surface_presenter_test
 target_link_libraries(realtime-surface-presenter-test PRIVATE nodetool_realtime_surface_presenter nt_realtime_wgpu)
 add_test(NAME realtime-surface-presenter COMMAND realtime-surface-presenter-test)
 set_tests_properties(realtime-surface-presenter PROPERTIES TIMEOUT 120)
+if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*thread")
+  set_property(TEST realtime-surface-presenter APPEND PROPERTY
+    ENVIRONMENT "LP_NUM_THREADS=0" "MESA_SHADER_CACHE_DISABLE=true")
+endif()
 foreach(target nodetool_realtime_offline_gpu nodetool_realtime_surface_presenter realtime-surface-presenter-test realtime-offline-render-test)
   if(MSVC)
     target_compile_options(${target} PRIVATE /W4 /fp:strict)
