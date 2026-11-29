@@ -123,16 +123,28 @@ void largeAndAllocation() {
     for (unsigned i = 1; i < 2000; ++i) { add(plan, "p" + std::to_string(i), "copy", {{"src", "p" + std::to_string(i - 1)}}, false); }
     auto engine = prepare(plan, 128); auto registers = values();
     require(engine->textures().size() == 2, "Large graph used an unbounded texture pool");
+
+    // Also verify zero allocation on RenderStateStore-linked retained schedules.
+    RenderStateStore store;
+    auto retainedPlan = base(); add(retainedPlan, "r0", "solid"); add(retainedPlan, "r1", "copy", {{"src", "r0"}});
+    auto r1 = RenderSchedule::prepare(retainedPlan, registry(), {512ull * 1024 * 1024, 0, &store}).schedule;
+    require(r1 && r1->beginFrame({registers, {}, false}).accepted, "First retained schedule failed");
+    r1->completeFrame(true);
+    auto r2 = RenderSchedule::prepare(retainedPlan, registry(), {512ull * 1024 * 1024, 0, &store}).schedule;
+    require(r2 && r2->linkedRetainedOutputs() == 2, "Linked retained schedule failed");
 #ifndef NT_SANITIZED
     require(nt::testing::countsAnAllocation(), "Allocation counter positive control failed");
     nt::testing::allocations = 0; nt::testing::countAllocations = true;
 #endif
     const auto frame = engine->beginFrame({registers, {}, true}); engine->completeFrame(true);
+    const auto linkedFrame = r2->beginFrame({registers, {}, false}); r2->completeFrame(true);
 #ifndef NT_SANITIZED
     nt::testing::countAllocations = false;
     require(nt::testing::allocations == 0, "Render scheduling allocated during frame");
 #endif
     require(frame.accepted && frame.commands.size() == 2000, "Large graph did not schedule every pass");
+    require(linkedFrame.accepted && linkedFrame.present && linkedFrame.commands.empty(),
+            "Linked retained schedule re-rendered clean passes");
 }
 }
 int main() {

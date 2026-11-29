@@ -139,10 +139,11 @@ public:
 };
 
 // Prepare thread. Loads, validates and lowers a plan for the audio domain.
-// `states` is the session's state store, which links the nodes whose state
-// key is equal to a block of an earlier plan (section 11.3).
+// `states` and `controlStates` are the session's state stores, which link
+// nodes whose state key is equal to a block of an earlier plan (section 11.3).
 std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry& registry,
-                                          const LiveConfig& config, AudioStateStore& states, Diagnostic& error) {
+                                          const LiveConfig& config, AudioStateStore& states,
+                                          ControlStateStore& controlStates, Diagnostic& error) {
     try {
         auto loaded = loadPlan(json, registry);
         if (!loaded.plan) {
@@ -168,7 +169,9 @@ std::unique_ptr<AudioPlan> buildAudioPlan(std::string_view json, const Registry&
             error = audio.error.value_or(Diagnostic{"$plan", "structure", "Rejected without a diagnostic"});
             return {};
         }
-        auto control = ControlExecutor::prepare(plan, ControlDomain::audio);
+        ControlPrepareOptions controlOptions;
+        controlOptions.states = &controlStates;
+        auto control = ControlExecutor::prepare(plan, ControlDomain::audio, controlOptions);
         if (!control.executor) {
             error = control.error.value_or(Diagnostic{"$plan", "structure", "Rejected without a diagnostic"});
             return {};
@@ -387,12 +390,15 @@ struct LiveSession::Impl {
     // Section 11.3. Prepare thread only: it links the blocks into new plans
     // and removes the entries no plan names after drain.
     AudioStateStore states;
+    ControlStateStore controlStates;
     // Audio render thread only. Outlives the plans, so the first quantum of a
     // new plan can continue the old plan's sink output.
     SinkContinuity continuity;
     // Prepare thread writes, `stats` reads.
     std::atomic<std::uint64_t> stateBlocks{0};
     std::atomic<std::uint64_t> linkedStates{0};
+    std::atomic<std::uint64_t> controlStateBlocks{0};
+    std::atomic<std::uint64_t> linkedControlStates{0};
 
     playback::SeqLock<AudioStats> audioStats;
     playback::SeqLock<CallbackStats> callbackStats;
@@ -498,6 +504,7 @@ struct LiveSession::Impl {
                 // Section 11.3: the new plan continues the session's stream on
                 // the state it linked, from this quantum.
                 audio.plan()->audio->continueAt(stats.streamFrame);
+                audio.plan()->control->continueAt(stats.streamFrame);
                 continuity.beginPlan();
                 // D7g: the render thread swaps a synced plan when this quantum is audible.
                 applied.storePlan({audio.plan()->revision, stats.streamFrame, generation});
@@ -561,20 +568,26 @@ struct LiveSession::Impl {
             audio.drain();
             // Section 11.3: the blocks no plan names went with the plans drain destroyed.
             states.collect();
+            controlStates.collect();
             if (job) { publish(*job); }
             retiredObjects.store(audio.retiredTotal(), std::memory_order_relaxed);
             stateBlocks.store(states.size(), std::memory_order_relaxed);
+            controlStateBlocks.store(controlStates.size(), std::memory_order_relaxed);
         }
         // The audio render thread has stopped: destroy its plans here.
         audio.reclaim();
         states.collect();
+        controlStates.collect();
         stateBlocks.store(states.size(), std::memory_order_relaxed);
+        controlStateBlocks.store(controlStates.size(), std::memory_order_relaxed);
         retiredObjects.store(audio.retiredTotal(), std::memory_order_relaxed);
     }
     void publish(const std::string& json) {
         Diagnostic error;
-        auto plan = buildAudioPlan(json, registry, config, states, error);
+        auto plan = buildAudioPlan(json, registry, config, states, controlStates, error);
         if (!plan) {
+            states.collect();
+            controlStates.collect();
             rejectedPlans.fetch_add(1, std::memory_order_relaxed);
             const std::lock_guard lock(mutex);
             rejection = std::move(error);
@@ -587,6 +600,7 @@ struct LiveSession::Impl {
             params.writeIfChanged(value.slot, std::span<const double>(value.lanes.data(), value.width));
         }
         linkedStates.store(plan->audio->linkedStates(), std::memory_order_relaxed);
+        linkedControlStates.store(plan->control->linkedStates(), std::memory_order_relaxed);
         if (audio.publishPlan(std::move(plan))) { unconsumedPlans.fetch_add(1, std::memory_order_relaxed); }
         publishedPlans.fetch_add(1, std::memory_order_relaxed);
     }
@@ -698,6 +712,8 @@ LiveStats LiveSession::stats() const {
     result.deviceChanges = m_impl->deviceChanges.load(std::memory_order_relaxed);
     result.stateBlocks = m_impl->stateBlocks.load(std::memory_order_relaxed);
     result.linkedStates = m_impl->linkedStates.load(std::memory_order_relaxed);
+    result.controlStateBlocks = m_impl->controlStateBlocks.load(std::memory_order_relaxed);
+    result.linkedControlStates = m_impl->linkedControlStates.load(std::memory_order_relaxed);
     result.sinkRamps = audio.sinkRamps;
     result.renderedQuanta = audio.renderedQuanta;
     result.renderMeanNs = audio.renderedQuanta == 0 ? 0 : audio.renderNsTotal / audio.renderedQuanta;
