@@ -65,7 +65,36 @@ const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*\r?\n?$/;
 const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|\r?\n|$)/;
 const INDENTED = /^(?: {4}|\t)/;
 const CONTINUATION = /^(?: {2,}|\t)/;
-const HTML_START = /^ {0,3}<(?:!--|[a-zA-Z/!?])/;
+/** `<?`, `<!X`, `<![CDATA[` and comments open an HTML block whatever follows. */
+const HTML_DECLARATION = /^ {0,3}<(?:[!?])/;
+const HTML_TAG_NAME = /^ {0,3}<\/?([a-zA-Z][a-zA-Z0-9-]*)(?:[ \t/>]|\r?\n|$)/;
+/** One complete open or close tag alone on its line (CommonMark HTML block 7). */
+const HTML_LONE_TAG =
+  /^ {0,3}<(?:\/[a-zA-Z][a-zA-Z0-9-]*[ \t]*|[a-zA-Z][a-zA-Z0-9-]*(?:[ \t]+[^<>]*)?\/?)>[ \t]*\r?\n?$/;
+/** The tags that open an HTML block mid-paragraph (CommonMark HTML blocks 1 and 6). */
+const HTML_BLOCK_TAGS: ReadonlySet<string> = new Set(
+  (
+    "address article aside base basefont blockquote body caption center col colgroup dd " +
+    "details dialog dir div dl dt fieldset figcaption figure footer form frame frameset " +
+    "h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav " +
+    "noframes ol optgroup option p param pre script search section style summary table " +
+    "tbody td textarea tfoot th thead title tr track ul"
+  ).split(" ")
+);
+
+/**
+ * Whether `line` opens an HTML block. Inline HTML such as `<kbd>` or `<b>`
+ * and an autolink such as `<https://example.com>` start a paragraph.
+ */
+const startsHtmlBlock = (line: string): boolean => {
+  if (HTML_DECLARATION.test(line)) return true;
+  const tag = HTML_TAG_NAME.exec(line);
+  if (tag && HTML_BLOCK_TAGS.has(tag[1].toLowerCase())) return true;
+  return HTML_LONE_TAG.test(line);
+};
+
+/** A line of YAML front matter that opens a mapping, sequence or comment. */
+const YAML_START = /^(?:#|-[ \t]|[^\s:#-][^:]*:(?:[ \t]|\r?\n|$)|["'][^"']*["'][ \t]*:)/;
 const DEFINITION = /^ {0,3}\[[^\]]+\]:[ \t]*\S/;
 const TABLE_ROW = /^ {0,3}\|/;
 const QUOTE = /^ {0,3}>/;
@@ -161,7 +190,7 @@ function blockEnd(
     return { end: Math.min(index + 1, lines.length), kind: "html" };
   }
   let kind: MarkdownBlockKind = "paragraph";
-  if (HTML_START.test(first)) kind = "html";
+  if (startsHtmlBlock(first)) kind = "html";
   else if (DEFINITION.test(first)) kind = "definition";
   else if (TABLE_ROW.test(first) || (start + 1 < lines.length && /^ {0,3}\|?[ \t]*:?-{3,}/.test(lines[start + 1]) && first.includes("|"))) kind = "table";
   else if (QUOTE.test(first)) kind = "quote";
@@ -197,11 +226,14 @@ export function splitMarkdownBlocks(source: string): {
   const blocks: MarkdownBlockSource[] = [];
   let index = firstContent;
 
-  // YAML front matter is only front matter on the file's first line.
+  // YAML front matter is only front matter on the file's first line, and its
+  // first content line is YAML. A file that opens with a rule and holds
+  // another rule later is prose between two rules.
   if (index === 0 && lines.length > 0 && /^---[ \t]*\r?\n$/.test(lines[0] ?? "")) {
     let close = 1;
     while (close < lines.length && !/^(?:---|\.\.\.)[ \t]*\r?\n?$/.test(lines[close])) close++;
-    if (close < lines.length) {
+    const content = nextNonBlank(lines, 1);
+    if (close < lines.length && (close === 1 || (content === 1 && YAML_START.test(lines[1])))) {
       index = pushBlock(lines, 0, close + 1, "front_matter", blocks);
     }
   }
