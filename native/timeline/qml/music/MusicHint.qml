@@ -32,11 +32,20 @@ Rectangle {
         return parts
     }
     visible: shown
-    implicitHeight: shown ? flow.implicitHeight + 2 * Ui.Metrics.sm : 0
+    implicitHeight: shown ? Math.max(TimelineMetrics.hintBarMinHeight, flow.implicitHeight + 2 * Ui.Metrics.sm) : 0
     color: Ui.Theme.surfacePanel
 
     function shortcut(action) {
         return gestures && gestures.keyboardPreset !== "" ? gestures.shortcutFor(action) : ""
+    }
+    // macOS shows key symbols; other platforms spell the key, never in capitals.
+    function keyLabel(key) {
+        const mac = Qt.platform.os === "osx"
+        switch (key.toLowerCase()) {
+        case "delete": case "del": case "backspace": return mac ? "\u232B" : "Delete"
+        case "alt": case "option": return mac ? "\u2325" : "Alt"
+        default: return key
+        }
     }
     function attach() { editor = MusicLayout.editorOf(root) }
     Component.onCompleted: attach()
@@ -59,9 +68,9 @@ Rectangle {
     Flow {
         id: flow
         x: Ui.Metrics.lg
-        y: Ui.Metrics.sm
+        anchors.verticalCenter: parent.verticalCenter
         width: parent.width - 2 * Ui.Metrics.lg
-        spacing: Ui.Metrics.lg
+        spacing: Ui.Metrics.md
         Repeater {
             model: root.parts
             delegate: Row {
@@ -84,16 +93,24 @@ Rectangle {
                         required property string modelData
                         objectName: "musicHintKey_" + modelData
                         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-                        width: keyText.implicitWidth + 2 * Ui.Metrics.xs
-                        height: keyText.implicitHeight
-                        radius: Ui.Metrics.radiusControl
-                        color: Ui.Theme.surfaceInput
-                        border.width: Ui.Metrics.border
-                        border.color: Ui.Theme.borderControl
+                        width: keyText.implicitWidth + 2 * Ui.Metrics.sm
+                        height: keyText.implicitHeight + Ui.Metrics.micro + TimelineMetrics.hintKeyBottomBorder
+                        radius: TimelineMetrics.hintKeyRadius
+                        color: Ui.Theme.borderControl
+                        // The key cap: a 1px edge with a deeper 2px bottom edge.
+                        Rectangle {
+                            x: Ui.Metrics.border
+                            y: Ui.Metrics.border
+                            width: parent.width - 2 * Ui.Metrics.border
+                            height: parent.height - Ui.Metrics.border - TimelineMetrics.hintKeyBottomBorder
+                            radius: TimelineMetrics.hintKeyRadius - Ui.Metrics.border
+                            color: Ui.Theme.surfaceInput
+                        }
                         Ui.ShortcutHint {
                             id: keyText
-                            anchors.centerIn: parent
-                            text: chip.modelData
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: Ui.Metrics.border + Ui.Metrics.micro / 2
+                            text: root.keyLabel(chip.modelData)
                         }
                     }
                 }
@@ -103,6 +120,14 @@ Rectangle {
                     text: part.modelData.after
                     role: Ui.Typography.SansCaption
                     tone: Ui.Text.Secondary
+                }
+                // A slash after each hint but the last, so a wrapped line never starts with one.
+                Ui.Text {
+                    visible: part.index < root.parts.length - 1
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "/"
+                    role: Ui.Typography.SansCaption
+                    tone: Ui.Text.Disabled
                 }
             }
         }

@@ -29,6 +29,9 @@ ClipChromeLayer::ClipChromeLayer(QQuickItem* parent) : SceneLayerItem(parent) {
     connect(this, &ClipChromeLayer::fallbackFillChanged, this, &SceneLayerItem::requestPaint);
     connect(this, &ClipChromeLayer::canvasChanged, this, &SceneLayerItem::requestPaint);
     connect(this, &ClipChromeLayer::outlineColorChanged, this, &SceneLayerItem::requestPaint);
+    connect(this, &ClipChromeLayer::radiusChanged, this, &SceneLayerItem::requestPaint);
+    connect(this, &ClipChromeLayer::nameSuffixChanged, this, &SceneLayerItem::requestPaint);
+    connect(this, &ClipChromeLayer::lengthOnHoverChanged, this, &SceneLayerItem::requestPaint);
     connect(this, &ClipChromeLayer::inkChanged, this, &SceneLayerItem::requestPaint);
     connect(this, &ClipChromeLayer::fxFillChanged, this, &SceneLayerItem::requestPaint);
     connect(this, &ClipChromeLayer::fxInkChanged, this, &SceneLayerItem::requestPaint);
@@ -145,7 +148,7 @@ void ClipChromeLayer::prepare() {
     if (m_detail) {
         const bool selected = m_detail->property("selected").toBool();
         Chrome clip;
-        clip.name = m_detail->property("name").toString();
+        clip.name = m_detail->property("name").toString() + m_nameSuffix;
         clip.durationMs = m_detail->property("durationMs").toDouble();
         clip.width = width();
         clip.band = m_detail->property("fill").value<QColor>();
@@ -216,7 +219,8 @@ void ClipChromeLayer::prepare() {
         QColor band = QColor::fromHslF(base.hslHueF(),std::min(base.hslSaturationF(),0.85F)*(m_dark?0.5F:0.55F),m_dark?0.4F:0.62F,base.alphaF());
         const QColor body = tint(band,alpha(m_canvas,m_dark?0.5:0.62));
         Chrome clip;
-        clip.name = QString::fromStdString(row->name);
+        clip.name = QString::fromStdString(row->name) + m_nameSuffix;
+        clip.showLength = !m_lengthOnHover;
         clip.durationMs = row->durationMs;
         clip.left = left;
         clip.width = w;
@@ -234,6 +238,33 @@ void ClipChromeLayer::drawChrome(const Chrome& clip, const QFont& nameFont, cons
         rect(r.intersected(QRectF(0, 0, width(), height())), alpha(color, clip.opacity));
     };
     const double left = clip.left, w = clip.width;
+    if (m_radius > 0) {
+        const QRectF outer(left, 0, w, height());
+        if (background) {
+            roundedRect(outer, m_radius, alpha(clip.body, clip.opacity));
+            roundedRect({left, 0, w, m_bandHeight}, m_radius, alpha(clip.band, clip.opacity), true);
+        }
+        if (!foreground) { return; }
+        // The outline: straight edges between the corners, then each corner arc in short segments.
+        const double b = clip.borderWidth, r = std::min({m_radius, w / 2, height() / 2});
+        const QColor edge = alpha(clip.border, clip.opacity);
+        rect({left + r, 0, w - 2 * r, b}, edge);
+        rect({left + r, height() - b, w - 2 * r, b}, edge);
+        rect({left, r, b, height() - 2 * r}, edge);
+        rect({left + w - b, r, b, height() - 2 * r}, edge);
+        constexpr double pi = 3.14159265358979323846;
+        const double ar = std::max(0.0, r - b / 2);
+        const auto arc = [&](QPointF c, double start) {
+            for (int i = 0; i < 6; ++i) {
+                const double a0 = start + i * pi / 12, a1 = start + (i + 1) * pi / 12;
+                line(c + QPointF(std::cos(a0), std::sin(a0)) * ar, c + QPointF(std::cos(a1), std::sin(a1)) * ar, edge, b);
+            }
+        };
+        arc({left + r, r}, pi);
+        arc({left + w - r, r}, 1.5 * pi);
+        arc({left + w - r, height() - r}, 0);
+        arc({left + r, height() - r}, 0.5 * pi);
+    } else {
     if (background) {
         boundedRect({left, 0, w, height()}, clip.body);
         boundedRect({left, 0, w, m_bandHeight}, clip.band);
@@ -244,6 +275,7 @@ void ClipChromeLayer::drawChrome(const Chrome& clip, const QFont& nameFont, cons
     boundedRect({left, height() - border, w, border}, clip.border);
     boundedRect({left, 0, border, height()}, clip.border);
     boundedRect({left + w - border, 0, border, height()}, clip.border);
+    }
     const QFontMetricsF nameMetrics(nameFont), durationMetrics(durationFont);
     double nameLeft = left + m_small;
     if (clip.hasEffects) {
@@ -254,7 +286,7 @@ void ClipChromeLayer::drawChrome(const Chrome& clip, const QFont& nameFont, cons
         nameLeft += badgeWidth + m_small;
     }
     double nameRight = left + w - m_medium;
-    if (w >= 96) {
+    if (w >= 96 && clip.showLength) {
         const auto duration = nt::ui::formatClipDuration(clip.durationMs);
         const double durationLeft = left + w - m_small - durationMetrics.horizontalAdvance(duration);
         label(duration, {durationLeft, (m_bandHeight - durationMetrics.height()) / 2},

@@ -9,6 +9,7 @@
 #include <QPainter>
 #include <QFontMetricsF>
 #include <QThread>
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -59,6 +60,33 @@ void SceneLayerItem::circle(QPointF center, double radius, const QColor& color) 
                              center+QPointF(std::cos((i+1)*pi/10),std::sin((i+1)*pi/10))*radius}) {
             m_vertices.push_back({float(p.x()),float(p.y()),color});
         }
+    }
+}
+void SceneLayerItem::roundedRect(const QRectF& r, double radius, const QColor& color, bool topOnly) {
+    if (r.width() <= 0 || r.height() <= 0 || !color.alpha()) { return; }
+    radius = std::min({radius, r.width() / 2, topOnly ? r.height() : r.height() / 2});
+    if (radius <= 0) { rect(r, color); return; }
+    const double bottomRadius = topOnly ? 0 : radius;
+    // The middle column, then the left and right columns between the corners.
+    rect({r.left() + radius, r.top(), r.width() - 2 * radius, r.height()}, color);
+    rect({r.left(), r.top() + radius, radius, r.height() - radius - bottomRadius}, color);
+    rect({r.right() - radius, r.top() + radius, radius, r.height() - radius - bottomRadius}, color);
+    constexpr double pi = 3.14159265358979323846;
+    constexpr int segments = 6;
+    const auto corner = [&](QPointF center, double start) {
+        for (int i = 0; i < segments; ++i) {
+            const double a0 = start + i * pi / 2 / segments, a1 = start + (i + 1) * pi / 2 / segments;
+            for (const auto& p : {center, center + QPointF(std::cos(a0), std::sin(a0)) * radius,
+                                  center + QPointF(std::cos(a1), std::sin(a1)) * radius}) {
+                m_vertices.push_back({float(p.x()), float(p.y()), color});
+            }
+        }
+    };
+    corner({r.left() + radius, r.top() + radius}, pi);
+    corner({r.right() - radius, r.top() + radius}, 1.5 * pi);
+    if (!topOnly) {
+        corner({r.right() - radius, r.bottom() - radius}, 0);
+        corner({r.left() + radius, r.bottom() - radius}, 0.5 * pi);
     }
 }
 void SceneLayerItem::label(const QString& value, QPointF origin, const QFont& font, const QColor& color, bool vertical) {

@@ -6,6 +6,8 @@ import NodeTool.UiPrimitives as Ui
 ClipChromeLayer {
     required property ClipBody clipBody
     detail: clipBody
+    radius: Ui.Metrics.radiusControl
+    nameSuffix: clipBody.nameSuffix
     ink: TimelineVisuals.clipText
     fxFill: TimelineVisuals.fxBadge
     fxInk: TimelineVisuals.overlayContrast

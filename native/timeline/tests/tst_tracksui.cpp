@@ -108,7 +108,7 @@ namespace {
 constexpr int kRegionWidth = 1600;
 constexpr int kRegionHeight = 600;
 constexpr double kHeaderWidth = 320;
-constexpr double kToolbar = 36;
+constexpr double kToolbar = 40; // TimelineMetrics.toolbarHeight
 constexpr double kRuler = 40;  // TimelineMetrics.rulerHeight
 
 struct Layout {

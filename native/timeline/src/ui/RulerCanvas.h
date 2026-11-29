@@ -37,6 +37,9 @@ class RulerCanvas : public SceneLayerItem {
     // -1: not set.
     Q_PROPERTY(double rangeInMs READ rangeInMs WRITE setRangeInMs NOTIFY changed)
     Q_PROPERTY(double rangeOutMs READ rangeOutMs WRITE setRangeOutMs NOTIFY changed)
+    // Lane grid mode: full-height bar lines only, every eighth bar in the strong color.
+    Q_PROPERTY(bool laneGrid MEMBER m_laneGrid NOTIFY laneGridChanged)
+    Q_PROPERTY(QColor strongTickColor MEMBER m_strongTick NOTIFY laneGridChanged)
     Q_PROPERTY(int paintCount READ paintCount NOTIFY painted)
     Q_PROPERTY(int labelCount READ labelCount NOTIFY painted)
 
@@ -78,6 +81,7 @@ public:
     void prepare() override;
 
 signals:
+    void laneGridChanged();
     void changed();
     void painted();
 
@@ -102,6 +106,8 @@ private:
     QColor m_marker;
     double m_rangeInMs = -1;
     double m_rangeOutMs = -1;
+    bool m_laneGrid = false;
+    QColor m_strongTick;
     MarkerWindowModel m_markerModel;
     int m_paintCount = 0;
     int m_labelCount = 0;

@@ -55,11 +55,23 @@ void TrackListModel::reset(const nt::Timeline* timeline) {
         }
     }
     endResetModel();
+    updateAnySolo();
+}
+
+void TrackListModel::updateAnySolo() {
+    bool solo = false;
+    for (const auto* track : m_rows) {
+        if (track->raw.value(QStringLiteral("solo")).toBool(false)) { solo = true; break; }
+    }
+    if (solo == m_anySolo) { return; }
+    m_anySolo = solo;
+    emit anySoloChanged();
 }
 
 void TrackListModel::rebind(const nt::Timeline* timeline) {
     m_timeline = timeline;
     m_rows = sortedTracks(timeline);
+    updateAnySolo();
 }
 
 bool TrackListModel::refresh(const nt::Timeline* timeline) {
@@ -98,6 +110,7 @@ bool TrackListModel::refresh(const nt::Timeline* timeline) {
         if (!roles.isEmpty()) { emit dataChanged(at, at, roles); }
         emit trackDocumentChanged(static_cast<int>(i));
     }
+    updateAnySolo();
     return true;
 }
 

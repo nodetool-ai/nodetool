@@ -65,7 +65,10 @@ Rectangle {
     readonly property double footerHeight: tracksFooter.implicitHeight
     // The row between the ruler and the first track row (the markerRow slot), 0 px when no panel shows one.
     readonly property double markerRowHeight: markerRow.implicitHeight
-    readonly property double rowsTop: TimelineMetrics.toolbarHeight + TimelineMetrics.rulerHeight + markerRowHeight
+    // The Music layout's bars ruler is short: its markers have their own row below it.
+    readonly property double rulerHeight: view.rulerMode === "bars" && markerRowHeight > 0
+        ? TimelineMetrics.musicRulerHeight : TimelineMetrics.rulerHeight
+    readonly property double rowsTop: TimelineMetrics.toolbarHeight + region.rulerHeight + markerRowHeight
     readonly property double lanesHeight: Math.max(0, height - rowsTop - TimelineMetrics.scrollbarHeight - footerHeight)
     // A layout's tool row (the toolbarVariant slot) is showing in place of ToolToggle.
     readonly property bool toolbarReplaced: toolbarVariant.implicitWidth > 0
@@ -370,7 +373,7 @@ Rectangle {
         objectName: "tracksSectionHeader"
         y: TimelineMetrics.toolbarHeight
         width: region.headerWidth
-        height: TimelineMetrics.rulerHeight
+        height: region.rulerHeight
         color: Ui.Theme.surfacePanel
         Rectangle {
             anchors.bottom: parent.bottom
@@ -448,6 +451,7 @@ Rectangle {
         x: region.headerWidth
         y: TimelineMetrics.toolbarHeight
         width: region.width - region.headerWidth
+        height: region.rulerHeight
         viewState: view
         gestures: clipGestures
         timeline: region.timeline
@@ -633,6 +637,24 @@ Rectangle {
         height: region.lanesHeight
         clip: true
 
+        // The lane grid under the lanes in the Music layout: a faint line per bar, a stronger one every 8 bars.
+        RulerCanvas {
+            objectName: "laneGrid"
+            visible: view.rulerMode === "bars"
+            width: parent.width
+            height: Math.min(parent.height, rowModel.contentHeight - view.scrollTopPx)
+            laneGrid: true
+            timeline: region.timeline
+            rulerMode: view.rulerMode
+            gridDivision: view.gridDivision
+            msPerPx: view.msPerPx
+            scrollLeftPx: view.scrollLeftPx
+            fps: region.timeline.fps
+            background: TimelineVisuals.laneGridBackground
+            tickColor: TimelineVisuals.laneGridBar
+            strongTickColor: Ui.Theme.borderSubtle
+        }
+
         Item {
             id: lanesContent
             objectName: "lanesContent"
@@ -691,6 +713,10 @@ Rectangle {
                     trackVisible: row ? row.trackVisible : retainedVisible
                     locked: row ? row.locked : retainedLocked
                     muted: row ? row.muted : retainedMuted
+                    trackColor: row ? row.trackColor : retainedTrackColor
+                    nameSuffix: row && TimelineVisuals.instrumentLabel(row.track) !== "" ? " \u00b7 " + TimelineVisuals.instrumentLabel(row.track) : ""
+                    lengthOnHover: view.rulerMode === "bars"
+                    soloedElsewhere: region.timeline.tracks.anySolo && !!row && !row.solo
                     timeline: region.timeline
                     clock: region.clock
                     viewState: view
@@ -704,8 +730,6 @@ Rectangle {
                 model: rowModel
                 delegate: ClipLaneRow {
                     id: trackRow
-                    // Registry contributions still consume the track document.
-                    required property var track
                     z: Ui.Metrics.layerContent + 1
                     width: lanesContent.width
                     // The row is a cheap model adapter. The lane and its clip
@@ -720,6 +744,7 @@ Rectangle {
                             pooledLane.retainedType = pooledLane.trackType
                             pooledLane.retainedLocked = pooledLane.locked
                             pooledLane.retainedMuted = pooledLane.muted
+                            pooledLane.retainedTrackColor = pooledLane.trackColor
                             pooledLane.retainedVisible = pooledLane.trackVisible
                             pooledLane.row = null
                             poolCleanup.restart()
@@ -868,14 +893,14 @@ Rectangle {
         height: region.height - TimelineMetrics.toolbarHeight - region.footerHeight
         viewState: view
         rulerTop: 0
-        rowsTop: TimelineMetrics.rulerHeight + region.markerRowHeight
+        rowsTop: region.rulerHeight + region.markerRowHeight
         lanesLeft: region.headerWidth
     }
 
     // The row under the ruler: a layout's own lane over the headers and the lanes.
     SlotItems {
         id: markerRow
-        y: TimelineMetrics.toolbarHeight + TimelineMetrics.rulerHeight
+        y: TimelineMetrics.toolbarHeight + region.rulerHeight
         width: region.width
         height: implicitHeight
         vertical: true
@@ -900,7 +925,7 @@ Rectangle {
         x: region.headerWidth
         y: TimelineMetrics.toolbarHeight
         width: region.width - region.headerWidth
-        height: TimelineMetrics.rulerHeight + region.markerRowHeight + region.lanesHeight
+        height: region.rulerHeight + region.markerRowHeight + region.lanesHeight
         clip: true
         Playhead {
             height: parent.height
@@ -909,7 +934,7 @@ Rectangle {
             fps: region.timeline.fps
             endMs: region.timeline.contentEndMs
             viewportWidthPx: parent.width
-            grabTopPx: TimelineMetrics.rulerHeight
+            grabTopPx: region.rulerHeight
             passthroughRoot: lanesArea
             follow: region.followPlayhead
         }

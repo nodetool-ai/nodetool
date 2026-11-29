@@ -33,6 +33,12 @@ class ClipChromeLayer : public SceneLayerItem {
     Q_PROPERTY(double medium MEMBER m_medium NOTIFY mediumChanged)
     Q_PROPERTY(double micro MEMBER m_micro NOTIFY microChanged)
     Q_PROPERTY(bool dark MEMBER m_dark NOTIFY darkChanged)
+    // The corner radius of a region; 0 draws square corners.
+    Q_PROPERTY(double radius MEMBER m_radius NOTIFY radiusChanged)
+    // Text after each region name, such as " · drumx" for the track's instrument.
+    Q_PROPERTY(QString nameSuffix MEMBER m_nameSuffix NOTIFY nameSuffixChanged)
+    // The length shows only on a hovered or selected region (the detail chrome).
+    Q_PROPERTY(bool lengthOnHover MEMBER m_lengthOnHover NOTIFY lengthOnHoverChanged)
     Q_PROPERTY(bool coversLane READ coversLane NOTIFY coversLaneChanged)
     Q_PROPERTY(int overlapRevision READ overlapRevision NOTIFY overlapsChanged)
 public:
@@ -66,6 +72,9 @@ signals:
     void fallbackFillChanged();
     void canvasChanged();
     void outlineColorChanged();
+    void radiusChanged();
+    void nameSuffixChanged();
+    void lengthOnHoverChanged();
     void inkChanged();
     void fxFillChanged();
     void fxInkChanged();
@@ -87,6 +96,7 @@ private:
         double durationMs = 0, left = 0, width = 0, opacity = 1, borderWidth = 1;
         QColor band, body, border;
         bool hasEffects = false;
+        bool showLength = true;
     };
     void drawChrome(const Chrome& clip, const QFont& nameFont, const QFont& durationFont, bool background, bool foreground);
     void updateRange();
@@ -102,6 +112,9 @@ private:
     double m_bandHeight = 16, m_small = 4, m_medium = 8, m_micro = 2;
     double m_scale = 0;
     bool m_dark = true;
+    double m_radius = 0;
+    QString m_nameSuffix;
+    bool m_lengthOnHover = false;
     bool m_coversLane = false;
     quint64 m_modelRevision = 0;
     int m_buildCount = 0, m_clipCount = 0;

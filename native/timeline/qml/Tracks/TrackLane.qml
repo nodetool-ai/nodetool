@@ -19,11 +19,17 @@ Rectangle {
     property bool retainedMuted: false
     property bool retainedVisible: false
     property string retainedTrackId: ""
+    property string retainedTrackColor: ""
     required property string trackId
     required property string trackType
     required property bool trackVisible
     required property bool locked
     required property bool muted
+    // The track's color: regions without a color label take it.
+    property string trackColor
+    // " · <instrument>" after each region name.
+    property string nameSuffix
+    property bool lengthOnHover: false
     required property double rowHeight
     required property TimelineModel timeline
     required property PlaybackClock clock
@@ -44,11 +50,14 @@ Rectangle {
     readonly property alias clipModel: clips
     readonly property bool mediaVisible: visible && (!viewState ||
         (y + height > viewState.scrollTopPx && y < viewState.scrollTopPx + viewState.viewportHeightPx))
-    readonly property bool mutedSoundTrack: (trackType === "audio" || trackType === "midi") && muted
+    // Solo on another track: this one is not audible.
+    property bool soloedElsewhere: false
+    readonly property bool mutedSoundTrack: (trackType === "audio" || trackType === "midi") && (muted || soloedElsewhere)
 
     objectName: visible && trackId !== "" ? "trackLane-" + trackId : "pooledLane"
     height: rowHeight
-    color: Ui.Theme.surfaceCanvas
+    // Transparent, so the lane grid under the lanes shows.
+    color: TimelineVisuals.laneGridBackground
     opacity: trackVisible ? 1 : 0.55
     clip: true
 
@@ -106,13 +115,16 @@ Rectangle {
         objectName: "clipChrome-" + lane.trackId
         model: clips
         viewState: lane.viewState
-        y: 6
-        height: Math.max(0, lane.height - 12)
-        opacity: lane.mutedSoundTrack ? 0.5 : 1
+        y: TimelineMetrics.regionInset
+        height: Math.max(0, lane.height - 2 * TimelineMetrics.regionInset)
+        opacity: lane.mutedSoundTrack ? TimelineMetrics.regionDimmedOpacity : 1
         videoFill: TimelineVisuals.clipFill("video")
-        audioFill: TimelineVisuals.clipFill("audio")
+        audioFill: lane.trackColor !== "" ? lane.trackColor : TimelineVisuals.clipFill("audio")
         overlayFill: TimelineVisuals.clipFill("overlay")
-        midiFill: TimelineVisuals.clipFill("midi")
+        radius: Ui.Metrics.radiusControl
+        nameSuffix: lane.nameSuffix
+        lengthOnHover: lane.lengthOnHover
+        midiFill: lane.trackColor !== "" ? lane.trackColor : TimelineVisuals.clipFill("midi")
         adjustmentFill: TimelineVisuals.clipFill("adjustment")
         fallbackFill: TimelineVisuals.clipFill("model3d")
         canvas: Ui.Theme.surfaceCanvas
@@ -153,6 +165,8 @@ Rectangle {
             laneHeight: lane.height
             trackLocked: lane.locked
             mutedTrack: lane.mutedSoundTrack
+            trackColor: lane.trackColor
+            nameSuffix: lane.nameSuffix
             viewState: lane.viewState
             gestures: lane.gestures
             onClipMenuRequested: (context, area, px, py) => lane.clipMenuRequested(context, area, px, py)

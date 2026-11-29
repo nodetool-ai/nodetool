@@ -147,6 +147,9 @@ function(nt_ui_tests)
     # The cloud saver applies a kept draft through the restoreDocument edit,
     # which the app registers from this file.
     target_sources(tst_tracksui PRIVATE src/server/recovery/RecoveryRegistration.cpp)
+    # The assistant command table (a QML source) calls the JUCE instrument edits, which only the app compiles.
+    target_sources(tst_tracksui PRIVATE src/midi/JuceInstrumentEdits.cpp)
+    target_link_libraries(tst_tracksui PRIVATE timeline_audio nt_juce_bridge)
     nt_add_timeline_qml(tst_tracksui OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/tst_tracksui_qml/NodeTool/Timeline)
     add_test(NAME tst_tracksui COMMAND tst_tracksui)
     # No window is ever shown: the offscreen platform and the software renderer.

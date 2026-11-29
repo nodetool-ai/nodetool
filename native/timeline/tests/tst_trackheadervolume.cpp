@@ -92,7 +92,7 @@ TrackHeader {
         open("a", "audio");
         QVERIFY(item("trackColorStrip-a")->property("color").value<QColor>().isValid());
         QVERIFY(item("trackColorStrip-a")->property("color").value<QColor>() != QColor("#c04040"));
-        QCOMPARE(item("trackColorStrip-a")->width(), 4.0);
+        QCOMPARE(item("trackColorStrip-a")->width(), 3.0);
     }
     void iconFollowsTheTrackType() {
         open("m", "midi");

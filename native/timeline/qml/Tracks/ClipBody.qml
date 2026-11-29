@@ -18,6 +18,9 @@ Item {
     property string clipId
     property double startMs: 0
     property string labelColor
+    // The track's color, for a region without a color label.
+    property string trackColor: ""
+    property string nameSuffix: ""
     property double speedMultiplier: 1
     property bool speedBaked
     property bool hasAnimations
@@ -81,7 +84,8 @@ Item {
     // The clip's colour label: a CSS colour, or empty.
     readonly property string clipLabel: labelColor
     readonly property int radius: 1
-    readonly property color baseColor: clipLabel !== "" ? clipLabel : TimelineVisuals.clipFill(mediaType)
+    readonly property color baseColor: clipLabel !== "" ? clipLabel
+        : trackColor !== "" && (mediaType === "midi" || mediaType === "audio") ? trackColor : TimelineVisuals.clipFill(mediaType)
     // The muted name band; the body under it is a darker tint.
     readonly property color fill: TimelineVisuals.regionBand(baseColor)
     readonly property color bodyFill: TimelineVisuals.regionBody(baseColor)
@@ -118,6 +122,7 @@ Item {
         sourceComponent: ClipChromeLayer {
             detail: body
             backgroundOnly: true
+            radius: Ui.Metrics.radiusControl
             bandHeight: TimelineMetrics.clipNameBandHeight
         }
     }

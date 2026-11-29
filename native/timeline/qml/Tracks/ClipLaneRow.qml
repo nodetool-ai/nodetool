@@ -13,6 +13,10 @@ Item {
     required property bool trackVisible
     required property bool locked
     required property bool muted
+    required property bool solo
+    required property string trackColor
+    // The track document, for registry contributions and the instrument name.
+    required property var track
     y: rowTop
     height: rowHeight
 }

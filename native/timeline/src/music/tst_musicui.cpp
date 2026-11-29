@@ -867,6 +867,61 @@ private slots:
         QCOMPARE(clip("m").value("notes").toArray()[0].toObject().value("durationTick").toDouble(), 5000.0);
     }
 
+    // A track with solo dims the regions of the tracks that are not audible to 40%.
+    void soloDimsTheOtherTracksRegions() {
+        openDocument(musicDocument(false));
+        QTRY_VERIFY(item("clipChrome-a") && item("clipChrome-b"));
+        QCOMPARE(item("clipChrome-b")->opacity(), 1.0);
+        QVERIFY(model.applyEdit("setTrackSolo", {{"trackId", "a"}, {"solo", true}}));
+        QTRY_COMPARE(item("clipChrome-b")->opacity(), 0.4);
+        QCOMPARE(item("clipChrome-a")->opacity(), 1.0);
+        QVERIFY(model.applyEdit("setTrackSolo", {{"trackId", "a"}, {"solo", false}}));
+        QTRY_COMPARE(item("clipChrome-b")->opacity(), 1.0);
+    }
+
+    // The music-mode polish review: the whole window at 1600x1000 with six colored MIDI tracks,
+    // written when NT_POLISH_SHOTS is set (run with QT_SCALE_FACTOR=2 for 2x captures).
+    void polishReviewScreenshot() {
+        const auto folder = qEnvironmentVariable("NT_POLISH_SHOTS");
+        if (folder.isEmpty()) { QSKIP("NT_POLISH_SHOTS unset"); }
+        QVERIFY(QDir().mkpath(folder));
+        auto raw = musicDocument(false);
+        const char* names[] = {"Drums", "Impacts", "Gallop Bass", "Lead", "Stabs", "Pad"};
+        const char* colors[] = {"#e5736b", "#d9a147", "#5b8def", "#a78bfa", "#3fbf8a", "#38bdd0"};
+        QJsonArray tracks;
+        QJsonArray clips;
+        for (int i = 0; i < 6; ++i) {
+            const QString id = QStringLiteral("t%1").arg(i);
+            tracks.append(QJsonObject{{"id", id}, {"name", names[i]}, {"type", "midi"}, {"index", i}, {"visible", true},
+                                      {"locked", false}, {"muted", i == 4}, {"solo", false}, {"heightPx", 64}, {"color", colors[i]}});
+            QJsonArray notes;
+            for (int n = 0; n < 48; ++n) {
+                notes.append(QJsonObject{{"id", QStringLiteral("n%1").arg(n)}, {"startTick", n * 480 + (n % 3) * 120},
+                                         {"durationTick", i == 5 ? 1440 : 240}, {"pitch", 48 + (n * 7 + i * 5) % 24}, {"velocity", 90}});
+            }
+            QJsonObject clip{{"id", QStringLiteral("r%1").arg(i)}, {"trackId", id}, {"name", names[i]}, {"mediaType", "midi"},
+                             {"startMs", barMs(1)}, {"durationMs", barMs(33) - barMs(1)}, {"notes", notes}};
+            clips.append(clip);
+        }
+        raw.insert("tracks", tracks);
+        raw.insert("clips", clips);
+        raw.insert("markers", QJsonArray{QJsonObject{{"id", "mk"}, {"timeMs", barMs(1)}, {"label", "Marker 2"}}});
+        openDocument(raw);
+        view->resize(1600, 1000);
+        gestures()->viewState()->zoomTo(40, 0);
+        gestures()->viewState()->flush();
+        QTest::qWait(300);
+        QTest::mouseClick(view.get(), Qt::LeftButton, {}, lanePoint("t2", barMs(5)));
+        QTest::qWait(800);
+        const auto frame = view->grabWindow();
+        QVERIFY(!frame.isNull());
+        QVERIFY(frame.save(QDir(folder).filePath("full.png")));
+        const qreal dpr = frame.devicePixelRatio();
+        const auto crop = [&](const char* name, QRect r) { QVERIFY(frame.copy(QRect(r.topLeft() * dpr, r.size() * dpr)).save(QDir(folder).filePath(name))); };
+        crop("topbar.png", QRect(0, 0, 1600, 60));
+        if (auto* region = item("tracksRegion")) crop("timeline.png", region->mapRectToScene(region->boundingRect()).toRect());
+    }
+
     // Review screenshots of looped clips and the clip menu, written when NT_PANEL_SCREENSHOTS is set.
     void loopClipReviewScreenshot() {
         auto raw = musicDocument(false);

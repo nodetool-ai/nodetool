@@ -1,8 +1,8 @@
-// nt-panel: slot=documentBar id=musicControlBar order=20 title="Music control bar"
+// nt-panel: slot=documentBarCenter id=musicControlBar order=20 title="Music control bar"
 // The control bar of the Music layout, Logic's top row: Rewind, Forward, Stop,
 // Play, Loop range, then one display with the position as bar and beat in
 // large digits, the tempo, and the time signature above the key. It sits in the
-// documentBar slot, which right-aligns its panels, and shows only while the
+// documentBarCenter slot, which centers it in the bar, and shows only while the
 // Music layout shows a music sequence. Every control calls an existing action:
 // the clock, the tempo settings dialog, the `music.setKey` edit and the
 // gesture controller's loop. Rewind and Forward move to the bar lines of the
@@ -98,7 +98,7 @@ Item {
     component DisplayDivider: Rectangle {
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         width: Ui.Metrics.border
-        height: Ui.Metrics.xxl
+        height: TimelineMetrics.musicDisplayHeight - 2 * TimelineMetrics.musicDisplayDividerInset
         color: Ui.Theme.borderSubtle
     }
     // A figure in large digits over its small label.
@@ -112,7 +112,8 @@ Item {
             objectName: figure.objectName + "Value"
             anchors.horizontalCenter: parent.horizontalCenter
             text: figure.figureText
-            role: Ui.Typography.SansTitle
+            role: Ui.Typography.MonoStrong
+            font.features: { "tnum": 1 }
             tight: true
         }
         Ui.Text {
@@ -120,6 +121,7 @@ Item {
             text: figure.caption
             role: Ui.Typography.SansCaption
             tone: Ui.Text.Secondary
+            font.letterSpacing: TimelineMetrics.musicDisplayLabelTracking
             tight: true
         }
     }
@@ -127,7 +129,23 @@ Item {
     Row {
         id: row
         anchors.verticalCenter: parent.verticalCenter
-        spacing: Ui.Metrics.xs
+        spacing: Ui.Metrics.md
+
+        // The transport tray: one framed group of the five transport buttons.
+        Rectangle {
+            id: tray
+            objectName: "musicTransportTray"
+            anchors.verticalCenter: parent.verticalCenter
+            implicitWidth: transportRow.implicitWidth + 2 * TimelineMetrics.transportTrayPadding
+            implicitHeight: transportRow.implicitHeight + 2 * TimelineMetrics.transportTrayPadding
+            radius: Ui.Metrics.radiusCard
+            color: Ui.Theme.surfaceOverlay
+            border.width: Ui.Metrics.border
+            border.color: Ui.Theme.borderSubtle
+            Row {
+                id: transportRow
+                anchors.centerIn: parent
+                spacing: Ui.Metrics.micro
 
         TransportButton {
             objectName: "musicRewind"
@@ -156,6 +174,9 @@ Item {
             shortcut: root.shortcut("playPause")
             iconName: root.clock && root.clock.playing ? "pause" : "playArrow"
             active: !!root.clock && root.clock.playing
+            // Accent fill and on-accent ink while playing.
+            variant: active ? Ui.EditorButton.Primary : Ui.EditorButton.Flat
+            width: TimelineMetrics.transportPlayWidth
             onClicked: if (root.clock) root.clock.toggle()
         }
         TransportButton {
@@ -165,17 +186,20 @@ Item {
             description: qsTr("Play the selected range in a loop")
             iconName: "repeat"
             active: root.looping
+            iconColor: root.looping ? Ui.Theme.accentPrimary : undefined
             enabled: !!root.selection && root.selection.active
             onClicked: if (root.gestures) root.gestures.loopMusicSelection()
+        }
+            }
         }
         Rectangle {
             id: display
             objectName: "musicDisplay"
             anchors.verticalCenter: parent.verticalCenter
             implicitWidth: displayRow.implicitWidth + 2 * Ui.Metrics.md
-            height: TimelineMetrics.documentBarHeight - 2 * Ui.Metrics.xs
-            radius: Ui.Metrics.radiusControl
-            color: Ui.Theme.surfaceInput
+            height: TimelineMetrics.musicDisplayHeight
+            radius: Ui.Metrics.radiusCard
+            color: Ui.Theme.surfaceCanvas
             border.width: Ui.Metrics.border
             border.color: Ui.Theme.borderSubtle
             Row {
@@ -245,26 +269,23 @@ Item {
                     }
                 }
                 DisplayDivider {}
-                Column {
+                Figure {
+                    objectName: "musicTimeSignature"
+                    readonly property string text: figureText
+                    figureText: sequence.timeSignature
+                    caption: qsTr("TIME")
+                    width: Math.max(implicitWidth, Ui.Metrics.xxxl)
+                    Accessible.name: qsTr("Time signature %1").arg(figureText)
+                }
+                DisplayDivider {}
+                Ui.Select {
+                    objectName: "musicKeySelect"
                     anchors.verticalCenter: parent.verticalCenter
-                    Ui.Text {
-                        objectName: "musicTimeSignature"
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: sequence.timeSignature
-                        role: Ui.Typography.MonoCaption
-                        tone: Ui.Text.Secondary
-                        tight: true
-                        Accessible.name: qsTr("Time signature %1").arg(text)
-                    }
-                    Ui.Select {
-                        objectName: "musicKeySelect"
-                        height: Ui.Metrics.iconLg
-                        density: Ui.EditorButton.Compact
-                        accessibleName: qsTr("Key")
-                        options: root.keyOptions
-                        value: sequence.keyText
-                        onValueCommitted: value => root.setKey(value)
-                    }
+                    density: Ui.EditorButton.Compact
+                    accessibleName: qsTr("Key")
+                    options: root.keyOptions
+                    value: sequence.keyText
+                    onValueCommitted: value => root.setKey(value)
                 }
             }
         }

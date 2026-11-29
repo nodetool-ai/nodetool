@@ -115,4 +115,29 @@ QtObject {
         default: return Ui.Theme.borderSubtle
         }
     }
+
+    // Timeline panel polish (track rows).
+    // The instrument a track plays, as the mixer's instrument slot names it; empty for other tracks.
+    function instrumentLabel(track: var): string {
+        if (!track || track.type !== "midi") return ""
+        const inst = track.instrument || ({})
+        if (inst.type === "vst") return (inst.plugin && inst.plugin.name) || "VST3 Instrument"
+        return ({subtractive: "Synth", wavetable: "WT-1 Wavetable", bass: "BL-1 Bass", drum: "DR-1 Drums", sampler: "Sampler"})[inst.type || "subtractive"] || "Instrument"
+    }
+    readonly property color laneGridBackground: "transparent"
+    readonly property color laneGridBar: Qt.alpha(Ui.Theme.borderSubtle, 0.55)
+    // The track ID chip's fill: a dark tint of the track color.
+    function trackIdChipFill(base: color): color {
+        return Qt.tint(Ui.Theme.surfaceCanvas, Qt.alpha(base, Ui.Theme.dark ? 0.22 : 0.18))
+    }
+
+    // Bottom panel: mixer (design handoff, music-mode polish).
+    // An effect slot: an accent tint on the input fill.
+    readonly property color mixerEffectSlotFill: Qt.tint(Ui.Theme.surfaceInput, Qt.alpha(Ui.Theme.accentPrimary, 0.12))
+    // The master gutter: the canvas a step toward the panel.
+    readonly property color mixerMasterGutter: Qt.tint(Ui.Theme.surfaceCanvas, Qt.alpha(Ui.Theme.surfacePanel, 0.5))
+    // The strip edge: the selected strip one step lighter.
+    function mixerStripBorder(selected: bool): color { return selected ? Ui.Theme.borderControl : Ui.Theme.borderSubtle }
+    // The track color from the document, or the type accent when the track has none.
+    function mixerTrackColor(color: string, type: string): color { return color !== "" ? color : trackAccent(type) }
 }

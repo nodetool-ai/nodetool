@@ -54,6 +54,8 @@ Item {
     property double laneHeight: TimelineMetrics.trackHeight
     property bool trackLocked: false
     property bool mutedTrack: false
+    property string trackColor: ""
+    property string nameSuffix: ""
     property TimelineViewState viewState
     property ClipGestureController gestures
 
@@ -105,11 +107,11 @@ Item {
     readonly property double liveStartMs: gestures && gestures.liveRevision >= 0 ? gestures.liveStartMs(clipId) : -1
     readonly property double liveDurationMs: liveStartMs >= 0 ? gestures.liveDurationMs(clipId) : -1
     x: (liveStartMs >= 0 ? liveStartMs : startMs) / msPerPx
-    y: 6
+    y: TimelineMetrics.regionInset
     width: Math.max(4, (liveDurationMs >= 0 ? liveDurationMs : durationMs) / msPerPx)       // MIN_CLIP_WIDTH_PX
-    height: Math.max(0, laneHeight - 12)
+    height: Math.max(0, laneHeight - 2 * TimelineMetrics.regionInset)
     z: underGesture ? TimelineMetrics.clipBodyLayer + stackCount : Ui.Metrics.layerContent + stackOrder
-    opacity: mutedTrack ? 0.5 : 1
+    opacity: mutedTrack ? TimelineMetrics.regionDimmedOpacity : 1
 
     ClipBody {
         id: clipBody
@@ -123,6 +125,8 @@ Item {
         clipId: clipItem.clipId
         startMs: clipItem.startMs
         labelColor: clipItem.labelColor
+        trackColor: clipItem.trackColor
+        nameSuffix: clipItem.nameSuffix
         loopLengthMs: clipItem.loopLengthMs
         speedMultiplier: clipItem.speedMultiplier
         speedBaked: clipItem.speedBaked

@@ -25,7 +25,7 @@ Item {
     property real headerWidth: 0
     property var editor: null
     readonly property bool shown: !!editor && !!editor.dockStore && editor.dockStore.workspace === "Music" && sequence.isMusic
-    readonly property real rowHeight: Ui.Metrics.iconMd + Ui.Metrics.xs
+    readonly property real rowHeight: TimelineMetrics.musicMarkerRowHeight
     MarkerWindowModel {
         id: markerWindow
         retainWindow: true
@@ -60,7 +60,7 @@ Item {
         Ui.Text {
             x: Ui.Metrics.lg
             anchors.verticalCenter: parent.verticalCenter
-            text: qsTr("Marker")
+            text: qsTr("Markers")
             role: Ui.Typography.SansCaption
             tone: Ui.Text.Secondary
         }
@@ -128,13 +128,22 @@ Item {
                     y: Ui.Metrics.micro
                     width: Math.max(Ui.Metrics.xs, (endMs - startMs) / root.viewState.msPerPx - Ui.Metrics.border)
                     height: lane.height - Ui.Metrics.micro * 2 - Ui.Metrics.border
-                    radius: Ui.Metrics.xs
+                    radius: TimelineMetrics.trackIdChipRadius
                     color: blockColor
                     border.width: chosen ? Ui.Metrics.focus : Ui.Metrics.border
                     border.color: chosen ? Ui.Theme.borderFocus : Ui.Theme.borderControl
+                    // The marker's diamond glyph before its name.
+                    Rectangle {
+                        x: Ui.Metrics.sm
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Ui.Metrics.sm
+                        height: width
+                        rotation: 45
+                        color: block.marker.color !== "" ? Ui.Theme.textOnAccent : Ui.Theme.textPrimary
+                    }
                     Ui.Text {
                         anchors.fill: parent
-                        anchors.leftMargin: Ui.Metrics.sm
+                        anchors.leftMargin: Ui.Metrics.sm + Ui.Metrics.lg
                         anchors.rightMargin: Ui.Metrics.xs
                         verticalAlignment: Text.AlignVCenter
                         text: block.label

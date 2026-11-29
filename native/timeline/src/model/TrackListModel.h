@@ -12,6 +12,8 @@ class TrackListModel : public QAbstractListModel {
     Q_OBJECT
     QML_ELEMENT
     QML_UNCREATABLE("Owned by TimelineModel")
+    // Some sound track has solo on: the other tracks are not audible.
+    Q_PROPERTY(bool anySolo READ anySolo NOTIFY anySoloChanged)
 
 public:
     enum Role {
@@ -43,6 +45,7 @@ public:
     // change, when a track was added, removed, reordered or changed type.
     bool refresh(const nt::Timeline* timeline);
     const nt::Track* trackAt(int row) const;
+    bool anySolo() const { return m_anySolo; }
 
     int rowCount(const QModelIndex& parent = QModelIndex()) const override;
     QVariant data(const QModelIndex& index, int role) const override;
@@ -50,9 +53,12 @@ public:
 
 signals:
     void trackDocumentChanged(int row);
+    void anySoloChanged();
 
 private:
     const nt::Timeline* m_timeline = nullptr;
     std::vector<const nt::Track*> m_rows;
     std::vector<int> m_typedIndex;
+    bool m_anySolo = false;
+    void updateAnySolo();
 };

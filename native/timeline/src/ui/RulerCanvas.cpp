@@ -13,6 +13,7 @@ RulerCanvas::RulerCanvas(QQuickItem* parent) : SceneLayerItem(parent) {
 
     connect(this, &QQuickItem::widthChanged, this, &RulerCanvas::changedValue);
     connect(this, &QQuickItem::heightChanged, this, &RulerCanvas::changedValue);
+    connect(this, &RulerCanvas::laneGridChanged, this, &RulerCanvas::changedValue);
 }
 
 void RulerCanvas::changedValue() {
@@ -85,6 +86,19 @@ void RulerCanvas::prepare() {
     const double w=width(), h=height();
     rect(QRectF(0,0,w,h),m_background);
     if (w<=0 || h<=0 || !std::isfinite(m_msPerPx) || m_msPerPx<=0) { m_labelCount=0; emit painted(); return; }
+    if (m_laneGrid) {
+        // A bar line per labeled bar; bars 1, 9, 17 and on are strong.
+        m_labelCount=0;
+        for (const auto& tick:typedTicks()) {
+            if (!tick.major) { continue; }
+            bool numbered=false;
+            const int bar=tick.label.toInt(&numbered);
+            const double x=tick.timeMs/m_msPerPx-m_scrollLeftPx;
+            line({x,0},{x,h},numbered && (bar-1)%8==0?m_strongTick:m_tick);
+        }
+        emit painted();
+        return;
+    }
     if (m_rangeInMs>=0 || m_rangeOutMs>=0) {
         const double a=m_rangeInMs<0?0:m_rangeInMs/m_msPerPx-m_scrollLeftPx;
         const double b=m_rangeOutMs<0?w:m_rangeOutMs/m_msPerPx-m_scrollLeftPx;

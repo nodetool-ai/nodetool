@@ -44,6 +44,7 @@ Rectangle {
     }
 
     Row {
+        id: leftColumn
         x: Ui.Metrics.md
         anchors.verticalCenter: parent.verticalCenter
         spacing: Ui.Metrics.sm
@@ -134,7 +135,20 @@ Rectangle {
             spacing: Ui.Metrics.sm
         }
     }
+    // The center column (auto 1fr auto): centered in the bar, pushed aside
+    // when the left or right column needs the room.
+    SlotItems {
+        id: centerColumn
+        objectName: "documentBarCenter"
+        readonly property real minX: leftColumn.x + leftColumn.width + Ui.Metrics.md
+        readonly property real maxX: rightColumn.x - Ui.Metrics.md - width
+        x: Math.max(minX, Math.min(maxX, (bar.width - width) / 2))
+        anchors.verticalCenter: parent.verticalCenter
+        slot: "documentBarCenter"
+        slotProperties: ({ timeline: bar.timeline })
+    }
     Row {
+        id: rightColumn
         anchors.right: parent.right
         anchors.rightMargin: Ui.Metrics.md
         anchors.verticalCenter: parent.verticalCenter

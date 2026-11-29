@@ -47,7 +47,7 @@ Rectangle {
     readonly property color accent: TimelineVisuals.trackAccent(trackType)
     // The track's own color when the document has one, else the type accent.
     readonly property color stripColor: trackColor !== "" ? trackColor : accent
-    readonly property real stripWidth: Ui.Metrics.xs
+    readonly property real stripWidth: TimelineMetrics.trackStripWidth
     // The volume row: below the top row, while the header has the width and
     // the height for it.
     readonly property real volumeMinWidth: Ui.Metrics.xxxl * 3
@@ -105,10 +105,157 @@ Rectangle {
                 }
             }
         }
+        // The instrument or track-type icon in the track color.
+        Ui.Icon {
+            id: instrumentIcon
+            objectName: "trackInstrumentIcon-" + header.trackId
+            anchors.verticalCenter: parent.verticalCenter
+            name: header.trackType === "midi" ? "piano" : header.trackType === "audio" ? "graphicEq" : TimelineVisuals.trackIconName(header.trackType)
+            size: Ui.Metrics.iconSm
+            domainColor: header.stripColor
+        }
+        Item { width: Ui.Metrics.xs; height: 1 }
+        Ui.Text {
+            id: nameText
+            objectName: "trackName-" + header.trackId
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, Math.max(0, muteSolo.x - topRow.x - Ui.Metrics.sm - x
+                                                    - (roleChip.visible ? Math.min(roleChip.implicitWidth, Ui.Metrics.xxxl * 2) + topRow.spacing : 0)
+                                                    - (instrumentName.visible ? Math.min(instrumentName.implicitWidth, Ui.Metrics.xxxl * 2) + topRow.spacing : 0)))
+            text: header.name
+            role: Ui.Typography.SansLabel
+            tone: Ui.Text.Primary
+            elide: Text.ElideRight
+            HoverHandler { id: nameHover }
+            Ui.Tooltip {
+                objectName: "trackNameTooltip"
+                trigger: nameText
+                visible: nameText.truncated && (nameHover.hovered || header.activeFocus)
+                text: header.name
+            }
+        }
+        // The music role after the name, in the caption ink.
+        Ui.Text {
+            id: roleChip
+            objectName: "trackRole-" + header.trackId
+            readonly property string musicRole: header.musicRole
+            readonly property string label: musicRole !== "" ? MusicProjectRules.roleLabel(musicRole) : ""
+            visible: label !== "" && header.trackType === "audio"
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, Math.min(implicitWidth, muteSolo.x - topRow.x - Ui.Metrics.sm - x))
+            text: label
+            role: Ui.Typography.SansCaption
+            tone: Ui.Text.Secondary
+            elide: Text.ElideRight
+            Accessible.role: Accessible.StaticText
+            Accessible.name: "Role: " + label
+        }
+        // The instrument a MIDI track plays, in the caption ink.
+        Ui.Text {
+            id: instrumentName
+            objectName: "trackInstrument-" + header.trackId
+            visible: text !== ""
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.max(0, Math.min(implicitWidth, muteSolo.x - topRow.x - Ui.Metrics.sm - x))
+            text: TimelineVisuals.instrumentLabel(header.track)
+            role: Ui.Typography.SansCaption
+            tone: Ui.Text.Secondary
+            elide: Text.ElideRight
+        }
+    }
+
+    // Mute and solo at the end of the top row: amber and green fills when on.
+    component MuteSoloToggle: Item {
+        id: toggle
+        property string label: ""
+        property string accessibleName: ""
+        property bool on: false
+        property color onColor: Ui.Theme.statusWarning
+        readonly property string tone: on ? "success" : "idle"
+        signal clicked()
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        width: TimelineMetrics.muteSoloWidth
+        height: TimelineMetrics.muteSoloHeight
+        Rectangle {
+            anchors.fill: parent
+            radius: TimelineMetrics.muteSoloRadius
+            color: toggle.on ? toggle.onColor : "transparent"
+            border.width: toggle.on ? 0 : Ui.Metrics.border
+            border.color: Ui.Theme.borderControl
+            Behavior on color { ColorAnimation { duration: Ui.Metrics.motionQuick } }
+        }
+        Ui.EditorButton {
+            anchors.fill: parent
+            density: Ui.EditorButton.Compact
+            variant: Ui.EditorButton.Flat
+            checkable: true
+            Binding on checked { value: toggle.on }
+            accessibleName: toggle.accessibleName
+            onClicked: toggle.clicked()
+        }
+        // Dark ink on the amber or green fill.
+        Ui.Text {
+            anchors.centerIn: parent
+            text: toggle.label
+            role: Ui.Typography.MonoCaption
+            weight: Font.Medium
+            tight: true
+            tone: Ui.Text.Secondary
+            domainColor: toggle.on ? Ui.Theme.surfaceCanvas : undefined
+        }
+    }
+    Row {
+        id: muteSolo
+        anchors.right: parent.right
+        anchors.rightMargin: Ui.Metrics.sm
+        y: topRow.y
+        height: topRow.height
+        spacing: Ui.Metrics.xs
+        // The slots keep their width on other tracks, so the columns line up.
+        opacity: header.isSoundTrack ? 1 : 0
+        enabled: header.isSoundTrack
+        MuteSoloToggle {
+            objectName: "track-muted-" + header.trackId
+            Accessible.ignored: !header.isSoundTrack
+            label: "M"
+            on: header.muted
+            onColor: Ui.Theme.statusWarning
+            accessibleName: header.muted ? "Unmute track" : "Mute track"
+            onClicked: if (header.timeline) { header.timeline.applyEdit("setTrackMuted", {trackId: header.trackId, muted: !header.muted}) }
+        }
+        MuteSoloToggle {
+            objectName: "track-solo-" + header.trackId
+            Accessible.ignored: !header.isSoundTrack
+            label: "S"
+            on: header.solo
+            onColor: Ui.Theme.statusSuccess
+            accessibleName: header.solo ? "Unsolo track" : "Solo track"
+            onClicked: if (header.timeline) { header.timeline.applyEdit("setTrackSolo", {trackId: header.trackId, solo: !header.solo}) }
+        }
+    }
+
+    Component.onDestruction: {
+        if (volumeSlider.consumed && header.volumeRecorder) { header.volumeRecorder.gestureCancel(header.trackId, "volumeDb") }
+        else if (slider.editing) { automation.previewMixer("volumeDb", NaN) }
+    }
+
+    // The instrument icon, the volume slider and its level meter. The slider
+    // uses the mixer's automation value and dB taper. A drag commits once on
+    // release. A double-click resets to 0 dB.
+    // The second row: lock, track target, sync lock and visibility, then
+    // the volume slider and its dB readout.
+    Row {
+        id: controlsRow
+        x: topRow.x + grip.width + topRow.spacing
+        y: header.volumeRowY
+        height: header.volumeRowHeight
+        spacing: Ui.Metrics.micro
+        visible: header.height >= y + height
         // Source patching: Insert and Overwrite place that stream of the Source
         // monitor's clip on this track. View state, not saved in the document.
         // The slot keeps its width on other tracks, so the columns line up.
         Item {
+            visible: header.patchKind !== ""
             width: Ui.Metrics.compact
             height: parent.height
             Rectangle {
@@ -148,30 +295,41 @@ Rectangle {
         // The index box doubles as the track-target toggle; a track is
         // targeted unless the person turned it off.
         Item {
-            width: chip.implicitWidth
+            width: chip.width
             height: parent.height
+            // The track ID chip: the track color on a dark tint of it.
             Rectangle {
                 anchors.fill: chip
-                radius: Ui.Metrics.radiusControl
-                color: header.targeted ? TimelineVisuals.targetFill : "transparent"
-                border.width: Ui.Metrics.border
-                border.color: header.targeted ? TimelineVisuals.editBlue : Ui.Theme.borderSubtle
+                anchors.topMargin: Ui.Metrics.xs
+                anchors.bottomMargin: Ui.Metrics.xs
+                radius: TimelineMetrics.trackIdChipRadius
+                color: header.targeted ? TimelineVisuals.trackIdChipFill(header.stripColor) : "transparent"
+                border.width: header.targeted ? 0 : Ui.Metrics.border
+                border.color: Ui.Theme.borderSubtle
             }
             Ui.EditorButton {
                 id: chip
                 objectName: "trackTarget-" + header.trackId
-                opacity: header.targeted ? 1 : 0.55
                 height: parent.height
                 density: Ui.EditorButton.Compact
                 variant: Ui.EditorButton.Flat
                 checkable: true
                 Binding { target: chip; property: "checked"; value: header.targeted }
-                text: TimelineVisuals.trackPrefix(header.trackType) + header.typedIndex
+                readonly property string label: TimelineVisuals.trackPrefix(header.trackType) + header.typedIndex
                 textRole: Ui.Typography.MonoCaption
-                textTone: header.targeted ? Ui.Text.Primary : Ui.Text.Disabled
+                width: idText.implicitWidth + 2 * Ui.Metrics.sm
                 accessibleName: (header.targeted ? "Untarget " : "Target ") + header.name + " track"
                 description: "Choose whether this track receives insert and paste commands"
                 onClicked: TrackTargeting.setTrackTargeted(header.trackId, !header.targeted)
+            }
+            Ui.Text {
+                id: idText
+                anchors.centerIn: chip
+                text: chip.label
+                role: Ui.Typography.MonoCaption
+                tight: true
+                tone: Ui.Text.Disabled
+                domainColor: header.targeted ? header.stripColor : undefined
             }
         }
         TrackIconButton {
@@ -190,98 +348,13 @@ Rectangle {
             objectName: "track-visible-" + header.trackId
             anchors.verticalCenter: parent.verticalCenter
             // The slot keeps its width, so the columns line up across tracks.
-            opacity: header.trackType !== "midi" ? 1 : 0
-            enabled: header.trackType !== "midi"
+            visible: header.trackType !== "midi"
             Accessible.ignored: !(header.trackType !== "midi")
             iconKey: header.trackVisible ? "visibility" : "visibilityOff"
             accessibleName: header.trackVisible ? "Hide track" : "Show track"
             tone: header.trackVisible ? "idle" : "warning"
             onClicked: if (header.timeline) { header.timeline.applyEdit("setTrackVisible", {trackId: header.trackId, visible: !header.trackVisible}) }
         }
-        TrackIconButton {
-            objectName: "track-muted-" + header.trackId
-            anchors.verticalCenter: parent.verticalCenter
-            // The slot keeps its width, so the columns line up across tracks.
-            opacity: header.isSoundTrack ? 1 : 0
-            enabled: header.isSoundTrack
-            Accessible.ignored: !(header.isSoundTrack)
-            label: "M"
-            accessibleName: header.muted ? "Unmute track" : "Mute track"
-            tone: header.muted ? "success" : "idle"
-            onClicked: if (header.timeline) { header.timeline.applyEdit("setTrackMuted", {trackId: header.trackId, muted: !header.muted}) }
-        }
-        TrackIconButton {
-            objectName: "track-solo-" + header.trackId
-            anchors.verticalCenter: parent.verticalCenter
-            // The slot keeps its width, so the columns line up across tracks.
-            opacity: header.isSoundTrack ? 1 : 0
-            enabled: header.isSoundTrack
-            Accessible.ignored: !(header.isSoundTrack)
-            label: "S"
-            accessibleName: header.solo ? "Unsolo track" : "Solo track"
-            tone: header.solo ? "success" : "idle"
-            onClicked: if (header.timeline) { header.timeline.applyEdit("setTrackSolo", {trackId: header.trackId, solo: !header.solo}) }
-        }
-        Item { width: Ui.Metrics.xs; height: 1 }
-        Rectangle {
-            id: roleChip
-            objectName: "trackRole-" + header.trackId
-            readonly property string musicRole: header.musicRole
-            readonly property string label: musicRole !== "" ? MusicProjectRules.roleLabel(musicRole) : ""
-            visible: label !== "" && header.trackType === "audio"
-            anchors.verticalCenter: parent.verticalCenter
-            width: roleText.implicitWidth + 2 * Ui.Metrics.sm
-            height: Ui.Metrics.iconMd
-            radius: Ui.Metrics.radiusPill
-            color: Ui.Theme.actionSelected
-            border.width: Ui.Metrics.border
-            border.color: Ui.Theme.borderSubtle
-            Accessible.role: Accessible.StaticText
-            Accessible.name: "Role: " + label
-            Ui.Text {
-                id: roleText
-                anchors.centerIn: parent
-                text: roleChip.label
-                role: Ui.Typography.SansCaption
-            }
-        }
-        Item { visible: roleChip.visible; width: Ui.Metrics.xs; height: 1 }
-        Ui.Text {
-            id: nameText
-            objectName: "trackName-" + header.trackId
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(0, header.width - topRow.x - Ui.Metrics.sm - x)
-            text: header.name
-            role: Ui.Typography.SansCaption
-            tone: Ui.Text.Secondary
-            elide: Text.ElideRight
-            HoverHandler { id: nameHover }
-            Ui.Tooltip {
-                objectName: "trackNameTooltip"
-                trigger: nameText
-                visible: nameText.truncated && (nameHover.hovered || header.activeFocus)
-                text: header.name
-            }
-        }
-    }
-
-    Component.onDestruction: {
-        if (volumeSlider.consumed && header.volumeRecorder) { header.volumeRecorder.gestureCancel(header.trackId, "volumeDb") }
-        else if (slider.editing) { automation.previewMixer("volumeDb", NaN) }
-    }
-
-    // The instrument icon, the volume slider and its level meter. The slider
-    // uses the mixer's automation value and dB taper. A drag commits once on
-    // release. A double-click resets to 0 dB.
-    Ui.Icon {
-        id: instrumentIcon
-        objectName: "trackInstrumentIcon-" + header.trackId
-        visible: header.isSoundTrack
-        x: topRow.x
-        y: header.volumeRowY + (header.volumeRowHeight - height) / 2
-        name: header.trackType === "midi" ? "piano" : "graphicEq"
-        size: Ui.Metrics.iconSm
-        domainColor: header.stripColor
     }
     Item {
         id: volumeSlider
@@ -290,7 +363,7 @@ Rectangle {
         property bool consumed: false
         property real draftDb: channelDb
         readonly property real displayDb: slider.editing ? draftDb : channelDb
-        x: instrumentIcon.x + instrumentIcon.width + Ui.Metrics.sm
+        x: controlsRow.x + controlsRow.width + Ui.Metrics.sm
         y: header.volumeRowY
         width: Math.max(0, header.width - x - Ui.Metrics.sm)
         height: header.volumeRowHeight
@@ -298,7 +371,7 @@ Rectangle {
         Ui.Slider {
             id: slider
             objectName: "trackVolumeSlider-" + header.trackId
-            width: parent.width
+            width: parent.width - TimelineMetrics.trackDbReadoutWidth - Ui.Metrics.xs
             height: Ui.Metrics.iconMd
             from: 0
             to: 1
@@ -339,9 +412,11 @@ Rectangle {
         Ui.Text {
             id: volumeReadout
             objectName: "trackVolumeReadout-" + header.trackId
-            visible: slider.editing
             anchors.right: parent.right
-            anchors.bottom: slider.top
+            width: TimelineMetrics.trackDbReadoutWidth
+            height: slider.height
+            horizontalAlignment: Text.AlignRight
+            verticalAlignment: Text.AlignVCenter
             text: Taper.formatDb(volumeSlider.displayDb)
             role: Ui.Typography.MonoCaption
             tone: Ui.Text.Secondary
@@ -355,7 +430,7 @@ Rectangle {
             active: header.volumeShown
             horizontal: true
             y: slider.height+Ui.Metrics.micro
-            width: parent.width
+            width: slider.width
             height: 2*Ui.Metrics.micro+Ui.Metrics.border
         }
 
@@ -373,7 +448,7 @@ Rectangle {
     Row {
         id: trailing
         readonly property bool shown: headerHover.hovered || header.activeFocus || header.automationShown
-        anchors.right: parent.right
+        anchors.right: muteSolo.left
         anchors.rightMargin: Ui.Metrics.xs
         y: topRow.y
         height: topRow.height

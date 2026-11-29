@@ -24,6 +24,8 @@ protected:
     void rect(const QRectF&, const QColor&);
     void line(QPointF, QPointF, const QColor&, double thickness = 1);
     void circle(QPointF, double radius, const QColor&);
+    // A rectangle with rounded corners; with topOnly the bottom corners stay square.
+    void roundedRect(const QRectF&, double radius, const QColor&, bool topOnly = false);
     void label(const QString&, QPointF, const QFont&, const QColor&, bool vertical = false);
 private:
     struct Vertex { float x, y; QColor color; };
