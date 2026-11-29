@@ -81,9 +81,10 @@ public:
     std::size_t collectSpent();
     // Wakes waiting batch threads and refuses new units.
     void close();
-    // Owner thread, after the render thread stopped: destroys the units that
-    // were queued and never ran, and the spent units. A unit's destructor
-    // tells its submitter that it will not run.
+    // Any thread but the render thread, after close() and after the render
+    // thread ran its last frame: destroys the units that were queued and
+    // never ran, and the spent units. A unit's destructor tells its submitter
+    // that it will not run.
     std::size_t discardQueued();
 
     Stats stats() const;
