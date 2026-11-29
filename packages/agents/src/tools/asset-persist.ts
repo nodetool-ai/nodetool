@@ -22,6 +22,7 @@ export const MIME_TO_EXT: Record<string, string> = {
   "image/gif": "gif",
   "image/bmp": "bmp",
   "image/vnd.adobe.photoshop": "psd",
+  "image/svg+xml": "svg",
   "video/mp4": "mp4",
   "video/webm": "webm",
   "audio/mpeg": "mp3",

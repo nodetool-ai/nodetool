@@ -624,6 +624,10 @@ const getStoryboard: CapabilityExport = {
           duration_seconds: shot.duration_seconds,
           status: shot.status,
           has_keyframe: !!shot.keyframe,
+          keyframe_asset_id: shot.keyframe?.asset_id ?? null,
+          keyframe_sketch_id:
+            (shot.keyframe as StillVersion | null | undefined)?.sketch_id ??
+            null,
           has_clip: shotHasPicture(shot, doc.shots),
           covered_by: shot.covered_by ?? null,
           render_mode: shot.render_mode ?? "keyframe",
@@ -1469,7 +1473,8 @@ const BOARD_OPS = [
   "set_style",
   "select_version",
   "delete_version",
-  "add_keyframe_version"
+  "add_keyframe_version",
+  "edit_keyframe_svg"
 ] as const;
 
 type BoardOpName = (typeof BOARD_OPS)[number];
@@ -1485,6 +1490,9 @@ type BoardOpName = (typeof BOARD_OPS)[number];
  */
 const BOARD_OP_ALIASES: Readonly<Record<string, BoardOpName>> = {
   set_entities: "set_board",
+  set_still: "add_keyframe_version",
+  edit_still_svg: "edit_keyframe_svg",
+  edit_svg: "edit_keyframe_svg",
   set_storyboard: "set_board",
   add_shots: "add_shot",
   edit_shot: "update_shot",
@@ -2400,7 +2408,11 @@ function applyBoardOp(
       return { id: shot.id, kind, removed: index, remaining: remaining.length };
     }
 
-    case "add_keyframe_version": {
+    // `svg`, `sketch_id` and an SVG edit were turned into a stored asset
+    // before the ops ran (`materializeStillSources`), so both ops land here
+    // with an `asset_id`.
+    case "add_keyframe_version":
+    case "edit_keyframe_svg": {
       const target = shotTarget(args, op);
       const shot = findShot(doc.shots, target);
       if (!shot) throw new Error(`No shot matches "${target}".`);
@@ -2410,16 +2422,16 @@ function applyBoardOp(
           "add_keyframe_version needs an `asset_id` naming a stored image."
         );
       }
-      const keyframe: KeyframeVersion = {
+      const keyframe: StillVersion = {
         type: "image",
         asset_id: assetId,
         uri: `asset://${assetId}`
       };
-      const flipOf = optionalString(args["flip_of"]);
-      if (flipOf) {
-        // Provenance for a flip or an editor pass. It carries no render
-        // record, so the still never reads stale.
-        (keyframe as KeyframeVersion & { flip_of: string }).flip_of = flipOf;
+      // Provenance for a flip, an editor pass, a markup edit or a sketch
+      // render. It carries no render record, so the still never reads stale.
+      for (const field of STILL_PROVENANCE_FIELDS) {
+        const value = optionalString(args[field]);
+        if (value) keyframe[field] = value;
       }
       const versions = versionList(shot, "keyframe") as KeyframeVersion[];
       const updated: Shot = {
@@ -2565,6 +2577,185 @@ async function loadStyleEntities(
 }
 
 /** Resolve source refs before any edit writes. Guest IDs stay short, stored refs stay canonical. */
+// ── Still sources ───────────────────────────────────────────────────────────
+
+/** Provenance a still version may carry beside its image ref. */
+const STILL_PROVENANCE_FIELDS = ["flip_of", "edited_from", "sketch_id"] as const;
+
+type StillVersion = KeyframeVersion &
+  Partial<Record<(typeof STILL_PROVENANCE_FIELDS)[number], string>>;
+
+const SVG_STILL_MIME = "image/svg+xml";
+
+/** Why `markup` cannot be a still, or null when it is a parsable SVG document. */
+async function svgMarkupProblem(markup: string): Promise<string | null> {
+  const text = markup.trim();
+  const { isSvgBytes } = await import("@nodetool-ai/runtime");
+  if (!text.startsWith("<") || !isSvgBytes(new TextEncoder().encode(text))) {
+    return "`svg` must be a complete SVG document rooted at <svg>.";
+  }
+  const { XMLValidator } = await import("fast-xml-parser");
+  const valid = XMLValidator.validate(text);
+  return valid === true ? null : `The SVG does not parse: ${valid.err.msg}`;
+}
+
+/** Save SVG markup as an asset and answer its id. */
+async function saveSvgStill(run: CapabilityRun, markup: string): Promise<string> {
+  const problem = await svgMarkupProblem(markup);
+  if (problem) throw new Error(problem);
+  const { persistOutput } = await import("../tools/asset-persist.js");
+  const saved = await persistOutput(
+    run.context,
+    new TextEncoder().encode(markup.trim()),
+    { namePrefix: "storyboard-still", mime: SVG_STILL_MIME }
+  );
+  if (!saved.asset_id) {
+    throw new Error("The SVG could not be saved as an asset.");
+  }
+  return saved.asset_id;
+}
+
+/**
+ * Point an `add_keyframe_version` at a stored image. It names exactly one
+ * source: `asset_id` (any image, SVG included), `svg` (markup, saved as an
+ * SVG asset) or `sketch_id` (a sketch, rendered to PNG). The sketch id stays
+ * on the version, so the still can be re-rendered after `edit_sketch`.
+ */
+async function stillFromSource(
+  run: CapabilityRun,
+  args: Record<string, unknown>
+): Promise<void> {
+  const given = (["asset_id", "svg", "sketch_id"] as const).filter(
+    (key) => args[key] !== undefined && args[key] !== null && args[key] !== ""
+  );
+  if (given.length !== 1) {
+    throw new Error(
+      "add_keyframe_version takes exactly one of `asset_id` (a stored image, SVG included), `svg` (SVG markup) or `sketch_id` (a sketch, rendered to PNG)."
+    );
+  }
+  const svg = args["svg"];
+  if (svg !== undefined) {
+    if (!isString(svg)) throw new Error("`svg` must be a string of SVG markup.");
+    args["asset_id"] = await saveSvgStill(run, svg);
+    delete args["svg"];
+    return;
+  }
+  const sketchId = args["sketch_id"];
+  if (sketchId !== undefined) {
+    if (!isNonBlankString(sketchId)) {
+      throw new Error("`sketch_id` must be a sketch id from list_sketches.");
+    }
+    const { renderSketch } = await import("./sketches.js");
+    const rendered = (await renderSketch.impl(run, {
+      image_document_id: sketchId
+    })) as { error?: string; image?: { asset_id?: string } };
+    if (isString(rendered.error)) throw new Error(rendered.error);
+    const assetId = rendered.image?.asset_id;
+    if (!assetId) {
+      throw new Error(`Sketch ${sketchId} rendered, but the image could not be saved.`);
+    }
+    args["asset_id"] = assetId;
+    return;
+  }
+  const assetId = args["asset_id"];
+  const userId = run.context.userId;
+  if (
+    !isString(assetId) ||
+    !userId ||
+    !(isFullResourceId(assetId) || isShortResourceId(assetId))
+  ) {
+    return;
+  }
+  const { Asset } = await import("@nodetool-ai/models");
+  const asset = await Asset.find(userId, assetId);
+  if (asset && !asset.content_type.startsWith("image/")) {
+    throw new Error(
+      `Asset ${assetId} is ${asset.content_type}, not an image, so it cannot be a still.`
+    );
+  }
+}
+
+/**
+ * Turn an `edit_keyframe_svg` into the still it adds: replace one exact
+ * passage of the shot's selected SVG still and save the result as a new SVG
+ * asset. The edited still becomes a new version, so the old one stays a take.
+ */
+async function editSvgStill(
+  run: CapabilityRun,
+  doc: StoryboardDocument,
+  args: Record<string, unknown>
+): Promise<void> {
+  const target = shotTarget(args, "edit_keyframe_svg");
+  const shot = findShot(doc.shots, target);
+  if (!shot) throw new Error(`No shot matches "${target}".`);
+  const still = shot.keyframe;
+  if (!still) {
+    throw new Error(
+      `Shot "${target}" has no still to edit. Add one with add_keyframe_version {svg}.`
+    );
+  }
+  const find = args["find"];
+  const replace = args["replace"];
+  if (!isNonBlankString(find) || !isString(replace)) {
+    throw new Error(
+      "edit_keyframe_svg needs `find` (an exact passage of the still's SVG) and `replace` (its new text, empty to delete it)."
+    );
+  }
+  const { isSvgBytes, loadMediaRefBytes } = await import("@nodetool-ai/runtime");
+  const bytes = await loadMediaRefBytes(still, run.context);
+  if (!bytes || bytes.length === 0) {
+    throw new Error(`The still of shot "${target}" could not be read.`);
+  }
+  if (!isSvgBytes(bytes)) {
+    throw new Error(
+      `The still of shot "${target}" is not an SVG, so it cannot be edited as markup. Replace it with add_keyframe_version {svg} or {sketch_id}.`
+    );
+  }
+  const markup = new TextDecoder().decode(bytes);
+  const at = markup.indexOf(find);
+  if (at < 0) {
+    throw new Error(
+      "`find` does not occur in the still's SVG. Read it with read_asset and copy the passage exactly."
+    );
+  }
+  if (markup.indexOf(find, at + 1) >= 0) {
+    throw new Error(
+      "`find` occurs more than once in the still's SVG. Include surrounding markup so it occurs exactly once."
+    );
+  }
+  const edited = markup.slice(0, at) + replace + markup.slice(at + find.length);
+  args["asset_id"] = await saveSvgStill(run, edited);
+  if (still.asset_id) args["edited_from"] = still.asset_id;
+  delete args["find"];
+  delete args["replace"];
+}
+
+/**
+ * Resolve every still source in an op script to a stored asset. A source
+ * that fails is reported against its op, by index, and the op is skipped;
+ * the rest of the script still runs.
+ */
+async function materializeStillSources(
+  run: CapabilityRun,
+  ops: readonly ParsedBoardOp[],
+  doc: StoryboardDocument
+): Promise<{ ops: ParsedBoardOp[]; errors: (string | undefined)[] }> {
+  const resolved = structuredClone(ops) as ParsedBoardOp[];
+  const errors: (string | undefined)[] = [];
+  for (const [index, parsed] of resolved.entries()) {
+    try {
+      if (parsed.op === "add_keyframe_version") {
+        await stillFromSource(run, parsed.args);
+      } else if (parsed.op === "edit_keyframe_svg") {
+        await editSvgStill(run, doc, parsed.args);
+      }
+    } catch (error) {
+      errors[index] = error instanceof Error ? error.message : String(error);
+    }
+  }
+  return { ops: resolved, errors };
+}
+
 async function resolveStoryboardEditSources(run: CapabilityRun, ops: readonly ParsedBoardOp[]): Promise<ParsedBoardOp[]> {
   const { Asset } = await import("@nodetool-ai/models");
   const canonical = new Map<string, string>();
@@ -2647,10 +2838,23 @@ async function applyStoryboardEdit(
   run: CapabilityRun,
   params: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
-  const ops = parseBoardOps(params["ops"]);
-  if (isError(ops)) return ops;
+  const parsedOps = parseBoardOps(params["ops"]);
+  if (isError(parsedOps)) return parsedOps;
 
   const { Storyboard } = await import("@nodetool-ai/models");
+
+  // Stills given as markup, a sketch or an edit become assets once, before
+  // the CAS loop, so a retried write does not save them twice.
+  const initial = await loadBoard(run, params["storyboard_id"]);
+  if (isError(initial)) return initial;
+  if (params["expected_revision"] !== undefined && params["expected_revision"] !== initial.row.revision) {
+    return boardRevisionConflict("expected_revision", params["expected_revision"], initial.row.revision);
+  }
+  const { ops, errors: sourceErrors } = await materializeStillSources(
+    run,
+    parsedOps,
+    initial.doc
+  );
 
   for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
     const board = await loadBoard(run, params["storyboard_id"]);
@@ -2669,8 +2873,13 @@ async function applyStoryboardEdit(
     const entities = await loadStyleEntities(run, doc, sourceOps);
     const resolvedOps: { tool: string; input: Record<string, unknown> }[] =
       [];
-    for (const parsed of sourceOps) {
+    for (const [opIndex, parsed] of sourceOps.entries()) {
+      // The open editor merges a markup edit as the still it adds.
+      const mergeTool =
+        parsed.op === "edit_keyframe_svg" ? "add_keyframe_version" : parsed.op;
       try {
+        const sourceError = sourceErrors[opIndex];
+        if (sourceError) throw new Error(sourceError);
         const result = applyBoardOp(doc, parsed, entities) as
           | Record<string, unknown>
           | undefined;
@@ -2695,14 +2904,14 @@ async function applyStoryboardEdit(
             parsed.op === "move_shot" ||
             parsed.op === "select_version" ||
             parsed.op === "delete_version" ||
-            parsed.op === "add_keyframe_version")
+            mergeTool === "add_keyframe_version")
         ) {
           resolvedOps.push({
-            tool: parsed.op,
+            tool: mergeTool,
             input: { ...parsed.args, target: canonicalId, id: canonicalId }
           });
         } else {
-          resolvedOps.push({ tool: parsed.op, input: parsed.args });
+          resolvedOps.push({ tool: mergeTool, input: parsed.args });
         }
       } catch (e) {
         records.push({
@@ -2710,7 +2919,7 @@ async function applyStoryboardEdit(
           ok: false,
           error: e instanceof Error ? e.message : String(e)
         });
-        resolvedOps.push({ tool: parsed.op, input: parsed.args });
+        resolvedOps.push({ tool: mergeTool, input: parsed.args });
       }
     }
 
