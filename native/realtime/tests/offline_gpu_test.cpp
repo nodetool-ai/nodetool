@@ -214,7 +214,7 @@ void reverseAlphaRoundTrip(const Plan& catalog) {
     fixture.add(catalog, "alpha.straightToPremul@1", {{"source", "pass-0"}});
     auto gpu = fixture.prepare(catalog);
     std::vector<std::byte> pixels(64);
-    for (unsigned i = 0; i < 16; ++i) { pixels[i * 4] = std::byte{128}; pixels[i * 4 + 3] = std::byte{128}; }
+    for (std::size_t i = 0; i < 16; ++i) { pixels[i * 4] = std::byte{128}; pixels[i * 4 + 3] = std::byte{128}; }
     require(gpu->uploadSlot(0, pixels), "Slot upload rejected"); ++fixture.versions[0];
     require(gpu->render({fixture.values, fixture.versions}, true).accepted, "Reverse alpha frame rejected");
     golden(read(*gpu, 0), {128, 0, 0, 128});
@@ -226,7 +226,7 @@ void computeAndRejections(const Plan& catalog) {
     auto gpu = fixture.prepare(catalog);
     require(!gpu->render({fixture.values, fixture.versions}, true).accepted, "Unuploaded reachable slot accepted");
     std::vector<std::byte> pixels(64);
-    for (unsigned i = 0; i < 16; ++i) { pixels[i * 4] = std::byte{255}; pixels[i * 4 + 3] = std::byte{128}; }
+    for (std::size_t i = 0; i < 16; ++i) { pixels[i * 4] = std::byte{255}; pixels[i * 4 + 3] = std::byte{128}; }
     require(!gpu->uploadSlot(0, std::span(pixels).first(4)), "Short slot upload accepted");
     require(gpu->uploadSlot(0, pixels), "Slot upload rejected"); ++fixture.versions[0];
     require(gpu->render({fixture.values, fixture.versions}, true).accepted, "Compute frame rejected"); golden(read(*gpu, 0), {128, 0, 0, 128});
