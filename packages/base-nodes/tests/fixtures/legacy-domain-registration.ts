@@ -31995,11 +31995,12 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
   {
     title: 'Decision',
     description: 'Let an LLM make a yes/no decision about the inputs, then route the value down the matching branch.\n' +
-      '    decision, judge, condition, branch, if, evaluate, approve, verify, gate, loop, agent\n' +
+      '    decision, judge, condition, branch, if, evaluate, approve, approval, review, check, brand, guidelines, compliance, quality, verify, gate, loop, agent\n' +
       '\n' +
-      '    Write the question in prompt. Wire the value to route into value, and any other context as extra inputs; images and audio are shown to the model. decision carries the answer as a bool, reason explains it, and only the taken branch (if_true or if_false) emits value.\n' +
+      '    Write the question in prompt. Wire the value to route into value, and any other context as extra inputs, such as brand guidelines. Images and audio are shown to the model, and a video is shown as evenly spaced frames. decision carries the answer as a bool, reason explains it, and only the taken branch (if_true or if_false) emits value.\n' +
       '\n' +
       '    Use cases:\n' +
+      '    - Approve generated images or video against brand guidelines before they reach the output\n' +
       '    - Judge whether a draft or generated image meets a brief\n' +
       "    - Drive a Loop's condition from a model's judgement\n" +
       '    - Route items to different branches by a natural-language rule',

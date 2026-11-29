@@ -6454,7 +6454,13 @@
         },
         "showAllWays": "すべての始め方を表示",
         "showAllWaysHint": "スタジオ、スキル、すぐ使える例、プロジェクト、空のドキュメント",
-        "needHelp": "NodeTool は初めてですか？チュートリアルを見るか、そのまま動く例を開いてください。"
+        "needHelp": "NodeTool は初めてですか？チュートリアルを見るか、そのまま動く例を開いてください。",
+        "community": {
+          "label": "コミュニティ",
+          "lead": "NodeTool はオープンソースです。",
+          "star": "GitHub でスターを付ける",
+          "discord": "Discord に参加"
+        }
       }
     }
   },
@@ -20325,6 +20331,8 @@
     "nextStep": "{{agents}} を再起動して、こう聞いてください:",
     "examplePrompt": "NodeTool で私のワークフローを一覧表示して。",
     "copyPrompt": "プロンプトをコピー",
+    "codePromptIntro": "ワークフローをコードで作るには、こう頼んでください:",
+    "codePrompt": "NodeTool でワークフローを TypeScript ファイルとして作って。npx nodetool workflows init で始め、tsc でチェックし、nodetool dsl push で保存して。",
     "done": "完了",
     "dismiss": "非表示",
     "connected": "接続済み",

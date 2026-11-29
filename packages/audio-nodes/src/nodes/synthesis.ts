@@ -26,6 +26,7 @@ import { getTransport, type AudioTransport } from "../lib/transport.js";
  */
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
 import type {
+  LiveDspDescriptor,
   NodeClass,
   StreamingInputs,
   StreamingOutputs
@@ -82,6 +83,25 @@ async function runGenerator(
 export class OscillatorNode extends BaseNode {
   static readonly nodeType = "nodetool.audio.synth.Oscillator";
   static readonly title = "Oscillator";
+  static readonly liveDescriptor: LiveDspDescriptor = {
+    kind: "dsp",
+    kernel: "oscillator",
+    stateVersion: 1,
+    inputs: [],
+    output: "chunk",
+    params: [
+      {
+        property: "frequency",
+        default: 220,
+        smoothing: { kind: "ramp" }
+      },
+      {
+        property: "amplitude",
+        default: 0.8,
+        smoothing: { kind: "ramp" }
+      }
+    ]
+  };
   static readonly description =
     "Voltage-controlled oscillator generating sine, saw, square, triangle or noise audio.\n    audio, synthesis, oscillator, vco, modular\n\n    Pitch CV is volts/octave: freq = frequency * 2^cv (cv in octaves). With pitch_cv or fm patched, output follows that stream's chunk cadence (sample-aligned); otherwise it follows the run transport until the render ends or the run is stopped. Naive waveforms — saw/square alias at high frequencies.\n\n    Use cases:\n    - Sound source for a modular synth voice\n    - FM/vibrato via the fm input driven by an LFO\n    - Melodic sequences via a pitch CV stream";
   static readonly metadataOutputTypes = { chunk: "chunk" };
@@ -604,6 +624,20 @@ export class TriggerNode extends BaseNode {
 export class VcaNode extends BaseNode {
   static readonly nodeType = "nodetool.audio.synth.VCA";
   static readonly title = "VCA";
+  static readonly liveDescriptor: LiveDspDescriptor = {
+    kind: "dsp",
+    kernel: "gain",
+    stateVersion: 1,
+    inputs: ["audio"],
+    output: "chunk",
+    params: [
+      {
+        property: "gain",
+        default: 1,
+        smoothing: { kind: "ramp" }
+      }
+    ]
+  };
   static readonly description =
     "Voltage-controlled amplifier: multiplies an audio stream by a CV stream.\n    audio, cv, synthesis, vca, amplifier, modular\n\n    Output = audio * gain * max(0, cv) per sample (negative CV is clamped — a VCA doesn't invert). The audio input drives chunk cadence; the CV is frame-aligned with hold-last when it lags or ends. With nothing patched into cv, acts as a plain gain.\n\n    Use cases:\n    - Shape a note with an ADSR envelope\n    - Tremolo via an LFO\n    - Sidechain-style ducking from any CV source";
   static readonly metadataOutputTypes = { chunk: "chunk" };

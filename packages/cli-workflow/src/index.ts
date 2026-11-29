@@ -20,6 +20,8 @@ import {
 } from "@nodetool-ai/models";
 import { initMasterKey, isKeychainBackendMissing } from "@nodetool-ai/security";
 import { registerExamplesCommand } from "./commands/examples.js";
+import { registerInitCommand } from "./commands/workflow-project.js";
+import { registerDslCommands } from "./commands/dsl.js";
 import { getDefaultDbPath, getDefaultAssetsPath } from "@nodetool-ai/config";
 import { ExecutionSession, type RawGraphInput } from "@nodetool-ai/execution";
 import {
@@ -396,6 +398,8 @@ export async function createProgram(): Promise<CommanderCommand> {
     .description("Workflow management");
 
   registerExamplesCommand(workflows);
+  registerInitCommand(workflows, CLI_VERSION);
+  registerDslCommands(program);
 
   addSupervisorOptions(
     workflows

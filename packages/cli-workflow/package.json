@@ -28,6 +28,7 @@
     "lint": "node ../../scripts/run-tsc.mjs --noEmit"
   },
   "dependencies": {
+    "@nodetool-ai/agents": "*",
     "@nodetool-ai/analytics": "*",
     "@nodetool-ai/cli-common": "*",
     "@nodetool-ai/cli-execution": "*",

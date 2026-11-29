@@ -8,7 +8,9 @@
  * - Terminal: one click writes the NodeTool MCP entry into each agent's own
  *   config, the entry `nodetool mcp install` writes. The agent then reaches
  *   NodeTool through `execute_code` and the `nodetool.*` object model. After
- *   the write the card says to restart the agent and offers a prompt to copy.
+ *   the write the card says to restart the agent and offers two prompts to
+ *   copy: a first request, and one that has the agent author a workflow as a
+ *   TypeScript file (`nodetool workflows init`, `tsc`, `nodetool dsl push`).
  *
  * It appears while an installed agent is not connected over MCP or its
  * provider still needs a sign-in. Hidden on a hosted server, where the status
@@ -195,6 +197,7 @@ const LocalAgentsCard: React.FC = () => {
   }
 
   const prompt = t("localAgents.examplePrompt");
+  const codePrompt = t("localAgents.codePrompt");
 
   return (
     <FlexRow
@@ -263,6 +266,18 @@ const LocalAgentsCard: React.FC = () => {
                 {prompt}
               </Text>
               <CopyButton value={prompt} tooltip={t("localAgents.copyPrompt")} />
+            </FlexRow>
+            <Caption color="secondary">
+              {t("localAgents.codePromptIntro")}
+            </Caption>
+            <FlexRow align="center" gap={GAP.compact}>
+              <Text component="q" sx={{ flex: 1, minWidth: 0 }}>
+                {codePrompt}
+              </Text>
+              <CopyButton
+                value={codePrompt}
+                tooltip={t("localAgents.copyPrompt")}
+              />
             </FlexRow>
             <FlexRow gap={GAP.compact}>
               <EditorButton variant="outlined" onClick={dismiss}>

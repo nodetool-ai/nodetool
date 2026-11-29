@@ -34,6 +34,24 @@
       "value": 440,
       "smooth": "none",
       "sync": "audio"
+    },
+    {
+      "slot": 3,
+      "node": "control",
+      "field": "target",
+      "value": 0.75,
+      "smooth": "none",
+      "sync": "audio",
+      "audioConstant": 0
+    },
+    {
+      "slot": 4,
+      "node": "control",
+      "field": "tau",
+      "value": 0.2,
+      "smooth": "none",
+      "sync": "audio",
+      "audioConstant": 1
     }
   ],
   "slots": [],

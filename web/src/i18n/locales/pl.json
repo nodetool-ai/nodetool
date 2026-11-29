@@ -6626,7 +6626,13 @@
         },
         "showAllWays": "Pokaż wszystkie sposoby rozpoczęcia",
         "showAllWaysHint": "Studia, umiejętności, gotowe przykłady, twoje projekty i puste dokumenty",
-        "needHelp": "Nowy w NodeTool? Obejrzyj samouczek lub otwórz przykład, który działa od razu."
+        "needHelp": "Nowy w NodeTool? Obejrzyj samouczek lub otwórz przykład, który działa od razu.",
+        "community": {
+          "label": "Społeczność",
+          "lead": "NodeTool jest open source.",
+          "star": "Daj gwiazdkę na GitHubie",
+          "discord": "Dołącz do Discorda"
+        }
       }
     }
   },
@@ -20949,6 +20955,8 @@
     "nextStep": "Uruchom ponownie {{agents}}, a potem zapytaj:",
     "examplePrompt": "Użyj NodeTool, aby wyświetlić moje workflowy.",
     "copyPrompt": "Kopiuj prompt",
+    "codePromptIntro": "Aby zbudować workflow jako kod, poproś:",
+    "codePrompt": "Użyj NodeTool, aby zbudować workflow jako plik TypeScript. Zacznij od npx nodetool workflows init, sprawdź go przez tsc i zapisz przez nodetool dsl push.",
     "done": "Gotowe",
     "dismiss": "Ukryj",
     "connected": "Połączono",

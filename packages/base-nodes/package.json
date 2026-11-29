@@ -53,6 +53,8 @@
   },
   "devDependencies": {
     "@nodetool-ai/execution": "*",
+    "@nodetool-ai/gpu": "*",
+    "@nodetool-ai/realtime-compiler": "*",
     "@types/node": "^22.0.0",
     "@vitest/coverage-v8": "^5.0.1",
     "typescript": "npm:@typescript/typescript6@6.0.2",

@@ -1,4 +1,5 @@
 export * from "./base-node.js";
+export * from "./live-descriptors.js";
 export * from "./class-name-to-title.js";
 export * from "./content-card.js";
 export * from "./pricing-bundle.js";

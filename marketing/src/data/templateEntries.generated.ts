@@ -2812,6 +2812,558 @@ export const templateEntries: TemplateEntry[] = [
     }
   },
   {
+    "route": "/templates/brand-review-for-a-batch-of-ad-images",
+    "title": "Brand Review for a Batch of Ad Images — NodeTool AI Workflow Template",
+    "description": "Write four ad variations from one brief, render each, and check every image against your brand guidelines. Approved and rejected images land in separate lists, with one review note per image.",
+    "priority": 0.3,
+    "changeFrequency": "monthly",
+    "indexable": false,
+    "slug": "brand-review-for-a-batch-of-ad-images",
+    "name": "Brand Review for a Batch of Ad Images",
+    "summary": "Write four ad variations from one brief, render each, and check every image against your brand guidelines. Approved and rejected images land in separate lists, with one review note per image.",
+    "tags": [
+      "image",
+      "batch",
+      "approval",
+      "review",
+      "brand",
+      "marketing",
+      "example"
+    ],
+    "category": "Image & Design",
+    "nodeTypes": [
+      {
+        "type": "nodetool.control.Collect",
+        "label": "Collect",
+        "count": 3
+      },
+      {
+        "type": "nodetool.output.Output",
+        "label": "Output",
+        "count": 3
+      },
+      {
+        "type": "nodetool.input.StringInput",
+        "label": "String Input",
+        "count": 2
+      },
+      {
+        "type": "nodetool.agents.Decision",
+        "label": "Decision",
+        "count": 1
+      },
+      {
+        "type": "nodetool.generators.ListGenerator",
+        "label": "List Generator",
+        "count": 1
+      },
+      {
+        "type": "nodetool.image.TextToImage",
+        "label": "Text To Image",
+        "count": 1
+      }
+    ],
+    "nodeCount": 11,
+    "thumbnail": null,
+    "graph": {
+      "nodes": [
+        {
+          "id": "intro-comment",
+          "type": "nodetool.workflows.base_node.Comment",
+          "title": "Comment",
+          "x": 0,
+          "y": 0,
+          "width": 620,
+          "isComment": true
+        },
+        {
+          "id": "brief",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 410,
+          "width": 300,
+          "subtitle": "Morning coffee moments with an Ember coffee cup for a social media campaign"
+        },
+        {
+          "id": "guidelines",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 600,
+          "width": 300,
+          "subtitle": "Brand: Ember Coffee Co. - Palette: warm browns, cream and burnt orange. No neon, no cold blue casts. - Light: soft natural daylight. No har…"
+        },
+        {
+          "id": "variations",
+          "type": "nodetool.generators.ListGenerator",
+          "title": "List Generator",
+          "x": 400,
+          "y": 410,
+          "width": 300,
+          "subtitle": "Write exactly 4 image prompts for ad photos based on the brief. Vary the setting and framing. Each prompt is one self-contained sentence."
+        },
+        {
+          "id": "image",
+          "type": "nodetool.image.TextToImage",
+          "title": "Text To Image",
+          "x": 800,
+          "y": 410,
+          "width": 300
+        },
+        {
+          "id": "review",
+          "type": "nodetool.agents.Decision",
+          "title": "Decision",
+          "x": 1200,
+          "y": 410,
+          "width": 300,
+          "subtitle": "Does this follow every rule in the brand guidelines? Answer no if any rule is broken or you cannot tell."
+        },
+        {
+          "id": "collect_approved",
+          "type": "nodetool.control.Collect",
+          "title": "Collect",
+          "x": 1600,
+          "y": 360,
+          "width": 300
+        },
+        {
+          "id": "collect_rejected",
+          "type": "nodetool.control.Collect",
+          "title": "Collect",
+          "x": 1600,
+          "y": 520,
+          "width": 300
+        },
+        {
+          "id": "collect_notes",
+          "type": "nodetool.control.Collect",
+          "title": "Collect",
+          "x": 1600,
+          "y": 680,
+          "width": 300
+        },
+        {
+          "id": "approved",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 2000,
+          "y": 360,
+          "width": 300
+        },
+        {
+          "id": "rejected",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 2000,
+          "y": 520,
+          "width": 300
+        },
+        {
+          "id": "notes",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 2000,
+          "y": 680,
+          "width": 300
+        }
+      ],
+      "edges": [
+        {
+          "source": "brief",
+          "sourceHandle": "output",
+          "target": "variations",
+          "targetHandle": "input_text",
+          "color": "any"
+        },
+        {
+          "source": "variations",
+          "sourceHandle": "item",
+          "target": "image",
+          "targetHandle": "prompt",
+          "color": "any"
+        },
+        {
+          "source": "image",
+          "sourceHandle": "output",
+          "target": "review",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "guidelines",
+          "sourceHandle": "output",
+          "target": "review",
+          "targetHandle": "brand_guidelines",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "if_true",
+          "target": "collect_approved",
+          "targetHandle": "input_item",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "if_false",
+          "target": "collect_rejected",
+          "targetHandle": "input_item",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "reason",
+          "target": "collect_notes",
+          "targetHandle": "input_item",
+          "color": "any"
+        },
+        {
+          "source": "collect_approved",
+          "sourceHandle": "output",
+          "target": "approved",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "collect_rejected",
+          "sourceHandle": "output",
+          "target": "rejected",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "collect_notes",
+          "sourceHandle": "output",
+          "target": "notes",
+          "targetHandle": "value",
+          "color": "any"
+        }
+      ]
+    }
+  },
+  {
+    "route": "/templates/brand-review-for-an-ad-image",
+    "title": "Brand Review for an Ad Image — NodeTool AI Workflow Template",
+    "description": "Generate one ad image, then have a language model check it against your brand guidelines. Only an approved image reaches the Approved output, and the review note says why.",
+    "priority": 0.3,
+    "changeFrequency": "monthly",
+    "indexable": false,
+    "slug": "brand-review-for-an-ad-image",
+    "name": "Brand Review for an Ad Image",
+    "summary": "Generate one ad image, then have a language model check it against your brand guidelines. Only an approved image reaches the Approved output, and the review note says why.",
+    "tags": [
+      "image",
+      "approval",
+      "review",
+      "brand",
+      "marketing",
+      "example"
+    ],
+    "category": "Image & Design",
+    "nodeTypes": [
+      {
+        "type": "nodetool.output.Output",
+        "label": "Output",
+        "count": 3
+      },
+      {
+        "type": "nodetool.input.StringInput",
+        "label": "String Input",
+        "count": 2
+      },
+      {
+        "type": "nodetool.agents.Decision",
+        "label": "Decision",
+        "count": 1
+      },
+      {
+        "type": "nodetool.image.TextToImage",
+        "label": "Text To Image",
+        "count": 1
+      }
+    ],
+    "nodeCount": 7,
+    "thumbnail": null,
+    "graph": {
+      "nodes": [
+        {
+          "id": "intro-comment",
+          "type": "nodetool.workflows.base_node.Comment",
+          "title": "Comment",
+          "x": 0,
+          "y": 0,
+          "width": 620,
+          "isComment": true
+        },
+        {
+          "id": "brief",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 410,
+          "width": 300,
+          "subtitle": "A ceramic Ember coffee cup on a sunlit kitchen table, steam rising, a person's hands around it"
+        },
+        {
+          "id": "guidelines",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 600,
+          "width": 300,
+          "subtitle": "Brand: Ember Coffee Co. - Palette: warm browns, cream and burnt orange. No neon, no cold blue casts. - Light: soft natural daylight. No har…"
+        },
+        {
+          "id": "image",
+          "type": "nodetool.image.TextToImage",
+          "title": "Text To Image",
+          "x": 400,
+          "y": 410,
+          "width": 300
+        },
+        {
+          "id": "review",
+          "type": "nodetool.agents.Decision",
+          "title": "Decision",
+          "x": 800,
+          "y": 410,
+          "width": 300,
+          "subtitle": "Does this follow every rule in the brand guidelines? Answer no if any rule is broken or you cannot tell."
+        },
+        {
+          "id": "approved",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1200,
+          "y": 360,
+          "width": 300
+        },
+        {
+          "id": "rejected",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1200,
+          "y": 520,
+          "width": 300
+        },
+        {
+          "id": "note",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1200,
+          "y": 680,
+          "width": 300
+        }
+      ],
+      "edges": [
+        {
+          "source": "brief",
+          "sourceHandle": "output",
+          "target": "image",
+          "targetHandle": "prompt",
+          "color": "any"
+        },
+        {
+          "source": "image",
+          "sourceHandle": "output",
+          "target": "review",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "guidelines",
+          "sourceHandle": "output",
+          "target": "review",
+          "targetHandle": "brand_guidelines",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "if_true",
+          "target": "approved",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "if_false",
+          "target": "rejected",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "reason",
+          "target": "note",
+          "targetHandle": "value",
+          "color": "any"
+        }
+      ]
+    }
+  },
+  {
+    "route": "/templates/brand-review-for-an-ad-video",
+    "title": "Brand Review for an Ad Video — NodeTool AI Workflow Template",
+    "description": "Generate a short ad clip, then have a language model check frames from the start, middle and end against your brand guidelines. Only an approved clip reaches the Approved output.",
+    "priority": 0.3,
+    "changeFrequency": "monthly",
+    "indexable": false,
+    "slug": "brand-review-for-an-ad-video",
+    "name": "Brand Review for an Ad Video",
+    "summary": "Generate a short ad clip, then have a language model check frames from the start, middle and end against your brand guidelines. Only an approved clip reaches the Approved output.",
+    "tags": [
+      "video",
+      "approval",
+      "review",
+      "brand",
+      "marketing",
+      "example"
+    ],
+    "category": "Video",
+    "nodeTypes": [
+      {
+        "type": "nodetool.output.Output",
+        "label": "Output",
+        "count": 3
+      },
+      {
+        "type": "nodetool.input.StringInput",
+        "label": "String Input",
+        "count": 2
+      },
+      {
+        "type": "nodetool.agents.Decision",
+        "label": "Decision",
+        "count": 1
+      },
+      {
+        "type": "nodetool.video.TextToVideo",
+        "label": "Text To Video",
+        "count": 1
+      }
+    ],
+    "nodeCount": 7,
+    "thumbnail": null,
+    "graph": {
+      "nodes": [
+        {
+          "id": "intro-comment",
+          "type": "nodetool.workflows.base_node.Comment",
+          "title": "Comment",
+          "x": 0,
+          "y": 0,
+          "width": 620,
+          "isComment": true
+        },
+        {
+          "id": "brief",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 410,
+          "width": 300,
+          "subtitle": "Slow push in on an Ember coffee cup on a café counter in morning light, steam curling up"
+        },
+        {
+          "id": "guidelines",
+          "type": "nodetool.input.StringInput",
+          "title": "String Input",
+          "x": 0,
+          "y": 600,
+          "width": 300,
+          "subtitle": "Brand: Ember Coffee Co. - Palette: warm browns, cream and burnt orange. No neon, no cold blue casts. - Light: soft natural daylight. No har…"
+        },
+        {
+          "id": "clip",
+          "type": "nodetool.video.TextToVideo",
+          "title": "Text To Video",
+          "x": 400,
+          "y": 410,
+          "width": 300
+        },
+        {
+          "id": "review",
+          "type": "nodetool.agents.Decision",
+          "title": "Decision",
+          "x": 800,
+          "y": 410,
+          "width": 300,
+          "subtitle": "Does this follow every rule in the brand guidelines? Answer no if any rule is broken or you cannot tell."
+        },
+        {
+          "id": "approved",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1200,
+          "y": 360,
+          "width": 300
+        },
+        {
+          "id": "rejected",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1200,
+          "y": 520,
+          "width": 300
+        },
+        {
+          "id": "note",
+          "type": "nodetool.output.Output",
+          "title": "Output",
+          "x": 1200,
+          "y": 680,
+          "width": 300
+        }
+      ],
+      "edges": [
+        {
+          "source": "brief",
+          "sourceHandle": "output",
+          "target": "clip",
+          "targetHandle": "prompt",
+          "color": "any"
+        },
+        {
+          "source": "clip",
+          "sourceHandle": "output",
+          "target": "review",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "guidelines",
+          "sourceHandle": "output",
+          "target": "review",
+          "targetHandle": "brand_guidelines",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "if_true",
+          "target": "approved",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "if_false",
+          "target": "rejected",
+          "targetHandle": "value",
+          "color": "any"
+        },
+        {
+          "source": "review",
+          "sourceHandle": "reason",
+          "target": "note",
+          "targetHandle": "value",
+          "color": "any"
+        }
+      ]
+    }
+  },
+  {
     "route": "/templates/brand-a-ugc-product-video",
     "title": "Brand a UGC Product Video — NodeTool AI Workflow Template",
     "description": "Turn one continuous vertical creator clip into a polished branded reel. The workflow extracts the native audio, transcribes it with word timestamps, groups the words into short animated phrases, builds an editable NodeTool timeline with MORROW motion graphics, and renders the finished video.",

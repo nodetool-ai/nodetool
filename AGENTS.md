@@ -536,6 +536,7 @@ from `packages/agents/src/tools/mcp-tools.ts` over shell commands.
 | [Measure a native game's tick and frame cost](docs/harnesses.md#native-game-performance-game-bench-game-capture-game-perf) | `nodetool game perf <file> --inputs route.json --fail-on-budget` |
 | [Build and verify a mini app](docs/harnesses.md#nodetool-app-build-mini-app-build-harness) | `nodetool app build "<prompt>" -p <provider> -m <model>` / `debug_app` |
 | [Execute a workflow](docs/harnesses.md#nodetool-run-dsl-workflows) | `nodetool run <file>` / `run_workflow` / `start_background_job` |
+| [Author a workflow as a TypeScript project](docs/cli.md#nodetool-workflows-init-name) | `nodetool workflows init <name>`, `tsc --noEmit`, `nodetool dsl push <file.ts>` |
 | [Inspect changed workspaces](docs/harnesses.md#nodetool-affected-changed-file--workspace-mapping) | `nodetool affected` |
 | [Find complex, under-tested functions](docs/harnesses.md#npm-run-crap-crap-scores-for-typescript) | `npm run crap -- --changed --run-coverage` |
 | [Check capability coverage](docs/harnesses.md#nodetool-harness-registry-coverage-audit-and-the-gate) | `nodetool harness capabilities` / `npm run capabilities:check` |

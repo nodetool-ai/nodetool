@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   MCP_GUEST_CONTRACT,
+  MCP_LOCAL_WORKFLOW_SECTION,
+  MCP_SERVER_INSTRUCTIONS,
   MCP_SANDBOX_ACTION_SNIPPET,
   MCP_SANDBOX_ASSET_SNIPPET,
   MCP_SANDBOX_PROBE_SNIPPET,
@@ -37,6 +39,24 @@ describe("MCP guest contract", () => {
     );
     expect(MCP_GUEST_CONTRACT).toContain(MCP_SANDBOX_RESOURCE_URI);
     expect(MCP_GUEST_CONTRACT).toContain(MCP_SANDBOX_ACTION_SNIPPET);
+  });
+
+  it("teaches a client with a shell to keep workflows as type-checked files", () => {
+    expect(MCP_SERVER_INSTRUCTIONS).toBe(
+      `${MCP_GUEST_CONTRACT}\n\n${MCP_LOCAL_WORKFLOW_SECTION}`
+    );
+    // Only the server instructions carry it: execute_code's description,
+    // which the guest contract leads, stays short.
+    expect(MCP_GUEST_CONTRACT).not.toContain("workflows init");
+    for (const step of [
+      "npx nodetool workflows init",
+      "npx tsc --noEmit",
+      "npx nodetool run",
+      "npx nodetool dsl push",
+      "node_modules/@nodetool-ai/dsl/recipes/"
+    ]) {
+      expect(MCP_LOCAL_WORKFLOW_SECTION).toContain(step);
+    }
   });
 
   it("names no API the sandbox lacks", () => {
