@@ -125,9 +125,9 @@ export function isIpInCidr(ip: string | undefined | null, cidr: string): boolean
   const ipInt = ipv4ToInt(toIpv4(ip));
   const rangeInt = ipv4ToInt(toIpv4(range));
   if (ipInt !== null && rangeInt !== null) {
-    if (prefixStr === "") return false;
+    if (prefixStr !== null && !/^\d{1,3}$/.test(prefixStr)) return false;
     const prefix = prefixStr === null ? 32 : Number(prefixStr);
-    if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return false;
+    if (prefix > 32) return false;
     const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
     return ((ipInt ^ rangeInt) & mask) === 0;
   }
@@ -161,10 +161,14 @@ function hostnameOf(host: string): string | null {
   if (!h) return null;
   if (h.startsWith("[")) {
     const end = h.indexOf("]");
-    return end === -1 ? null : h.slice(0, end + 1);
+    if (end === -1) return null;
+    const literal = h.slice(0, end + 1);
+    return /^\[[0-9a-f:.]+\]$/.test(literal) ? literal : null;
   }
   // A bare IPv6 literal has several colons and no port to strip.
-  if (h.indexOf(":") !== h.lastIndexOf(":")) return h;
+  if (h.indexOf(":") !== h.lastIndexOf(":")) {
+    return /^[0-9a-f:.]+$/.test(h) ? h : null;
+  }
   const colon = h.indexOf(":");
   return colon === -1 ? h : h.slice(0, colon);
 }
