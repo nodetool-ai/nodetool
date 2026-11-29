@@ -19,7 +19,7 @@ Item {
     property double startMs: 0
     property string labelColor
     // The track's color, for a region without a color label.
-    property string trackColor: ""
+    property string trackColor
     property string nameSuffix: ""
     property double speedMultiplier: 1
     property bool speedBaked

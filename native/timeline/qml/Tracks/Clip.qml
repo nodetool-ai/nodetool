@@ -54,7 +54,7 @@ Item {
     property double laneHeight: TimelineMetrics.trackHeight
     property bool trackLocked: false
     property bool mutedTrack: false
-    property string trackColor: ""
+    property string trackColor
     property string nameSuffix: ""
     property TimelineViewState viewState
     property ClipGestureController gestures
