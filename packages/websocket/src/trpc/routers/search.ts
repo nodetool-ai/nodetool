@@ -25,10 +25,16 @@ import {
   statusOutput
 } from "@nodetool-ai/protocol/api-schemas/search.js";
 import { ApiErrorCode } from "../../error-codes.js";
+import { isAdmin } from "../../lib/admin.js";
 import { isCloudProfile } from "../../lib/cloud-profile.js";
 import { throwApiError } from "../error-formatter.js";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
+
+/** Whether this caller may make the server-wide choice `search.setup` records. */
+async function canSetUp(userId: string): Promise<boolean> {
+  return !isCloudProfile() && (await isAdmin(userId));
+}
 
 export const searchRouter = router({
   query: protectedProcedure
@@ -110,7 +116,7 @@ export const searchRouter = router({
         title: failure.title,
         error: failure.error
       })),
-      can_set_up: !isCloudProfile(),
+      can_set_up: await canSetUp(ctx.userId),
       local_model: {
         provider: DEFAULT_LOCAL_EMBEDDING.provider,
         model: DEFAULT_LOCAL_EMBEDDING.model,
@@ -126,14 +132,19 @@ export const searchRouter = router({
 
   /**
    * Turn search by meaning on with one model, or off (D25). The choice is
-   * the server's, so the cloud profile refuses it: the operator sets it there.
+   * the server's and every owner's library is embedded with it, so only an
+   * admin makes it, and the cloud profile refuses it: the operator sets it
+   * there.
    */
   setup: protectedProcedure
     .input(setupInput)
     .output(setupOutput)
-    .mutation(async ({ input }) => {
+    .mutation(async ({ ctx, input }) => {
       if (isCloudProfile()) {
         throwApiError(ApiErrorCode.FORBIDDEN, "Search by meaning is set up by the operator of this server.");
+      }
+      if (!(await isAdmin(ctx.userId))) {
+        throwApiError(ApiErrorCode.FORBIDDEN, "Search by meaning is set up by an admin of this server.");
       }
       await setupLibrarySemanticSearch(input.model);
       return { space: input.model ? `${input.model.provider}:${input.model.model}` : null };
