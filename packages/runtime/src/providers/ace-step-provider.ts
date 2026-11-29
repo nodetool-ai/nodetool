@@ -133,7 +133,11 @@ export class AceStepProvider extends BaseProvider {
   ) {
     super("ace_step");
     const raw = secrets.ACE_STEP_API_URL?.trim() || ACE_STEP_DEFAULT_URL;
-    this.baseUrl = raw.replace(/\/+$/, "");
+    let end = raw.length;
+    while (end > 0 && raw[end - 1] === "/") {
+      end--;
+    }
+    this.baseUrl = raw.slice(0, end);
     this.apiKey = secrets.ACE_STEP_API_KEY?.trim() || undefined;
     this._fetch = options.fetchFn ?? globalThis.fetch.bind(globalThis);
     this.pollIntervalMs = options.pollIntervalMs ?? POLL_INTERVAL_MS;
