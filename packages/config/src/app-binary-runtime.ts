@@ -231,6 +231,9 @@ async function download(
     out.on("finish", resolve);
     out.on("error", reject);
   });
+  // The failure is reported where `closed` is awaited below. Until then a
+  // rejection with no handler would end the process.
+  closed.catch(() => {});
   let received = 0;
   const reader = response.body.getReader();
   try {
@@ -240,7 +243,11 @@ async function download(
       hash.update(value);
       received += value.byteLength;
       if (!out.write(value)) {
-        await new Promise<void>((resolve) => out.once("drain", resolve));
+        // A stream that fails while it is full (a full disk) never drains.
+        await Promise.race([
+          new Promise<void>((resolve) => out.once("drain", resolve)),
+          closed
+        ]);
       }
       if (total > 0) {
         options.onEvent?.({ type: "percent", value: Math.min(90, Math.round((received / total) * 90)) });
