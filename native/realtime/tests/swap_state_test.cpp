@@ -9,6 +9,10 @@
 #include "nodetool/realtime/live.h"
 #include "nodetool/realtime/params.h"
 #include "nodetool/realtime/render.h"
+#include "audio/SanitizerBuild.h"
+#ifndef NT_SANITIZED
+#include "audio/TestAllocationCounter.h"
+#endif
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -275,6 +279,48 @@ void continuityTable() {
     table.apply(3, 2, planar);
     table.endQuantum();
     require(left[0] > 0.0f && left[127] == 0.0f, "the ramp reaches zero on frame 256");
+}
+
+// The first quantum after a swap that removed a sink compacts the table on
+// the audio render thread, in place and in order.
+void continuityCompactionDoesNotAllocate() {
+    SinkContinuity table;
+    std::array<float, kQuantum> left{}, right{};
+    const std::array<std::span<float>, 2> planar{left, right};
+    for (std::uint64_t node = 1; node <= 4; ++node) {
+        std::fill(left.begin(), left.end(), static_cast<float>(node)); right = left;
+        table.apply(node, 7, planar);
+    }
+    table.endQuantum();
+    table.beginPlan();
+    // The new plan dropped sink 2 and changed the subgraph of sinks 3 and 4.
+    const auto first = [&](std::uint64_t node, std::uint64_t subgraph) {
+        std::fill(left.begin(), left.end(), 0.0f); right = left;
+        table.apply(node, subgraph, planar);
+        return left[0];
+    };
+#ifndef NT_SANITIZED
+    require(nt::testing::countsAnAllocation(), "the allocation counter counts (control)");
+    nt::testing::allocations = 0;
+    nt::testing::countAllocations = true;
+#endif
+    const float one = first(1, 7), three = first(3, 8), four = first(4, 8);
+    table.endQuantum();
+#ifndef NT_SANITIZED
+    nt::testing::countAllocations = false;
+    require(nt::testing::allocations == 0,
+            "the swap quantum that removed a sink allocated: " + std::to_string(nt::testing::allocations));
+#endif
+    require(table.size() == 3 && table.ramps() == 2, "the removed sink left the table");
+    require(one == 0.0f && three == 3.0f && four == 4.0f, "each kept sink ramps from its own history");
+    // The kept sinks stay in the table with their own state after compaction.
+    table.beginPlan();
+    // Each first sample continues that sink's own decaying ramp (2 * last - beforeLast).
+    const float weight = 127.0f / 255.0f;
+    require(first(1, 9) == 0.0f && std::abs(first(3, 9) - 3.0f * weight) < 1e-5f &&
+                std::abs(first(4, 9) - 4.0f * weight) < 1e-5f, "kept sinks keep their history");
+    table.endQuantum();
+    require(table.size() == 3, "no sink was lost or duplicated");
 }
 
 // Helpers for stateful control & render follow-rule tests (section 11.3, RT-F47).
@@ -850,6 +896,7 @@ int main() {
         stateKeyAndCollection();
         eventsFollowTheStream();
         continuityTable();
+        continuityCompactionDoesNotAllocate();
         rejectedPlanKeepsRunningState();
         controlStateKeyAndSameDomainSwap();
         controlDomainHandOverRenderAndAudio();
