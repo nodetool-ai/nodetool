@@ -236,6 +236,30 @@ export function sameMarkdown(
   return i === a.length && j === b.length;
 }
 
+/**
+ * A kramdown attribute line, `{: .callout-note}`. On the line after a block
+ * it sets that block's class or id, which Jekyll sites use for callouts.
+ */
+const ATTRIBUTE_LINE = /^ {0,3}\{:[^\n]*\}[ \t]*$/;
+
+/**
+ * Join the exports of one block's nodes: a blank line between them, except
+ * before an attribute line, which only applies from the line right after
+ * its block.
+ */
+const joinBlockParts = (parts: readonly string[], eol: string): string => {
+  const present = parts.filter((part) => part !== "");
+  // An attribute line whose block was emptied would attach to the next block.
+  if (present.every((part) => ATTRIBUTE_LINE.test(part))) {
+    return "";
+  }
+  return present.reduce(
+    (text, part, index) =>
+      index === 0 ? part : text + (ATTRIBUTE_LINE.test(part) ? eol : eol + eol) + part,
+    ""
+  );
+};
+
 /** Imports kept per block text: a load after an edit re-imports few blocks. */
 const IMPORT_CACHE_LIMIT = 4000;
 
@@ -268,27 +292,43 @@ export class HeadlessMarkdown {
       return cached;
     }
     const prepared = prepareBlockText(block);
-    let nodes: SerializedLexicalNode[] = [];
-    this.editor.update(
-      () => {
-        $convertFromMarkdownString(prepared, DOCUMENT_TRANSFORMERS);
-        nodes = $getRoot().getChildren().map($exportNodeTree);
-      },
-      { discrete: true }
-    );
-    const exported = nodes
-      .map((json) => this.exportNode(json))
-      .filter((part) => part !== "")
-      .join("\n\n");
-    const result =
-      nodes.length > 0 && sameMarkdown(prepared, exported, block.kind)
-        ? nodes
-        : [rawJSON(block.text)];
+    let result = this.importEditable(prepared, block.kind);
+    if (!result && block.kind === "quote") {
+      // Lexical reads a trailing attribute line as quoted text. Keep the line
+      // as source below the quote, so the quote itself stays editable.
+      const lines = prepared.split("\n");
+      const last = lines[lines.length - 1];
+      if (lines.length > 1 && ATTRIBUTE_LINE.test(last)) {
+        const quote = this.importEditable(lines.slice(0, -1).join("\n"), block.kind);
+        result = quote && [...quote, rawJSON(last)];
+      }
+    }
+    result ??= [rawJSON(block.text)];
     if (this.imports.size >= IMPORT_CACHE_LIMIT) {
       this.imports.clear();
     }
     this.imports.set(cacheKey, result);
     return result;
+  }
+
+  /** The nodes `text` imports to, or null when their export says something else. */
+  private importEditable(
+    text: string,
+    kind: MarkdownBlockKind
+  ): SerializedLexicalNode[] | null {
+    let nodes: SerializedLexicalNode[] = [];
+    this.editor.update(
+      () => {
+        $convertFromMarkdownString(text, DOCUMENT_TRANSFORMERS);
+        nodes = $getRoot().getChildren().map($exportNodeTree);
+      },
+      { discrete: true }
+    );
+    const exported = joinBlockParts(
+      nodes.map((json) => this.exportNode(json)),
+      "\n"
+    );
+    return nodes.length > 0 && sameMarkdown(text, exported, kind) ? nodes : null;
   }
 
   /** The Markdown of one top-level node. */
@@ -728,6 +768,6 @@ export class MarkdownDocumentBinding {
   }
 
   private joinExports(parts: readonly string[]): string {
-    return parts.filter((part) => part !== "").join(this.eol + this.eol);
+    return joinBlockParts(parts, this.eol);
   }
 }

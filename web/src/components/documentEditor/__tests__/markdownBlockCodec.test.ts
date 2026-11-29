@@ -332,6 +332,43 @@ describe("MarkdownDocumentBinding", () => {
     });
   });
 
+  describe("a quote with a kramdown attribute line", () => {
+    const callout = "> **Runs:** locally. **Needs:** no API key.\n{: .callout-note}";
+    const source = `Intro\n\n${callout}\n\nOutro\n`;
+
+    it("loads as an editable quote and the attribute line as source", () => {
+      const [block] = splitMarkdownBlocks(callout).blocks;
+      const nodes = new HeadlessMarkdown().importBlock(block);
+      expect(nodes.map((node) => node.type)).toEqual(["quote", "raw-markdown"]);
+      expect(nodes[1]).toMatchObject({ markdown: "{: .callout-note}" });
+      expect(open(source).save()).toBe(source);
+    });
+
+    it("keeps the line directly under the quote after an edit", () => {
+      const { editor, binding, document, save } = open(source);
+      setText(editor, 1, "Edited callout");
+      expect(save()).toBe("Intro\n\n> Edited callout\n{: .callout-note}\n\nOutro\n");
+      // Still one block with the id it loaded with.
+      expect(binding.serialize(editor.getEditorState()).blocks.map((b) => b.id)).toEqual(
+        document.blocks.map((b) => b.id)
+      );
+    });
+
+    it("drops the line with a quote that was deleted", () => {
+      const { editor, save } = open(source);
+      editor.update(() => $getRoot().getChildren()[1].remove(), { discrete: true });
+      // Left alone, the line would attach to the next block.
+      expect(save()).toBe("Intro\n\nOutro\n");
+    });
+
+    it("keeps a quote whose body does not round-trip as source, line included", () => {
+      const [block] = splitMarkdownBlocks("> a\n>\n> b\n{: .note}").blocks;
+      const nodes = new HeadlessMarkdown().importBlock(block);
+      expect(nodes).toHaveLength(1);
+      expect(nodes[0]).toMatchObject({ type: "raw-markdown", markdown: block.text });
+    });
+  });
+
   describe("replaceBlocks", () => {
     const withBlock = (
       document: MarkdownBlockDocument,

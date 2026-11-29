@@ -52,7 +52,7 @@ On macOS use Cmd for Ctrl. The toolbar also inserts quotes, code blocks, tables,
 
 The **Markdown** switch in the document bar shows the same file as source in a code editor. Edits in either view change the same draft, and switching back keeps undo history and change marks on the formatted page.
 
-Blocks the formatted view has no control for, such as front matter, raw HTML, link definitions and indented code, show as Markdown source on the page and are saved unchanged. The same applies to a block the formatted view could not write back as it reads, such as a code block with attributes after its language, a table with column alignment or an ordered list with nested bullets. Edit those in the Markdown view.
+Blocks the formatted view has no control for, such as front matter, raw HTML, link definitions and indented code, show as Markdown source on the page and are saved unchanged. The same applies to a block the formatted view could not write back as it reads, such as a code block with attributes after its language, a table with column alignment or an ordered list with nested bullets. Edit those in the Markdown view. A quote followed by a kramdown attribute line such as `{: .callout-note}` stays editable, and the line shows as source below it.
 
 ### Saving
 
