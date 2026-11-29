@@ -1,5 +1,6 @@
 #pragma once
 
+#include "JuceInstrument.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <QAbstractListModel>
 #include <QObject>
@@ -77,7 +78,7 @@ private:
     void audioProcessorParameterChangeGestureEnd(juce::AudioProcessor*, int index) override;
     void commit();
 
-    juce::ScopedJuceInitialiser_GUI juce_;
+    JuceRuntimeLease juce_;
     QString device_;
     QString state_;
     std::unique_ptr<juce::AudioProcessor> processor_;

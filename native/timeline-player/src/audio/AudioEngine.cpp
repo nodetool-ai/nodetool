@@ -1356,7 +1356,8 @@ std::uint64_t AudioEngine::publishPlan(std::shared_ptr<const Timeline> timeline)
         // Bypass toggled in place on live processors so PDC delay lines crossfade smoothly without reset.
         plan=std::make_shared<MixPlan>(*previous);
     } else {
-        plan=std::make_shared<MixPlan>(timeline ? buildMixPlan(*timeline) : MixPlan{});
+        plan=std::make_shared<MixPlan>(
+            timeline ? buildMixPlan(*timeline, RenderMode::Live, d.sampleRate, d.devicePeriodFrames) : MixPlan{});
         prepareMixPlan(*plan,d.sampleRate,d.devicePeriodFrames);
         d.planBuilds.fetch_add(1);
     }

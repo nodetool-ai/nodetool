@@ -178,7 +178,8 @@ struct MixPlan {
 // Total plug-in delay compensation latency of `plan` (max track chain + master inserts), in samples.
 [[nodiscard]] int planLatencySamples(const MixPlan& plan) noexcept;
 
-MixPlan buildMixPlan(const Timeline& timeline, RenderMode mode = RenderMode::Live);
+MixPlan buildMixPlan(const Timeline& timeline, RenderMode mode = RenderMode::Live,
+                     double sampleRate = kDefaultMixRate, int deviceBlockFrames = kMixBlockFrames);
 // Control-thread preparation. A rate or block-size change updates processors and PDC.
 void prepareMixPlan(const MixPlan& plan, double sampleRate, int deviceBlockFrames = kMixBlockFrames);
 // Control/offline-thread latency re-probe before offline render.

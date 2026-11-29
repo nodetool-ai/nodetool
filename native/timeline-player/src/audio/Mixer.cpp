@@ -663,7 +663,7 @@ int planLatencySamples(const MixPlan& plan) noexcept {
            plan.state->masterPluginLatency.load(std::memory_order_acquire);
 }
 
-MixPlan buildMixPlan(const Timeline& document, RenderMode mode) {
+MixPlan buildMixPlan(const Timeline& document, RenderMode mode, double sampleRate, int deviceBlockFrames) {
     std::optional<Timeline> projected;
     if (document.raw.value("music").isObject()) {
         const double ms = document.raw.value("music").toObject().value("autoCrossfadeMs").toDouble(10);
@@ -769,7 +769,7 @@ MixPlan buildMixPlan(const Timeline& document, RenderMode mode) {
         plan.state->trackSilent.resize(plan.tracks.size());
         plan.state->voiceUnderrun.resize(plan.voices.size());
     }
-    prepareMixPlan(plan, kDefaultMixRate);
+    prepareMixPlan(plan, sampleRate, deviceBlockFrames);
     return plan;
 }
 

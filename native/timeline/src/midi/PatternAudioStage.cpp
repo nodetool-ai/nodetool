@@ -313,6 +313,7 @@ void runSubtractiveInstrumentsStage(const Timeline& timeline, audio::MixPlan& pl
                                      clip.startMs + static_cast<double>(note.gateOffFrame) / 48.0, note.pitch, note.velocity});
                 }
             }
+            if (notes.empty()) { continue; }
             // Shared because MixPlan renderer leases retain processors during retirement.
             processor = std::make_shared<jucebridge::JuceInstrument>(instrument, std::move(notes), track.instrumentLink);
         } else if (type == u"modal") {

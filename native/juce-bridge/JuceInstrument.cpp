@@ -1,8 +1,12 @@
 #include "JuceInstrument.h"
 #include "../instruments/Factories.h"
 #include "model/TimelineJson.h"
+#include <QCoreApplication>
+#include <QObject>
+#include <QThread>
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 #include <stdexcept>
 
 namespace nt::jucebridge {
@@ -29,8 +33,63 @@ constexpr auto names = [] {
 }();
 static_assert(std::atomic<std::size_t>::is_always_lock_free);
 static_assert(std::atomic<float>::is_always_lock_free);
+struct JuceRuntimeState {
+    std::mutex mutex;
+    int refs = 0;
+    bool appPinned = false;
+    std::unique_ptr<juce::ScopedJuceInitialiser_GUI> guard;
+};
+
+JuceRuntimeState& juceRuntimeState() {
+    // Synchronises JUCE's non-atomic ScopedJuceInitialiser_GUI refcount across threads.
+    // native-rules #14: function-local static runtime refcount guarding JUCE's global MessageManager
+    static JuceRuntimeState state;
+    return state;
+}
+
+// Main-thread Qt child of QCoreApplication. Releases the application pin inside
+// ~QCoreApplication() before static destructors run.
+class AppJucePin final : public QObject {
+public:
+    explicit AppJucePin(QObject* parent) : QObject(parent) {}
+    ~AppJucePin() override {
+        auto& state = juceRuntimeState();
+        std::scoped_lock lock(state.mutex);
+        state.appPinned = false;
+        if (--state.refs == 0) {
+            state.guard.reset();
+        }
+    }
+};
 }
 std::span<const std::string_view> devices() noexcept { return names; }
+JuceRuntimeLease::JuceRuntimeLease() {
+    bool pinToApp = false;
+    {
+        auto& state = juceRuntimeState();
+        std::scoped_lock lock(state.mutex);
+        if (state.refs++ == 0) {
+            state.guard = std::make_unique<juce::ScopedJuceInitialiser_GUI>();
+        }
+        if (!state.appPinned) {
+            if (auto* app = QCoreApplication::instance(); app && QThread::currentThread() == app->thread()) {
+                state.appPinned = true;
+                ++state.refs;
+                pinToApp = true;
+            }
+        }
+    }
+    if (pinToApp) {
+        new AppJucePin(QCoreApplication::instance());  // NOLINT(cppcoreguidelines-owning-memory): parented to QCoreApplication
+    }
+}
+JuceRuntimeLease::~JuceRuntimeLease() {
+    auto& state = juceRuntimeState();
+    std::scoped_lock lock(state.mutex);
+    if (--state.refs == 0) {
+        state.guard.reset();
+    }
+}
 std::unique_ptr<juce::AudioProcessor> createProcessor(std::string_view name) {
     const auto device = std::find_if(registry.begin(), registry.end(), [&](const Device& d) { return d.name == name; });
     return device == registry.end() ? nullptr : std::unique_ptr<juce::AudioProcessor>(device->factory());
@@ -56,6 +115,7 @@ JuceInstrument::JuceInstrument(const QJsonObject& document, std::vector<Note> no
     const auto state = QByteArray::fromBase64(document_.value("state").toString().toLatin1());
     if (!state.isEmpty()) { processor_->setStateInformation(state.constData(), static_cast<int>(state.size())); }
     gain_ = static_cast<float>(std::pow(10.0, document_.value("gainDb").toDouble() / 20.0));
+    tailSeconds_ = std::max(0.0, processor_->getTailLengthSeconds());
     for (const auto& note : notes_) {
         if (!std::isfinite(note.startMs) || !std::isfinite(note.offMs) || note.offMs <= note.startMs ||
             note.pitch < 0 || note.pitch > 127 || note.velocity < 1 || note.velocity > 127) {
@@ -68,6 +128,8 @@ JuceInstrument::JuceInstrument(const QJsonObject& document, std::vector<Note> no
     std::stable_sort(events_.begin(), events_.end(), [](const Event& a, const Event& b) {
         return a.timeMs < b.timeMs || (a.timeMs == b.timeMs && a.velocity < b.velocity);
     });
+    // Pre-size via setSize so the 16-byte-aligned channel layout is allocated once on the control thread.
+    buffer_.setSize(2, blockFrames, false, true, false);
     // Enough space for all scheduled events plus a full seek chase and panic.
     midi_.ensureSize((events_.size() + notes_.size() + 16) * 16);
 }
@@ -79,8 +141,10 @@ void JuceInstrument::prepare(double rate) {
     if (!std::isfinite(rate) || rate <= 0) { throw std::invalid_argument("Invalid JUCE sample rate"); }
     if (prepared_) { processor_->releaseResources(); }
     rate_ = rate;
+    buffer_.setSize(2, blockFrames, false, true, false);
     processor_->setPlayConfigDetails(0, 2, rate, blockFrames);
     processor_->prepareToPlay(rate, blockFrames);
+    tailSeconds_ = std::max(0.0, processor_->getTailLengthSeconds());
     prepared_ = true;
     reset();
     if (link_) { link_->publish(*this); }
@@ -97,11 +161,12 @@ bool JuceInstrument::enqueueParameter(int index, float value) noexcept {
 void JuceInstrument::reset() noexcept {
     audio::BlockProcessor::reset();
     discontinuous_ = true;
+    sounded_ = false;
     expectedMs_ = -1;
     next_ = 0;
 }
 bool JuceInstrument::hasPendingOutput(int) const noexcept {
-    return !events_.empty() && (expectedMs_ < 0 || expectedMs_ < endMs_ + 1000.0 * processor_->getTailLengthSeconds());
+    return !events_.empty() && (expectedMs_ < 0 || expectedMs_ < endMs_ + 1000.0 * tailSeconds_);
 }
 int JuceInstrument::latencySamples() const noexcept { return processor_->getLatencySamples(); }
 QJsonObject JuceInstrument::document() {
@@ -154,9 +219,27 @@ void JuceInstrument::process(std::span<float> stereo, const audio::BlockContext&
         r = (r + 1) % queueSize;
     }
     read_.store(r, std::memory_order_release);
+    const auto totalFrames = stereo.size() / 2;
+    const double blockEnd = context.timelineMs + static_cast<double>(totalFrames) * context.msPerFrame;
+    if (events_.empty()) {
+        discontinuous_ = false;
+        expectedMs_ = blockEnd;
+        return;
+    }
     bool chase = discontinuous_ || expectedMs_ < 0 || std::abs(expectedMs_ - context.timelineMs) > 0.001;
-    for (std::size_t offset = 0; offset < stereo.size() / 2;) {
-        const int frames = static_cast<int>(std::min<std::size_t>(blockFrames, stereo.size() / 2 - offset));
+    if (!sounded_ && (blockEnd <= events_.front().timeMs || context.timelineMs >= endMs_)) {
+        discontinuous_ = false;
+        next_ = context.timelineMs >= endMs_ ? events_.size() : 0;
+        expectedMs_ = blockEnd;
+        return;
+    }
+    if (!chase && sounded_ && next_ >= events_.size() && context.timelineMs >= endMs_ + 1000.0 * tailSeconds_) {
+        expectedMs_ = blockEnd;
+        return;
+    }
+    auto* const* channels = buffer_.getArrayOfWritePointers();
+    for (std::size_t offset = 0; offset < totalFrames;) {
+        const int frames = static_cast<int>(std::min<std::size_t>(blockFrames, totalFrames - offset));
         const double start = context.timelineMs + static_cast<double>(offset) * context.msPerFrame;
         const double end = start + frames * context.msPerFrame;
         midi_.clear();
@@ -167,6 +250,7 @@ void JuceInstrument::process(std::span<float> stereo, const audio::BlockContext&
             for (const auto& note : notes_) {
                 if (note.startMs < start && note.offMs > start) {
                     midi_.addEvent(juce::MidiMessage::noteOn(1, note.pitch, static_cast<juce::uint8>(note.velocity)), 0);
+                    sounded_ = true;
                 }
             }
             chase = false;
@@ -175,19 +259,20 @@ void JuceInstrument::process(std::span<float> stereo, const audio::BlockContext&
         while (next_ < events_.size() && events_[next_].timeMs < end) {
             const auto& e = events_[next_++];
             const int sample = std::clamp(static_cast<int>(std::llround((e.timeMs - start) / context.msPerFrame)), 0, frames - 1);
+            if (e.velocity > 0) { sounded_ = true; }
             midi_.addEvent(e.velocity ? juce::MidiMessage::noteOn(1, e.pitch, static_cast<juce::uint8>(e.velocity))
                                       : juce::MidiMessage::noteOff(1, e.pitch), sample);
         }
-        buffer_.setSize(2, frames, false, false, true);
-        buffer_.clear();
-        processor_->processBlock(buffer_, midi_);
+        // Stack-owned non-owning view into preallocated storage: avoids AudioBuffer::setSize reallocations.
+        juce::AudioBuffer<float> block(channels, 2, frames);
+        block.clear();
+        processor_->processBlock(block, midi_);
         for (int i = 0; i < frames; ++i) {
-            stereo[(offset + static_cast<std::size_t>(i)) * 2] += buffer_.getSample(0, i) * gain_;
-            stereo[(offset + static_cast<std::size_t>(i)) * 2 + 1] += buffer_.getSample(1, i) * gain_;
+            stereo[(offset + static_cast<std::size_t>(i)) * 2] += block.getSample(0, i) * gain_;
+            stereo[(offset + static_cast<std::size_t>(i)) * 2 + 1] += block.getSample(1, i) * gain_;
         }
         offset += static_cast<std::size_t>(frames);
     }
-    const auto frames = stereo.size() / 2;
-    expectedMs_ = context.timelineMs + static_cast<double>(frames) * context.msPerFrame;
+    expectedMs_ = blockEnd;
 }
 } // namespace nt::jucebridge

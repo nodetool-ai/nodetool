@@ -20,17 +20,30 @@ struct Note {
     int velocity = 100;
 };
 [[nodiscard]] std::span<const std::string_view> devices() noexcept;
+// Thread-safe RAII lease on JUCE runtime initialisation. Pins JUCE to
+// QCoreApplication when created on the Qt main thread so worker-thread plan
+// retirement never races on JUCE's non-atomic init counter or runs
+// shutdownJuce_GUI() off the main thread.
+class JuceRuntimeLease {
+public:
+    JuceRuntimeLease();
+    ~JuceRuntimeLease();
+    JuceRuntimeLease(const JuceRuntimeLease&) = delete;
+    JuceRuntimeLease& operator=(const JuceRuntimeLease&) = delete;
+    JuceRuntimeLease(JuceRuntimeLease&&) = delete;
+    JuceRuntimeLease& operator=(JuceRuntimeLease&&) = delete;
+};
 // Creates the processor for a device name, or null for an unknown device.
-// The caller must hold a JUCE initialiser for the processor lifetime.
+// The caller must hold a JuceRuntimeLease for the processor lifetime.
 [[nodiscard]] std::unique_ptr<juce::AudioProcessor> createProcessor(std::string_view device);
 
 // Control thread constructs, prepares, snapshots state and destroys after render
 // retirement. One audio thread owns process/reset and the processor. GUI changes
 // cross the bounded SPSC queue via enqueueParameter (one GUI producer). State
-// snapshots require stopped rendering. Owns JUCE initialization before processor
-// construction and releases it after processor destruction. No JUCE event loop.
+// snapshots require stopped rendering. Holds a thread-safe JuceRuntimeLease
+// before processor construction and releases it after processor destruction.
 // prepare publishes the instrument to the optional editor link and destruction
-// retracts it, both on the control thread.
+// retracts it, both on the control/retirement thread.
 class JuceInstrument final : public audio::BlockProcessor, public ParameterSink {
 public:
     // The model and every plan that builds this track share `link`.
@@ -41,6 +54,7 @@ public:
     JuceInstrument& operator=(const JuceInstrument&) = delete;
     JuceInstrument(JuceInstrument&&) = delete;
     JuceInstrument& operator=(JuceInstrument&&) = delete;
+    using audio::BlockProcessor::setParameter;
     void prepare(double rate) override;
     void process(std::span<float> stereo, const audio::BlockContext&) noexcept override;
     void reset() noexcept override;
@@ -60,22 +74,24 @@ private:
     std::vector<Parameter> parameters_;
     static constexpr std::size_t queueSize = 256;
     static constexpr int blockFrames = audio::kMixBlockFrames;
-    juce::ScopedJuceInitialiser_GUI juce_;
+    JuceRuntimeLease juce_;
     std::shared_ptr<InstrumentParameterLink> link_;
     std::unique_ptr<juce::AudioProcessor> processor_;
     QJsonObject document_;
     std::vector<Note> notes_;
     std::vector<Event> events_;
     std::size_t next_ = 0;
-    juce::AudioBuffer<float> buffer_{2, blockFrames};
+    juce::AudioBuffer<float> buffer_;
     juce::MidiBuffer midi_;
     std::array<Change, queueSize> changes_{};
     std::atomic<std::size_t> read_{0}, write_{0};
     double rate_ = 48000;
     double expectedMs_ = -1;
     double endMs_ = 0;
+    double tailSeconds_ = 0;
     float gain_ = 1;
     bool discontinuous_ = true;
+    bool sounded_ = false;
     bool prepared_ = false;
 };
 } // namespace nt::jucebridge

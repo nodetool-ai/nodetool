@@ -73,6 +73,29 @@ nt_qml_files(qml/instruments/WavetableSynthPanel.qml)
 nt_qml_files(qml/instruments/ModalSynthPanel.qml)
 
 function(nt_midi_tests)
+    add_library(nt_mutex_probe SHARED src/midi/MutexProbe.cpp src/midi/MutexProbe.h)
+    target_include_directories(nt_mutex_probe PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src/midi")
+    qt_add_executable(tst_jucedropout
+        src/midi/tst_jucedropout.cpp
+        src/audio/automation/AutomationRecorder.h src/audio/automation/AutomationRecorder.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.h
+        ${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src/playback/PlaybackClock.cpp
+        src/model/TimelineModel.h src/model/TimelineModel.cpp
+        src/model/TrackListModel.h src/model/TrackListModel.cpp)
+    set_target_properties(tst_jucedropout PROPERTIES MACOSX_BUNDLE FALSE)
+    target_include_directories(tst_jucedropout PRIVATE src src/model src/midi)
+    target_compile_definitions(tst_jucedropout PRIVATE
+        NT_DROPOUT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/src/midi/fixtures/juce-empty-track.json")
+    target_link_libraries(tst_jucedropout PRIVATE
+        nt_mutex_probe nodetool_audio_io_test_support nodetool_timeline_playback_registrar
+        timeline_core timeline_audio nt_juce_editor Qt6::Gui Qt6::Test)
+    add_test(NAME tst_jucedropout COMMAND tst_jucedropout)
+    if(APPLE)
+        set_tests_properties(tst_jucedropout PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;DYLD_INSERT_LIBRARIES=$<TARGET_FILE:nt_mutex_probe>")
+    else()
+        set_tests_properties(tst_jucedropout PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    endif()
     nt_qt_test(tst_midinotes SOURCES src/midi/tst_midinotes.cpp LIBS timeline_core Qt6::Test)
     nt_qt_test(tst_patternops SOURCES src/midi/tst_patternops.cpp LIBS timeline_core Qt6::Test)
     nt_qt_test(tst_drumsampler SOURCES src/midi/tst_drumsampler.cpp
