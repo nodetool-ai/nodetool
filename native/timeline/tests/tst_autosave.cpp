@@ -1,6 +1,6 @@
 // Saving a server timeline (M5b) against an in-process tRPC server: the
 // request, dirty from the undo stack's clean index, the conflict path, the
-// strip warning, the base rule, and the 750 ms autosave debounce.
+// strip warning, the base rule, and the configurable autosave intervals.
 
 #include "server/AutosaveController.h"
 #include "server/AssetCache.h"
@@ -1642,10 +1642,20 @@ private slots:
         QCOMPARE(last.lastError, QString());
     }
 
+    void destructorFlushesPendingEdits() {
+        m_http->setPost([](const QByteArray&, const QByteArray&) { return ok(QStringLiteral("u1")); });
+        make();
+        m_save->setAutosave(true);
+        m_undo->push(std::make_unique<Bump>(&m_value).release()); // owned by the undo stack
+        QCOMPARE(posts(), 0);
+        m_save.reset();
+        QCOMPARE(posts(), 1);
+    }
+
     void quitFlushesPendingEdits() {
         m_http->setPost([](const QByteArray&, const QByteArray&) { return ok(QStringLiteral("u1")); });
         make();
-        m_save->setAutosave(true);  // 750 ms debounce, not elapsed at quit
+        m_save->setAutosave(true);  // idle debounce, not elapsed at quit
         // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
         m_undo->push(new Bump(&m_value));
         QVERIFY(m_save->flushBeforeQuit(5000));
@@ -2001,6 +2011,8 @@ private slots:
         m_http->setPost([](const QByteArray&, const QByteArray&) { return ok(QStringLiteral("u1")); });
         make();
         m_save->setAutosave(true);
+        m_save->setDebounceMs(300);
+        m_save->setMaxDeferMs(1200);
         QElapsedTimer t;
         t.start();
         for (int i = 0; i < 3; ++i) {
@@ -2011,10 +2023,17 @@ private slots:
         const qint64 lastEdit = t.elapsed();
         QCOMPARE(posts(), 0);
         QTRY_COMPARE_WITH_TIMEOUT(posts(), 1, 3000);
-        QVERIFY2(t.elapsed() - lastEdit >= 700, "the save waits 750 ms after the last edit");
+        QVERIFY2(t.elapsed() - lastEdit >= 280, "the save waits for idle after the last edit");
         QTest::qWait(1000);
         QCOMPARE(posts(), 1);
         QVERIFY(!m_save->dirty());
+        t.restart();
+        while (posts() == 1 && t.elapsed() < 1600) {
+            m_undo->push(std::make_unique<Bump>(&m_value).release()); // owned by the undo stack
+            QTest::qWait(40);
+        }
+        QCOMPARE(posts(), 2);
+        QVERIFY(t.elapsed() < 1500);
     }
 };
 

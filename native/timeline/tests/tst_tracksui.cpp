@@ -295,6 +295,7 @@ struct CloudSaverRig {
 
     nt::account::CloudTimelineOptions options() {
         nt::account::CloudTimelineOptions options;
+        options.saveIdleMs = 20;
         options.origin = QUrl(kCloud);
         options.timelineId = "t1";
         options.role = "owner";
@@ -4368,18 +4369,29 @@ private slots:
         std::atomic<int> serialized{0};
         auto options = rig.options();
         options.saveIdleMs = 300;
+        options.saveMaxDeferMs = 800;
         options.beforeSerialize = [&serialized] { ++serialized; };
         nt::account::CloudTimelineSaver saver(model, rig.session, std::move(options));
         QTRY_VERIFY(!model.readOnly());
         const int before = serialized.load();
         for (int fps : {24, 25, 26}) {
             QVERIFY(model.applyEdit("setProjectSettings", QJsonObject{{"fps", fps}, {"width", 1920}, {"height", 1080}}));
+            QTest::qWait(100);
         }
         QTest::qWait(100);
         QCOMPARE(serialized.load(), before);
         QTRY_COMPARE(serialized.load(), before + 1);
         QTest::qWait(400);
         QCOMPARE(serialized.load(), before + 1);
+        QElapsedTimer edits;
+        edits.start();
+        int fps = 30;
+        while (serialized.load() == before + 1 && edits.elapsed() < 1200) {
+            QVERIFY(model.applyEdit("setProjectSettings", QJsonObject{{"fps", ++fps}, {"width", 1920}, {"height", 1080}}));
+            QTest::qWait(40);
+        }
+        QCOMPARE(serialized.load(), before + 2);
+        QVERIFY(edits.elapsed() < 1100);
     }
 
     void cloudSaverOrdersEditsDuringSerialization() {

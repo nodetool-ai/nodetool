@@ -39,7 +39,6 @@
 #include <QUrl>
 
 #include "model/SnapshotJsonCache.h"
-#include <QElapsedTimer>
 #include <QTimer>
 #include <future>
 #include <functional>
@@ -76,7 +75,8 @@ struct CloudTimelineOptions {
     // Test barrier, called only on the serialization worker.
     std::function<void()> beforeSerialize;
     // Idle time after the last edit before the saver captures a snapshot.
-    int saveIdleMs = 1500;
+    int saveIdleMs = 5000;
+    int saveMaxDeferMs = 30000;
     std::function<std::unique_ptr<nodetool::account::DraftStore>()> draftStore;
     std::function<std::unique_ptr<nodetool::account::HttpTransport>()> transport;
 };
@@ -165,9 +165,8 @@ private:
     std::shared_ptr<const nt::Timeline> m_pendingSnapshot;
     SnapshotJsonCache m_saveCache;
     std::future<Serialized> m_serialization;
-    static constexpr qint64 kSaveMaxDeferMs = 10000;
+    QTimer m_saveDeadline;
     QTimer m_saveDebounce;
-    QElapsedTimer m_firstDeferredEdit;
     QTimer m_serializationPoll;
     QByteArray m_lastHash;
     QPointer<QWindow> m_window;

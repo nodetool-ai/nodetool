@@ -84,8 +84,13 @@ AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, 
     if (!appData.isEmpty()) m_fallbackDirs << QDir(appData).filePath(QStringLiteral("recovery"));
     m_fallbackDirs << QDir(QDir::tempPath()).filePath(QStringLiteral("nodetool-timeline-recovery"));
     findEarlierCopies();
+    m_timer.setTimerType(Qt::PreciseTimer);
     m_timer.setSingleShot(true);
-    m_timer.setInterval(750);  // D34
+    m_timer.setInterval(5000);  // D34: 5 s idle, at most 30 s of continued edits.
+    m_deadline.setTimerType(Qt::PreciseTimer);
+    m_deadline.setSingleShot(true);
+    m_deadline.setInterval(30000);
+    connect(&m_deadline, &QTimer::timeout, this, &AutosaveController::debounceExpired);
     connect(&m_timer, &QTimer::timeout, this, &AutosaveController::debounceExpired);
     m_retry.setSingleShot(true);
     connect(&m_retry, &QTimer::timeout, this, [this]() {
@@ -106,6 +111,7 @@ AutosaveController::AutosaveController(AssetCacheRoot cache, SaveTarget target, 
 }
 
 AutosaveController::~AutosaveController() {
+    if ((m_timer.isActive() || m_deadline.isActive()) && !m_quitDeadline) { flushBeforeQuit(2000); }
     m_changes.reset();
     // Fetch workers own their inputs and result and delete themselves after
     // finishing. Both workers share one shutdown wait budget.
@@ -190,6 +196,7 @@ void AutosaveController::externalChanged(QString event, QString updatedAt, QJson
         m_fetchedLeases.clear();
         m_externalConflicts.clear();
         m_timer.stop();
+        m_deadline.stop();
         m_retry.stop();
         keepConflictCopy();
         m_externalState = QStringLiteral("deleted");
@@ -280,6 +287,7 @@ void AutosaveController::fetchExternal(bool recovery) {
         m_activeWithoutOps = true;
     }
     m_timer.stop();
+    m_deadline.stop();
     m_retry.stop();
     m_externalState = recovery ? QStringLiteral("recovering") : QStringLiteral("fetching");
     m_fetchElapsed.start();
@@ -600,14 +608,17 @@ void AutosaveController::documentChanged() {
 
 void AutosaveController::setAutosave(bool on) {
     m_autosave = on;
-    if (!on) m_timer.stop();
+    if (!on) { m_timer.stop(); m_deadline.stop(); }
     else if (dirty()) {
         scheduleSave();
     }
 }
 
 void AutosaveController::scheduleSave() {
-    if (m_autosave) m_timer.start();  // restarts: 750 ms after the last command
+    if (m_autosave) {
+        if (!m_deadline.isActive()) { m_deadline.start(); }
+        m_timer.start();
+    }
 }
 
 void AutosaveController::debounceExpired() {
@@ -620,6 +631,8 @@ void AutosaveController::debounceExpired() {
         m_timer.start();
         return;
     }
+    m_timer.stop();
+    m_deadline.stop();
     syncClean();
     if (m_recoveryStopped || m_deleted) {
         keepConflictCopy();
@@ -856,6 +869,7 @@ SaveResult AutosaveController::saveNow() { return save(*m_client); }
 
 SaveDocumentResult AutosaveController::saveDocument() {
     m_timer.stop();
+    m_deadline.stop();
     m_retry.stop();
     const auto result = saveNow();
     QString error = result.error;
@@ -902,6 +916,7 @@ SaveResult AutosaveController::save(ServerClient& client) {
     }
     m_saving = true;
     m_timer.stop();
+    m_deadline.stop();
     emit stateChanged();
     const QJsonObject raw = m_document();
     QJsonObject input = saveContent(raw);
@@ -1021,6 +1036,7 @@ bool AutosaveController::flushBeforeQuit(int timeoutMs) {
     m_flushing = true;
     const auto finishFlush = qScopeGuard([this] { m_flushing = false; });
     m_timer.stop();
+    m_deadline.stop();
     m_retry.stop();
     if (!dirty() && m_ackComplete && !m_deleted) {
         return true;

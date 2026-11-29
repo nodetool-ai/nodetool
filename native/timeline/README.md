@@ -1538,7 +1538,7 @@ sequence, track and clip, with its effect (`plan`, `pixels`, `audio`, or
 the rejected media (D10a) per clip, and the time of each load step. A load
 fails only when `timeline.get` or the parse fails.
 
-A server timeline saves itself (M5b): 750 ms after the last edit, while the
+A server timeline saves itself (M5b): after 5 s idle or 30 s of continued edits, while the
 undo stack is not clean, the app sends `timeline.update` with
 `baseUpdatedAt` from the load and the raw document (D4). On a conflict
 (`apiCode` ALREADY_EXISTS) it keeps the local document, writes it to

@@ -10,19 +10,25 @@
 #include <exception>
 
 namespace nt::app {
-LocalDocumentSaver::LocalDocumentSaver(TimelineModel& model, QString path, int debounceMs, QObject* parent)
+LocalDocumentSaver::LocalDocumentSaver(TimelineModel& model, QString path, int debounceMs, QObject* parent, int maxDeferMs)
     : QObject(parent), m_model(&model), m_path(std::move(path)) {
     if (QFile file(m_path); file.open(QIODevice::ReadOnly)) {
         const auto root = QJsonDocument::fromJson(file.readAll()).object();
         if (nt::isTimelineFile(root)) { m_timelineFile = root; }
     }
+    m_timer.setTimerType(Qt::PreciseTimer);
     m_timer.setSingleShot(true);
     m_timer.setInterval(debounceMs);
+    m_deadline.setTimerType(Qt::PreciseTimer);
+    m_deadline.setSingleShot(true);
+    m_deadline.setInterval(maxDeferMs);
+    connect(&m_deadline, &QTimer::timeout, this, &LocalDocumentSaver::startSave);
     const auto schedule = [this] {
         if (!m_active) { return; }
         if (!m_model) { return; }
         m_committedSnapshot = m_model->documentSnapshot();
         m_dirty = true;
+        if (!m_deadline.isActive()) { m_deadline.start(); }
         m_timer.start();
     };
     connect(model.undoStack(), &QUndoStack::indexChanged, this, schedule);
@@ -31,6 +37,7 @@ LocalDocumentSaver::LocalDocumentSaver(TimelineModel& model, QString path, int d
         m_active = false;
         m_dirty = false;
         m_timer.stop();
+        m_deadline.stop();
     });
     m_completion.setInterval(10);
     connect(&m_completion, &QTimer::timeout, this, [this] {
@@ -54,6 +61,8 @@ void LocalDocumentSaver::startSave() try {
         return;
     }
     if (!m_jsonCache) { m_jsonCache = std::make_unique<SnapshotJsonCache>(); }
+    m_timer.stop();
+    m_deadline.stop();
     m_dirty = false;
     m_pending = std::async(std::launch::async,
         [snapshot = m_committedSnapshot, envelope = m_timelineFile, path = m_path, cache = std::move(m_jsonCache)]() mutable {
@@ -102,6 +111,7 @@ int exitCodeAfterLocalSave(LocalDocumentSaver* saver, int rc) {
 
 bool LocalDocumentSaver::flush() {
     m_timer.stop();
+    m_deadline.stop();
     const bool previous = finishSave();
     if (!m_active || !m_dirty) { return previous; }
     startSave();

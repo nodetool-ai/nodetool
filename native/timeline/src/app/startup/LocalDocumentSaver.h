@@ -12,7 +12,8 @@ namespace nt::app {
 class LocalDocumentSaver : public QObject {
     Q_OBJECT
 public:
-    LocalDocumentSaver(TimelineModel& model, QString path, int debounceMs = 300, QObject* parent = nullptr);
+    LocalDocumentSaver(TimelineModel& model, QString path, int debounceMs = 5000, QObject* parent = nullptr,
+                       int maxDeferMs = 30000);
     ~LocalDocumentSaver() override;
     bool flush();
     QString lastError() const { return m_lastError; }
@@ -38,6 +39,7 @@ private:
     // The envelope of a project folder timeline file; empty for a plain document.
     QJsonObject m_timelineFile;
     QTimer m_timer;
+    QTimer m_deadline;
     bool m_dirty = false;
     bool m_active = true;
 };

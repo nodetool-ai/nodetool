@@ -12,6 +12,32 @@
 class TestChatHost : public QObject {
     Q_OBJECT
 private slots:
+    void localSaverWaitsForIdleAndBoundsDeferral() {
+        QTemporaryDir dir;
+        TimelineModel model;
+        nt::app::LocalDocumentSaver saver(model, dir.filePath("timeline.json"), 200, nullptr, 600);
+        QSignalSpy saved(&saver, &nt::app::LocalDocumentSaver::serialized);
+        PlaybackClock clock;
+        nt::chat::TimelineChatHost host(model, clock);
+        const auto id = host.context().value("timeline_id");
+        for (int fps : {24, 25, 26}) {
+            QVERIFY(host.execute("ui_timeline_add_marker", {{"timeline_id", id}, {"timeMs", fps * 100.0}}).value("ok").toBool());
+            QTest::qWait(80);
+        }
+        QCOMPARE(saved.size(), 0);
+        QTRY_COMPARE(saved.size(), 1);
+        QTest::qWait(250);
+        QCOMPARE(saved.size(), 1);
+        QElapsedTimer edits;
+        edits.start();
+        int fps = 30;
+        while (saved.size() == 1 && edits.elapsed() < 1000) {
+            QVERIFY(host.execute("ui_timeline_add_marker", {{"timeline_id", id}, {"timeMs", ++fps * 100.0}}).value("ok").toBool());
+            QTest::qWait(30);
+        }
+        QCOMPARE(saved.size(), 2);
+        QVERIFY(edits.elapsed() < 900);
+    }
     // The native tools are narrower than the shared contracts the web editor and
     // the headless bridge register. Each one must stay a subset of its contract,
     // so a call the native app accepts means the same thing on every host.

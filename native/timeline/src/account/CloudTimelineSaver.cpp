@@ -8,6 +8,7 @@
 #include "nodetool/account/qt/QtHttpTransport.h"
 #include "server/AutosaveController.h"
 
+#include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QEvent>
 #include <QJsonDocument>
@@ -82,13 +83,23 @@ CloudTimelineSaver::CloudTimelineSaver(TimelineModel& model, std::shared_ptr<acc
     // edit on the server's revision would replace that draft.
     // Edits arrive per gesture step. Save after the edits stop for a short
     // time, and at least once per max interval while edits continue.
+    m_saveDebounce.setTimerType(Qt::PreciseTimer);
     m_saveDebounce.setSingleShot(true);
     m_saveDebounce.setInterval(m_options.saveIdleMs);
     connect(&m_saveDebounce, &QTimer::timeout, this, &CloudTimelineSaver::captureEdit);
+    m_saveDeadline.setTimerType(Qt::PreciseTimer);
+    m_saveDeadline.setSingleShot(true);
+    m_saveDeadline.setInterval(m_options.saveMaxDeferMs);
+    connect(&m_saveDeadline, &QTimer::timeout, this, &CloudTimelineSaver::captureEdit);
     m_serializationPoll.setInterval(1);
     connect(&m_serializationPoll, &QTimer::timeout, this, [self = QPointer<CloudTimelineSaver>(this)] {
         if (self) { self->finishSerialization(false); }
     });
+    if (auto* app = QCoreApplication::instance()) {
+        connect(app, &QCoreApplication::aboutToQuit, this, [self = QPointer<CloudTimelineSaver>(this)] {
+            if (self) { self->flushSerialization(); self->m_document->writeLocally(); }
+        });
+    }
     updateReadOnly();
     m_document->open();
 }
@@ -183,17 +194,13 @@ void CloudTimelineSaver::sendEdit() {
     if (m_recovering || m_applying) {
         return;
     }
-    if (!m_saveDebounce.isActive()) {
-        m_firstDeferredEdit.start();
-    } else if (m_firstDeferredEdit.elapsed() >= kSaveMaxDeferMs) {
-        captureEdit();
-        return;
-    }
+    if (!m_saveDeadline.isActive()) { m_saveDeadline.start(); }
     m_saveDebounce.start();
 }
 
 void CloudTimelineSaver::captureEdit() {
     m_saveDebounce.stop();
+    m_saveDeadline.stop();
     if (m_recovering || m_applying) {
         return;
     }

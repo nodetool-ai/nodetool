@@ -31,7 +31,7 @@
 // Dirty compares the document and editable row settings (fps, width, height)
 // with acknowledged content, so a merged command, an undo during a save, or a branch
 // cannot pass for saved. The undo stack's clean state follows it, for the UI.
-// Autosave runs 750 ms after the last command (D34) while the document is
+// Autosave runs after 5 s idle or 30 s of continued edits (D34) while the document is
 // dirty. A document differing from the last undo-stack notification is a
 // gesture preview: timers wait and recheck until it is committed or cancelled.
 // Explicit saves also refuse previews. `flushBeforeQuit` saves what is pending
@@ -181,6 +181,7 @@ public:
     Q_INVOKABLE bool discardEarlierCopy();
 
     void setDebounceMs(int ms) { m_timer.setInterval(ms); }
+    void setMaxDeferMs(int ms) { m_deadline.setInterval(ms); }
     void setAutosave(bool on);
     void setRetryBaseMs(int ms) { m_retryBaseMs = ms; }
     // Fallback roots for quit recovery and strip copies, each with server/user
@@ -247,6 +248,7 @@ private:
     QString m_base;
     std::unique_ptr<ServerClient> m_client;
     QTimer m_timer;
+    QTimer m_deadline;
     QTimer m_retry;
     bool m_retryRecovery = false;
     QPointer<QThread> m_fetchWorker;
