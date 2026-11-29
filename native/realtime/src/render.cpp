@@ -8,19 +8,30 @@
 namespace nt::realtime {
 namespace {
 constexpr unsigned none = NO_RENDER_TEXTURE;
+
+std::uint64_t hashMix(std::uint64_t hash, std::string_view text) noexcept {
+    for (const unsigned char byte : text) { hash = (hash ^ byte) * 1099511628211ull; }
+    hash = (hash ^ 0xffu) * 1099511628211ull;
+    return hash;
+}
+
 // Render thread only after preparation. Input IDs address slots, then passes.
 struct Pass {
     std::vector<unsigned> sources;
     std::vector<unsigned> registers;
     std::vector<unsigned> inputs;
     std::vector<std::uint64_t> seen;
+    std::vector<std::uint64_t> seenResources;
     std::vector<ControlValue> uniforms;
+    std::shared_ptr<RenderRetainedState> retainedState;
+    std::uint64_t inputsHash = 0;
     unsigned group = 0;
     unsigned texture = none;
     unsigned lastUse = 0;
     std::uint64_t version = 0;
     bool reachable = false;
     bool valid = false;
+    bool syncedFromState = false;
 };
 // Render thread only. Intrusive lists avoid allocation and stale heap entries.
 struct Cell { unsigned owner = none; unsigned previous = none; unsigned next = none; unsigned group = none; };
@@ -41,6 +52,11 @@ RenderColorSpace colorSpace(const Plan& value) {
     if (value == "encoded-sdr") { return RenderColorSpace::encodedSdr; }
     return value == "data" ? RenderColorSpace::data : RenderColorSpace::linear;
 }
+RenderAlphaMode alphaMode(const Plan& value) {
+    if (value == "straight") { return RenderAlphaMode::straight; }
+    if (value == "opaque") { return RenderAlphaMode::opaque; }
+    return RenderAlphaMode::premultiplied;
+}
 RenderTextureSpec dimensions(const Plan& output, unsigned width, unsigned height,
     const RenderTextureSpec* input = nullptr) {
     RenderTextureSpec result{width, height, output["format"] == "rgba16float" ? RenderFormat::rgba16float : RenderFormat::rgba8unorm};
@@ -56,11 +72,124 @@ RenderTextureSpec dimensions(const Plan& output, unsigned width, unsigned height
     return result;
 }
 }
+
+struct RenderRetainedState::Impl {
+    std::uint64_t resourceId = 0;
+    // Live cache metadata: render thread only after prepare.
+    std::uint64_t version = 0;
+    std::uint64_t inputsHash = 0;
+    std::vector<std::uint64_t> inputVersions;
+    std::vector<std::uint64_t> inputResources;
+    std::size_t inputCount = 0;
+    std::vector<ControlValue> uniforms;
+    std::size_t uniformCount = 0;
+    bool valid = false;
+    bool populated = false;
+
+    Impl(std::uint64_t id, std::size_t inputCap, std::size_t uniformCap)
+        : resourceId(id), inputVersions(inputCap, 0), inputResources(inputCap, 0), uniforms(uniformCap) {}
+};
+
+RenderRetainedState::RenderRetainedState(std::uint64_t resourceId, std::size_t inputCapacity, std::size_t uniformCapacity)
+    : m_impl(std::make_unique<Impl>(resourceId, inputCapacity, uniformCapacity)) {}
+RenderRetainedState::~RenderRetainedState() = default;
+std::uint64_t RenderRetainedState::resourceId() const noexcept { return m_impl->resourceId; }
+bool RenderRetainedState::valid() const noexcept { return m_impl->valid; }
+std::uint64_t RenderRetainedState::version() const noexcept { return m_impl->version; }
+
+RenderFeedbackState::RenderFeedbackState(std::uint64_t resourceA, std::uint64_t resourceB)
+    : m_resourceIds{resourceA, resourceB} {}
+RenderFeedbackState::~RenderFeedbackState() = default;
+std::array<std::uint64_t, 2> RenderFeedbackState::resourceIds() const noexcept { return m_resourceIds; }
+std::uint64_t RenderFeedbackState::readResourceId() const noexcept { return m_resourceIds[m_front]; }
+std::uint64_t RenderFeedbackState::writeResourceId() const noexcept { return m_resourceIds[1u - m_front]; }
+unsigned RenderFeedbackState::frontIndex() const noexcept { return m_front; }
+bool RenderFeedbackState::initialized() const noexcept { return m_initialized; }
+std::uint64_t RenderFeedbackState::advances() const noexcept { return m_advances; }
+void RenderFeedbackState::advance() noexcept {
+    m_initialized = true;
+    m_front ^= 1u;
+    ++m_advances;
+}
+void RenderFeedbackState::invalidate() noexcept {
+    m_initialized = false;
+    m_front = 0;
+}
+
+std::string RenderStateStore::encodeKey(const RenderPassKey& key) {
+    const char* format = key.output.format == RenderFormat::rgba16float ? "rgba16float" : "rgba8unorm";
+    const char* cs = "linear";
+    if (key.colorSpace == RenderColorSpace::srgb) { cs = "srgb"; }
+    else if (key.colorSpace == RenderColorSpace::encodedSdr) { cs = "encoded-sdr"; }
+    else if (key.colorSpace == RenderColorSpace::data) { cs = "data"; }
+    const char* alpha = "premultiplied";
+    if (key.alpha == RenderAlphaMode::straight) { alpha = "straight"; }
+    else if (key.alpha == RenderAlphaMode::opaque) { alpha = "opaque"; }
+    return Plan::array({key.node, key.module, format, cs, alpha, key.output.width, key.output.height}).dump();
+}
+
+bool RenderStateStore::hasRetained(const RenderPassKey& key) const {
+    return m_retained.contains(encodeKey(key));
+}
+
+std::shared_ptr<RenderRetainedState> RenderStateStore::acquireRetained(
+    const RenderPassKey& key, std::size_t inputCount, std::size_t uniformCount, bool& created) {
+    auto& entry = m_retained[encodeKey(key)];
+    if (entry && entry->m_impl->inputVersions.size() >= inputCount && entry->m_impl->uniforms.size() >= uniformCount) {
+        created = false;
+        return entry;
+    }
+    created = true;
+    entry = std::make_shared<RenderRetainedState>(m_nextResourceId++, inputCount, uniformCount);
+    return entry;
+}
+
+std::shared_ptr<RenderFeedbackState> RenderStateStore::acquireFeedback(const RenderPassKey& key, bool& created) {
+    auto& entry = m_feedback[encodeKey(key)];
+    if (entry) {
+        created = false;
+        return entry;
+    }
+    created = true;
+    const auto a = m_nextResourceId++;
+    const auto b = m_nextResourceId++;
+    entry = std::make_shared<RenderFeedbackState>(a, b);
+    return entry;
+}
+
+std::size_t RenderStateStore::collect(std::vector<std::uint64_t>* reclaimedResourceIds) {
+    std::size_t removed = 0;
+    for (auto it = m_retained.begin(); it != m_retained.end();) {
+        if (it->second.use_count() == 1) {
+            if (reclaimedResourceIds) { reclaimedResourceIds->push_back(it->second->resourceId()); }
+            it = m_retained.erase(it);
+            ++removed;
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = m_feedback.begin(); it != m_feedback.end();) {
+        if (it->second.use_count() == 1) {
+            if (reclaimedResourceIds) {
+                const auto ids = it->second->resourceIds();
+                reclaimedResourceIds->push_back(ids[0]);
+                reclaimedResourceIds->push_back(ids[1]);
+            }
+            it = m_feedback.erase(it);
+            ++removed;
+        } else {
+            ++it;
+        }
+    }
+    return removed;
+}
+
 // Exclusive render-thread ownership after preparation. No retained JSON data.
 struct RenderSchedule::Storage {
     std::vector<RenderSlotSpec> slots;
     std::vector<RenderPassSpec> specs;
     std::vector<RenderTextureSpec> textures;
+    std::vector<std::uint64_t> textureIds;
     std::vector<Pass> passes;
     std::vector<Group> groups;
     std::vector<Cell> cells;
@@ -68,6 +197,7 @@ struct RenderSchedule::Storage {
     std::vector<std::uint64_t> slotVersions;
     std::vector<RenderCommand> commands;
     std::size_t bytes = 0;
+    std::size_t linkedRetained = 0;
     unsigned source = none;
     unsigned registerCount = 0;
     RenderColorSpace presentation = RenderColorSpace::linear;
@@ -95,6 +225,8 @@ RenderSchedule::~RenderSchedule() = default;
 std::span<const RenderSlotSpec> RenderSchedule::slots() const noexcept { return storage_->slots; }
 std::span<const RenderPassSpec> RenderSchedule::passes() const noexcept { return storage_->specs; }
 std::span<const RenderTextureSpec> RenderSchedule::textures() const noexcept { return storage_->textures; }
+std::span<const std::uint64_t> RenderSchedule::textureIds() const noexcept { return storage_->textureIds; }
+std::size_t RenderSchedule::linkedRetainedOutputs() const noexcept { return storage_->linkedRetained; }
 std::span<const unsigned> RenderSchedule::outputCandidates(unsigned index) const noexcept {
     if (index >= storage_->passes.size() || !storage_->passes[index].reachable) { return {}; }
     const auto& pass = storage_->passes[index];
@@ -128,12 +260,37 @@ RenderFramePlan RenderSchedule::beginFrame(const RenderFrameInput& input) noexce
         auto& pass = data.passes[i];
         if (!pass.reachable) { continue; }
         const bool retained = data.specs[i].retained;
+        // Section 11.3: on the first frame of a swapped schedule, adopt cached
+        // metadata from the linked RenderRetainedState on the render thread.
+        // Always continue pass.version from st.version so a dirty linked pass
+        // bumps to st.version + 1 and never collides with a downstream pass's
+        // cached input version.
+        if (retained && pass.retainedState && !pass.syncedFromState) {
+            const auto& st = *pass.retainedState->m_impl;
+            pass.version = st.version;
+            if (st.valid && st.populated && st.inputsHash == pass.inputsHash &&
+                st.inputCount == pass.sources.size() && st.uniformCount == pass.registers.size() &&
+                pass.texture != none) {
+                pass.valid = true;
+                std::copy_n(st.inputVersions.begin(), st.inputCount, pass.seen.begin());
+                std::copy_n(st.inputResources.begin(), st.inputCount, pass.seenResources.begin());
+                std::copy_n(st.uniforms.begin(), st.uniformCount, pass.uniforms.begin());
+            } else {
+                pass.valid = false;
+            }
+            pass.syncedFromState = true;
+        }
         bool dirty = !retained || !pass.valid;
         for (unsigned j = 0; j < pass.sources.size(); ++j) {
             const auto source = pass.sources[j];
             const bool slot = source < data.slots.size();
             const auto version = slot ? data.slotVersions[source] : data.passes[source - data.slots.size()].version;
-            dirty = dirty || version != pass.seen[j]; pass.seen[j] = version;
+            const std::uint64_t resourceId = (!slot && data.passes[source - data.slots.size()].retainedState)
+                ? data.passes[source - data.slots.size()].retainedState->resourceId()
+                : 0;
+            dirty = dirty || version != pass.seen[j] || resourceId != pass.seenResources[j];
+            pass.seen[j] = version;
+            pass.seenResources[j] = resourceId;
             pass.inputs[j] = slot ? source : data.passes[source - data.slots.size()].texture;
         }
         for (unsigned j = 0; j < pass.registers.size(); ++j) {
@@ -147,15 +304,35 @@ RenderFramePlan RenderSchedule::beginFrame(const RenderFrameInput& input) noexce
                 if (cell == none) { completeFrame(false); return {}; }
                 auto& owner = data.cells[cell].owner;
                 if (owner != none) {
-                    data.passes[owner].texture = none; data.passes[owner].valid = false; ++evictions;
+                    data.passes[owner].texture = none;
+                    data.passes[owner].valid = false;
+                    if (data.passes[owner].retainedState) {
+                        data.passes[owner].retainedState->m_impl->valid = false;
+                    }
+                    ++evictions;
                 }
                 owner = i; pass.texture = cell; dirty = true;
+                if (pass.retainedState) {
+                    data.textureIds[cell] = pass.retainedState->resourceId();
+                }
             }
             // Pin through the final consumer, keeping live inputs out of LRU.
             data.remove(pass.group, pass.texture);
         }
         if (dirty) {
             ++pass.version; pass.valid = retained;
+            if (retained && pass.retainedState) {
+                auto& st = *pass.retainedState->m_impl;
+                st.version = pass.version;
+                st.inputsHash = pass.inputsHash;
+                st.inputCount = pass.sources.size();
+                std::copy_n(pass.seen.begin(), st.inputCount, st.inputVersions.begin());
+                std::copy_n(pass.seenResources.begin(), st.inputCount, st.inputResources.begin());
+                st.uniformCount = pass.registers.size();
+                std::copy_n(pass.uniforms.begin(), st.uniformCount, st.uniforms.begin());
+                st.populated = true;
+                st.valid = true;
+            }
             data.commands.push_back({i, pass.texture, pass.inputs, pass.uniforms});
         }
         for (auto released : data.releaseAt[i]) {
@@ -175,7 +352,11 @@ void RenderSchedule::completeFrame(bool success) noexcept {
     auto& data = *storage_;
     if (success && !data.pending) { return; }
     if (!success) {
-        for (auto& pass : data.passes) { pass.valid = false; }
+        for (auto& pass : data.passes) {
+            pass.valid = false;
+            pass.syncedFromState = false;
+            if (pass.retainedState) { pass.retainedState->m_impl->valid = false; }
+        }
         // Rebuild only metadata after a rejected backend frame, without allocation.
         for (auto& group : data.groups) { group.head = none; group.tail = none; }
         for (unsigned i = 0; i < data.cells.size(); ++i) {
@@ -216,6 +397,8 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
         data->slotVersions.resize(data->slots.size());
         const auto& descriptions = document["render"]["passes"];
         data->passes.reserve(descriptions.size()); data->specs.reserve(descriptions.size());
+        std::vector<RenderPassKey> passKeys;
+        passKeys.reserve(descriptions.size());
         std::map<std::tuple<unsigned, unsigned, RenderFormat, bool>, unsigned> groups;
         for (const auto& description : descriptions) {
             current = description["node"].get<std::string>();
@@ -223,10 +406,14 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
             if (registry.modules.at(module).delayedInputs) { return failure("feedback", "Feedback passes require WP23"); }
             const auto index = static_cast<unsigned>(data->passes.size());
             Pass pass; pass.lastUse = index;
+            pass.inputsHash = 14695981039346656037ull;
             RenderPassSpec spec; spec.node = current; spec.module = module; spec.retained = description["retention"] == "retained";
             const RenderTextureSpec* relative = nullptr;
             for (auto input = description["inputs"].begin(); input != description["inputs"].end(); ++input) {
-                const auto source = sources.at(input.value().get<std::string>());
+                const auto sourceName = input.value().get<std::string>();
+                const auto source = sources.at(sourceName);
+                pass.inputsHash = hashMix(pass.inputsHash, input.key());
+                pass.inputsHash = hashMix(pass.inputsHash, sourceName);
                 pass.sources.push_back(source); spec.inputs.push_back(input.key());
                 const RenderTextureSpec* texture = nullptr;
                 if (source < data->slots.size()) { texture = &data->slots[source].texture; }
@@ -242,12 +429,19 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
             spec.colorSpace = colorSpace(description["output"]["colorSpace"]);
             for (const auto& reg : description["uniforms"]) { pass.registers.push_back(reg.get<unsigned>()); }
             spec.uniformCount = static_cast<unsigned>(pass.registers.size());
-            pass.uniforms.resize(pass.registers.size()); pass.inputs.resize(pass.sources.size()); pass.seen.resize(pass.sources.size());
+            pass.uniforms.resize(pass.registers.size()); pass.inputs.resize(pass.sources.size());
+            pass.seen.resize(pass.sources.size()); pass.seenResources.resize(pass.sources.size());
             const auto key = std::tuple{spec.output.width, spec.output.height, spec.output.format, spec.retained};
             const auto [group, inserted] = groups.emplace(key, static_cast<unsigned>(data->groups.size()));
-            if (inserted) { data->groups.push_back({spec.output, spec.retained}); }
+            if (inserted) {
+                Group entry;
+                entry.spec = spec.output;
+                entry.retained = spec.retained;
+                data->groups.push_back(std::move(entry));
+            }
             pass.group = group->second;
             sources.emplace(current, static_cast<unsigned>(data->slots.size()) + index);
+            passKeys.push_back({current, module, spec.output, spec.colorSpace, alphaMode(description["output"]["alpha"])});
             data->passes.push_back(std::move(pass)); data->specs.push_back(std::move(spec));
         }
         data->releaseAt.resize(data->passes.size() + 1);
@@ -304,6 +498,41 @@ RenderSchedule::Prepared RenderSchedule::prepare(const Plan& plan, const Registr
         data->commands.reserve(data->passes.size());
         for (unsigned i = 0; i < data->cells.size(); ++i) {
             if (data->cells[i].group != none) { data->groups[data->cells[i].group].candidates.push_back(i); }
+        }
+        data->textureIds.assign(data->textures.size(), 0);
+        // Link retained states only after all validation and budget checks succeed
+        // so a rejected schedule never mutates RenderStateStore (section 11.3).
+        if (options.states) {
+            std::vector<bool> wasLinked(data->passes.size(), false);
+            for (unsigned i = 0; i < data->passes.size(); ++i) {
+                auto& pass = data->passes[i];
+                if (!pass.reachable || !data->specs[i].retained) { continue; }
+                bool created = true;
+                pass.retainedState = options.states->acquireRetained(
+                    passKeys[i], pass.sources.size(), pass.registers.size(), created);
+                if (!created) {
+                    wasLinked[i] = true;
+                    ++data->linkedRetained;
+                }
+            }
+            // Bind dedicated retained cells (preferring linked passes first when
+            // budget caps the group below group.total) so linked passes keep
+            // their cached output across the swap without re-rendering.
+            std::vector<std::size_t> nextCandidate(data->groups.size(), 0);
+            for (int passPhase = 0; passPhase < 2; ++passPhase) {
+                const bool wantLinked = (passPhase == 0);
+                for (unsigned i = 0; i < data->passes.size(); ++i) {
+                    auto& pass = data->passes[i];
+                    if (!pass.reachable || !data->specs[i].retained || wasLinked[i] != wantLinked) { continue; }
+                    auto& idx = nextCandidate[pass.group];
+                    const auto& candidates = data->groups[pass.group].candidates;
+                    if (idx >= candidates.size()) { continue; }
+                    const unsigned cell = candidates[idx++];
+                    pass.texture = cell;
+                    data->cells[cell].owner = i;
+                    data->textureIds[cell] = pass.retainedState->resourceId();
+                }
+            }
         }
         return {std::make_unique<RenderSchedule>(std::move(data)), std::nullopt};
     } catch (const Plan::exception& error) { return failure("structure", error.what()); }

@@ -60,6 +60,13 @@ Audio and render lowering use the same control compiler. Sharing a stateful
 producer between both domains still requires the deferred signal-history and
 handoff work.
 
+An unconnected property uniform of a shader is a render param. It keeps its
+constant register for the initial value and names it in `renderControl`, with
+`immediate` sync and no smoothing. Expression property leaves still fold at
+compile time, so editing one needs a new revision. A connected uniform reads its
+control register and gets no param. Audio and render regions of one plan share
+the ledger. Audio allocates first, so render edits never move audio slots.
+
 Pass the successful result's `allocation` back on the next call to preserve
 parameter slots. This detached session ledger reserves removed `(node, field)`
 identities, so removing/reintroducing a node cannot reuse another parameter's
@@ -114,8 +121,8 @@ signals cannot feed the render region. A batch output used as both a texture and
 boundary rejects with `identity_collision`. The audio region keeps its plan, parameter
 slots, state keys and sink hashes when only the render region changes.
 
-WP16 remains open. Stateful controls shared across domains, render
-parameter slots, the full descriptor
+WP16 remains open. Stateful controls shared across domains, params for control
+node properties and expression leaves, the full descriptor
 expression vocabulary, reverse/floating-point alpha conversion, delayed feedback,
 batch graph rewriting and cross-domain stateful handoffs remain unimplemented.
 This package does not register product node descriptors or integrate the runner,

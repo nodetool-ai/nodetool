@@ -498,6 +498,87 @@ describe("provider failure message branches", () => {
       expect(frame.status_code).toBe(500);
     });
 
+    it("takes the status from the JSON code when the wrapper has none", async () => {
+      const payload = JSON.stringify({
+        error: { code: 503, message: "backend overloaded" }
+      });
+      const frame = await failureFor(
+        "t-gemini-json-code",
+        new Error(`Gemini API error: ${payload}`),
+        { provider: "gemini", model: "gemini-2.5-flash" }
+      );
+      expect(frame.status_code).toBe(503);
+      expect(frame.message).toBe(
+        "Server error (503): The service is temporarily unavailable"
+      );
+    });
+
+    it("prefers the wrapper status over the JSON code", async () => {
+      const payload = JSON.stringify({
+        error: { code: 503, message: "backend overloaded" }
+      });
+      const frame = await failureFor(
+        "t-gemini-wrapper-status",
+        new Error(`Gemini API error 429: ${payload}`),
+        { provider: "gemini_vertex", model: "gemini-2.5-flash" }
+      );
+      expect(frame.status_code).toBe(429);
+    });
+
+    it("ignores a status outside 100-599 and a non-integer JSON code", async () => {
+      const payload = JSON.stringify({ error: { code: 42.5, message: "boom" } });
+      const frame = await failureFor(
+        "t-gemini-bad-code",
+        new Error(`Gemini API error 999: ${payload}`),
+        { provider: "gemini", model: "gemini-2.5-flash" }
+      );
+      expect(frame.status_code).toBeUndefined();
+      expect(frame.message).toBe("boom");
+    });
+
+    it("reads a JSON payload that keeps code and message at the top level", async () => {
+      const payload = JSON.stringify({ code: 404, message: "no such thing" });
+      const frame = await failureFor(
+        "t-gemini-flat-json",
+        new Error(`Gemini API error: ${payload}`),
+        { provider: "gemini", model: "gemini-x" }
+      );
+      expect(frame.status_code).toBe(404);
+      expect(frame.message).toBe(
+        "Model gemini-x was not found or is unavailable on gemini. Choose another model or check account access."
+      );
+    });
+
+    it("keeps plain text after the wrapper and classifies it", async () => {
+      const frame = await failureFor(
+        "t-gemini-plain",
+        new Error("Gemini API error 400: tool use is unsupported here"),
+        { provider: "gemini", model: "gemini-2.5-flash" }
+      );
+      expect(frame.message).toBe(
+        "Model gemini-2.5-flash does not support the requested tools on gemini. Choose a model with tool support or disable tools."
+      );
+    });
+
+    it("keeps the text when the JSON message is not a string", async () => {
+      const frame = await failureFor(
+        "t-gemini-nonstring",
+        new Error('Gemini API error: {"error":{"message":7}}'),
+        { provider: "gemini", model: "gemini-2.5-flash" }
+      );
+      expect(frame.message).toBe('{"error":{"message":7}}');
+    });
+
+    it("does not parse a failure from another provider as a Gemini wrapper", async () => {
+      const frame = await failureFor(
+        "t-gemini-other-provider",
+        new Error("Gemini API error 429: quota exceeded"),
+        { provider: "openai", model: "gpt-x" }
+      );
+      expect(frame.status_code).toBeUndefined();
+      expect(frame.message).toBe("Gemini API error 429: quota exceeded");
+    });
+
     it("leaves an unclassified Gemini failure to its status class", async () => {
       const frame = await failureFor(
         "t-gemini-unclassified",

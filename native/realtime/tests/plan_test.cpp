@@ -61,6 +61,28 @@ int main() {
         binding["params"][0]["audioControl"] = 0;
         binding["params"][0]["value"] = {1, 2};
         rejected(binding, "gain", "parameter");
+        auto render = base;
+        render["params"].push_back({{"slot", 1}, {"node", "constant"}, {"field", "value"}, {"smooth", "none"},
+                                    {"sync", "immediate"}, {"value", 0.25}, {"renderControl", 0}});
+        accepted(render);
+        auto renderCase = render; renderCase["params"][1]["renderControl"] = 1;
+        rejected(renderCase, "constant", "register");
+        renderCase = render; renderCase["params"][1]["sync"] = "audio";
+        rejected(renderCase, "constant", "param_sync");
+        renderCase = render; renderCase["params"][1]["smooth"] = "ramp";
+        rejected(renderCase, "constant", "smoothing");
+        renderCase = render; renderCase["params"][1]["value"] = {1, 2};
+        rejected(renderCase, "constant", "parameter");
+        renderCase = render; renderCase["params"][1]["audioControl"] = 0;
+        rejected(renderCase, "constant", "parameter");
+        renderCase = render; renderCase["params"].push_back(render["params"][1]);
+        renderCase["params"][2]["slot"] = 2; renderCase["params"][2]["field"] = "other";
+        rejected(renderCase, "constant", "register");
+        renderCase = render; renderCase["control"]["registers"] = 2;
+        renderCase["control"]["ops"].push_back({{"node", "sum"}, {"op", "add"}, {"domain", "render"}, {"out", 1}, {"in", {0, 0}}, {"values", Json::array()}});
+        accepted(renderCase);
+        renderCase["params"][1]["renderControl"] = 1;
+        rejected(renderCase, "constant", "register");
         const auto active = loadPlan(base.dump(), registry());
         rejected(fixture("invalid-cycle"), "gain", "cycle");
         rejected(fixture("invalid-kind"), "blur", "kind");

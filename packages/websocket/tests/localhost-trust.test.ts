@@ -141,6 +141,19 @@ describe("isIpInCidr", () => {
     expect(isIpInCidr("8.8.8.8", "172.16.0.0/")).toBe(false);
     expect(isIpInCidr("172.17.0.1", "172.16.0.0/")).toBe(false);
   });
+
+  it.each(["-0", "+8", "1e1", "0x8", "8.0", "0b1", "1_0", " 8", "٨"])(
+    "rejects the non-decimal prefix %j instead of coercing it",
+    (prefix) => {
+      expect(isIpInCidr("8.8.8.8", `172.16.0.0/${prefix}`)).toBe(false);
+      expect(isIpInCidr("172.17.0.1", `172.16.0.0/${prefix}`)).toBe(false);
+    }
+  );
+
+  it("still accepts a zero-padded decimal prefix", () => {
+    expect(isIpInCidr("172.17.0.1", "172.16.0.0/012")).toBe(true);
+    expect(isIpInCidr("8.8.8.8", "172.16.0.0/012")).toBe(false);
+  });
 });
 
 describe("isTrustedLocalAddress", () => {
@@ -191,6 +204,18 @@ describe("isLocalHostHeader", () => {
     expect(isLocalHostHeader("127.0.0.1.evil.example", [])).toBe(false);
     expect(isLocalHostHeader("localhost.evil.example", [])).toBe(false);
     expect(isLocalHostHeader("[::1", [])).toBe(false);
+  });
+
+  it("refuses a malformed value that only looks like it has a colon", () => {
+    for (const host of [
+      "evil.example:80:80",
+      "evil.example:",
+      "[evil.example]:7777",
+      "[evil.example]",
+      "evil.example:not-a-port:1"
+    ]) {
+      expect(isLocalHostHeader(host, [])).toBe(false);
+    }
   });
 
   it("accepts a name listed in NODETOOL_ALLOWED_HOSTS", () => {

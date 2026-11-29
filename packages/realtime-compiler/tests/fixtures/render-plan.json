@@ -9,7 +9,17 @@
     "height": 4,
     "seed": 17
   },
-  "params": [],
+  "params": [
+    {
+      "slot": 0,
+      "node": "invert",
+      "field": "amount",
+      "value": 1,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderControl": 7
+    }
+  ],
   "slots": [],
   "control": {
     "registers": 8,

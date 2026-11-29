@@ -113,6 +113,26 @@ void acyclic(const std::vector<std::vector<std::size_t>>& edges, const std::vect
     }
 }
 
+// A render param initializes one render-domain constant register. The render executor
+// replaces that register with the param table value each frame (section 11.1).
+void renderParam(const Json& param, const Json& ops, const std::unordered_map<std::string, std::size_t>& registers,
+                 std::unordered_set<std::string>& bound) {
+    const auto node = param["node"].get<std::string>();
+    if (param.contains("audioControl")) { reject(node, "parameter", "A param cannot bind both an audio and a render register"); }
+    if (param["sync"] == "audio") { reject(node, "param_sync", "A render register cannot read an audio-only parameter"); }
+    if (param["smooth"] != "none") { reject(node, "smoothing", "Render parameters apply without smoothing"); }
+    const auto key = "render:" + std::to_string(param["renderControl"].get<unsigned>());
+    const auto found = registers.find(key);
+    if (found == registers.end() || !bound.insert(key).second) { reject(node, "register", "Render parameter needs its own render-domain register"); }
+    // Analytic ops precede stateful ones in the register index.
+    if (found->second >= ops.size() || ops[found->second]["op"] != "constant") {
+        reject(node, "register", "Render parameter register must have a constant producer");
+    }
+    const auto& value = param["value"];
+    const std::size_t width = value.is_array() ? value.size() : 1;
+    if (ops[found->second]["values"].size() != width) { reject(node, "parameter", "Render parameter width differs from its register"); }
+}
+
 void semantics(const Json& plan, const Registry& registry, const Plan* previous, std::vector<Diagnostic>& warnings) {
     std::unordered_set<unsigned> params;
     std::unordered_set<unsigned> immediateParams;
@@ -155,7 +175,9 @@ void semantics(const Json& plan, const Registry& registry, const Plan* previous,
             ops.push_back(&op); opNames.push_back(node);
         }
     }
+    std::unordered_set<std::string> renderBound;
     for (const auto& param : plan["params"]) {
+        if (param.contains("renderControl")) { renderParam(param, plan["control"]["ops"], registers, renderBound); }
         if (!param.contains("audioControl")) { continue; }
         if (!param["value"].is_number() && !param["value"].is_boolean()) {
             reject(param["node"], "parameter", "Audio control bindings require scalar parameter values");
