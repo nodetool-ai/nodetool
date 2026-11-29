@@ -19,7 +19,6 @@ import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
 import useGlobalChatStore from "../../stores/GlobalChatStore";
 import { useLanguageModelsByProvider } from "../useModelsByProvider";
 import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
-import type { Provider } from "@nodetool-ai/protocol";
 import type { LanguageModelValue } from "../../stores/ApiTypes";
 
 export const useDefaultDirectorModel = (
@@ -56,7 +55,7 @@ export const useDefaultDirectorModel = (
     const model: LanguageModelValue = {
       type: "language_model",
       id: candidate.id,
-      provider: (candidate.provider ?? "") as Provider,
+      provider: candidate.provider ?? "",
       name: candidate.name ?? candidate.id
     };
     useStoryboardStore.getState().setDirectorModel(boardId, model);

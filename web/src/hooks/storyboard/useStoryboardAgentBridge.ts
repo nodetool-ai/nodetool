@@ -228,17 +228,15 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
         setupShotCount: board.setupShotCount ?? DEFAULT_SHOT_COUNT,
         importSource: board.importSource ?? null,
         scenes: groups
-          .filter((group) => group.scene !== null)
-          .map((group) =>
-            toSceneNode(
-              // Filtered above: a group with a scene carries one.
-              group.scene as {
-                id: string;
-                slugline: string;
-                lighting?: string;
-              },
-              group.shots.map((s) => s.id)
-            )
+          .flatMap((group) =>
+            group.scene === null
+              ? []
+              : [
+                  toSceneNode(
+                    group.scene,
+                    group.shots.map((s) => s.id)
+                  )
+                ]
           ),
         entityIds: board.entityIds,
         motionDesign: board.screenplay?.motion_design,
@@ -539,15 +537,15 @@ export const useStoryboardAgentBridge = (boardId: string): void => {
 
       addKeyframeVersion(target, assetId, flipOf) {
         const shot = requireShot(target);
-        const keyframe: ImageRef = {
+        // `flip_of` is provenance for a flip or an editor pass: which version
+        // it came from. It carries no render record, so it never reads stale.
+        const keyframe: ImageRef & { flip_of?: string } = {
           type: "image",
           asset_id: assetId,
           uri: assetLocator(assetId)
         };
         if (flipOf !== undefined) {
-          // Provenance for a flip or an editor pass: which version it came
-          // from. It carries no render record, so it never reads stale.
-          (keyframe as ImageRef & { flip_of: string }).flip_of = flipOf;
+          keyframe.flip_of = flipOf;
         }
         store().appendShotKeyframeVersion(boardId, shot.id, keyframe);
         return toShotNode(reRead(shot.id));

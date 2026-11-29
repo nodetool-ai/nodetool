@@ -52,7 +52,7 @@ jest.mock("../../../serverState/useStylePresets", () => ({
 }));
 
 import { FrontendToolRegistry } from "../../../lib/tools/frontendTools";
-import type { FrontendToolState } from "../../../lib/tools/frontendTools";
+import { makeFrontendToolState } from "../../../test-utils/frontendToolState";
 import {
   getStoryboardAgentHandler,
   hasStoryboardAgentHandler
@@ -65,7 +65,7 @@ import { useStoryboardAgentBridge } from "../useStoryboardAgentBridge";
 import "../../../lib/tools/builtin/storyboard";
 
 const BOARD = "board-setup";
-const ctx = { getState: () => ({}) as FrontendToolState };
+const ctx = { getState: () => makeFrontendToolState() };
 
 const call = (name: string, args: Record<string, unknown>): Promise<unknown> =>
   FrontendToolRegistry.call(
@@ -85,7 +85,7 @@ const board = (): StoryboardBoard => {
 const seed = (): void => {
   useStoryboardStore.getState().loadBoard(BOARD, {
     screenplay: null,
-    shots: [] as Shot[],
+    shots: [],
     title: "Dark Water",
     brief: "A lighthouse keeper loses the light.",
     style: "grainy 16mm",
@@ -103,7 +103,7 @@ const seed = (): void => {
 
 beforeEach(() => {
   mockEntities = [];
-  useStoryboardStore.setState({ boards: {}, history: {} } as never);
+  useStoryboardStore.setState({ boards: {}, history: {} });
   seed();
 });
 
@@ -213,6 +213,8 @@ describe("the agent bridge a setup host registers", () => {
 
     let result: { setupShotCount: number; importSource: unknown } | undefined;
     await act(async () => {
+      // SAFETY: `ui_storyboard_set_setup` returns the board snapshot, whose
+      // `setupShotCount` and `importSource` the expectations below read.
       result = (await call("ui_storyboard_set_setup", { shotCount: 8 })) as {
         setupShotCount: number;
         importSource: unknown;
