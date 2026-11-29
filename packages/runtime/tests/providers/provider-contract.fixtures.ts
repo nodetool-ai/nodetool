@@ -42,7 +42,6 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
     "(like the contract model) rejects cleanly.",
   fal_ai: "Image/video generation provider; generateMessage(s) always throws.",
   elevenlabs: "Text-to-speech and music provider; generateMessage(s) always throws.",
-  ace_step: "ACE-Step music generation and editing server; generateMessage(s) always throws.",
   topaz: "Image upscaling provider; generateMessage(s) always throws.",
   reve: "Image generation provider; generateMessage(s) always throws.",
   wangp: "Wan2GP video and image generation over MCP; generateMessage(s) always throws.",

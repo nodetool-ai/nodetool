@@ -112,7 +112,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 
 ### Local
 
-These run on your computer. No key and no per-use cost. See [Local Models](models.md). ACE-Step is music only, so it has no mark in these columns. See [Music editing](#music-editing).
+These run on your computer. No key and no per-use cost. See [Local Models](models.md).
 
 | Provider | Text | Image | Video | TTS | ASR | Embeddings | 3D |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
@@ -123,7 +123,6 @@ These run on your computer. No key and no per-use cost. See [Local Models](model
 | [llama.cpp local](#llamacpp-local) | ✅ | | | | | ✅ | |
 | [stable-diffusion.cpp](#stable-diffusioncpp) | | ✅ | | | | | |
 | [Wan2GP](#wan2gp) | | ✅ | ✅ | ✅ | | | |
-| [ACE-Step](#ace-step) | | | | | | | |
 | [Transformers.js](#transformersjs) | ✅ | | | ✅ | ✅ | ✅ | |
 
 ---
@@ -389,10 +388,6 @@ stable-diffusion.cpp generates images locally: text-to-image and image-to-image.
 
 Wan2GP generates video, images, speech, and music through [Wan2GP](wan2gp.md): text-to-video, image-to-video, reference-to-video, text-to-image, image-to-image, text-to-speech (with voice cloning on models that take a reference voice), and text-to-music. Install it from **Tools → Package Manager → Engines & tools**. NodeTool then starts its server on demand, and the model picker downloads each model's files. To use a server you run yourself, set `WAN2GP_MCP_URL`. The model list is the server's own. Local only.
 
-### ACE-Step
-
-ACE-Step generates and edits music through an [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5) API server you run with `python -m acestep.api_server`. It covers text-to-music, cover, and inpainting. Inpainting regenerates a time window, adds an instrument layer, or extracts one part. Adding a layer and extracting need a base checkpoint, not a turbo one. Set `ACE_STEP_API_URL` to the server, for example `http://127.0.0.1:8001`. Set `ACE_STEP_API_KEY` only when the server was started with `ACESTEP_API_KEY`. The model list is the server's own. Local only.
-
 ### Transformers.js
 
 Transformers.js runs small models inside NodeTool for chat, text-to-speech, music (MusicGen, instrumental only), transcription, and embeddings. Models download from the Hugging Face Hub on first use. Tool calling is off. No key. Local only. The matching workflow nodes are in [HuggingFace Integration](huggingface.md#transformersjs-nodes-local-no-key).
@@ -440,9 +435,9 @@ Beside text-to-music, providers can implement four operations on an existing son
 
 | Task | What it does | Providers and models |
 |---|---|---|
-| `music_cover` | Re-render a song in a new style, keeping its melody and structure | ACE-Step, MiniMax `music-cover`, FAL ACE-Step Remix, kie.ai Suno Cover |
+| `music_cover` | Re-render a song in a new style, keeping its melody and structure | MiniMax `music-cover`, FAL ACE-Step Remix, kie.ai Suno Cover |
 | `music_extend` | Continue a song, add an intro, or branch off at a point | ElevenLabs `music_v2` and `music_v2_5`, FAL ACE-Step Extend, kie.ai Suno Extend |
-| `music_inpaint` | Regenerate a time window (`replace`), add a part (`layer`), or isolate a part (`extract`) | ACE-Step (all three modes), ElevenLabs v2 models and FAL ACE-Step and Stable Audio inpaint (`replace`), kie.ai Suno Add Vocals and Add Instrumental (`layer`) |
+| `music_inpaint` | Regenerate a time window (`replace`), add a part (`layer`), or isolate a part (`extract`) | ElevenLabs v2 models and FAL ACE-Step and Stable Audio inpaint (`replace`), kie.ai Suno Add Vocals and Add Instrumental (`layer`) |
 | `stem_separation` | Split a mix into stems | ElevenLabs `music_stem_separation` |
 
 ## Getting keys in

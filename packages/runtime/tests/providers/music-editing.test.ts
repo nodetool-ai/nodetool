@@ -5,7 +5,6 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { zipSync } from "fflate";
-import { AceStepProvider } from "../../src/providers/ace-step-provider.js";
 import { ElevenLabsProvider } from "../../src/providers/elevenlabs-provider.js";
 import { FalProvider } from "../../src/providers/fal-provider.js";
 import { encodeWav, sineSamples } from "../../src/media/testing.js";
@@ -38,172 +37,6 @@ function jsonResponse(body: unknown): Response {
 function audioResponse(bytes: Uint8Array): Response {
   return new Response(new Uint8Array(bytes), { status: 200 });
 }
-
-describe("AceStepProvider", () => {
-  const model = { id: "acestep-v15-base", name: "base", provider: "ace_step" as const };
-
-  /** A server that queues one task, finishes it on the first poll, serves mp3. */
-  function server() {
-    const forms: FormData[] = [];
-    const urls: string[] = [];
-    const fetchFn = vi.fn(async (input: string | URL, init?: RequestInit) => {
-      const url = String(input);
-      urls.push(url);
-      if (url.endsWith("/release_task")) {
-        forms.push(init?.body as FormData);
-        return jsonResponse({ data: { task_id: "t1", status: "queued" }, code: 200, error: null });
-      }
-      if (url.endsWith("/query_result")) {
-        return jsonResponse({
-          data: [
-            {
-              task_id: "t1",
-              status: 1,
-              result: JSON.stringify([{ file: "/v1/audio?path=%2Ftmp%2Fa.mp3", status: 1 }])
-            }
-          ],
-          code: 200,
-          error: null
-        });
-      }
-      if (url.includes("/v1/audio")) return audioResponse(MP3);
-      if (url.endsWith("/v1/models")) {
-        return jsonResponse({
-          data: { models: [{ name: "acestep-v15-turbo" }, { name: "acestep-v15-base" }] },
-          code: 200
-        });
-      }
-      throw new Error(`unexpected ${url}`);
-    });
-    const provider = new AceStepProvider(
-      { ACE_STEP_API_URL: "http://127.0.0.1:8001/", ACE_STEP_API_KEY: "secret" },
-      { fetchFn: fetchFn as unknown as typeof fetch, pollIntervalMs: 1 }
-    );
-    return { provider, forms, urls, fetchFn };
-  }
-
-  it("lists the server's models with the music tasks it runs", async () => {
-    const { provider } = server();
-    const models = await provider.getAvailableMusicModels();
-    expect(models.map((m) => m.id)).toEqual(["acestep-v15-turbo", "acestep-v15-base"]);
-    expect(models[0].supportedTasks).toEqual([
-      "text_to_music",
-      "music_cover",
-      "music_inpaint"
-    ]);
-    expect(provider.getCapabilities()).toEqual(
-      expect.arrayContaining(["text_to_music", "music_cover", "music_inpaint"])
-    );
-  });
-
-  it("lists no models when the server is unreachable", async () => {
-    const provider = new AceStepProvider(
-      { ACE_STEP_API_URL: "http://127.0.0.1:1" },
-      { fetchFn: vi.fn().mockRejectedValue(new Error("ECONNREFUSED")) as unknown as typeof fetch }
-    );
-    expect(await provider.getAvailableMusicModels()).toEqual([]);
-  });
-
-  it("submits text2music with one result, polls and downloads from the server", async () => {
-    const { provider, forms, urls, fetchFn } = server();
-    const out = await provider.textToMusic({
-      model,
-      prompt: "upbeat pop",
-      lyrics: "[Verse]\nhello",
-      durationSeconds: 30,
-      seed: 7
-    });
-    expect(out.data).toEqual(MP3);
-    expect(out.mimeType).toBe("audio/mpeg");
-    const form = forms[0];
-    expect(form.get("task_type")).toBe("text2music");
-    expect(form.get("model")).toBe("acestep-v15-base");
-    expect(form.get("batch_size")).toBe("1");
-    expect(form.get("prompt")).toBe("upbeat pop");
-    expect(form.get("lyrics")).toBe("[Verse]\nhello");
-    expect(form.get("audio_duration")).toBe("30");
-    expect(form.get("use_random_seed")).toBe("false");
-    expect(form.get("seed")).toBe("7");
-    expect(urls.at(-1)).toBe("http://127.0.0.1:8001/v1/audio?path=%2Ftmp%2Fa.mp3");
-    const headers = (fetchFn.mock.calls[0][1] as RequestInit).headers as Record<string, string>;
-    expect(headers.Authorization).toBe("Bearer secret");
-  });
-
-  it("sends a cover with source and reference audio as files", async () => {
-    const { provider, forms } = server();
-    await provider.musicCover(MP3, {
-      model,
-      prompt: "jazz",
-      strength: 0.3,
-      styleReference: new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x41, 0x56, 0x45])
-    });
-    const form = forms[0];
-    expect(form.get("task_type")).toBe("cover");
-    expect(form.get("audio_cover_strength")).toBe("0.3");
-    expect((form.get("src_audio") as File).name).toBe("src_audio.mp3");
-    expect((form.get("reference_audio") as File).name).toBe("reference_audio.wav");
-  });
-
-  it("maps inpaint modes to repaint, lego and extract", async () => {
-    const { provider, forms } = server();
-    await provider.musicInpaint(MP3, { model, startSeconds: 10, endSeconds: 20, prompt: "new chorus" });
-    expect(forms[0].get("task_type")).toBe("repaint");
-    expect(forms[0].get("repainting_start")).toBe("10");
-    expect(forms[0].get("repainting_end")).toBe("20");
-    expect(forms[0].get("chunk_mask_mode")).toBe("explicit");
-
-    await provider.musicInpaint(MP3, { model, mode: "layer", track: "drums" });
-    expect(forms[1].get("task_type")).toBe("lego");
-    expect(forms[1].get("track_name")).toBe("drums");
-    expect(forms[1].get("repainting_start")).toBeNull();
-
-    await provider.musicInpaint(MP3, { model, mode: "extract", track: "vocals" });
-    expect(forms[2].get("task_type")).toBe("extract");
-  });
-
-  it("refuses layer and extract on a turbo model or an unknown track", async () => {
-    const { provider } = server();
-    await expect(
-      provider.musicInpaint(MP3, {
-        model: { ...model, id: "acestep-v15-turbo" },
-        mode: "layer",
-        track: "drums"
-      })
-    ).rejects.toThrow("needs a base model");
-    await expect(
-      provider.musicInpaint(MP3, { model, mode: "extract", track: "kazoo" })
-    ).rejects.toThrow("track set to one of");
-  });
-
-  it("refuses a result file on another origin", async () => {
-    const fetchFn = vi.fn(async (input: string | URL) => {
-      const url = String(input);
-      if (url.endsWith("/release_task")) return jsonResponse({ data: { task_id: "t1" } });
-      return jsonResponse({
-        data: [{ task_id: "t1", status: 1, result: [{ file: "http://169.254.169.254/x" }] }]
-      });
-    });
-    const provider = new AceStepProvider(
-      { ACE_STEP_API_URL: "http://127.0.0.1:8001" },
-      { fetchFn: fetchFn as unknown as typeof fetch, pollIntervalMs: 1 }
-    );
-    await expect(provider.textToMusic({ model, prompt: "x" })).rejects.toThrow(
-      "not on the server"
-    );
-  });
-
-  it("surfaces a failed task", async () => {
-    const fetchFn = vi.fn(async (input: string | URL) => {
-      if (String(input).endsWith("/release_task")) return jsonResponse({ data: { task_id: "t1" } });
-      return jsonResponse({ data: [{ task_id: "t1", status: 2, result: "OOM" }] });
-    });
-    const provider = new AceStepProvider(
-      { ACE_STEP_API_URL: "http://127.0.0.1:8001" },
-      { fetchFn: fetchFn as unknown as typeof fetch, pollIntervalMs: 1 }
-    );
-    await expect(provider.textToMusic({ model, prompt: "x" })).rejects.toThrow("failed");
-  });
-});
 
 describe("ElevenLabsProvider music", () => {
   function provider(responses: Array<(url: string, init: RequestInit) => Response>) {
@@ -416,9 +249,9 @@ describe("dispatchCapability music tasks", () => {
     const musicInpaint = vi.fn(async () => ({ data: MP3, mimeType: "audio/mpeg" }));
     const provider = { musicInpaint } as unknown as BaseProvider;
     await dispatchCapability(host(), provider, {
-      provider: "ace_step",
+      provider: "fal_ai",
       capability: "music_inpaint",
-      model: "acestep-v15-base",
+      model: "fal-ai/ace-step/audio-inpaint",
       params: {
         audio: MP3,
         prompt: "new verse",
@@ -436,7 +269,7 @@ describe("dispatchCapability music tasks", () => {
         endSeconds: 4,
         mode: "layer",
         track: "bass",
-        model: { id: "acestep-v15-base", name: "acestep-v15-base", provider: "ace_step" }
+        model: { id: "fal-ai/ace-step/audio-inpaint", name: "fal-ai/ace-step/audio-inpaint", provider: "fal_ai" }
       })
     );
   });
@@ -445,7 +278,7 @@ describe("dispatchCapability music tasks", () => {
     const provider = { musicInpaint: vi.fn() } as unknown as BaseProvider;
     await expect(
       dispatchCapability(host(), provider, {
-        provider: "ace_step",
+        provider: "fal_ai",
         capability: "music_inpaint",
         model: "m",
         params: { audio: MP3, mode: "erase" }

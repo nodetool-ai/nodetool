@@ -284,11 +284,6 @@ s(
   "Base URL for the llama.cpp server (e.g., http://127.0.0.1:8080)."
 );
 s(
-  "ACE_STEP_API_URL",
-  "AceStep",
-  "Base URL of an ACE-Step 1.5 API server started with python -m acestep.api_server (e.g., http://127.0.0.1:8001)."
-);
-s(
   "LLAMA_CPP_CONTEXT_LENGTH",
   "LlamaCpp",
   "Context size (in tokens) the llama.cpp server was started with (its -c option). The server does not report it, so NodeTool uses this value to budget prompts. Unset, the model's published context window is used."
@@ -733,11 +728,6 @@ sec(
   "VOYAGE_API_KEY",
   "Voyage",
   "Voyage AI API key for text and multimodal embeddings. Get yours at https://dashboard.voyageai.com/organization/api-keys"
-);
-sec(
-  "ACE_STEP_API_KEY",
-  "AceStep",
-  "API key of an ACE-Step API server started with ACESTEP_API_KEY set. Leave empty when the server has no key."
 );
 sec(
   "LLAMA_API_KEY",

@@ -67,7 +67,6 @@ export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
   { id: "huggingface", name: "Hugging Face", credentials: ["HF_TOKEN"] },
   { id: "gemini_vertex", name: "Gemini (Google Cloud)", credentials: ["GOOGLE_CLOUD_PROJECT"] },
   { id: "llama_cpp", name: "llama.cpp server", credentials: ["LLAMA_CPP_URL"] },
-  { id: "ace_step", name: "ACE-Step", credentials: ["ACE_STEP_API_URL"] },
   { id: "vllm", name: "vLLM", credentials: ["VLLM_BASE_URL"] }
 ];
 
