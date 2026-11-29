@@ -266,3 +266,40 @@ function catchScroll(playheadTick, scrollTick, visibleTicks) {
 // Slider 0..1 <-> pxPerTick on a log scale between min and max.
 function zoomToSlider(px, min, max) { return Math.log(px / min) / Math.log(max / min) }
 function sliderToZoom(t, min, max) { return min * Math.pow(max / min, Math.max(0, Math.min(1, t))) }
+
+function clampValue(value, min, max) { return Math.min(max, Math.max(min, value)) }
+
+// The view that shows ticks [fromTick, toTick] and pitches [low, high] in a grid of
+// width x height, with a small margin. Returns {pxPerTick, scrollTick, rowZoom, topPitch}.
+// `limits` holds minPxPerTick, maxPxPerTick, minRowZoom, maxRowZoom and baseRowHeight.
+function fitView(fromTick, toTick, low, high, width, height, limits) {
+    var span = Math.max(1, toTick - fromTick)
+    var px = clampValue(width / (span * 1.1), limits.minPxPerTick, limits.maxPxPerTick)
+    var rows = Math.max(1, high - low + 3)
+    var rowZoom = clampValue(height / (rows * limits.baseRowHeight), limits.minRowZoom, limits.maxRowZoom)
+    var visibleRows = height / (limits.baseRowHeight * rowZoom)
+    var top = Math.round((low + high) / 2 + visibleRows / 2)
+    top = Math.min(127, Math.max(Math.min(127, Math.max(1, Math.floor(visibleRows)) - 1), top))
+    var visibleTicks = width / px
+    return {pxPerTick: px, scrollTick: Math.max(0, (fromTick + toTick) / 2 - visibleTicks / 2), rowZoom: rowZoom, topPitch: top}
+}
+
+// The tick that a key zoom holds in place: the first visible selected note, else the
+// playhead when visible, else the view center. `notes` is the selection.
+function zoomAnchor(notes, playheadTick, scrollTick, visibleTicks, topPitch, visibleRows) {
+    var end = scrollTick + visibleTicks
+    for (var i = 0; i < notes.length; ++i) {
+        var n = notes[i]
+        if (n.startTick + n.durationTick >= scrollTick && n.startTick <= end && n.pitch <= topPitch && n.pitch > topPitch - visibleRows)
+            return {tick: Math.max(scrollTick, Math.min(end, n.startTick)), pitch: n.pitch}
+    }
+    var centerPitch = topPitch - visibleRows / 2
+    if (playheadTick >= scrollTick && playheadTick <= end) return {tick: playheadTick, pitch: centerPitch}
+    return {tick: scrollTick + visibleTicks / 2, pitch: centerPitch}
+}
+
+function sameView(a, b) {
+    if (!a || !b) return false
+    return Math.abs(a.pxPerTick - b.pxPerTick) < 1e-9 && Math.abs(a.scrollTick - b.scrollTick) < 1e-6
+        && Math.abs(a.rowZoom - b.rowZoom) < 1e-9 && a.topPitch === b.topPitch
+}

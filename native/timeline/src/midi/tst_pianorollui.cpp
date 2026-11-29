@@ -1574,6 +1574,68 @@ Item {
         QVERIFY(item("panel")->property("pxPerTick").toDouble() > extendedZoom);
     }
 
+    // Logic's zoom: independent axes, key anchor, Z fit toggle, navigation snapshots and box zoom.
+    void logicZoom() {
+        addNote();
+        auto* panel = item("panel");
+        const auto prop = [&](const char* name) { return panel->property(name).toDouble(); };
+        panel->forceActiveFocus();
+        const double noteX = (firstNote()["startTick"].toDouble() - prop("scrollTick")) * prop("pxPerTick");
+        const double px = prop("pxPerTick"), rows = prop("rowZoom");
+        QTest::keyClick(window.get(), Qt::Key_Right, Qt::ControlModifier);
+        QVERIFY(prop("pxPerTick") > px);
+        QCOMPARE(prop("rowZoom"), rows);
+        // The selected note is the anchor: it keeps its x.
+        QVERIFY(std::abs((firstNote()["startTick"].toDouble() - prop("scrollTick")) * prop("pxPerTick") - noteX) < 1.0);
+        QTest::keyClick(window.get(), Qt::Key_Left, Qt::ControlModifier);
+        QVERIFY(std::abs(prop("pxPerTick") - px) < 1e-9);
+        QTest::keyClick(window.get(), Qt::Key_Down, Qt::ControlModifier);
+        QVERIFY(prop("rowZoom") > rows);
+        QVERIFY(std::abs(prop("pxPerTick") - px) < 1e-9);
+        QTest::keyClick(window.get(), Qt::Key_Up, Qt::ControlModifier);
+        QVERIFY(std::abs(prop("rowZoom") - rows) < 1e-9);
+
+        // Z fits the selected note, a second Z returns.
+        const double before = prop("pxPerTick");
+        QTest::keyClick(window.get(), Qt::Key_Z);
+        QVERIFY(prop("pxPerTick") > before);
+        QTest::keyClick(window.get(), Qt::Key_Z);
+        QVERIFY(std::abs(prop("pxPerTick") - before) < 1e-9);
+
+        // Shift+Z stores, Option+Z goes back, Option+Shift+Z goes forward.
+        QTest::keyClick(window.get(), Qt::Key_Z, Qt::ShiftModifier);
+        QVariant view;
+        QVERIFY(QMetaObject::invokeMethod(panel, "setZoom", Q_RETURN_ARG(QVariant, view), Q_ARG(QVariant, (QVariantMap{{"pxPerTick", 0.3}, {"rowZoom", 1.5}}))));
+        QCOMPARE(view.toMap().value("pxPerTick").toDouble(), 0.3);
+        QTest::keyClick(window.get(), Qt::Key_Z, Qt::AltModifier);
+        QVERIFY(std::abs(prop("pxPerTick") - before) < 1e-9);
+        QTest::keyClick(window.get(), Qt::Key_Z, Qt::AltModifier | Qt::ShiftModifier);
+        QCOMPARE(prop("pxPerTick"), 0.3);
+        QCOMPARE(prop("rowZoom"), 1.5);
+
+        // Option-drag on empty grid fits the box. Option-click on empty grid steps back.
+        QVERIFY(QMetaObject::invokeMethod(panel, "setZoom", Q_RETURN_ARG(QVariant, view), Q_ARG(QVariant, (QVariantMap{{"pxPerTick", 0.05}, {"rowZoom", 1.0}}))));
+        const auto from = gridPoint(0.6, 0.05), to = gridPoint(0.8, 0.3);
+        QTest::mousePress(window.get(), Qt::LeftButton, Qt::AltModifier, from);
+        for (int i = 1; i <= 5; ++i) QTest::mouseMove(window.get(), from + (to - from) * i / 5);
+        QTest::mouseRelease(window.get(), Qt::LeftButton, Qt::AltModifier, to);
+        QVERIFY(prop("pxPerTick") > 0.05);
+        QCOMPARE(panel->property("zoomBoxStack").toList().size(), 1);
+        QCOMPARE(notes().size(), 1);
+        QTest::mouseClick(window.get(), Qt::LeftButton, Qt::AltModifier, gridPoint(0.9, 0.05));
+        QCOMPARE(prop("pxPerTick"), 0.05);
+        QCOMPARE(panel->property("zoomBoxStack").toList().size(), 0);
+
+        // Headless forms.
+        QVariant ok;
+        QVERIFY(QMetaObject::invokeMethod(panel, "fitZoom", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, QStringLiteral("all"))));
+        QVERIFY(ok.toBool());
+        QVERIFY(QMetaObject::invokeMethod(panel, "zoomBack", Q_RETURN_ARG(QVariant, ok)));
+        QVERIFY(!ok.toBool());
+        QVERIFY(QMetaObject::invokeMethod(panel, "zoomStepAxis", Q_RETURN_ARG(QVariant, ok), Q_ARG(QVariant, QStringLiteral("vertical")), Q_ARG(QVariant, 1)));
+        QVERIFY(ok.toBool());
+    }
+
     void stepPhaseFollowsHalfBeatMove() {
         openStepEditor();
         auto* panel = item("stepPanel");
@@ -1595,6 +1657,41 @@ Item {
         panel->setHeight(0);
         QCoreApplication::processEvents();
         QCOMPARE(panel->height(), 0.0);
+    }
+
+    // O1: a hidden Step Editor (an inactive dock tab) defers its lane rebuild
+    // and event index until it shows, then shows the current notes.
+    void hiddenStepEditorDefersRebuildUntilShown() {
+        openStepEditor();
+        auto* panel = item("stepPanel");
+        QVERIFY(panel);
+        QVERIFY(panel->setProperty("laneSet", QStringLiteral("automatic")));
+        setNotes(R"([{"id":"a","pitch":60,"velocity":100,"startTick":0,"durationTick":120}])");
+        const auto length = [panel](const char* name) {
+            const QVariant value = panel->property(name);
+            return value.metaType() == QMetaType::fromType<QJSValue>() ? value.value<QJSValue>().property("length").toInt()
+                                                                       : static_cast<int>(value.toList().size());
+        };
+        const auto lanes = [&length] { return length("laneList"); };
+        QTRY_COMPARE(lanes(), 1);
+        auto* host = qobject_cast<QQuickItem*>(root.get());
+        host->setVisible(false);
+        QVERIFY(!panel->isVisible());
+        setNotes(R"([{"id":"a","pitch":60,"velocity":100,"startTick":0,"durationTick":120},
+                     {"id":"b","pitch":64,"velocity":90,"startTick":480,"durationTick":120}])");
+        QCoreApplication::processEvents();
+        QVERIFY(panel->property("lanesStale").toBool());
+        QCOMPARE(lanes(), 1);
+        QCOMPARE(length("notes"), 0);
+        host->setVisible(true);
+        QVERIFY(!panel->property("lanesStale").toBool());
+        QCOMPARE(lanes(), 2);
+        QCOMPARE(length("notes"), 2);
+        QVariant events;
+        const QVariant lane = QVariantMap{{"type", "note"}, {"pitch", 64}};
+        QVERIFY(QMetaObject::invokeMethod(panel, "eventsOf", Q_RETURN_ARG(QVariant, events), Q_ARG(QVariant, lane)));
+        QCOMPARE(events.metaType() == QMetaType::fromType<QJSValue>() ? events.value<QJSValue>().property("length").toInt()
+                                                                      : static_cast<int>(events.toList().size()), 1);
     }
 
     void stepEditorCreatesNotesAsOneGesture() {

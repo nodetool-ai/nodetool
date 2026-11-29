@@ -377,6 +377,124 @@ Rectangle {
         collapseTopRow = 0
     }
 
+    // ── Zoom (Logic's model) ─────────────────────────────────────────────
+    // Horizontal and vertical zoom are independent. Box zooms push the view onto zoomBoxStack.
+    // Shift+Z stores a snapshot in navHistory. Option+Z and Option+Shift+Z walk it.
+    // Every function here is also the headless form: tests and agents call it by name.
+    readonly property real minRowZoom: 0.5
+    readonly property real maxRowZoom: 4
+    property var zoomBoxStack: []
+    property var navHistory: ({list: [], index: -1})
+    property var fitToggle: null
+    readonly property var zoomLimits: ({minPxPerTick: minPxPerTick, maxPxPerTick: maxPxPerTick, minRowZoom: minRowZoom,
+                                        maxRowZoom: maxRowZoom, baseRowHeight: baseRowHeight})
+    function viewState() { return {pxPerTick: pxPerTick, scrollTick: scrollTick, rowZoom: rowZoom, topPitch: topPitch} }
+    function applyView(view) {
+        if (!view) return false
+        rowZoom = Tools.clampValue(view.rowZoom, minRowZoom, maxRowZoom)
+        pxPerTick = Tools.clampValue(view.pxPerTick, minPxPerTick, maxPxPerTick)
+        scrollTick = Math.max(0, view.scrollTick)
+        topPitch = Notes.clampTopPitch(Math.round(view.topPitch), gridArea.height / rowHeight)
+        return true
+    }
+    // Sets any of {pxPerTick, rowZoom, scrollTick, topPitch}. Returns the view after the change.
+    function setZoom(patch) {
+        applyView(Object.assign(viewState(), patch || {}))
+        return viewState()
+    }
+    function keyZoomAnchor() {
+        const rows = gridArea.height / rowHeight
+        return Tools.zoomAnchor(selectedNotes(), clock ? playheadTick() : -1, scrollTick, gridArea.width / pxPerTick, topPitch, rows)
+    }
+    // Zooms one axis by one step around the key anchor. `axis` is "horizontal" or "vertical", `direction` 1 in, -1 out.
+    function zoomStepAxis(axis, direction) {
+        if (!controller.valid || gridArea.width <= 0) return false
+        const anchor = keyZoomAnchor()
+        const factor = direction > 0 ? zoomStep : 1 / zoomStep
+        if (axis === "vertical") {
+            const y = (topPitch - anchor.pitch) * rowHeight
+            rowZoom = Tools.clampValue(rowZoom * factor, minRowZoom, maxRowZoom)
+            topPitch = Notes.clampTopPitch(Math.round(anchor.pitch + y / rowHeight), gridArea.height / rowHeight)
+        } else {
+            const x = (anchor.tick - scrollTick) * pxPerTick
+            pxPerTick = Tools.clampValue(pxPerTick * factor, minPxPerTick, maxPxPerTick)
+            scrollTick = Math.max(0, anchor.tick - x / pxPerTick)
+        }
+        return true
+    }
+    // Zooms horizontally by `factor` and keeps the tick under grid x `x` in place.
+    function zoomAtX(x, factor) {
+        const anchor = scrollTick + x / pxPerTick
+        pxPerTick = Tools.clampValue(pxPerTick * factor, minPxPerTick, maxPxPerTick)
+        scrollTick = Math.max(0, anchor - x / pxPerTick)
+    }
+    function fitTo(fromTick, toTick, low, high) {
+        if (gridArea.width <= 0 || gridArea.height <= 0) return false
+        collapseTopRow = 0
+        return applyView(Tools.fitView(fromTick, toTick, Math.min(low, high), Math.max(low, high), gridArea.width, gridArea.height, zoomLimits))
+    }
+    // Fits the view to `target`: "selection", "all", or "toggle" (Z: fit the selection or all
+    // notes, and a second Z returns to the view before the fit).
+    function fitZoom(target) {
+        if (!controller.valid) return false
+        if (target === "toggle" && fitToggle && Tools.sameView(fitToggle.fitted, viewState())) {
+            const before = fitToggle.before
+            fitToggle = null
+            return applyView(before)
+        }
+        const useSelection = target === "selection" || (target === "toggle" && selectedIds.length > 0)
+        const notes = useSelection ? selectedNotes() : controller.selectedNotes(allIds())
+        if (notes.length === 0) return false
+        let from = Infinity, to = -Infinity, low = 127, high = 0
+        for (const note of notes) {
+            from = Math.min(from, note.startTick); to = Math.max(to, note.startTick + note.durationTick)
+            low = Math.min(low, note.pitch); high = Math.max(high, note.pitch)
+        }
+        const before = viewState()
+        if (!fitTo(from, to, low, high)) return false
+        if (target === "toggle") fitToggle = {before: before, fitted: viewState()}
+        return true
+    }
+    // Fits a box of ticks and pitches to the view and remembers the view before it.
+    function zoomToBox(fromTick, toTick, pitchA, pitchB) {
+        if (Math.abs(toTick - fromTick) < 1) return false
+        const before = viewState()
+        if (!fitTo(Math.min(fromTick, toTick), Math.max(fromTick, toTick), pitchA, pitchB)) return false
+        zoomBoxStack = zoomBoxStack.concat([before])
+        return true
+    }
+    // Steps back through the box zooms.
+    function zoomBack() {
+        if (zoomBoxStack.length === 0) return false
+        const last = zoomBoxStack[zoomBoxStack.length - 1]
+        zoomBoxStack = zoomBoxStack.slice(0, -1)
+        return applyView(last)
+    }
+    function storeNavigation() {
+        const list = navHistory.list.slice(0, navHistory.index + 1).concat([viewState()])
+        navHistory = {list: list, index: list.length - 1}
+        return list.length
+    }
+    // Returns to the current snapshot when the view moved away from it, else to the one before.
+    function navigateBack() {
+        const nav = navHistory
+        if (nav.index < 0) return false
+        if (!Tools.sameView(nav.list[nav.index], viewState())) {
+            const list = nav.list.slice(0, nav.index + 1).concat([viewState()])
+            navHistory = {list: list, index: nav.index}
+            return applyView(list[nav.index])
+        }
+        if (nav.index === 0) return false
+        navHistory = {list: nav.list, index: nav.index - 1}
+        return applyView(nav.list[nav.index - 1])
+    }
+    function navigateForward() {
+        const nav = navHistory
+        if (nav.index >= nav.list.length - 1) return false
+        navHistory = {list: nav.list, index: nav.index + 1}
+        return applyView(nav.list[nav.index + 1])
+    }
+
     function cancelNotePreview() {
         if (gridMouse.drag) {
             root.selectedIds = gridMouse.drag.selectionBefore
@@ -550,6 +668,15 @@ Rectangle {
         case "noteColorVelocity": noteColorMode = "velocity"; return
         case "noteColorClip": noteColorMode = "clip"; return
         case "zoomFit": zoomToFit(); return
+        case "zoomInHorizontal": zoomStepAxis("horizontal", 1); return
+        case "zoomOutHorizontal": zoomStepAxis("horizontal", -1); return
+        case "zoomInVertical": zoomStepAxis("vertical", 1); return
+        case "zoomOutVertical": zoomStepAxis("vertical", -1); return
+        case "zoomToggleFit": fitZoom("toggle"); return
+        case "zoomBack": zoomBack(); return
+        case "zoomStore": storeNavigation(); return
+        case "zoomNavigateBack": navigateBack(); return
+        case "zoomNavigateForward": navigateForward(); return
         case "quantize": quantize("start"); return
         case "quantizeLength": quantize("start_and_length"); return
         case "scaleQuantize": scaleQuantize(); return
@@ -597,6 +724,16 @@ Rectangle {
         if (!controller.valid) return
         if (event.key === Qt.Key_Escape) {
             if (ids.length > 0) { root.selectedIds = []; event.accepted = true }
+            return
+        }
+        // Zoom keys. Cmd is Qt's control modifier on macOS.
+        const command = (event.modifiers & Qt.ControlModifier) !== 0
+        const zoomKey = command && !alt && !shift ? ({[Qt.Key_Right]: "zoomInHorizontal", [Qt.Key_Left]: "zoomOutHorizontal",
+                                                      [Qt.Key_Down]: "zoomInVertical", [Qt.Key_Up]: "zoomOutVertical"})[event.key] : undefined
+        if (zoomKey) { root.runAction(zoomKey); event.accepted = true; return }
+        if (event.key === Qt.Key_Z && !ctrl) {
+            root.runAction(alt ? (shift ? "zoomNavigateForward" : "zoomNavigateBack") : shift ? "zoomStore" : "zoomToggleFit")
+            event.accepted = true
             return
         }
         if (ctrl && event.key === Qt.Key_A) { root.runAction("selectAll"); event.accepted = true; return }
@@ -816,6 +953,20 @@ Rectangle {
                 visible: px >= 0 && px <= parent.width
             }
 
+            // A trackpad pinch zooms horizontally around the pointer.
+            PinchHandler {
+                id: gridPinch
+                objectName: "pianoRollGridPinch"
+                target: null
+                property real lastScale: 1
+                onActiveChanged: lastScale = 1
+                onActiveScaleChanged: {
+                    if (!active || activeScale <= 0) return
+                    root.zoomAtX(centroid.position.x, activeScale / lastScale)
+                    lastScale = activeScale
+                }
+            }
+
             MouseArea {
                 id: gridMouse
                 objectName: "pianoRollGridMouse"
@@ -895,6 +1046,14 @@ Rectangle {
                     if (!controller.editable) tool = "pointer"
                     const bypass = root.bypassing(mouse)
                     const base = {selectionBefore: root.selectedIds.slice(), startTick: tick, startPitch: pitch, startX: mouse.x, startY: mouse.y, moved: false}
+                    // Option-drag on empty grid, or Ctrl+Option drag anywhere, draws a zoom box.
+                    // Option-click on empty grid steps back through the box zooms.
+                    const alt = (mouse.modifiers & Qt.AltModifier) !== 0
+                    const meta = (mouse.modifiers & (root.mac ? Qt.MetaModifier : Qt.ControlModifier)) !== 0
+                    if (alt && (!hit || meta)) {
+                        drag = Object.assign({kind: "zoomBox"}, base)
+                        return
+                    }
                     if (tool === "pointer" || (tool === "pencil" && hit)) {
                         if (hit) {
                             if (shift) {
@@ -977,6 +1136,11 @@ Rectangle {
                     if (drag.kind === "erase") { eraseAt(mouse.x, mouse.y); return }
                     if (drag.kind === "brush") { brushAt(mouse.x, mouse.y, root.bypassing(mouse)); return }
                     if (drag.kind !== "velocity" && !drag.moved && Math.abs(mouse.x - drag.startX) < root.dragThreshold && Math.abs(mouse.y - drag.startY) < root.dragThreshold) return
+                    if (drag.kind === "zoomBox") {
+                        drag.moved = true
+                        marquee = {fromTick: drag.startTick, toTick: tick, pitchA: drag.startPitch, pitchB: pitch}
+                        return
+                    }
                     if (drag.kind === "marquee") {
                         drag.moved = true
                         marquee = {fromTick: drag.startTick, toTick: tick, pitchA: drag.startPitch, pitchB: pitch}
@@ -1025,6 +1189,12 @@ Rectangle {
                     marquee = null
                     root.dragIds = []
                     if (!ended) return
+                    if (ended.kind === "zoomBox") {
+                        if (!ended.moved) { root.zoomBack(); return }
+                        const geo = root.geometry
+                        root.zoomToBox(ended.startTick, Notes.xToTick(mouse.x, geo), ended.startPitch, Notes.yToPitch(mouse.y, geo))
+                        return
+                    }
                     if (ended.kind === "marquee") {
                         // A click on empty grid clears the selection. It creates no note.
                         if (!ended.moved && !ended.additive) root.selectedIds = []
