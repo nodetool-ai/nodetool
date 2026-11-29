@@ -1,9 +1,9 @@
 import type { Edge } from "@nodetool-ai/protocol";
 import { PLAN_SCHEMA } from "./generated/PlanSchema.js";
-import { compareNames, CompileFailure, fail, identity, integer, parameterAllocator, prepareGraph } from "./CompilerSupport.js";
+import { compareNames, CompileFailure, fail, identity, integer, parameterAllocator, prepareGraph, values } from "./CompilerSupport.js";
 import { createControlCompiler } from "./ControlCompiler.js";
 import { compileAudioGraph } from "./compileAudioGraph.js";
-import type { BatchBoundary, CompileInput, CompileResult, CompileSuccess, Diagnostic, LiveDescriptor, RenderPass, RenderPlan, TextureContract } from "./Types.js";
+import type { BatchBoundary, CompileInput, CompileResult, CompileSuccess, Diagnostic, LiveDescriptor, PlanParameter, RenderPass, RenderPlan, TextureContract } from "./Types.js";
 
 function copyTexture(texture: TextureContract, node: string): TextureContract {
   if (!PLAN_SCHEMA.properties.render.properties.passes.items.properties.output.properties.format.enum.some((value) => value === texture.format) ||
@@ -41,8 +41,9 @@ function compileMixed(input: CompileInput, audioOutputs: readonly string[]): Com
   const audioSet = new Set(audioOutputs);
   const renderOutputs = input.outputs.filter((id) => !audioSet.has(id));
   if (renderOutputs.length !== 1) { fail(renderOutputs[1], "outputs", "A plan has at most one render output"); }
-  const render = compile({ ...input, outputs: renderOutputs });
+  // Both regions draw from one session ledger. Audio allocates first, so render edits never move audio slots.
   const audio = compileAudioGraph({ ...input, outputs: audioOutputs });
+  const render = compile({ ...input, outputs: renderOutputs, allocation: audio.allocation });
   const audioStateful = new Set(audio.plan.control.stateful.map((op) => op.node));
   const shared = render.plan.control.stateful.find((op) => audioStateful.has(op.node));
   if (shared) { fail(shared.node, "stateful_domain", "A stateful control read by audio and render requires the signal history (WP22)"); }
@@ -57,9 +58,9 @@ function compileMixed(input: CompileInput, audioOutputs: readonly string[]): Com
     ops: [...render.plan.control.ops, ...audio.plan.control.ops],
     stateful: [...render.plan.control.stateful, ...audio.plan.control.stateful]
   };
-  const plan: RenderPlan = { ...audio.plan, slots: [...slots.values()].sort((a, b) => compareNames(a.id, b.id)), control, render: render.plan.render };
+  const plan: RenderPlan = { ...audio.plan, params: [...audio.plan.params, ...render.plan.params].sort((a, b) => a.slot - b.slot), slots: [...slots.values()].sort((a, b) => compareNames(a.id, b.id)), control, render: render.plan.render };
   return { status: "ok", plan, boundaries: [...render.boundaries, ...audio.boundaries].sort((a, b) => compareNames(a.slot, b.slot)),
-    warnings: [...render.warnings, ...audio.warnings], allocation: audio.allocation, stateKeys: [...render.stateKeys, ...audio.stateKeys] };
+    warnings: [...render.warnings, ...audio.warnings], allocation: render.allocation, stateKeys: [...render.stateKeys, ...audio.stateKeys] };
 }
 function compile(input: CompileInput): CompileSuccess {
   const { descriptors, session } = input;
@@ -110,6 +111,7 @@ function compile(input: CompileInput): CompileSuccess {
     }
   }
   if (ordered.length !== live.size) { fail([...indegree.keys()].find((id) => (indegree.get(id) ?? 0) > 0) ?? sink.id, "cycle", "Live graph contains a cycle; delay lowering is deferred"); }
+  const params: PlanParameter[] = [];
   const passes: RenderPass[] = []; const slots: Array<RenderPlan["slots"][number]> = [];
   const boundaries: BatchBoundary[] = []; const warnings: Diagnostic[] = [];
   const textures = new Map<string, { id: string; contract: TextureContract; retained: boolean }>();
@@ -178,15 +180,23 @@ function compile(input: CompileInput): CompileSuccess {
         inputs.set(port, source.id);
       }
       if (output.size.kind === "input" && !inputs.has(output.size.input)) { fail(id, "size", output.size.input); }
-      const uniforms = descriptor.uniforms.map((field) =>
-        controls.uniform(node, field).index);
+      const uniforms = descriptor.uniforms.map((field) => {
+        const register = controls.uniform(node, field).index;
+        // An unconnected property uniform is a render param. Expression leaves fold at compile time instead.
+        if (!("expression" in field) && !incoming.get(id)?.has(field.property)) {
+          const literal = values(node, field);
+          params.push({ slot: allocation.slot(id, field.property), node: id, field: field.property, value: literal.length === 1 ? literal[0] : literal,
+            smooth: "none", sync: "immediate", renderControl: register });
+        }
+        return register;
+      });
       passes.push({ node: id, module: descriptor.module, inputs: Object.fromEntries(inputs), uniforms, retention: descriptor.retention, output });
       textures.set(identity(id, descriptor.output), { id, contract: output, retained: descriptor.retention === "retained" });
     } else { fail(id, "unsupported", "Audio signals cannot feed the render region; analysis taps are WP22"); }
   }
   const presented = texture(sinkEdge);
   const plan: RenderPlan = { schemaVersion: PLAN_SCHEMA.properties.schemaVersion.const, revision: input.revision,
-    session: { sampleRate: session.sampleRate, quantum: session.quantum, channels: session.channels, width: session.width, height: session.height, seed: session.seed }, params: [],
+    session: { sampleRate: session.sampleRate, quantum: session.quantum, channels: session.channels, width: session.width, height: session.height, seed: session.seed }, params: params.sort((a, b) => a.slot - b.slot),
     slots: slots.sort((a, b) => compareNames(a.id, b.id)), control: controls.program(),
     render: { passes, present: { source: presented.id, colorSpace: sinkDescriptor.colorSpace } }, audio: { buffers: [], nodes: [], sinks: [] } };
   const stateKeys = controls.stateKeys();

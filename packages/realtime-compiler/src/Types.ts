@@ -91,11 +91,13 @@ export interface ParameterIdentity { readonly node: string; readonly field: stri
 export interface ParameterAllocation { readonly entries: readonly ParameterIdentity[]; readonly nextSlot: number; }
 export interface StateKey { readonly node: string; readonly kind: "audio" | "control"; readonly key: string; }
 export interface PlanParameter extends ParameterIdentity {
-  readonly value: number;
+  readonly value: number | readonly number[];
   readonly smooth: "none" | "ramp" | "onePole";
   readonly timeConstant?: number;
-  readonly sync: "audio";
+  readonly sync: "audio" | "immediate";
   readonly audioControl?: number;
+  /** Render-domain constant register that the param table value replaces each frame. */
+  readonly renderControl?: number;
 }
 export interface AudioNode {
   readonly node: string;
