@@ -50,6 +50,8 @@ export interface Model3DAgentToolsOptions {
    * animation preview here, so the preview's rest pose cannot overwrite the edit.
    */
   beforeEdit: () => void;
+  /** The clips loaded with the model. A figure's own clip follows its body and height. */
+  animations?: readonly THREE.AnimationClip[];
   /** Re-render after a history step that pushed no command. */
   refresh: () => void;
   addPrimitive: (
@@ -181,6 +183,7 @@ export const useModel3DAgentTools = (options: Model3DAgentToolsOptions): void =>
     setSelectedUuid,
     pushCommand,
     beforeEdit,
+    animations,
     refresh,
     addPrimitive,
     deleteObject,
@@ -252,7 +255,7 @@ export const useModel3DAgentTools = (options: Model3DAgentToolsOptions): void =>
       setFigure: (idOrName, patch) => {
         beforeEdit();
         const object = requireObject(idOrName);
-        pushCommand(figurePatchCommand(object, patch));
+        pushCommand(figurePatchCommand(object, patch, animations));
         return node(object);
       },
       setCamera: (idOrName, patch) => {
@@ -402,6 +405,7 @@ export const useModel3DAgentTools = (options: Model3DAgentToolsOptions): void =>
     setSelectedUuid,
     pushCommand,
     beforeEdit,
+    animations,
     refresh,
     addPrimitive,
     deleteObject,

@@ -234,11 +234,82 @@ export const createFigure = (options: FigurePatch = {}): THREE.Group => {
 };
 
 /**
+ * Write a figure's pose keys into the clip that plays them, for a new body
+ * or height: the hips sit at another height, so the old translation track
+ * would leave the feet above or below the ground. This is what the headless
+ * `set_figure` does by writing the animation again. The clip is the one whose
+ * tracks all drive this figure's joints, with one sample per key. Values are
+ * replaced in place, so the editor's clip list and a running preview keep
+ * the clip they hold.
+ */
+export const retargetFigureAnimation = (
+  root: THREE.Object3D,
+  info: FigureInfo,
+  clips: readonly THREE.AnimationClip[]
+): void => {
+  const keys = info.keys ?? [];
+  if (keys.length === 0 || clips.length === 0) {
+    return;
+  }
+  const jointOf = new Map<string, FigureJoint>();
+  for (const [joint, object] of figureParts(root)) {
+    jointOf.set(object.uuid, joint);
+  }
+  const built = keys.map(
+    (key) =>
+      new Map(
+        buildFigure(info.body, key.pose, info.height, key.bones).parts.map(
+          (part) => [part.joint, part] as const
+        )
+      )
+  );
+  const quaternion = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  for (const clip of clips) {
+    const targets = clip.tracks.map((track) => {
+      const parsed = THREE.PropertyBinding.parseTrackName(track.name);
+      return { joint: jointOf.get(parsed.nodeName), property: parsed.propertyName };
+    });
+    const own =
+      targets.length > 0 &&
+      targets.every((target) => target.joint !== undefined) &&
+      clip.tracks.every((track) => track.times.length === keys.length);
+    if (!own) {
+      continue;
+    }
+    clip.tracks.forEach((track, index) => {
+      const { joint, property } = targets[index];
+      built.forEach((parts, k) => {
+        const part = joint ? parts.get(joint) : undefined;
+        if (!part) {
+          return;
+        }
+        if (property === "position") {
+          track.values.set(part.translation, k * 3);
+        } else if (property === "quaternion") {
+          euler.set(
+            toRadians(part.rotation[0]),
+            toRadians(part.rotation[1]),
+            toRadians(part.rotation[2])
+          );
+          quaternion.setFromEuler(euler).toArray(track.values, k * 4);
+        }
+      });
+    });
+  }
+};
+
+/**
  * Pose a figure and rebuild its joints for `info`. Geometry is rebuilt only
  * when the body or height changed, and the replaced geometry is freed, since
- * an undo can build it again.
+ * an undo can build it again. A new body or height also rewrites the figure's
+ * animation in `animations`, the clips loaded with the model.
  */
-export const applyFigureInfo = (root: THREE.Object3D, info: FigureInfo): void => {
+export const applyFigureInfo = (
+  root: THREE.Object3D,
+  info: FigureInfo,
+  animations: readonly THREE.AnimationClip[] = []
+): void => {
   const current = figureInfoOf(root);
   if (!current) {
     throw new Error(`${root.name || root.type} is a ${root.type}, not a figure.`);
@@ -261,6 +332,9 @@ export const applyFigureInfo = (root: THREE.Object3D, info: FigureInfo): void =>
     }
   }
   root.userData[FIGURE_EXTRA] = { ...info, height };
+  if (reshaped) {
+    retargetFigureAnimation(root, { ...info, height }, animations);
+  }
   root.updateMatrixWorld(true);
 };
 
@@ -287,7 +361,11 @@ export const patchFigureInfo = (current: FigureInfo, patch: FigurePatch): Figure
  * Change a figure's body, pose, height, color or cast link and return the
  * command that reverses it.
  */
-export const figurePatchCommand = (root: THREE.Object3D, patch: FigurePatch): EditorCommand => {
+export const figurePatchCommand = (
+  root: THREE.Object3D,
+  patch: FigurePatch,
+  animations: readonly THREE.AnimationClip[] = []
+): EditorCommand => {
   const current = figureInfoOf(root);
   if (!current) {
     throw new Error(`${root.name || root.type} is a ${root.type}, not a figure.`);
@@ -297,13 +375,13 @@ export const figurePatchCommand = (root: THREE.Object3D, patch: FigurePatch): Ed
   const materials = figureMaterials(root) as (THREE.Material & { color?: THREE.Color })[];
   const colorsBefore = materials.map((material) => material.color?.clone());
   const redo = (): void => {
-    applyFigureInfo(root, next);
+    applyFigureInfo(root, next, animations);
     if (color) {
       materials.forEach((material) => material.color?.copy(color));
     }
   };
   const undo = (): void => {
-    applyFigureInfo(root, current);
+    applyFigureInfo(root, current, animations);
     materials.forEach((material, index) => {
       const saved = colorsBefore[index];
       if (saved) {
