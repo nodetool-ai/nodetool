@@ -92,7 +92,12 @@
             "minimum": 0,
             "maximum": 99999
           },
-          "renderControl": {
+          "renderConstant": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 99999
+          },
+          "audioConstant": {
             "type": "integer",
             "minimum": 0,
             "maximum": 99999

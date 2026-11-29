@@ -94,10 +94,12 @@ export interface PlanParameter extends ParameterIdentity {
   readonly value: number | readonly number[];
   readonly smooth: "none" | "ramp" | "onePole";
   readonly timeConstant?: number;
-  readonly sync: "audio" | "immediate";
+  readonly sync: "audio" | "immediate" | "synced";
   readonly audioControl?: number;
   /** Render-domain constant register that the param table value replaces each frame. */
-  readonly renderControl?: number;
+  readonly renderConstant?: number;
+  /** Audio-domain constant register that the param table value replaces each quantum. */
+  readonly audioConstant?: number;
 }
 export interface AudioNode {
   readonly node: string;

@@ -63,9 +63,9 @@ int main() {
         rejected(binding, "gain", "parameter");
         auto render = base;
         render["params"].push_back({{"slot", 1}, {"node", "constant"}, {"field", "value"}, {"smooth", "none"},
-                                    {"sync", "immediate"}, {"value", 0.25}, {"renderControl", 0}});
+                                    {"sync", "immediate"}, {"value", 0.25}, {"renderConstant", 0}});
         accepted(render);
-        auto renderCase = render; renderCase["params"][1]["renderControl"] = 1;
+        auto renderCase = render; renderCase["params"][1]["renderConstant"] = 1;
         rejected(renderCase, "constant", "register");
         renderCase = render; renderCase["params"][1]["sync"] = "audio";
         rejected(renderCase, "constant", "param_sync");
@@ -81,8 +81,24 @@ int main() {
         renderCase = render; renderCase["control"]["registers"] = 2;
         renderCase["control"]["ops"].push_back({{"node", "sum"}, {"op", "add"}, {"domain", "render"}, {"out", 1}, {"in", {0, 0}}, {"values", Json::array()}});
         accepted(renderCase);
-        renderCase["params"][1]["renderControl"] = 1;
+        renderCase["params"][1]["renderConstant"] = 1;
         rejected(renderCase, "constant", "register");
+        auto synced = render;
+        synced["control"]["ops"].push_back({{"node", "constant"}, {"op", "constant"}, {"domain", "audio"}, {"out", 0}, {"in", Json::array()}, {"values", {0.5}}});
+        synced["params"][1]["sync"] = "synced"; synced["params"][1]["audioConstant"] = 0;
+        accepted(synced);
+        auto syncedCase = synced; syncedCase["params"][1]["sync"] = "immediate";
+        rejected(syncedCase, "constant", "param_sync");
+        syncedCase = synced; syncedCase["params"][1]["sync"] = "audio";
+        rejected(syncedCase, "constant", "param_sync");
+        syncedCase = synced; syncedCase["params"][1].erase("renderConstant"); syncedCase["params"][1]["sync"] = "audio";
+        accepted(syncedCase);
+        syncedCase["params"][1]["sync"] = "immediate";
+        rejected(syncedCase, "constant", "param_sync");
+        syncedCase = synced; syncedCase["params"][1]["audioConstant"] = 1;
+        rejected(syncedCase, "constant", "register");
+        syncedCase = synced; syncedCase["control"]["ops"][1]["values"] = {0.5, 1};
+        rejected(syncedCase, "constant", "parameter");
         const auto active = loadPlan(base.dump(), registry());
         rejected(fixture("invalid-cycle"), "gain", "cycle");
         rejected(fixture("invalid-kind"), "blur", "kind");

@@ -49,12 +49,14 @@ value. The offline host checks the prepared register width and resolves sparse
 parameter slots into a dense snapshot before execution. It samples bindings
 at each quantum endpoint. Unbound parameters retain their plan values.
 
-An optional `renderControl` field names the render-domain `constant` register
-that a render param initializes. The render executor will replace that register
-with the param table value each frame. The loader requires its own register for
-each param, a `constant` producer whose value count equals the param's width,
-`none` smoothing and a sync policy other than `audio`. A param cannot carry both
-`audioControl` and `renderControl`.
+Optional `renderConstant` and `audioConstant` fields name the `constant`
+register that a param initializes in the render and audio control domains. The
+executors will replace that register with the param table value by the param's
+sync policy. The loader requires a register of each param's own in each named
+domain, a `constant` producer whose value count equals the param's width and
+`none` smoothing. A param with both fields must be `synced`. One with only
+`renderConstant` cannot be `audio`, and one with only `audioConstant` cannot be
+`immediate`. A param that names either field cannot carry `audioControl`.
 
 The `sync` field is `immediate`, `audio` or `synced` (design section 11.1). An
 audio kernel cannot read an `immediate` parameter. The loader rejects it with
