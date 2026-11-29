@@ -1112,7 +1112,7 @@ export class KieProvider extends BaseProvider {
         `${modelId} edits an uploaded song and cannot generate from a prompt`
       );
     }
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const meta = getManifestNodeMeta(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId);
     if (meta?.useSuno && meta.sunoEndpoint) {
       const input = this.buildSunoInput(modelId, params);
@@ -1412,7 +1412,7 @@ export class KieProvider extends BaseProvider {
 
     log.debug("Kie textToVideo", { model: modelId });
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const { pollInterval, maxAttempts } = this.pollConfig(
       modelId,
       params.timeoutSeconds
@@ -1722,7 +1722,7 @@ export class KieProvider extends BaseProvider {
       throw new Error(`Kie model ${params.model.id} does not support image_to_video`);
     }
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const imageUrls = await this.uploadImages(apiKey, [image], signal);
     if (imageUrls.length === 0) {
       throw new Error("The input image is empty.");
@@ -1863,7 +1863,7 @@ export class KieProvider extends BaseProvider {
       throw new Error(`Kie model ${modelId} does not support upscale_video`);
     }
     const apiKey = this.requireApiKey();
-    const signal = this.timeoutSignal(params.timeoutSeconds);
+    const signal = combineSignals(params.signal, this.timeoutSignal(params.timeoutSeconds));
     const videoUrl = await uploadMediaBytes(apiKey, video, signal, "video");
     const fields = getModelInputFields(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId);
     const videoField = getModelMediaInputs(KIE_MANIFEST_PKG, KIE_MANIFEST_PATH, modelId)

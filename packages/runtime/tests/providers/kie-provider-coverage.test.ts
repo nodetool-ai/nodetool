@@ -506,6 +506,21 @@ describe("KieProvider — textToVideo", () => {
     });
   });
 
+  it("passes the caller's abort signal to every request of the job", async () => {
+    const { fetchMock } = mockKieFlow();
+    const p = new KieProvider({ KIE_API_KEY: "k" });
+    const controller = new AbortController();
+    await p.textToVideo({
+      prompt: "a wave",
+      model: { id: "veo/fast", name: "Veo", provider: "kie" },
+      signal: controller.signal
+    });
+    const signals = fetchMock.mock.calls.map(([, init]) => (init as RequestInit | undefined)?.signal);
+    expect(signals.length).toBeGreaterThanOrEqual(3);
+    controller.abort();
+    expect(signals.map((signal) => signal?.aborted)).toEqual(signals.map(() => true));
+  });
+
   it("throws when the prompt is missing", async () => {
     mockKieFlow();
     const p = new KieProvider({ KIE_API_KEY: "k" });
@@ -580,6 +595,21 @@ describe("KieProvider — textToMusic (Suno)", () => {
       model: "V6",
       callBackUrl: "https://nodetool.ai/kie-callback"
     });
+  });
+
+  it("passes the caller's abort signal to every request of the Suno task", async () => {
+    const { fetchMock } = mockSunoFlow();
+    const p = new KieProvider({ KIE_API_KEY: "k" });
+    const controller = new AbortController();
+    await p.textToMusic({
+      prompt: "a calm piano tune",
+      model: { id: "generate-music", name: "Generate Music", provider: "kie" },
+      signal: controller.signal
+    });
+    const signals = fetchMock.mock.calls.map(([, init]) => init?.signal);
+    expect(signals.length).toBeGreaterThanOrEqual(3);
+    controller.abort();
+    expect(signals.map((signal) => signal?.aborted)).toEqual(signals.map(() => true));
   });
 
   it("uses custom mode when lyrics are supplied", async () => {

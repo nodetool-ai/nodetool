@@ -1358,7 +1358,10 @@ export class FalProvider extends BaseProvider {
     params: AudioToAudioParams
   ): Promise<EncodedAudioResult> {
     const modelId = params.model.id;
+    const signal = combineSignals(params.signal, params.timeoutSeconds);
+    signal?.throwIfAborted();
     const url = await this.upload(audio, "audio/mpeg");
+    signal?.throwIfAborted();
     const b = new FalArgsBuilder(modelId);
     b.attachAsset("audio", url)
       .set("prompt", params.prompt)
@@ -1371,10 +1374,11 @@ export class FalProvider extends BaseProvider {
     const result = await client.subscribe(modelId, {
       input: b.args,
       logs: true,
-      onQueueUpdate: this.makeQueueUpdateHandler()
+      onQueueUpdate: this.makeQueueUpdateHandler(),
+      abortSignal: signal
     });
     const data = (result.data ?? result) as Record<string, unknown>;
-    const bytes = await downloadBytes(extractAudioUrl(data));
+    const bytes = await downloadBytes(extractAudioUrl(data), signal);
     return { data: bytes, mimeType: sniffAudioMime(bytes) };
   }
 
