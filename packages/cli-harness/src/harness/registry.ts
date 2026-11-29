@@ -3402,7 +3402,8 @@ export const SURFACES: SurfaceEntry[] = [
     title: "Realtime buffered audio and recording analysis preparation",
     harnesses: ["realtime-portable-spikes"],
     paths: ["native/realtime/CMakeLists.txt", "native/realtime/.gitignore",
-      "native/realtime/spike/buffered-audio/", "native/realtime/spike/sync/"],
+      "native/realtime/spike/buffered-audio/", "native/realtime/spike/qt-wgpu-surface/",
+      "native/realtime/spike/sync/"],
     gap: "Configure native/realtime/build and build the runtime media package before running CTest. " +
       "The null audio backend and synthetic recording cannot qualify macOS scheduling, GPU contention or physical A/V sync."
   },

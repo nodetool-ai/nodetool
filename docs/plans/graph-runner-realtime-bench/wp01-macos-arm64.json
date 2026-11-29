@@ -1,0 +1,1002 @@
+{
+  "schema": 1,
+  "issue": "#7392 (WP01)",
+  "environment": {
+    "os": "macOS 27.0 (Build 26A428)",
+    "kernel": "Darwin 27.0.0 arm64",
+    "cpu": "Apple M4 Pro (12 cores)",
+    "gpu": "Apple M4 Pro (16-core GPU, Metal 4)",
+    "memoryBytes": 25769803776,
+    "display": "Built-in Liquid Retina XDR Display (3024x1964 Retina, ProMotion 120 Hz, backingScale 2.0)",
+    "qt": "Qt 6 (Homebrew /opt/homebrew/opt/qt)",
+    "wgpuNative": "v29.0.1.1 (wgpu-macos-aarch64-release)",
+    "compiler": "Apple clang version 21.0.0 (clang-2100.3.34.2)"
+  },
+  "command": "cmake -S native/realtime -B native/realtime/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DNT_REALTIME_OFFLINE_GPU=ON -DNT_REALTIME_BUILD_MACOS_SURFACE_SPIKE=ON -DCMAKE_PREFIX_PATH=/opt/homebrew/opt/qt && cmake --build native/realtime/build --target realtime-wp01-surface-spike",
+  "coldPipelineCreationMs": {
+    "note": "First-run cold Metal binary shader compilation on Apple M4 Pro before OS Metal shader cache warmed",
+    "passes": [
+      {
+        "module": "sources.linearGradient@1",
+        "shader_create_ms": 0.190167,
+        "pipeline_create_ms": 15.374292,
+        "total_ms": 15.564459
+      },
+      {
+        "module": "color.hsb@1",
+        "shader_create_ms": 0.240625,
+        "pipeline_create_ms": 63.104292,
+        "total_ms": 63.344917
+      },
+      {
+        "module": "filters.convolve3x3@1",
+        "shader_create_ms": 0.250458,
+        "pipeline_create_ms": 43.665292,
+        "total_ms": 43.91575
+      },
+      {
+        "module": "color.exposureTone@1",
+        "shader_create_ms": 0.186667,
+        "pipeline_create_ms": 42.413416,
+        "total_ms": 42.600083
+      }
+    ],
+    "chain_total_ms": 165.425209,
+    "present_pipeline_ms": 53.656417,
+    "batch_compute_pipeline_ms": 47.032959
+  },
+  "runs": {
+    "idle_30s_latency1": {
+      "adapter": {
+        "architecture": "",
+        "backend": "Metal",
+        "description": "",
+        "device": "Apple M4 Pro",
+        "type": "IntegratedGPU",
+        "vendor": ""
+      },
+      "batch_workload": {
+        "calibrated_single_dispatch_ms": 0,
+        "completed": 0,
+        "elements": 1048576,
+        "gate_batches_completed": 0,
+        "gate_batches_submitted": 0,
+        "gate_max_batches_ahead_of_frame": 0,
+        "iters": 1200,
+        "submitted": 0,
+        "ungated_max_inflight": 6
+      },
+      "counts": {
+        "frames_rendered_total": 3832,
+        "interval_misses_1_5x": 3,
+        "measured_intervals": 3597,
+        "occluded_frames": 8,
+        "occluded_frames_in_measure": 0,
+        "outdated_frames": 0,
+        "visual_clock_hard_corrections": 1,
+        "visual_clock_missed_refreshes": 4
+      },
+      "cpu_encode_submit": {
+        "count": 3598,
+        "max_ms": 4.523125,
+        "mean_ms": 0.6407046870483606,
+        "min_ms": 0.12225,
+        "p50_ms": 0.645167,
+        "p95_ms": 0.898166,
+        "p999_ms": 3.14725,
+        "p99_ms": 1.282291,
+        "stddev_ms": 0.2333623946560043
+      },
+      "display": {
+        "backing_scale": 2,
+        "max_refresh_hz": 120,
+        "measured_refresh_hz": 120.02681751682809,
+        "measured_refresh_period_ms": 8.33147142187451
+      },
+      "frame_intervals": {
+        "count": 3597,
+        "max_ms": 24.19399999999783,
+        "mean_ms": 8.34019888101195,
+        "min_ms": 4.11145900000065,
+        "p50_ms": 8.335041999998793,
+        "p95_ms": 8.503290999999358,
+        "p999_ms": 11.385167000000251,
+        "p99_ms": 8.810208999999958,
+        "stddev_ms": 0.36318783143743694
+      },
+      "frame_latency": 1,
+      "mode": "idle",
+      "pipeline_creation": {
+        "batch_compute_pipeline_ms": 0,
+        "chain_pipeline_total_ms": 0.698459,
+        "chain_shader_total_ms": 0.591082,
+        "chain_total_ms": 1.289541,
+        "passes": [
+          {
+            "module": "sources.linearGradient@1",
+            "pipeline_create_ms": 0.335417,
+            "shader_create_ms": 0.182208,
+            "total_ms": 0.517625
+          },
+          {
+            "module": "color.hsb@1",
+            "pipeline_create_ms": 0.152625,
+            "shader_create_ms": 0.168208,
+            "total_ms": 0.32083300000000003
+          },
+          {
+            "module": "filters.convolve3x3@1",
+            "pipeline_create_ms": 0.119208,
+            "shader_create_ms": 0.143083,
+            "total_ms": 0.262291
+          },
+          {
+            "module": "color.exposureTone@1",
+            "pipeline_create_ms": 0.091209,
+            "shader_create_ms": 0.097583,
+            "total_ms": 0.18879200000000002
+          }
+        ],
+        "present_pipeline_ms": 0.11425
+      },
+      "present_call": {
+        "count": 3598,
+        "max_ms": 1.119125,
+        "mean_ms": 0.032384336575875416,
+        "min_ms": 0.00275,
+        "p50_ms": 0.02125,
+        "p95_ms": 0.061583,
+        "p999_ms": 0.84125,
+        "p99_ms": 0.240834,
+        "stddev_ms": 0.06151607479195768
+      },
+      "r1_container_window": {
+        "clean_teardown": true,
+        "fifo_supported": true,
+        "qt_create_window_container": true,
+        "resize_succeeded": true,
+        "resize_tested": true
+      },
+      "render_resolution": [
+        1920,
+        1080
+      ],
+      "seconds": 30,
+      "warmup_seconds": 2
+    },
+    "idle_10s_latency2": {
+      "adapter": {
+        "architecture": "",
+        "backend": "Metal",
+        "description": "",
+        "device": "Apple M4 Pro",
+        "type": "IntegratedGPU",
+        "vendor": ""
+      },
+      "batch_workload": {
+        "calibrated_single_dispatch_ms": 0,
+        "completed": 0,
+        "elements": 1048576,
+        "gate_batches_completed": 0,
+        "gate_batches_submitted": 0,
+        "gate_max_batches_ahead_of_frame": 0,
+        "iters": 1200,
+        "submitted": 0,
+        "ungated_max_inflight": 6
+      },
+      "counts": {
+        "frames_rendered_total": 1377,
+        "interval_misses_1_5x": 0,
+        "measured_intervals": 1200,
+        "occluded_frames": 7,
+        "occluded_frames_in_measure": 0,
+        "outdated_frames": 0,
+        "visual_clock_hard_corrections": 0,
+        "visual_clock_missed_refreshes": 0
+      },
+      "cpu_encode_submit": {
+        "count": 1201,
+        "max_ms": 2.429875,
+        "mean_ms": 0.6519394188176512,
+        "min_ms": 0.122625,
+        "p50_ms": 0.655916,
+        "p95_ms": 0.839292,
+        "p999_ms": 1.862833,
+        "p99_ms": 1.082375,
+        "stddev_ms": 0.16027481907747812
+      },
+      "display": {
+        "backing_scale": 2,
+        "max_refresh_hz": 120,
+        "measured_refresh_hz": 120.02129733114859,
+        "measured_refresh_period_ms": 8.331854614443285
+      },
+      "frame_intervals": {
+        "count": 1200,
+        "max_ms": 11.476333999999255,
+        "mean_ms": 8.33337920166664,
+        "min_ms": 5.264125000000064,
+        "p50_ms": 8.329708999999852,
+        "p95_ms": 8.49770800000016,
+        "p999_ms": 10.036750000001149,
+        "p99_ms": 8.642749999999921,
+        "stddev_ms": 0.19267415811087774
+      },
+      "frame_latency": 2,
+      "mode": "idle",
+      "pipeline_creation": {
+        "batch_compute_pipeline_ms": 0,
+        "chain_pipeline_total_ms": 0.597166,
+        "chain_shader_total_ms": 0.547083,
+        "chain_total_ms": 1.1442489999999998,
+        "passes": [
+          {
+            "module": "sources.linearGradient@1",
+            "pipeline_create_ms": 0.222291,
+            "shader_create_ms": 0.104708,
+            "total_ms": 0.326999
+          },
+          {
+            "module": "color.hsb@1",
+            "pipeline_create_ms": 0.150458,
+            "shader_create_ms": 0.175083,
+            "total_ms": 0.32554099999999997
+          },
+          {
+            "module": "filters.convolve3x3@1",
+            "pipeline_create_ms": 0.126459,
+            "shader_create_ms": 0.158584,
+            "total_ms": 0.285043
+          },
+          {
+            "module": "color.exposureTone@1",
+            "pipeline_create_ms": 0.097958,
+            "shader_create_ms": 0.108708,
+            "total_ms": 0.20666600000000002
+          }
+        ],
+        "present_pipeline_ms": 0.126375
+      },
+      "present_call": {
+        "count": 1201,
+        "max_ms": 2.803833,
+        "mean_ms": 0.03292455287260616,
+        "min_ms": 0.002417,
+        "p50_ms": 0.022334,
+        "p95_ms": 0.058584,
+        "p999_ms": 0.811541,
+        "p99_ms": 0.154458,
+        "stddev_ms": 0.08901701703881501
+      },
+      "r1_container_window": {
+        "clean_teardown": true,
+        "fifo_supported": true,
+        "qt_create_window_container": true,
+        "resize_succeeded": false,
+        "resize_tested": false
+      },
+      "render_resolution": [
+        1920,
+        1080
+      ],
+      "seconds": 10,
+      "warmup_seconds": 1.5
+    },
+    "heavy_batch_12ms_30s": {
+      "gated": {
+        "adapter": {
+          "architecture": "",
+          "backend": "Metal",
+          "description": "",
+          "device": "Apple M4 Pro",
+          "type": "IntegratedGPU",
+          "vendor": ""
+        },
+        "batch_workload": {
+          "calibrated_single_dispatch_ms": 11.936792,
+          "completed": 1915,
+          "elements": 1048576,
+          "gate_batches_completed": 1915,
+          "gate_batches_submitted": 1915,
+          "gate_max_batches_ahead_of_frame": 1,
+          "iters": 1200,
+          "submitted": 1915,
+          "ungated_max_inflight": 6
+        },
+        "counts": {
+          "frames_rendered_total": 3827,
+          "interval_misses_1_5x": 4,
+          "measured_intervals": 3593,
+          "occluded_frames": 9,
+          "occluded_frames_in_measure": 0,
+          "outdated_frames": 0,
+          "visual_clock_hard_corrections": 0,
+          "visual_clock_missed_refreshes": 7
+        },
+        "cpu_encode_submit": {
+          "count": 3594,
+          "max_ms": 3.325042,
+          "mean_ms": 0.62326388619922,
+          "min_ms": 0.118333,
+          "p50_ms": 0.59775,
+          "p95_ms": 0.93825,
+          "p999_ms": 2.743375,
+          "p99_ms": 1.273167,
+          "stddev_ms": 0.25022498250561326
+        },
+        "display": {
+          "backing_scale": 2,
+          "max_refresh_hz": 120,
+          "measured_refresh_hz": 119.9188456592102,
+          "measured_refresh_period_ms": 8.338972865381283
+        },
+        "frame_intervals": {
+          "count": 3593,
+          "max_ms": 32.722624999999894,
+          "mean_ms": 8.349690915112706,
+          "min_ms": 5.689124999999962,
+          "p50_ms": 8.344749999999124,
+          "p95_ms": 8.713958999997828,
+          "p999_ms": 15.775791999999456,
+          "p99_ms": 8.901749999999709,
+          "stddev_ms": 0.6121030725114881
+        },
+        "frame_latency": 1,
+        "mode": "gated",
+        "pipeline_creation": {
+          "batch_compute_pipeline_ms": 0.085791,
+          "chain_pipeline_total_ms": 0.542792,
+          "chain_shader_total_ms": 0.48837499999999995,
+          "chain_total_ms": 1.031167,
+          "passes": [
+            {
+              "module": "sources.linearGradient@1",
+              "pipeline_create_ms": 0.212125,
+              "shader_create_ms": 0.098417,
+              "total_ms": 0.310542
+            },
+            {
+              "module": "color.hsb@1",
+              "pipeline_create_ms": 0.135167,
+              "shader_create_ms": 0.15625,
+              "total_ms": 0.29141700000000004
+            },
+            {
+              "module": "filters.convolve3x3@1",
+              "pipeline_create_ms": 0.110417,
+              "shader_create_ms": 0.139833,
+              "total_ms": 0.25025000000000003
+            },
+            {
+              "module": "color.exposureTone@1",
+              "pipeline_create_ms": 0.085083,
+              "shader_create_ms": 0.093875,
+              "total_ms": 0.178958
+            }
+          ],
+          "present_pipeline_ms": 0.11575
+        },
+        "present_call": {
+          "count": 3594,
+          "max_ms": 1.824417,
+          "mean_ms": 0.03787448692264895,
+          "min_ms": 0.003166,
+          "p50_ms": 0.024167,
+          "p95_ms": 0.077875,
+          "p999_ms": 1.051417,
+          "p99_ms": 0.327125,
+          "stddev_ms": 0.06747067797372192
+        },
+        "r1_container_window": {
+          "clean_teardown": true,
+          "fifo_supported": true,
+          "qt_create_window_container": true,
+          "resize_succeeded": false,
+          "resize_tested": false
+        },
+        "render_resolution": [
+          1920,
+          1080
+        ],
+        "seconds": 30,
+        "warmup_seconds": 2
+      },
+      "ungated": {
+        "adapter": {
+          "architecture": "",
+          "backend": "Metal",
+          "description": "",
+          "device": "Apple M4 Pro",
+          "type": "IntegratedGPU",
+          "vendor": ""
+        },
+        "batch_workload": {
+          "calibrated_single_dispatch_ms": 12.100084,
+          "completed": 2806,
+          "elements": 1048576,
+          "gate_batches_completed": 0,
+          "gate_batches_submitted": 0,
+          "gate_max_batches_ahead_of_frame": 0,
+          "iters": 1200,
+          "submitted": 2806,
+          "ungated_max_inflight": 6
+        },
+        "counts": {
+          "frames_rendered_total": 936,
+          "interval_misses_1_5x": 874,
+          "measured_intervals": 876,
+          "occluded_frames": 9,
+          "occluded_frames_in_measure": 0,
+          "outdated_frames": 0,
+          "visual_clock_hard_corrections": 0,
+          "visual_clock_missed_refreshes": 2724
+        },
+        "cpu_encode_submit": {
+          "count": 877,
+          "max_ms": 0.49825,
+          "mean_ms": 0.1640858107183581,
+          "min_ms": 0.093333,
+          "p50_ms": 0.161958,
+          "p95_ms": 0.209458,
+          "p999_ms": 0.49825,
+          "p99_ms": 0.2895,
+          "stddev_ms": 0.03208426339925777
+        },
+        "display": {
+          "backing_scale": 2,
+          "max_refresh_hz": 120,
+          "measured_refresh_hz": 120.0199053408503,
+          "measured_refresh_period_ms": 8.331951247253961
+        },
+        "frame_intervals": {
+          "count": 876,
+          "max_ms": 50.14154199999865,
+          "mean_ms": 34.246226360730624,
+          "min_ms": 8.183875000000285,
+          "p50_ms": 33.33837500000003,
+          "p95_ms": 41.81524999999908,
+          "p999_ms": 50.14154199999865,
+          "p99_ms": 41.952833000000744,
+          "stddev_ms": 3.6681193897333473
+        },
+        "frame_latency": 1,
+        "mode": "ungated",
+        "pipeline_creation": {
+          "batch_compute_pipeline_ms": 0.08625,
+          "chain_pipeline_total_ms": 0.5764589999999999,
+          "chain_shader_total_ms": 0.508584,
+          "chain_total_ms": 1.085043,
+          "passes": [
+            {
+              "module": "sources.linearGradient@1",
+              "pipeline_create_ms": 0.219458,
+              "shader_create_ms": 0.098333,
+              "total_ms": 0.317791
+            },
+            {
+              "module": "color.hsb@1",
+              "pipeline_create_ms": 0.135459,
+              "shader_create_ms": 0.162834,
+              "total_ms": 0.29829300000000003
+            },
+            {
+              "module": "filters.convolve3x3@1",
+              "pipeline_create_ms": 0.118875,
+              "shader_create_ms": 0.142792,
+              "total_ms": 0.261667
+            },
+            {
+              "module": "color.exposureTone@1",
+              "pipeline_create_ms": 0.102667,
+              "shader_create_ms": 0.104625,
+              "total_ms": 0.20729199999999998
+            }
+          ],
+          "present_pipeline_ms": 0.122041
+        },
+        "present_call": {
+          "count": 877,
+          "max_ms": 0.019083,
+          "mean_ms": 0.0033631242873432116,
+          "min_ms": 0.001542,
+          "p50_ms": 0.003,
+          "p95_ms": 0.005625,
+          "p999_ms": 0.019083,
+          "p99_ms": 0.011541,
+          "stddev_ms": 0.001722093489242935
+        },
+        "r1_container_window": {
+          "clean_teardown": true,
+          "fifo_supported": true,
+          "qt_create_window_container": true,
+          "resize_succeeded": false,
+          "resize_tested": false
+        },
+        "render_resolution": [
+          1920,
+          1080
+        ],
+        "seconds": 30,
+        "warmup_seconds": 2
+      },
+      "second_device": {
+        "adapter": {
+          "architecture": "",
+          "backend": "Metal",
+          "description": "",
+          "device": "Apple M4 Pro",
+          "type": "IntegratedGPU",
+          "vendor": ""
+        },
+        "batch_workload": {
+          "calibrated_single_dispatch_ms": 11.924708,
+          "completed": 2750,
+          "elements": 1048576,
+          "gate_batches_completed": 0,
+          "gate_batches_submitted": 0,
+          "gate_max_batches_ahead_of_frame": 0,
+          "iters": 1200,
+          "submitted": 2750,
+          "ungated_max_inflight": 6
+        },
+        "counts": {
+          "frames_rendered_total": 3571,
+          "interval_misses_1_5x": 247,
+          "measured_intervals": 3352,
+          "occluded_frames": 8,
+          "occluded_frames_in_measure": 0,
+          "outdated_frames": 0,
+          "visual_clock_hard_corrections": 0,
+          "visual_clock_missed_refreshes": 248
+        },
+        "cpu_encode_submit": {
+          "count": 3353,
+          "max_ms": 1.059917,
+          "mean_ms": 0.07843093856248157,
+          "min_ms": 0.060875,
+          "p50_ms": 0.07675,
+          "p95_ms": 0.093291,
+          "p999_ms": 0.155417,
+          "p99_ms": 0.11925,
+          "stddev_ms": 0.01946118341545588
+        },
+        "display": {
+          "backing_scale": 2,
+          "max_refresh_hz": 120,
+          "measured_refresh_hz": 119.95988258247756,
+          "measured_refresh_period_ms": 8.336120196787098
+        },
+        "frame_intervals": {
+          "count": 3352,
+          "max_ms": 25.063374999999777,
+          "mean_ms": 8.949851158412892,
+          "min_ms": 6.860666000000126,
+          "p50_ms": 8.335708000000608,
+          "p95_ms": 16.518709000001408,
+          "p999_ms": 16.771708000000274,
+          "p99_ms": 16.64087500000022,
+          "stddev_ms": 2.1597738164345053
+        },
+        "frame_latency": 1,
+        "mode": "second_device",
+        "pipeline_creation": {
+          "batch_compute_pipeline_ms": 0.09325,
+          "chain_pipeline_total_ms": 0.587376,
+          "chain_shader_total_ms": 0.546625,
+          "chain_total_ms": 1.134001,
+          "passes": [
+            {
+              "module": "sources.linearGradient@1",
+              "pipeline_create_ms": 0.220375,
+              "shader_create_ms": 0.105583,
+              "total_ms": 0.32595799999999997
+            },
+            {
+              "module": "color.hsb@1",
+              "pipeline_create_ms": 0.145792,
+              "shader_create_ms": 0.174667,
+              "total_ms": 0.320459
+            },
+            {
+              "module": "filters.convolve3x3@1",
+              "pipeline_create_ms": 0.119625,
+              "shader_create_ms": 0.159833,
+              "total_ms": 0.279458
+            },
+            {
+              "module": "color.exposureTone@1",
+              "pipeline_create_ms": 0.101584,
+              "shader_create_ms": 0.106542,
+              "total_ms": 0.20812599999999998
+            }
+          ],
+          "present_pipeline_ms": 0.121958
+        },
+        "present_call": {
+          "count": 3353,
+          "max_ms": 0.104792,
+          "mean_ms": 0.003695964509394601,
+          "min_ms": 0.001208,
+          "p50_ms": 0.002333,
+          "p95_ms": 0.01025,
+          "p999_ms": 0.066125,
+          "p99_ms": 0.0385,
+          "stddev_ms": 0.006021205385295421
+        },
+        "r1_container_window": {
+          "clean_teardown": true,
+          "fifo_supported": true,
+          "qt_create_window_container": true,
+          "resize_succeeded": false,
+          "resize_tested": false
+        },
+        "render_resolution": [
+          1920,
+          1080
+        ],
+        "seconds": 30,
+        "warmup_seconds": 2
+      }
+    },
+    "medium_batch_5ms_15s": {
+      "gated": {
+        "adapter": {
+          "architecture": "",
+          "backend": "Metal",
+          "description": "",
+          "device": "Apple M4 Pro",
+          "type": "IntegratedGPU",
+          "vendor": ""
+        },
+        "batch_workload": {
+          "calibrated_single_dispatch_ms": 5.337166,
+          "completed": 1960,
+          "elements": 1048576,
+          "gate_batches_completed": 1960,
+          "gate_batches_submitted": 1960,
+          "gate_max_batches_ahead_of_frame": 1,
+          "iters": 500,
+          "submitted": 1960,
+          "ungated_max_inflight": 6
+        },
+        "counts": {
+          "frames_rendered_total": 1974,
+          "interval_misses_1_5x": 2,
+          "measured_intervals": 1798,
+          "occluded_frames": 6,
+          "occluded_frames_in_measure": 0,
+          "outdated_frames": 0,
+          "visual_clock_hard_corrections": 0,
+          "visual_clock_missed_refreshes": 2
+        },
+        "cpu_encode_submit": {
+          "count": 1799,
+          "max_ms": 2.881792,
+          "mean_ms": 0.47508837798777004,
+          "min_ms": 0.13825,
+          "p50_ms": 0.4505,
+          "p95_ms": 0.730375,
+          "p999_ms": 2.494417,
+          "p99_ms": 0.9565,
+          "stddev_ms": 0.17466543302328055
+        },
+        "display": {
+          "backing_scale": 2,
+          "max_refresh_hz": 120,
+          "measured_refresh_hz": 120.02590767365625,
+          "measured_refresh_period_ms": 8.331534577675882
+        },
+        "frame_intervals": {
+          "count": 1798,
+          "max_ms": 17.14066699999961,
+          "mean_ms": 8.342569498331473,
+          "min_ms": 5.869332999999699,
+          "p50_ms": 8.332417000000092,
+          "p95_ms": 8.734667000000584,
+          "p999_ms": 16.887083000000302,
+          "p99_ms": 8.996749999999665,
+          "stddev_ms": 0.3751593579068781
+        },
+        "frame_latency": 1,
+        "mode": "gated",
+        "pipeline_creation": {
+          "batch_compute_pipeline_ms": 0.115084,
+          "chain_pipeline_total_ms": 0.8473750000000001,
+          "chain_shader_total_ms": 0.716125,
+          "chain_total_ms": 1.5635000000000001,
+          "passes": [
+            {
+              "module": "sources.linearGradient@1",
+              "pipeline_create_ms": 0.357375,
+              "shader_create_ms": 0.165583,
+              "total_ms": 0.522958
+            },
+            {
+              "module": "color.hsb@1",
+              "pipeline_create_ms": 0.206125,
+              "shader_create_ms": 0.228667,
+              "total_ms": 0.434792
+            },
+            {
+              "module": "filters.convolve3x3@1",
+              "pipeline_create_ms": 0.165333,
+              "shader_create_ms": 0.180459,
+              "total_ms": 0.345792
+            },
+            {
+              "module": "color.exposureTone@1",
+              "pipeline_create_ms": 0.118542,
+              "shader_create_ms": 0.141416,
+              "total_ms": 0.25995799999999997
+            }
+          ],
+          "present_pipeline_ms": 0.147208
+        },
+        "present_call": {
+          "count": 1799,
+          "max_ms": 0.779792,
+          "mean_ms": 0.024121995553085054,
+          "min_ms": 0.003416,
+          "p50_ms": 0.016916,
+          "p95_ms": 0.047583,
+          "p999_ms": 0.662209,
+          "p99_ms": 0.167125,
+          "stddev_ms": 0.04256973162980814
+        },
+        "r1_container_window": {
+          "clean_teardown": true,
+          "fifo_supported": true,
+          "qt_create_window_container": true,
+          "resize_succeeded": false,
+          "resize_tested": false
+        },
+        "render_resolution": [
+          1920,
+          1080
+        ],
+        "seconds": 15,
+        "warmup_seconds": 1.5
+      },
+      "ungated": {
+        "adapter": {
+          "architecture": "",
+          "backend": "Metal",
+          "description": "",
+          "device": "Apple M4 Pro",
+          "type": "IntegratedGPU",
+          "vendor": ""
+        },
+        "batch_workload": {
+          "calibrated_single_dispatch_ms": 5.103208,
+          "completed": 3423,
+          "elements": 1048576,
+          "gate_batches_completed": 0,
+          "gate_batches_submitted": 0,
+          "gate_max_batches_ahead_of_frame": 0,
+          "iters": 500,
+          "submitted": 3423,
+          "ungated_max_inflight": 6
+        },
+        "counts": {
+          "frames_rendered_total": 994,
+          "interval_misses_1_5x": 871,
+          "measured_intervals": 903,
+          "occluded_frames": 7,
+          "occluded_frames_in_measure": 0,
+          "outdated_frames": 0,
+          "visual_clock_hard_corrections": 0,
+          "visual_clock_missed_refreshes": 897
+        },
+        "cpu_encode_submit": {
+          "count": 904,
+          "max_ms": 0.439375,
+          "mean_ms": 0.14976316261061953,
+          "min_ms": 0.078166,
+          "p50_ms": 0.145875,
+          "p95_ms": 0.211167,
+          "p999_ms": 0.439375,
+          "p99_ms": 0.27675,
+          "stddev_ms": 0.038666253715432156
+        },
+        "display": {
+          "backing_scale": 2,
+          "max_refresh_hz": 120,
+          "measured_refresh_hz": 119.98374797820235,
+          "measured_refresh_period_ms": 8.33446209883085
+        },
+        "frame_intervals": {
+          "count": 903,
+          "max_ms": 25.349874999999855,
+          "mean_ms": 16.61099653931342,
+          "min_ms": 8.023040999999509,
+          "p50_ms": 16.664625000000655,
+          "p95_ms": 16.800665999999964,
+          "p999_ms": 25.349874999999855,
+          "p99_ms": 24.976541000000907,
+          "stddev_ms": 2.095380660275742
+        },
+        "frame_latency": 1,
+        "mode": "ungated",
+        "pipeline_creation": {
+          "batch_compute_pipeline_ms": 0.091209,
+          "chain_pipeline_total_ms": 0.5657080000000001,
+          "chain_shader_total_ms": 0.531667,
+          "chain_total_ms": 1.097375,
+          "passes": [
+            {
+              "module": "sources.linearGradient@1",
+              "pipeline_create_ms": 0.215625,
+              "shader_create_ms": 0.100792,
+              "total_ms": 0.316417
+            },
+            {
+              "module": "color.hsb@1",
+              "pipeline_create_ms": 0.1455,
+              "shader_create_ms": 0.179333,
+              "total_ms": 0.324833
+            },
+            {
+              "module": "filters.convolve3x3@1",
+              "pipeline_create_ms": 0.115708,
+              "shader_create_ms": 0.151667,
+              "total_ms": 0.26737500000000003
+            },
+            {
+              "module": "color.exposureTone@1",
+              "pipeline_create_ms": 0.088875,
+              "shader_create_ms": 0.099875,
+              "total_ms": 0.18875
+            }
+          ],
+          "present_pipeline_ms": 0.121791
+        },
+        "present_call": {
+          "count": 904,
+          "max_ms": 0.022375,
+          "mean_ms": 0.0031556360619468984,
+          "min_ms": 0.001417,
+          "p50_ms": 0.002792,
+          "p95_ms": 0.005208,
+          "p999_ms": 0.022375,
+          "p99_ms": 0.008625,
+          "stddev_ms": 0.0015114757657126716
+        },
+        "r1_container_window": {
+          "clean_teardown": true,
+          "fifo_supported": true,
+          "qt_create_window_container": true,
+          "resize_succeeded": false,
+          "resize_tested": false
+        },
+        "render_resolution": [
+          1920,
+          1080
+        ],
+        "seconds": 15,
+        "warmup_seconds": 1.5
+      },
+      "second_device": {
+        "adapter": {
+          "architecture": "",
+          "backend": "Metal",
+          "description": "",
+          "device": "Apple M4 Pro",
+          "type": "IntegratedGPU",
+          "vendor": ""
+        },
+        "batch_workload": {
+          "calibrated_single_dispatch_ms": 5.174041,
+          "completed": 3391,
+          "elements": 1048576,
+          "gate_batches_completed": 0,
+          "gate_batches_submitted": 0,
+          "gate_max_batches_ahead_of_frame": 0,
+          "iters": 500,
+          "submitted": 3391,
+          "ungated_max_inflight": 6
+        },
+        "counts": {
+          "frames_rendered_total": 1972,
+          "interval_misses_1_5x": 3,
+          "measured_intervals": 1796,
+          "occluded_frames": 8,
+          "occluded_frames_in_measure": 0,
+          "outdated_frames": 0,
+          "visual_clock_hard_corrections": 0,
+          "visual_clock_missed_refreshes": 4
+        },
+        "cpu_encode_submit": {
+          "count": 1797,
+          "max_ms": 0.1995,
+          "mean_ms": 0.07792698497495822,
+          "min_ms": 0.06275,
+          "p50_ms": 0.076958,
+          "p95_ms": 0.091042,
+          "p999_ms": 0.194208,
+          "p99_ms": 0.121833,
+          "stddev_ms": 0.010932318076901818
+        },
+        "display": {
+          "backing_scale": 2,
+          "max_refresh_hz": 120,
+          "measured_refresh_hz": 120.01283525623762,
+          "measured_refresh_period_ms": 8.332442091422262
+        },
+        "frame_intervals": {
+          "count": 1796,
+          "max_ms": 24.88916699999999,
+          "mean_ms": 8.351899452672606,
+          "min_ms": 6.466209000000056,
+          "p50_ms": 8.331375000000918,
+          "p95_ms": 8.402832999999887,
+          "p999_ms": 16.496375000000896,
+          "p99_ms": 8.47875000000009,
+          "stddev_ms": 0.48083613579601564
+        },
+        "frame_latency": 1,
+        "mode": "second_device",
+        "pipeline_creation": {
+          "batch_compute_pipeline_ms": 0.087584,
+          "chain_pipeline_total_ms": 0.5715,
+          "chain_shader_total_ms": 0.522041,
+          "chain_total_ms": 1.093541,
+          "passes": [
+            {
+              "module": "sources.linearGradient@1",
+              "pipeline_create_ms": 0.203583,
+              "shader_create_ms": 0.095458,
+              "total_ms": 0.299041
+            },
+            {
+              "module": "color.hsb@1",
+              "pipeline_create_ms": 0.149542,
+              "shader_create_ms": 0.168875,
+              "total_ms": 0.318417
+            },
+            {
+              "module": "filters.convolve3x3@1",
+              "pipeline_create_ms": 0.12525,
+              "shader_create_ms": 0.150083,
+              "total_ms": 0.275333
+            },
+            {
+              "module": "color.exposureTone@1",
+              "pipeline_create_ms": 0.093125,
+              "shader_create_ms": 0.107625,
+              "total_ms": 0.20074999999999998
+            }
+          ],
+          "present_pipeline_ms": 0.1185
+        },
+        "present_call": {
+          "count": 1797,
+          "max_ms": 0.075833,
+          "mean_ms": 0.003788801335559266,
+          "min_ms": 0.00125,
+          "p50_ms": 0.002375,
+          "p95_ms": 0.009459,
+          "p999_ms": 0.056625,
+          "p99_ms": 0.04475,
+          "stddev_ms": 0.006225354087681712
+        },
+        "r1_container_window": {
+          "clean_teardown": true,
+          "fifo_supported": true,
+          "qt_create_window_container": true,
+          "resize_succeeded": false,
+          "resize_tested": false
+        },
+        "render_resolution": [
+          1920,
+          1080
+        ],
+        "seconds": 15,
+        "warmup_seconds": 1.5
+      }
+    }
+  },
+  "verdicts": {
+    "R1": "PROVEN ON MACOS: QWindow (MetalSurface) inside QWidget::createWindowContainer hosts a wgpu-native CAMetalLayer surface with Fifo present mode, paces cleanly at 120.0 Hz (8.34 ms mean, 0.19-0.36 ms stddev), survives runtime window resize and surface reconfiguration, and tears down cleanly when unconfigured and released before widget destruction.",
+    "R2": "KEEP SHARED DEVICE WITH SUBMIT GATE: Under an 11.9 ms batch compute workload over 30 s at 120 Hz, SubmitGate reduced visual-clock missed refreshes from 2,724 (ungated, 34.25 ms mean / 29 Hz) and 248 (ungated second WGPUDevice, 8.95 ms mean) down to 7 (8.35 ms mean, 0.61 ms stddev, 15.78 ms p99.9) while preserving zero-copy slot texture sharing and delivering 1,915 batch dispatches (~68% of ungated throughput). Real-hardware run also caught and fixed a re-entrancy deadlock in SubmitGate::submitFrame because wgpu-native v29 wgpuQueueSubmit synchronously fires completed OnSubmittedWorkDone closures."
+  }
+}

@@ -48,11 +48,14 @@ public:
     SubmitGate& operator=(SubmitGate&&) = delete;
 
     // Render thread: runs the frame's uniform write and submit under the
-    // gate, before any batch unit queued since the last frame.
+    // gate, before any batch unit queued since the last frame. Runs `submit()`
+    // outside `m_mutex` because only the render thread runs frames and units,
+    // and wgpu-native's `wgpuQueueSubmit` can synchronously fire a completed
+    // work-done callback (`batchDone()`) on the calling thread.
     template <typename Submit>
     void submitFrame(Submit&& submit) {
-        const std::lock_guard lock(m_mutex);
         submit();
+        const std::lock_guard lock(m_mutex);
         ++m_stats.frames;
         m_batchesSinceFrame = 0;
     }

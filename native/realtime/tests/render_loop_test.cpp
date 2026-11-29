@@ -171,6 +171,16 @@ void gateKeepsOneBatchAhead() {
     require(small.trySubmitBatch(first) && !small.trySubmitBatch(second) && second, "a full gate took a unit or consumed it");
     small.close();
     require(!small.submitBatch([] {}), "a closed gate took a unit");
+
+    // Re-entrant completion: wgpu-native's wgpuQueueSubmit can fire a finished
+    // work-done callback synchronously on the render thread during submitFrame.
+    SubmitGate reentrant(2);
+    require(reentrant.submitBatch([] {}), "reentrant batch was refused");
+    reentrant.submitFrame([] {});
+    require(reentrant.afterFrame() && reentrant.batchInFlight(), "reentrant batch did not start");
+    reentrant.submitFrame([&reentrant] { reentrant.batchDone(); });
+    require(!reentrant.batchInFlight() && reentrant.stats().completed == 1,
+            "reentrant batchDone during submitFrame did not complete cleanly");
 }
 
 // Threads: four batch threads queue 2,000 units, the render thread submits

@@ -15,6 +15,7 @@ struct Plan {
     std::uint64_t revision = 0;
     std::uint64_t subgraphHash = 0;
     float gain = 1.0f;
+    bool enableRamp = true;
 };
 // Value snapshots handed from prepare to audio through SeqLock.
 struct Param {
@@ -101,7 +102,7 @@ public:
             const float gain = previousGain_ + (param.gain - previousGain_) *
                 static_cast<float>(frame + 1) / static_cast<float>(quantum);
             float value = static_cast<float>(filtered) * gain * plan.gain;
-            if (changed && frame == 0) {
+            if (changed && plan.enableRamp && frame == 0) {
                 // RT-F48: render one plan, then correct its sink's first-sample slope.
                 offset_ = 2.0f * last_ - beforeLast_ - value;
                 rampRemaining_ = 256;
