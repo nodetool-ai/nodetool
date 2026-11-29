@@ -42,6 +42,9 @@ public:
         void (*render)(void* user, float* interleaved, std::uint32_t frames) = nullptr;
         void (*notify)(void* user, Notification notification) = nullptr;
         void* user = nullptr;
+        // Optional lock-free, allocation-free callback for device-reported
+        // IO overloads (CoreAudio kAudioDeviceProcessorOverload).
+        void (*overload)(void* user) = nullptr;
     };
     // Picks an output device by name, or none for the default device. Called
     // once, on the control thread, inside `open`.

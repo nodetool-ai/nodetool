@@ -5,6 +5,7 @@
 // after a scripted job places its takes, the take header of a music clip, and
 // the keys of the Music layout's keymap context against the Editing layout's.
 #include "../../tests/RequireValue.h"
+#include "app/Preferences/Preferences.h"
 #include "wiring/WiringFixture.h"
 #include "music/MusicJobs.h"
 #include "music/MusicRange.h"
@@ -522,6 +523,93 @@ private slots:
         QTRY_VERIFY(toast->isVisible());
         QCOMPARE(toast->property("message").toString(), QStringLiteral("4 takes added. Take A1 is active."));
         QCOMPARE(named(toast, "toastText")->property("text").toString(), QStringLiteral("4 takes added. Take A1 is active."));
+    }
+
+    // Compact CPU meter in MusicControlBar (colors at 70%/90%, percent, tooltip)
+    // and the sustained-overload stop banner in TimelineEditor.
+    void cpuMeterColorsAndOverloadBanner() {
+        openDocument(musicDocument({}));
+        auto* meter = item("musicCpuMeter");
+        auto* label = item("musicCpuLabel");
+        auto* percent = item("musicCpuPercent");
+        auto* barFill = item("musicCpuBarFill");
+        auto* banner = item("audioOverloadBanner");
+        QVERIFY(meter && label && percent && barFill && banner);
+        QVERIFY(meter->isVisible());
+        QCOMPARE(label->property("text").toString(), QStringLiteral("CPU"));
+        QVERIFY(!banner->isVisible());
+
+        nt::playback::AudioClockFeed feed;
+        std::int64_t fakeNowNs = 1'000'000'000;
+        clock.setNowSource([&]() { return fakeNowNs; });
+        clock.setAudioFeed(&feed);
+        auto detach = qScopeGuard([&]() {
+            clock.pause();
+            clock.setAudioFeed(nullptr);
+            clock.setNowSource({});
+        });
+
+        constexpr std::int64_t kDeadlineNs = 10'000'000;
+        const auto feedConstantLoad = [&](double ratio) {
+            feed.cpu.reset();
+            const auto elapsedNs = static_cast<std::int64_t>(std::llround(ratio * static_cast<double>(kDeadlineNs)));
+            for (int i = 0; i < 400; ++i) {
+                feed.cpu.recordCallback(elapsedNs, kDeadlineNs);
+            }
+            clock.pollAudioCpu();
+            QCoreApplication::processEvents();
+        };
+
+        // Below 70%: success color (#50fa7b in dark theme).
+        feedConstantLoad(0.40);
+        QCOMPARE(percent->property("text").toString(), QStringLiteral("40%"));
+        QCOMPARE(barFill->property("color").value<QColor>(), QColor(QStringLiteral("#50fa7b")));
+
+        // 70%..90%: warning color (#ffb86c in dark theme).
+        feedConstantLoad(0.75);
+        QCOMPARE(percent->property("text").toString(), QStringLiteral("75%"));
+        QCOMPARE(barFill->property("color").value<QColor>(), QColor(QStringLiteral("#ffb86c")));
+
+        // >= 90%: error color (#ff5555 in dark theme).
+        feedConstantLoad(0.95);
+        QCOMPARE(percent->property("text").toString(), QStringLiteral("95%"));
+        QCOMPARE(barFill->property("color").value<QColor>(), QColor(QStringLiteral("#ff5555")));
+
+        // Tooltip shows peak load and dropout count.
+        feed.cpu.recordDeviceUnderrun();
+        clock.pollAudioCpu();
+        QCoreApplication::processEvents();
+        const QString tip = meter->property("tooltipText").toString();
+        QVERIFY2(tip.contains(QStringLiteral("95%")), qPrintable(tip));
+        QVERIFY2(tip.contains(QStringLiteral("1")), qPrintable(tip));
+
+        // Sustained overload (3 dropouts within 2 s while playing) stops playback
+        // and shows the overload banner with the expected text.
+        clock.play();
+        QVERIFY(clock.playing());
+        for (int i = 0; i < 3; ++i) {
+            fakeNowNs += 200'000'000;
+            feed.cpu.recordCallback(12'000'000, kDeadlineNs);
+            clock.pollAudioCpu();
+        }
+        QCoreApplication::processEvents();
+        QVERIFY(!clock.playing());
+        QTRY_VERIFY(banner->isVisible());
+        QCOMPARE(banner->property("message").toString(),
+                 QStringLiteral("Playback stopped: audio CPU overload (3 dropouts). Freeze or remove a heavy instrument."));
+
+        // Dismiss clears the banner.
+        clock.clearAudioOverloadNotice();
+        QCoreApplication::processEvents();
+        QVERIFY(!banner->isVisible());
+
+        // Audio overload stop preference defaults to on and persists changes.
+        nt::app::Preferences prefs;
+        QVERIFY(prefs.stopOnAudioOverload());
+        prefs.setStopOnAudioOverload(false);
+        QVERIFY(!nt::app::Preferences().stopOnAudioOverload());
+        prefs.setStopOnAudioOverload(true);
+        QVERIFY(nt::app::Preferences().stopOnAudioOverload());
     }
 };
 

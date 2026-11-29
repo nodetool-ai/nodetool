@@ -1,6 +1,8 @@
 #include "playback/PlaybackClock.h"
 #include "audio/ShuttleStretch.h"
 
+#include <QCoreApplication>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -19,7 +21,11 @@ std::int64_t steadyNowNs() {
 }
 }  // namespace
 
-PlaybackClock::PlaybackClock(QObject* parent) : QObject(parent), m_nowNs(steadyNowNs) {}
+PlaybackClock::PlaybackClock(QObject* parent) : QObject(parent), m_nowNs(steadyNowNs) {
+    m_cpuTimer.setInterval(nt::audio::AudioCpuThresholds::kUiPollIntervalMs);
+    m_cpuTimer.setTimerType(Qt::CoarseTimer);
+    connect(&m_cpuTimer, &QTimer::timeout, this, &PlaybackClock::pollAudioCpu);
+}
 
 void PlaybackClock::setNowSource(std::function<std::int64_t()> nowNs) {
     std::lock_guard lock(m_mutex);
@@ -28,6 +34,7 @@ void PlaybackClock::setNowSource(std::function<std::int64_t()> nowNs) {
 
 void PlaybackClock::setAudioFeed(nt::playback::AudioClockFeed* feed) {
     bool changed = false;
+    bool playingNow = false;
     {
         std::lock_guard lock(m_mutex);
         if (feed == m_feed) return;
@@ -38,6 +45,28 @@ void PlaybackClock::setAudioFeed(nt::playback::AudioClockFeed* feed) {
         m_source = Source::Monotonic;
         if (m_playing) anchorLocked(t, now);
         changed = changed != (m_source == Source::Audio);
+        playingNow = m_playing;
+    }
+    m_lastCpuCallbacks = 0;
+    m_lastCpuGeneration = 0;
+    if (feed) {
+        if (playingNow) {
+            m_overload.beginPlayback(feed->cpu.xruns());
+        } else {
+            m_overload.reset();
+        }
+        if (QCoreApplication::instance()) {
+            m_cpuTimer.start();
+        }
+    } else {
+        m_cpuTimer.stop();
+        m_overload.reset();
+        if (m_audioCpuLoad != 0.0 || m_audioCpuPeak != 0.0 || m_audioDropouts != 0) {
+            m_audioCpuLoad = 0.0;
+            m_audioCpuPeak = 0.0;
+            m_audioDropouts = 0;
+            emit audioCpuChanged();
+        }
     }
     if (changed) emit audioMasterChanged();
 }
@@ -278,6 +307,7 @@ void PlaybackClock::play() {
         anchorLocked(m_timeMs, m_nowNs());
         sourceChanged = wasAudio != (m_source == Source::Audio);
     }
+    onPlaybackStarted();
     emit playingChanged();
     emit timeChanged();
     if (sourceChanged) emit audioMasterChanged();
@@ -299,6 +329,7 @@ void PlaybackClock::pause() {
             sendCommandLocked(false, 0.0, now);
         }
     }
+    m_overload.endPlayback();
     if (wasInToOut) {
         emit playingInToOutChanged();
     }
@@ -354,6 +385,7 @@ void PlaybackClock::playInToOut() {
         emit rateChanged();
     }
     if (started) {
+        onPlaybackStarted();
         emit playingChanged();
     }
     if (sourceChanged) {
@@ -402,6 +434,7 @@ void PlaybackClock::playSpan(double fromMs, double toMs, double restMs, bool loo
         emit rateChanged();
     }
     if (started) {
+        onPlaybackStarted();
         emit playingChanged();
     }
     if (sourceChanged) {
@@ -442,6 +475,7 @@ void PlaybackClock::shuttle(int direction) {
         emit rateChanged();
     }
     if (started) {
+        onPlaybackStarted();
         emit playingChanged();
     }
     if (sourceChanged) {
@@ -610,6 +644,7 @@ void PlaybackClock::tick() {
     // Notify outside the clock lock, before transport/time observers see the new position.
     if (beforeMoveMs >= 0.0) { emit aboutToSeek(beforeMoveMs); }
     if (stopped) {
+        m_overload.endPlayback();
         emit playingChanged();
     }
     if (rangeModeCleared) {
@@ -652,4 +687,91 @@ void PlaybackClock::setKeepShuttlePitch(bool enabled) {
         }
     }
     emit keepShuttlePitchChanged();
+}
+
+void PlaybackClock::onPlaybackStarted() {
+    clearAudioOverloadNotice();
+    nt::playback::AudioClockFeed* feed = nullptr;
+    {
+        std::lock_guard lock(m_mutex);
+        feed = m_feed;
+    }
+    m_overload.beginPlayback(feed ? feed->cpu.xruns() : 0);
+}
+
+void PlaybackClock::setStopOnAudioOverload(bool enabled) {
+    if (m_stopOnAudioOverload == enabled) {
+        return;
+    }
+    m_stopOnAudioOverload = enabled;
+    if (enabled) {
+        nt::playback::AudioClockFeed* feed = nullptr;
+        bool playingNow = false;
+        {
+            std::lock_guard lock(m_mutex);
+            feed = m_feed;
+            playingNow = m_playing;
+        }
+        if (playingNow) {
+            m_overload.beginPlayback(feed ? feed->cpu.xruns() : 0);
+        }
+    }
+    emit stopOnAudioOverloadChanged();
+}
+
+void PlaybackClock::clearAudioOverloadNotice() {
+    if (m_audioOverloadNotice.isEmpty()) {
+        return;
+    }
+    m_audioOverloadNotice.clear();
+    emit audioOverloadNoticeChanged();
+}
+
+void PlaybackClock::pollAudioCpu() {
+    nt::playback::AudioClockFeed* feed = nullptr;
+    bool playingNow = false;
+    std::int64_t nowNs = 0;
+    {
+        std::lock_guard lock(m_mutex);
+        feed = m_feed;
+        playingNow = m_playing;
+        nowNs = m_nowNs();
+    }
+    if (!feed) {
+        return;
+    }
+    const auto snap = feed->cpu.readAndResetPeak();
+    bool cpuChanged = false;
+    if (snap.callbacks != m_lastCpuCallbacks || snap.generation != m_lastCpuGeneration) {
+        m_lastCpuCallbacks = snap.callbacks;
+        m_lastCpuGeneration = snap.generation;
+        if (m_audioCpuLoad != snap.smoothedLoad || m_audioCpuPeak != snap.peakLoad) {
+            m_audioCpuLoad = snap.smoothedLoad;
+            m_audioCpuPeak = snap.peakLoad;
+            cpuChanged = true;
+        }
+    }
+    const auto nextDropouts = static_cast<qint64>(snap.xruns);
+    if (m_audioDropouts != nextDropouts) {
+        m_audioDropouts = nextDropouts;
+        cpuChanged = true;
+    }
+    if (cpuChanged) {
+        emit audioCpuChanged();
+    }
+
+    const auto event = m_overload.update(snap, nowNs, playingNow);
+    if (playingNow && m_stopOnAudioOverload && event.triggered()) {
+        pause();
+        const auto count = static_cast<qint64>(event.dropoutsInWindow);
+        const QString reason =
+            QStringLiteral("Playback stopped: audio CPU overload (%1 %2). Freeze or remove a heavy instrument.")
+                .arg(count)
+                .arg(count == 1 ? QStringLiteral("dropout") : QStringLiteral("dropouts"));
+        if (m_audioOverloadNotice != reason) {
+            m_audioOverloadNotice = reason;
+            emit audioOverloadNoticeChanged();
+        }
+        emit audioOverloadStopped(reason, count);
+    }
 }

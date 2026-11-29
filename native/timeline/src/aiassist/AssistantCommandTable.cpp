@@ -410,6 +410,7 @@ QList<Command> buildAllowed() {
           P{"fps", ParamKind::Number, true, "Frames per second.", {}, {}, 1, 240}});
 
     nt::midi::registerJuceInstrumentEdits();
+    out.append(Command{"audio.getCpuStats", Runs::Query, {}, "Read audio engine CPU load, peak load and dropout count"});
     out.append(Command{"instrument.listJuceDevices", Runs::Query, {}, "List shipped JUCE device ids"});
     out.append(Command{"instrument.listJuceParameters", Runs::Query, {
         P{"track_id", ParamKind::TrackId, false, "Read current values from this track.", {}, "trackId"},

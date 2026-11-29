@@ -13,13 +13,15 @@ nt_sources(app
 function(nt_audio_tests)
     # Audio tests (M3): fade curves against the TypeScript vectors, the mixer,
     # the PCM ring, the audio source, and the clock with a fake device.
-    foreach(test_name tst_fadecurves tst_mixer tst_audioclock tst_audioengine tst_shuttleaudio)
+    foreach(test_name tst_fadecurves tst_mixer tst_audioclock tst_audioengine tst_shuttleaudio tst_audiocpu)
         nt_qt_test(${test_name} LIBS timeline_core timeline_audio Qt6::Test
             DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures" NT_BUILD_DIR="${CMAKE_CURRENT_BINARY_DIR}"
             INCLUDES src/playback)
     endforeach()
     # The allocation counter lives in native/audio-io's test support.
     target_link_libraries(tst_mixer PRIVATE nodetool_audio_io_test_support)
+    target_link_libraries(tst_audiocpu PRIVATE nodetool_timeline_player nodetool_audio_io_test_support Qt6::Qml)
+    set_tests_properties(tst_audiocpu PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     target_link_libraries(tst_audioclock PRIVATE nodetool_timeline_player Qt6::Qml)
     target_link_libraries(tst_shuttleaudio PRIVATE nodetool_timeline_player Qt6::Qml)
     set_tests_properties(tst_shuttleaudio PROPERTIES FIXTURES_REQUIRED media)

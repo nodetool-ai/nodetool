@@ -13,6 +13,8 @@
 // The callback side of the protocol is `CallbackClockDriver`, which the real
 // device callback and the fake device of the tests both run.
 
+#include "audio/AudioCpuMeter.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -183,6 +185,7 @@ public:
     SeqLock<TransportCommand> command;
     SeqLock<CallbackState> callback;
     SeqLock<DeviceInfo> device;
+    audio::AudioCpuMeter cpu;
 };
 
 // The audible timeline time at monotonic time `nowNs` (D21 steps 2 and 4),

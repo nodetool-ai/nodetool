@@ -31,6 +31,7 @@ class Preferences : public QObject {
     Q_PROPERTY(QStringList hiddenTransportButtons READ hiddenTransportButtons WRITE setHiddenTransportButtons NOTIFY changed)
     Q_PROPERTY(bool scrubAudio READ scrubAudio WRITE setScrubAudio NOTIFY changed)
     Q_PROPERTY(bool shuttleKeepsPitch READ shuttleKeepsPitch WRITE setShuttleKeepsPitch NOTIFY changed)
+    Q_PROPERTY(bool stopOnAudioOverload READ stopOnAudioOverload WRITE setStopOnAudioOverload NOTIFY changed)
     Q_PROPERTY(QString themePreference READ themePreference WRITE setThemePreference NOTIFY changed)
     Q_PROPERTY(double uiScale READ uiScale WRITE setUiScale NOTIFY changed)
     Q_PROPERTY(double textScale READ textScale WRITE setTextScale NOTIFY changed)
@@ -53,6 +54,7 @@ public:
     QStringList hiddenTransportButtons() const;
     bool scrubAudio() const;
     bool shuttleKeepsPitch() const;
+    bool stopOnAudioOverload() const;
     QString themePreference() const;
     double uiScale() const;
     double textScale() const;
@@ -70,6 +72,7 @@ public:
     void setHiddenTransportButtons(const QStringList& value);
     void setScrubAudio(bool value);
     void setShuttleKeepsPitch(bool value);
+    void setStopOnAudioOverload(bool value);
     void setThemePreference(const QString& value);
     void setUiScale(double value);
     void setTextScale(double value);

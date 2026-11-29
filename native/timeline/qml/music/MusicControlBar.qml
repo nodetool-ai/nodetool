@@ -287,6 +287,80 @@ Item {
                     value: sequence.keyText
                     onValueCommitted: value => root.setKey(value)
                 }
+                DisplayDivider {}
+                Item {
+                    id: cpuMeter
+                    objectName: "musicCpuMeter"
+                    anchors.verticalCenter: parent.verticalCenter
+                    readonly property real load: root.clock ? Math.max(0, root.clock.audioCpuLoad) : 0
+                    readonly property real peak: root.clock ? Math.max(0, root.clock.audioCpuPeak) : 0
+                    readonly property int dropouts: root.clock ? root.clock.audioDropouts : 0
+                    readonly property real warnThreshold: root.clock ? root.clock.audioCpuWarnThreshold : 0.7
+                    readonly property real errorThreshold: root.clock ? root.clock.audioCpuErrorThreshold : 0.9
+                    readonly property int percent: Math.round(load * 100)
+                    readonly property int peakPercent: Math.round(peak * 100)
+                    readonly property color barColor: load >= errorThreshold
+                        ? Ui.Theme.statusError
+                        : (load >= warnThreshold ? Ui.Theme.statusWarning : Ui.Theme.statusSuccess)
+                    readonly property string tooltipText: qsTr("Peak CPU: %1% · Dropouts: %2").arg(peakPercent).arg(dropouts)
+                    implicitWidth: Math.max(cpuColumn.implicitWidth, TimelineMetrics.cpuMeterWidth)
+                    implicitHeight: cpuColumn.implicitHeight
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: qsTr("CPU %1%, peak %2%, %3 dropouts").arg(percent).arg(peakPercent).arg(dropouts)
+
+                    Column {
+                        id: cpuColumn
+                        anchors.centerIn: parent
+                        spacing: Ui.Metrics.micro
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            spacing: Ui.Metrics.xs
+                            Ui.Text {
+                                objectName: "musicCpuLabel"
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("CPU")
+                                role: Ui.Typography.SansCaption
+                                tone: Ui.Text.Secondary
+                                font.letterSpacing: TimelineMetrics.musicDisplayLabelTracking
+                                tight: true
+                            }
+                            Ui.Text {
+                                objectName: "musicCpuPercent"
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: cpuMeter.percent + "%"
+                                role: Ui.Typography.MonoCaption
+                                font.features: { "tnum": 1 }
+                                tight: true
+                            }
+                        }
+                        Rectangle {
+                            id: cpuBarTrack
+                            objectName: "musicCpuBarTrack"
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: TimelineMetrics.cpuMeterWidth
+                            height: TimelineMetrics.cpuMeterBarHeight
+                            radius: Ui.Metrics.radiusPill
+                            color: Ui.Theme.borderSubtle
+                            Rectangle {
+                                id: cpuBarFill
+                                objectName: "musicCpuBarFill"
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                width: parent.width * Math.min(1, cpuMeter.load)
+                                radius: Ui.Metrics.radiusPill
+                                color: cpuMeter.barColor
+                            }
+                        }
+                    }
+                    HoverHandler { id: cpuHover }
+                    Ui.Tooltip {
+                        objectName: "musicCpuTooltip"
+                        trigger: cpuMeter
+                        visible: cpuHover.hovered
+                        text: cpuMeter.tooltipText
+                    }
+                }
             }
         }
     }

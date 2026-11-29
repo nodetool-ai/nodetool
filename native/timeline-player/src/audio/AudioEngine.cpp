@@ -490,6 +490,7 @@ struct AudioEngine::Impl {
     }
 
     void render(float* out, std::uint32_t frames, std::int64_t hostNs) {
+        const std::int64_t callbackStartNs = steadyNowNs();
         const ScopedDenormalGuard denormalGuard;
         // While a fade runs, both hazard slots keep the sessions they named
         // when the block crossed the loop end. Otherwise take the published
@@ -636,6 +637,12 @@ struct AudioEngine::Impl {
         }
         callbacks.fetch_add(1, std::memory_order_relaxed);
         framesRendered.store(driver->framesRendered(), std::memory_order_relaxed);
+        if (sampleRate > 0.0 && frames > 0) {
+            const std::int64_t elapsedNs = std::max<std::int64_t>(0, steadyNowNs() - callbackStartNs);
+            const std::int64_t deadlineNs =
+                static_cast<std::int64_t>(std::llround(static_cast<double>(frames) * 1.0e9 / sampleRate));
+            feed.cpu.recordCallback(elapsedNs, deadlineNs);
+        }
     }
 
     void renderShuttle(const AudioAnchor& anchor, std::int64_t at, std::uint32_t frames, float* out) {
@@ -715,6 +722,10 @@ struct AudioEngine::Impl {
 
     static void notificationCallback(void* user, PlaybackDevice::Notification notification) {
         (void)static_cast<Impl*>(user)->onNotification(notification);
+    }
+
+    static void overloadCallback(void* user) noexcept {
+        static_cast<Impl*>(user)->feed.cpu.recordDeviceUnderrun();
     }
 
     // Strictly lock-free and allocation-free: PulseAudio dispatches device notifications
@@ -1394,6 +1405,7 @@ bool AudioEngine::start(const Options& options, std::string* error) {
         d.latencyEditSeq = 0;
     }
     d.deviceStopped.store(false, std::memory_order_release);
+    d.feed.cpu.reset();
     const auto fail = [&](const std::string& why) {
         if (error) *error = why;
         stop();
@@ -1416,7 +1428,8 @@ bool AudioEngine::start(const Options& options, std::string* error) {
         }
         std::string why;
         // stop() joins the worker and closes the device before destroying d.
-        d.device = PlaybackDevice::open(config, {&Impl::dataCallback, &Impl::notificationCallback, &d}, select, &why);
+        d.device = PlaybackDevice::open(
+            config, {&Impl::dataCallback, &Impl::notificationCallback, &d, &Impl::overloadCallback}, select, &why);
         if (!d.device) return fail(why);
         d.selectedDevice = d.device->selectedDevice();
         d.sampleRate = d.device->sampleRate();

@@ -837,7 +837,18 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
     if (id == u"join_clips" && !params.contains("clips")) { params.insert("clips", QJsonArray::fromStringList(editor->selection())); }
     const auto prepared = prepare(*command, params, before, m_model.markersJson());
     if (!prepared.error.isEmpty()) { return failure(prepared.error); }
-    if (command->runs == Runs::Query) { return nt::midi::juceInstrumentQuery(id, before, prepared.payload); }
+    if (command->runs == Runs::Query) {
+        if (id == u"audio.getCpuStats") {
+            m_clock.pollAudioCpu();
+            return {{"ok", true},
+                    {"command", id},
+                    {"load", m_clock.audioCpuLoad()},
+                    {"peak", m_clock.audioCpuPeak()},
+                    {"dropouts", m_clock.audioDropouts()},
+                    {"stopOnOverload", m_clock.stopOnAudioOverload()}};
+        }
+        return nt::midi::juceInstrumentQuery(id, before, prepared.payload);
+    }
     if (id == u"instrument.setJuce" || id == u"instrument.setJuceParameters" || id == u"instrument.setJuceState") {
         const auto error = nt::midi::validateJuceInstrumentEdit(id, before, prepared.payload);
         if (!error.isEmpty()) { return failure(error); }

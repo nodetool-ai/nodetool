@@ -1219,6 +1219,32 @@ for line in sys.stdin:
         QCOMPARE(doc(), locked);
     }
 
+    // Read-only audio.getCpuStats returns smoothed load, peak load and dropout count without adding undo entries.
+    void audioCpuStatsCommand() {
+        const auto entry = commandEntry("audio.getCpuStats");
+        QVERIFY2(!entry.isEmpty(), "audio.getCpuStats missing from allowed commands");
+
+        nt::playback::AudioClockFeed feed;
+        clock.setAudioFeed(&feed);
+        auto detach = qScopeGuard([&]() { clock.setAudioFeed(nullptr); });
+
+        constexpr std::int64_t kDeadlineNs = 10'000'000;
+        for (int i = 0; i < 200; ++i) {
+            feed.cpu.recordCallback(5'000'000, kDeadlineNs);
+        }
+        feed.cpu.recordCallback(12'000'000, kDeadlineNs);
+        feed.cpu.recordDeviceUnderrun();
+
+        const int undoBefore = model.undoStack()->count();
+        const auto result = run("audio.getCpuStats");
+        QVERIFY2(result.value("ok").toBool(), qPrintable(result.value("error").toString()));
+        QCOMPARE(result.value("command").toString(), QStringLiteral("audio.getCpuStats"));
+        QVERIFY(result.value("load").toDouble() > 0.4);
+        QVERIFY(result.value("peak").toDouble() >= 1.19);
+        QCOMPARE(result.value("dropouts").toLongLong(), qint64(2));
+        QCOMPARE(model.undoStack()->count(), undoBefore);
+    }
+
     // instrument.setBuiltin replaces a MIDI track's instrument, the same edit the instrument menu uses.
     void builtinInstrumentCommand() {
         static const QString TRACK_MIDI = "44444444444400000000000000000005";

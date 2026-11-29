@@ -306,6 +306,18 @@ Controls.Control {
         SaveBanners { Layout.fillWidth: true; autosave: root.saver; manualError: root.manualSaveError }
         DocumentFileBanner { Layout.fillWidth: true; folder: root.projectFolder }
         ProjectLockBanner { Layout.fillWidth: true; Layout.leftMargin: Ui.Metrics.md; Layout.rightMargin: Ui.Metrics.md; lock: root.projectFolder.lock }
+        Ui.Banner {
+            objectName: "audioOverloadBanner"
+            Layout.fillWidth: true
+            Layout.leftMargin: Ui.Metrics.md
+            Layout.rightMargin: Ui.Metrics.md
+            Layout.bottomMargin: visible ? Ui.Metrics.xs : 0
+            visible: root.clock.audioOverloadNotice !== ""
+            status: Ui.Status.Warning
+            message: root.clock.audioOverloadNotice
+            actionText: qsTr("Dismiss")
+            onActionTriggered: root.clock.clearAudioOverloadNotice()
+        }
         DockCanvas {
             id: dockCanvas
             Layout.fillWidth: true

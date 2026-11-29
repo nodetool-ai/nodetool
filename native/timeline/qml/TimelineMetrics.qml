@@ -87,6 +87,9 @@ QtObject {
     readonly property real musicDisplayDividerInset: 7 * Ui.Theme.uiScale
     // The display labels' letter spacing: 0.08 em of the caption size.
     readonly property real musicDisplayLabelTracking: 0.9 * Ui.Theme.uiScale
+    // Compact audio CPU meter inside the music transport display.
+    readonly property real cpuMeterWidth: 56 * Ui.Theme.uiScale
+    readonly property real cpuMeterBarHeight: 3 * Ui.Theme.uiScale
     // Bottom panel: piano roll and step editor (design handoff, music-mode polish).
     readonly property real pianoRollInspectorWidth: 200 * Ui.Theme.uiScale
     readonly property real pianoRollKeyboardWidth: 44 * Ui.Theme.uiScale
