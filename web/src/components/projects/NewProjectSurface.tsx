@@ -107,6 +107,7 @@ import { assetToUri } from "../node_types/editing/promptComposer/promptTokens";
 import { assetIdFromLocator } from "../../utils/mediaRef";
 import { useEntities } from "../../serverState/useEntities";
 import EntityPickerDialog from "../entities/EntityPickerDialog";
+import CommunityLinks from "../onboarding/CommunityLinks";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import useGlobalChatStore from "../../stores/GlobalChatStore";
 import { openSubscriptionOnboarding } from "../../stores/SubscriptionOnboardingStore";
@@ -3094,6 +3095,7 @@ const NewProjectSurface = ({
             ))}
           </Box>
           )}
+          <CommunityLinks />
         </FlexColumn>
       </FlexColumn>
 
