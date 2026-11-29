@@ -156,4 +156,32 @@ add_test(NAME realtime-audio-invalid-duration COMMAND realtime-audio-spike --sec
 set_tests_properties(realtime-audio-invalid-duration PROPERTIES WILL_FAIL TRUE)
 set_tests_properties(realtime-visual-clock realtime-audio-conversion realtime-audio-core realtime-audio-null realtime-audio-stall
   realtime-audio-invalid-duration realtime-worklet-timing realtime-sync-analysis PROPERTIES TIMEOUT 30)
+
+option(NT_REALTIME_BUILD_MACOS_SURFACE_SPIKE "Build macOS Qt+wgpu M0 surface and sync spikes (WP01/WP04)" OFF)
+if(APPLE AND NT_REALTIME_BUILD_MACOS_SURFACE_SPIKE)
+  if(NOT TARGET nt_realtime_wgpu)
+    message(FATAL_ERROR "NT_REALTIME_BUILD_MACOS_SURFACE_SPIKE requires -DNT_REALTIME_OFFLINE_GPU=ON for wgpu-native and the shader catalog")
+  endif()
+  enable_language(OBJCXX)
+  find_package(Qt6 REQUIRED COMPONENTS Widgets)
+  add_executable(realtime-wp01-surface-spike
+    spike/qt-wgpu-surface/wp01_surface.cpp
+    spike/qt-wgpu-surface/metal_layer.mm)
+  target_link_libraries(realtime-wp01-surface-spike PRIVATE
+    nodetool_realtime_live nt_realtime_wgpu Qt6::Widgets
+    "-framework AppKit" "-framework QuartzCore" "-framework Metal" "-framework Foundation")
+  target_compile_definitions(realtime-wp01-surface-spike PRIVATE NT_GPU_CATALOG="${NT_GPU_CATALOG}")
+  target_compile_options(realtime-wp01-surface-spike PRIVATE -Wall -Wextra -fno-fast-math -ffp-contract=off)
+  set_source_files_properties(spike/qt-wgpu-surface/metal_layer.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  add_dependencies(realtime-wp01-surface-spike realtime-gpu-catalog)
+
+  add_executable(realtime-wp04-sync-spike
+    spike/sync/wp04_sync.cpp
+    spike/qt-wgpu-surface/metal_layer.mm)
+  target_link_libraries(realtime-wp04-sync-spike PRIVATE
+    nodetool_realtime_live nodetool_audio_io nt_realtime_wgpu Qt6::Widgets
+    "-framework AppKit" "-framework QuartzCore" "-framework Metal" "-framework Foundation"
+    "-framework CoreAudio" "-framework AudioToolbox" "-framework CoreFoundation")
+  target_compile_options(realtime-wp04-sync-spike PRIVATE -Wall -Wextra -fno-fast-math -ffp-contract=off)
+endif()
 endif()

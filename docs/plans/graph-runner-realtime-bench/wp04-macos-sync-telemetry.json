@@ -1,0 +1,63 @@
+{
+  "audio_device": "MacBook Pro Speakers",
+  "audio_min_ring_fill": 768,
+  "audio_priority_granted": true,
+  "audio_underruns": 0,
+  "audio_workgroup_joined": true,
+  "coreaudio_output_latency_ms": 22.653061224489797,
+  "device_period_frames": 256,
+  "display_measured_refresh_period_ms": 8.330372010333196,
+  "frames_rendered": 714,
+  "hardware_rate": 44100,
+  "internal_predicted_offset_max_ms": 8.411344580344426,
+  "internal_predicted_offset_mean_ms": 4.6999793035630955,
+  "internal_predicted_offset_min_ms": 1.206338071176427,
+  "note": "Software/clock telemetry from the live combined WP01+WP02 click+flash producer. Does not replace the physical phone camera + microphone recording analyzed by analyze.mjs (D7h).",
+  "pulse_count": 5,
+  "pulses": [
+    {
+      "estimated_audible_host_sec": 1.5473218339002268,
+      "flash_acquire_host_sec": 1.540190625,
+      "flash_predicted_present_host_sec": 1.5485281719714032,
+      "internal_predicted_offset_ms": 1.206338071176427,
+      "revision": 1,
+      "scheduled_stream_frame": 66048
+    },
+    {
+      "estimated_audible_host_sec": 2.5515868452380954,
+      "flash_acquire_host_sec": 2.548560166,
+      "flash_predicted_present_host_sec": 2.5568979612392897,
+      "internal_predicted_offset_ms": 5.3111160011942715,
+      "revision": 2,
+      "scheduled_stream_frame": 110336
+    },
+    {
+      "estimated_audible_host_sec": 3.5500455112380953,
+      "flash_acquire_host_sec": 3.548586125,
+      "flash_predicted_present_host_sec": 3.556935124941153,
+      "internal_predicted_offset_ms": 6.889613703057851,
+      "revision": 3,
+      "scheduled_stream_frame": 154368
+    },
+    {
+      "estimated_audible_host_sec": 4.548507595238095,
+      "flash_acquire_host_sec": 4.548582458,
+      "flash_predicted_present_host_sec": 4.5569189398184395,
+      "internal_predicted_offset_ms": 8.411344580344426,
+      "revision": 4,
+      "scheduled_stream_frame": 198400
+    },
+    {
+      "estimated_audible_host_sec": 5.546969666900227,
+      "flash_acquire_host_sec": 5.54031425,
+      "flash_predicted_present_host_sec": 5.54865115106227,
+      "internal_predicted_offset_ms": 1.6814841620425014,
+      "revision": 5,
+      "scheduled_stream_frame": 242432
+    }
+  ],
+  "qualification": false,
+  "ring_lead_frames": 1024,
+  "session_rate": 44100,
+  "visual_clock_missed_refreshes": 1
+}

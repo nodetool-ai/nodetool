@@ -56,19 +56,19 @@ Hardware evidence, driver auditing, the unsupported live preparation APIs and
 merge ordering are the remaining M1 acceptance dependencies. Later compiler,
 synchronization, swap and editor work is not part of the M1 implementation scope.
 
-## Unverified M0 dependencies
+## M0 hardware spike status
 
-| Dependency | Evidence still needed |
+| Dependency | Status on macOS arm64 (Apple M4 Pro) |
 |---|---|
-| [WP01 #7392](https://github.com/nodetool-ai/nodetool/issues/7392) | Qt/wgpu Metal surface, catalog chains, measured refresh and presentation timing, same-device submit gate versus no gate and second device, pipeline creation cost |
-| [WP02 #7393](https://github.com/nodetool-ai/nodetool/issues/7393) | macOS realtime policy and device workgroup, ten-minute hardware/load profiles, hardware rate conversion, complete allocation audit and audible swap assessment |
-| [WP03 #7394](https://github.com/nodetool-ai/nodetool/issues/7394) | Required aggregate verification remains incomplete. Offline byte parity does not establish live-device deadlines |
-| [WP04 #7395](https://github.com/nodetool-ai/nodetool/issues/7395) | Combined sound/picture producer, calibrated physical recording, measured budgets and R1/R2 decisions |
+| [WP01 #7392](https://github.com/nodetool-ai/nodetool/issues/7392) | Measured in [wp01-macos-arm64.json](../../docs/plans/graph-runner-realtime-bench/wp01-macos-arm64.json): Qt container + wgpu Metal `Fifo` surface proven (R1), `SubmitGate` vs ungated vs second device measured (R2), cold and warm pipeline creation timed |
+| [WP02 #7393](https://github.com/nodetool-ai/nodetool/issues/7393) | Measured in [wp02-macos-arm64.json](../../docs/plans/graph-runner-realtime-bench/wp02-macos-arm64.json): macOS `THREAD_TIME_CONSTRAINT_POLICY` + CoreAudio `os_workgroup_join` granted (R9), all five 10-minute CoreAudio profiles at 0 underruns and 0 C++/C allocations, 48 kHz conversion measured (Q3), swap WAV recorded and analyzed (R11) |
+| [WP03 #7394](https://github.com/nodetool-ai/nodetool/issues/7394) | Measured in [wp03-macos-arm64.json](../../docs/plans/graph-runner-realtime-bench/wp03-macos-arm64.json): Apple clang 21 native, Node Wasm, and Chrome 158 AudioWorklet byte-identical across 512 quanta (`sha256: 0df66eb1467ab839f933a0e861b5246cc15d443e3c43f85220ae3bf026d38ad6`), mean 7.17 µs / worst 110 µs |
+| [WP04 #7395](https://github.com/nodetool-ai/nodetool/issues/7395) | Combined WP01+WP02 click/flash producer (`realtime-wp04-sync-spike`) built and verified on macOS ([wp04-macos-sync-telemetry.json](../../docs/plans/graph-runner-realtime-bench/wp04-macos-sync-telemetry.json)), R1/R2/Q3/section 13 budgets updated. Physical phone camera + microphone recording for D7h remains open |
 
-R1, R2 and Q3 remain open. The shared-device strategy, buffering and rate
-choices remain provisional. No hardware-dependent issue receives a closing
-reference from this branch. Timing thresholds in the design remain targets,
-not measurements. Q8 selects C++/Wasm from the WP10 native/browser comparison.
+R1 (macOS), R2, R9 (unsigned macOS), R11, and Q3 are answered from macOS M0
+measurements. Q8 selects C++/Wasm from the WP10 native/browser comparison.
+WP04 physical camera-and-microphone sync recording for D7h remains open before
+full M0 qualification.
 
 ## M1 work packages
 
