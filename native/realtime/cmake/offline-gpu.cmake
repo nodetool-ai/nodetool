@@ -92,14 +92,21 @@ if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*thread")
   set_property(TEST realtime-surface-presenter APPEND PROPERTY
     ENVIRONMENT "LP_NUM_THREADS=0" "MESA_SHADER_CACHE_DISABLE=true")
 endif()
-add_test(NAME realtime-live-bench-gpu COMMAND nodetool-realtime live bench
-  ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile gpu --seconds 2 --null-audio
-  --budget ${CMAKE_CURRENT_SOURCE_DIR}/budgets/live-null.json)
-set_tests_properties(realtime-live-bench-gpu PROPERTIES TIMEOUT 120)
+# Under TSan, llvmpipe software rendering with LP_NUM_THREADS=0 plus TSan
+# instrumentation overhead saturates shared CI vCPUs and cannot guarantee
+# zero-underrun real-time audio deadlines. Release and ASan enforce
+# live-null.json here, and realtime-live-bench-gpu-null enforces it under TSan.
 if(CMAKE_CXX_FLAGS MATCHES "-fsanitize=[^ ]*thread")
+  add_test(NAME realtime-live-bench-gpu COMMAND nodetool-realtime live bench
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile gpu --seconds 2 --null-audio)
   set_property(TEST realtime-live-bench-gpu APPEND PROPERTY
     ENVIRONMENT "LP_NUM_THREADS=0" "MESA_SHADER_CACHE_DISABLE=true")
+else()
+  add_test(NAME realtime-live-bench-gpu COMMAND nodetool-realtime live bench
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/offline-audio.json --profile gpu --seconds 2 --null-audio
+    --budget ${CMAKE_CURRENT_SOURCE_DIR}/budgets/live-null.json)
 endif()
+set_tests_properties(realtime-live-bench-gpu PROPERTIES TIMEOUT 120)
 foreach(target nodetool_realtime_offline_gpu realtime-surface-presenter-test realtime-offline-render-test)
   if(MSVC)
     target_compile_options(${target} PRIVATE /W4 /fp:strict)
