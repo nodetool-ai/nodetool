@@ -36,9 +36,17 @@ Rectangle {
     property bool inspectorVisible: true
     property bool catchOn: true
     property bool linkOn: true
+    // A hidden panel (an inactive dock tab) defers its lane and event work.
+    // live follows visible imperatively, so the dependent bindings update
+    // before the deferred rebuild runs.
+    property bool live: true
+    property bool lanesStale: false
     onVisibleChanged: {
+        live = visible;
         if (!visible) {
             cancelGesture();
+        } else if (lanesStale) {
+            rebuildLanes();
         }
     }
     Connections {
@@ -79,8 +87,8 @@ Rectangle {
     property string notice: ""
     property var pointerTick: null
     property var pointerLane: null
-    readonly property var notes: liveNotes !== null ? liveNotes : controller.notes
-    readonly property var controllers: liveControllers !== null ? liveControllers : controller.controllers
+    readonly property var notes: !live ? [] : liveNotes !== null ? liveNotes : controller.notes
+    readonly property var controllers: !live ? [] : liveControllers !== null ? liveControllers : controller.controllers
     readonly property var selectedLane: laneList.find(lane => keyOf(lane) === selectedLaneKey) || null
     readonly property var undoStack: controller.timeline ? controller.timeline.undoStack : null
     signal repaintRequested
@@ -113,7 +121,7 @@ Rectangle {
     function keyOf(lane) {
         return !lane ? "" : lane.type === "note" ? "note:" + lane.pitch : "controller:" + lane.laneId;
     }
-    readonly property var storedLanes: Steps.controllerIndex(controller.controllers, pendingLanes)
+    readonly property var storedLanes: live ? Steps.controllerIndex(controller.controllers, pendingLanes) : ({})
     function laneData(lane) {
         return lane && lane.type === "controller" ? storedLanes[lane.laneId] || null : null;
     }
@@ -180,6 +188,11 @@ Rectangle {
         if (!ready) {
             return;
         }
+        if (!live) {
+            lanesStale = true;
+            return;
+        }
+        lanesStale = false;
         const currentNotes = controller.notes;
         const hidden = Object.assign({}, hiddenPitches);
         // A newly appearing event at a hidden pitch makes that lane visible again.
@@ -270,6 +283,7 @@ Rectangle {
         }
     }
     Component.onCompleted: {
+        live = visible;
         ready = true;
         Qt.callLater(attach);
         rebuildLanes();

@@ -9,10 +9,13 @@
 #include <QJsonArray>
 #include <QUuid>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
 #include <set>
+#include <utility>
 
 namespace {
 // Match Math.round at the QML gesture boundary, including negative half steps.
@@ -46,11 +49,23 @@ void PianoRollController::setTimeline(TimelineModel* timeline) {
     cancelNoteDrag(); cancelTool();
     m_timeline = timeline;
     m_reloadInputs = {};
+    m_previousNotes.reset();
+    m_noteOnsetsValid = false;
     if (m_timeline) {
         connect(m_timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
             const auto* clip = m_timeline->findClip(m_clipId);
-            if (changes.clipChanged(m_clipId) || (clip && changes.trackChanged(QString::fromStdString(clip->trackId))) ||
-                changes.documentFields.contains("tempo")) { cancelNoteDrag(); cancelTool(); reload(); }
+            const bool trackChanged = clip && changes.trackChanged(QString::fromStdString(clip->trackId));
+            const bool tempoChanged = changes.documentFields.contains("tempo");
+            if (!changes.clipChanged(m_clipId) && !trackChanged && !tempoChanged) { return; }
+            cancelNoteDrag();
+            cancelTool();
+            const auto fields = changes.clips.value(m_clipId);
+            if (!changes.fullReplacement && !changes.clipsStructural && !trackChanged && !tempoChanged &&
+                fields.size() == 1 && fields.contains(QStringLiteral("notes")) &&
+                applyNotesOnlyChange(changes)) {
+                return;
+            }
+            reload();
         });
         connect(m_timeline, &TimelineModel::readOnlyChanged, this, [this] { cancelNoteDrag(); emit clipChanged(); });
     }
@@ -65,8 +80,84 @@ void PianoRollController::setClipId(const QString& clipId) {
     cancelNoteDrag(); cancelTool();
     m_clipId = clipId;
     m_reloadInputs = {};
+    m_previousNotes.reset();
+    m_noteOnsetsValid = false;
     emit clipIdChanged();
     reload();
+}
+
+bool PianoRollController::applyNotesOnlyChange(const ChangeSet& changes) {
+    if (!m_valid || !m_timeline || m_clipId.isEmpty() || !m_previousNotes) { return false; }
+    const nt::Clip* clip = m_timeline->findClip(m_clipId);
+    if (!clip || !clip->notes || clip->mediaType != nt::MediaType::Midi) { return false; }
+    const auto nextNotes = clip->notes;
+    if (nextNotes == m_previousNotes) { return true; }
+    const auto rangesIt = changes.noteRanges.constFind(m_clipId);
+    if (rangesIt == changes.noteRanges.cend() || rangesIt->isEmpty()) { return false; }
+    const auto& oldNotes = *m_previousNotes;
+    const auto& newNotes = *nextNotes;
+    const std::size_t oldSize = oldNotes.size();
+    const std::size_t newSize = newNotes.size();
+    const std::size_t maxSize = std::max(oldSize, newSize);
+
+    QStringList patchedIds;
+    bool incrementalNotes = oldSize == newSize;
+    for (const auto& [first, last] : *rangesIt) {
+        if (first < 0 || last < first || static_cast<std::size_t>(last) >= maxSize) { return false; }
+        if (!incrementalNotes) { continue; }
+        for (qsizetype i = first; i <= last; ++i) {
+            const auto idx = static_cast<std::size_t>(i);
+            const auto& oldNote = oldNotes[idx];
+            const auto& newNote = newNotes[idx];
+            if (oldNote.raw == newNote.raw) { continue; }
+            if (newNote.id.isEmpty() || oldNote.id != newNote.id) { incrementalNotes = false; break; }
+            auto oldRest = oldNote.raw;
+            auto newRest = newNote.raw;
+            for (const auto* field : {"pitch", "velocity", "startTick", "durationTick"}) {
+                oldRest.remove(field);
+                newRest.remove(field);
+            }
+            if (oldRest != newRest) { incrementalNotes = false; break; }
+            patchedIds.append(newNote.id);
+        }
+    }
+
+    if (!incrementalNotes) {
+        for (const auto& [first, last] : *rangesIt) {
+            const std::size_t endOld = std::min(oldSize, static_cast<std::size_t>(last) + 1);
+            for (std::size_t i = static_cast<std::size_t>(first); i < endOld; ++i) {
+                const auto it = m_noteIndex.find(oldNotes[i].id);
+                if (it != m_noteIndex.end() && *it == i) { m_noteIndex.erase(it); }
+            }
+        }
+        for (const auto& [first, last] : *rangesIt) {
+            const std::size_t endNew = std::min(newSize, static_cast<std::size_t>(last) + 1);
+            for (std::size_t i = static_cast<std::size_t>(first); i < endNew; ++i) {
+                m_noteIndex.insert(newNotes[i].id, i);
+            }
+        }
+    }
+
+    const auto noteData = clip->raw.value(u"notes").toArray();
+    auto cachedClip = m_reloadInputs.value(QStringLiteral("clip")).toObject();
+    cachedClip.insert(QStringLiteral("notes"), noteData);
+    m_reloadInputs.insert(QStringLiteral("clip"), cachedClip);
+    ++m_noteRevision;
+    m_noteData = noteData;
+    m_previousNotes = nextNotes;
+    m_notesValid = false;
+    m_noteOnsetsValid = false;
+
+    const auto summary = computeNoteSummary();
+    if (summary != m_noteSummary) {
+        m_noteSummary = summary;
+        emit noteSummaryChanged();
+    }
+    const TimelineModel::Measurement measurement(*m_timeline, "note_notifications");
+    if (incrementalNotes) { emit notesPatched(patchedIds); }
+    else { emit notesReset(); }
+    emit notesChanged();
+    return true;
 }
 
 bool PianoRollController::editable() const {
@@ -136,6 +227,7 @@ void PianoRollController::reload() {
         ++m_noteRevision;
         m_noteData = noteData;
         m_notesValid = false;
+        m_noteOnsetsValid = false;
         if (!incrementalNotes) {
             m_noteIndex.clear();
             for (qsizetype i = 0; i < noteData.size(); ++i) {
@@ -143,6 +235,7 @@ void PianoRollController::reload() {
             }
         }
     }
+    m_previousNotes = clip ? clip->notes : nullptr;
     if (controllersDiffer) {
         m_controllerData = controllerData;
         m_controllers = controllerData.toVariantList();
@@ -176,8 +269,7 @@ void PianoRollController::reload() {
         }
     }
     if (notesDiffer) {
-        m_noteOnsets.clear();
-        for (const auto& note : typedNotes()) { m_noteOnsets.insert({note.pitch, note.startTick}); }
+        m_noteOnsetsValid = false;
         if (m_timeline) {
             const TimelineModel::Measurement measurement(*m_timeline, "note_notifications");
             if (incrementalNotes) { emit notesPatched(patchedIds); }
@@ -533,14 +625,23 @@ QVariantMap PianoRollController::computeNoteSummary() const {
     int low = notes.empty() ? 48 : 127, high = notes.empty() ? 72 : 0;
     double from = notes.empty() ? windowFromTick() : std::numeric_limits<double>::infinity();
     double to = notes.empty() ? windowToTick() : 0;
-    QSet<int> pitches;
+    std::array<bool, 128> seen{};
+    QSet<int> extra;
     for (const auto& note : notes) {
         low = std::min(low, note.pitch); high = std::max(high, note.pitch);
         from = std::min(from, note.startTick); to = std::max(to, note.startTick + note.durationTick);
-        pitches.insert(note.pitch);
+        if (note.pitch >= 0 && note.pitch < 128) { seen[static_cast<std::size_t>(note.pitch)] = true; }
+        else { extra.insert(note.pitch); }
     }
-    QList<int> rows(pitches.begin(), pitches.end());
-    std::sort(rows.begin(), rows.end(), std::greater<int>());
+    QList<int> rows;
+    rows.reserve(128);
+    for (int p = 127; p >= 0; --p) {
+        if (seen[static_cast<std::size_t>(p)]) { rows.append(p); }
+    }
+    if (!extra.isEmpty()) {
+        for (const int p : std::as_const(extra)) { rows.append(p); }
+        std::sort(rows.begin(), rows.end(), std::greater<int>());
+    }
     return {{"low", low}, {"high", high}, {"from", from}, {"to", to}, {"pitches", QVariant::fromValue(rows)}};
 }
 QStringList PianoRollController::selectNotes(const QString& action, const QStringList& ids, double tick) const {
@@ -601,7 +702,14 @@ bool PianoRollController::beginTool(const QString& kind) {
 QString PianoRollController::previewAdd(int pitch, double tick, double duration, bool unique) {
     if (!toolActive() || pitch < 0 || pitch > 127 || !std::isfinite(tick) || !std::isfinite(duration)) { return {}; }
     tick = std::max(0.0, roundGestureValue(tick)); duration = std::max(1.0, roundGestureValue(duration));
-    if (unique && (m_noteOnsets.contains({pitch, tick}) || m_toolOnsets.contains({pitch, tick}))) { return {}; }
+    if (unique) {
+        if (!m_noteOnsetsValid) {
+            m_noteOnsets.clear();
+            for (const auto& note : typedNotes()) { m_noteOnsets.insert({note.pitch, note.startTick}); }
+            m_noteOnsetsValid = true;
+        }
+        if (m_noteOnsets.contains({pitch, tick}) || m_toolOnsets.contains({pitch, tick})) { return {}; }
+    }
     if (typedNotes().size() + m_toolNotes.size() >= static_cast<std::size_t>(maxNotes())) { return {}; }
     const auto id = newNoteId();
     m_toolOnsets.insert({pitch, tick});

@@ -223,6 +223,8 @@ public:
     quint64 trackIndexVisits() const { return m_trackIndexVisits; }
     quint64 clipQueryVisits() const { return m_clipQueryVisits; }
     quint64 effectClipReads() const { return m_effectClipReads; }
+    quint64 noteHistoryScans() const { return m_noteHistoryScans; }
+    quint64 clipValidationParses() const { return m_clipValidationParses; }
     Q_INVOKABLE QVariantMap clipAt(const QString& trackId, double ms) const;
     Q_INVOKABLE QVariantList effectClips(const QStringList& ids) const;
     // True when the last clips change touched the clip. A change that added,
@@ -312,6 +314,16 @@ private:
     quint64 m_notificationClipVisits = 0;
     double m_notifiedContentEnd = 0;
     QHash<QString, nt::Clip> m_validatedClips;
+    struct ValidatedNonClip {
+        QJsonObject part;
+        nt::Timeline timeline;
+        std::uint64_t sourceRevision = 0;
+    };
+    std::optional<ValidatedNonClip> m_validatedNonClip;
+    quint64 m_rawStructureEpoch = 1;
+    quint64 m_noteHistoryScans = 0;
+    quint64 m_clipValidationParses = 0;
+    bool validateDocument(const QJsonObject& before, const QJsonObject& after, bool allowNoop = false);
     std::atomic<bool> m_measuring{false};
     // Shared with active scopes, UI-thread only.
     std::shared_ptr<MeasurementRegistration> m_measurement;

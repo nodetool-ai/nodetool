@@ -8,6 +8,7 @@
 // TracksRegionWheelZoom, TracksRegionHorizontalVirtualization,
 // TracksRegionVirtualization, TimelineScrollbar and timelineWheel.
 #include "TestAssetCacheRoot.h"
+#include "measure/StressDocument.h"
 #include "model/LaneClipModel.h"
 #include "aiassist/AssistController.h"
 #include "model/TimelineJson.h"
@@ -4316,11 +4317,11 @@ private slots:
         };
 
         QVERIFY(model.applyEdit("setProjectSettings", QJsonObject{{"fps", 24}, {"width", 1920}, {"height", 1080}}) != 0);
-        QCOMPARE(fpsOf(document->content()), 24);
+        QTRY_COMPARE(fpsOf(document->content()), 24);
         model.undoStack()->undo();
-        QCOMPARE(fpsOf(document->content()), 30);
+        QTRY_COMPARE(fpsOf(document->content()), 30);
         model.undoStack()->redo();
-        QCOMPARE(fpsOf(document->content()), 24);
+        QTRY_COMPARE(fpsOf(document->content()), 24);
 
         // Manual Save persists the last edit without waiting for the draft tick.
         QVERIFY(saver->saveDocument().ok);
@@ -4334,6 +4335,116 @@ private slots:
         const auto rows = rig.drafts.list({}, {}).drafts;
         QCOMPARE(rows.size(), std::size_t(1));
         QCOMPARE(fpsOf(QString::fromStdString(rows[0].draft)), 24);
+    }
+
+    void cloudSaverSnapshotHandoffMeasurement() {
+        StressStats stats;
+        TimelineModel model;
+        model.setTimeline(parseTimeline(buildStressDocument(stats)));
+        QElapsedTimer timer;
+        timer.start();
+        qsizetype bytes = 0;
+        for (int i = 0; i < 10; ++i) {
+            bytes = QJsonDocument(nt::account::CloudTimelineSaver::cloudDraft(model.timeline().raw))
+                        .toJson(QJsonDocument::Compact).size();
+        }
+        const double beforeMs = timer.nsecsElapsed() / 1e6 / 10;
+        timer.restart();
+        for (int i = 0; i < 1000; ++i) {
+            const auto snapshot = model.documentSnapshot();
+            QVERIFY(snapshot);
+        }
+        const double afterMs = timer.nsecsElapsed() / 1e6 / 1000;
+        qInfo() << "Cloud save GUI serialization versus immutable handoff ms" << beforeMs << afterMs
+                << "bytes" << bytes;
+        QVERIFY(bytes > 1000000);
+    }
+
+    // Edits in quick succession produce one save after the edits stop.
+    void cloudSaverWaitsForEditsToStop() {
+        CloudSaverRig rig;
+        TimelineModel model;
+        model.setTimeline(makeTimeline({1, 2}));
+        std::atomic<int> serialized{0};
+        auto options = rig.options();
+        options.saveIdleMs = 300;
+        options.beforeSerialize = [&serialized] { ++serialized; };
+        nt::account::CloudTimelineSaver saver(model, rig.session, std::move(options));
+        QTRY_VERIFY(!model.readOnly());
+        const int before = serialized.load();
+        for (int fps : {24, 25, 26}) {
+            QVERIFY(model.applyEdit("setProjectSettings", QJsonObject{{"fps", fps}, {"width", 1920}, {"height", 1080}}));
+        }
+        QTest::qWait(100);
+        QCOMPARE(serialized.load(), before);
+        QTRY_COMPARE(serialized.load(), before + 1);
+        QTest::qWait(400);
+        QCOMPARE(serialized.load(), before + 1);
+    }
+
+    void cloudSaverOrdersEditsDuringSerialization() {
+        CloudSaverRig rig;
+        TimelineModel model;
+        model.setTimeline(makeTimeline({1, 2}));
+        QSemaphore entered, resume;
+        const auto guiThread = QThread::currentThreadId();
+        std::atomic<bool> ranOnGui{false};
+        auto options = rig.options();
+        options.saveIdleMs = 0;
+        options.beforeSerialize = [&entered, &resume, &ranOnGui, guiThread] {
+            if (QThread::currentThreadId() == guiThread) { ranOnGui = true; }
+            entered.release();
+            resume.acquire();
+        };
+        auto saver = std::make_unique<nt::account::CloudTimelineSaver>(model, rig.session, std::move(options));
+        // Release all workers before the saver joins, including on assertion failure.
+        const auto release = qScopeGuard([&resume] { resume.release(100); });
+        auto* document = qobject_cast<nodetool::account::qt::CloudDocument*>(saver->document());
+        QTRY_VERIFY(!model.readOnly());
+        QVERIFY(model.applyEdit("setProjectSettings", QJsonObject{{"fps", 24}, {"width", 1920}, {"height", 1080}}));
+        QTRY_VERIFY_WITH_TIMEOUT(entered.available() > 0, 5000);
+        QVERIFY(entered.tryAcquire(1, 0));
+        QVERIFY(model.applyEdit("setProjectSettings", QJsonObject{{"fps", 25}, {"width", 1920}, {"height", 1080}}));
+        model.undoStack()->undo();
+        model.undoStack()->redo();
+        resume.release(100);
+        QVERIFY(saver->saveDocument().ok);
+        QCOMPARE(QJsonDocument::fromJson(document->content().toUtf8()).object().value("fps").toInt(), 25);
+        QVERIFY(!ranOnGui.load());
+        auto rows = rig.drafts.list({}, {}).drafts;
+        QCOMPARE(rows.size(), std::size_t(1));
+        QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(rows[0].draft)).object().value("fps").toInt(), 25);
+        // Destruction must also drain an edit whose result has not reached the UI.
+        QVERIFY(model.applyEdit("setProjectSettings", QJsonObject{{"fps", 26}, {"width", 1920}, {"height", 1080}}));
+        saver.reset();
+        rows = rig.drafts.list({}, {}).drafts;
+        QCOMPARE(rows.size(), std::size_t(1));
+        QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(rows[0].draft)).object().value("fps").toInt(), 26);
+    }
+
+    void cloudSaverOrdersReentrantEdits() {
+        CloudSaverRig rig;
+        TimelineModel model;
+        model.setTimeline(makeTimeline({1, 2}));
+        nt::account::CloudTimelineSaver saver(model, rig.session, rig.options());
+        auto* document = qobject_cast<nodetool::account::qt::CloudDocument*>(saver.document());
+        QTRY_VERIFY(!model.readOnly());
+        connect(document, &nodetool::account::qt::CloudDocument::stateChanged, &model,
+                [document = QPointer<nodetool::account::qt::CloudDocument>(document),
+                 target = QPointer<TimelineModel>(&model), edited = false]() mutable {
+            if (!document || !target) { return; }
+            if (!edited && QJsonDocument::fromJson(document->content().toUtf8()).object().value("fps").toInt() == 24) {
+                edited = true;
+                target->applyEdit("setProjectSettings", QJsonObject{{"fps", 25}, {"width", 1920}, {"height", 1080}});
+            }
+        });
+        QVERIFY(model.applyEdit("setProjectSettings", QJsonObject{{"fps", 24}, {"width", 1920}, {"height", 1080}}));
+        QTRY_COMPARE(QJsonDocument::fromJson(document->content().toUtf8()).object().value("fps").toInt(), 25);
+        QVERIFY(saver.saveDocument().ok);
+        const auto rows = rig.drafts.list({}, {}).drafts;
+        QCOMPARE(rows.size(), std::size_t(1));
+        QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(rows[0].draft)).object(),
+                 nt::account::CloudTimelineSaver::cloudDraft(model.timeline().raw));
     }
 
     // A kept draft goes to the document once it is applied whole: the

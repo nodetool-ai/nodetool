@@ -8,11 +8,13 @@
 #include "nodetool/account/qt/QtHttpTransport.h"
 #include "server/AutosaveController.h"
 
+#include <QCryptographicHash>
 #include <QEvent>
 #include <QJsonDocument>
 #include <QScopeGuard>
 #include <QUndoStack>
 
+#include <chrono>
 #include <utility>
 #include <vector>
 
@@ -78,11 +80,21 @@ CloudTimelineSaver::CloudTimelineSaver(TimelineModel& model, std::shared_ptr<acc
     connect(m_model.undoStack(), &QUndoStack::indexChanged, this, &CloudTimelineSaver::sendEdit);
     // No edit before the draft this account kept is known and applied: an
     // edit on the server's revision would replace that draft.
+    // Edits arrive per gesture step. Save after the edits stop for a short
+    // time, and at least once per max interval while edits continue.
+    m_saveDebounce.setSingleShot(true);
+    m_saveDebounce.setInterval(m_options.saveIdleMs);
+    connect(&m_saveDebounce, &QTimer::timeout, this, &CloudTimelineSaver::captureEdit);
+    m_serializationPoll.setInterval(1);
+    connect(&m_serializationPoll, &QTimer::timeout, this, [self = QPointer<CloudTimelineSaver>(this)] {
+        if (self) { self->finishSerialization(false); }
+    });
     updateReadOnly();
     m_document->open();
 }
 
 CloudTimelineSaver::~CloudTimelineSaver() {
+    flushSerialization();
     if (m_worker) {
         m_worker->wait();
     }
@@ -104,6 +116,7 @@ bool CloudTimelineSaver::eventFilter(QObject* watched, QEvent* event) {
     if (event->type() != QEvent::Close || watched != m_window || m_closeApproved) {
         return QObject::eventFilter(watched, event);
     }
+    flushSerialization();
     if (m_document->writeLocally()) {
         return QObject::eventFilter(watched, event);
     }
@@ -122,10 +135,12 @@ nt::server::SaveDocumentResult CloudTimelineSaver::saveDocument() {
     if (m_model.readOnly()) {
         return {.ok = false, .error = QStringLiteral("The document is read-only.")};
     }
-    const QString current = QString::fromUtf8(QJsonDocument(cloudDraft(m_model.timeline().raw)).toJson(QJsonDocument::Compact));
-    if (current != m_lastSent) {
+    if (m_saveDebounce.isActive()) { captureEdit(); }
+    if (!m_lastSnapshot || (m_model.documentSnapshot() != m_lastSnapshot &&
+                           cloudDraft(m_model.timeline().raw) != cloudDraft(m_lastSnapshot->raw))) {
         return {.ok = false, .error = tr("Finish or cancel the current edit before saving.")};
     }
+    flushSerialization();
     const bool ok = m_document->writeLocally();
     if (!ok) {
         fail(tr("Could not write the cloud document's local draft."));
@@ -168,13 +183,61 @@ void CloudTimelineSaver::sendEdit() {
     if (m_recovering || m_applying) {
         return;
     }
-    const QJsonObject draft = cloudDraft(m_model.timeline().raw);
-    const QString text = QString::fromUtf8(QJsonDocument(draft).toJson(QJsonDocument::Compact));
-    if (text == m_lastSent) {
+    if (!m_saveDebounce.isActive()) {
+        m_firstDeferredEdit.start();
+    } else if (m_firstDeferredEdit.elapsed() >= kSaveMaxDeferMs) {
+        captureEdit();
         return;
     }
-    m_lastSent = text;
-    m_document->edit(text);
+    m_saveDebounce.start();
+}
+
+void CloudTimelineSaver::captureEdit() {
+    m_saveDebounce.stop();
+    if (m_recovering || m_applying) {
+        return;
+    }
+    const auto snapshot = m_model.documentSnapshot();
+    if (snapshot == m_lastSnapshot) { return; }
+    m_lastSnapshot = snapshot;
+    m_pendingSnapshot = snapshot;
+    finishSerialization(false);
+}
+
+void CloudTimelineSaver::finishSerialization(bool wait) {
+    bool publish = false;
+    if (m_serialization.valid()) {
+        if (!wait && m_serialization.wait_for(std::chrono::seconds(0)) != std::future_status::ready) { return; }
+        auto result = m_serialization.get();
+        m_saveCache = std::move(result.cache);
+        if (result.hash != m_lastHash || result.text != m_lastSent) {
+            m_lastHash = std::move(result.hash);
+            m_lastSent = std::move(result.text);
+            publish = true;
+        }
+    }
+    if (m_pendingSnapshot) {
+        auto snapshot = std::exchange(m_pendingSnapshot, {});
+        m_serialization = std::async(std::launch::async,
+            [snapshot = std::move(snapshot), cache = std::move(m_saveCache),
+             beforeSerialize = m_options.beforeSerialize]() mutable {
+                if (beforeSerialize) { beforeSerialize(); }
+                const auto bytes = cache.serialize(cloudDraft(snapshot->raw));
+                return Serialized{QString::fromUtf8(bytes),
+                    QCryptographicHash::hash(bytes, QCryptographicHash::Sha256), std::move(cache)};
+            });
+        m_serializationPoll.start();
+    } else {
+        m_serializationPoll.stop();
+    }
+    // edit() emits stateChanged synchronously. A listener may commit another
+    // edit, so finish updating the worker/poll state before publishing.
+    if (publish) { m_document->edit(m_lastSent); }
+}
+
+void CloudTimelineSaver::flushSerialization() {
+    if (m_saveDebounce.isActive()) { captureEdit(); }
+    while (m_serialization.valid() || m_pendingSnapshot) { finishSerialization(true); }
 }
 
 void CloudTimelineSaver::fail(const QString& error) {
@@ -187,46 +250,51 @@ void CloudTimelineSaver::applyDraft(const QString& text) {
     const QJsonObject current = m_model.timeline().raw;
     if (draft.isEmpty() || draft == cloudDraft(current)) {
         // The revision opened is what the cloud holds: nothing to send yet.
-        m_lastSent = QString::fromUtf8(QJsonDocument(cloudDraft(current)).toJson(QJsonDocument::Compact));
+        m_lastSnapshot = m_model.documentSnapshot();
         recovered();
         return;
     }
     const QJsonObject raw = withDraft(current, draft);
     const server::ServerOpenOptions options{m_options.origin, m_options.timelineId, m_options.cacheRoot,
         m_options.accessToken, true, {}, m_options.authorizer};
-    // Shared with the worker thread, which writes it, and with the finished
-    // handler on the UI thread, which reads it after the worker ended.
-    auto result = std::make_shared<server::ServerOpenResult>();
-    auto* worker = QThread::create([options, raw, result] {
-        *result = server::resolveProbedTimelineDocumentMedia(options, raw);
+    // The worker owns the promise. get() gives the UI a synchronized,
+    // immutable result, including when Qt itself is not TSan-instrumented.
+    std::promise<server::ServerOpenResult> completion;
+    const auto handoff = completion.get_future().share();
+    auto* worker = QThread::create([options, raw, completion = std::move(completion)]() mutable {
+        completion.set_value(server::resolveProbedTimelineDocumentMedia(options, raw));
     });
     // Parented to this object, which waits for it in its destructor.
     worker->setParent(this);
     m_worker = worker;
-    connect(worker, &QThread::finished, this, [this, worker, result, draft] {
+    connect(worker, &QThread::finished, this,
+            [self = QPointer<CloudTimelineSaver>(this), worker = QPointer<QThread>(worker), handoff, draft] {
+        if (!self || !worker) { return; }
+        const auto& result = handoff.get();
         worker->deleteLater();
-        if (!result->timeline) {
+        if (!result.timeline) {
             // The window stays read-only, so the kept draft is not replaced.
-            fail(tr("The edits kept on this computer could not be opened: %1").arg(result->error));
+            self->fail(tr("The edits kept on this computer could not be opened: %1").arg(result.error));
             return;
         }
         // The edits below go onto the stack as one restored draft: none is
         // sent until all are applied, so the cloud never sees half of it.
-        m_applying = true;
-        recovered();
-        const auto applied = qScopeGuard([this] {
-            m_applying = false;
-            sendEdit();
+        self->m_applying = true;
+        self->recovered();
+        const auto applied = qScopeGuard([self] {
+            if (!self) { return; }
+            self->m_applying = false;
+            self->sendEdit();
         });
-        for (const auto& media : result->timeline->clips) {
-            m_model.registerMedia(media);
+        for (const auto& media : result.timeline->clips) {
+            self->m_model.registerMedia(media);
         }
-        const QJsonObject before = cloudDraft(m_model.timeline().raw);
+        const QJsonObject before = cloudDraft(self->m_model.timeline().raw);
         if (server::documentForSave(draft) != server::documentForSave(before) &&
-            m_model.applyEdit(QStringLiteral("restoreDocument"), QJsonObject{{QStringLiteral("document"), draft}}) == 0) {
-            m_recovering = true;
-            updateReadOnly();
-            fail(tr("The edits kept on this computer could not be applied."));
+            self->m_model.applyEdit(QStringLiteral("restoreDocument"), QJsonObject{{QStringLiteral("document"), draft}}) == 0) {
+            self->m_recovering = true;
+            self->updateReadOnly();
+            self->fail(tr("The edits kept on this computer could not be applied."));
             return;
         }
         QJsonObject settings;
@@ -238,8 +306,8 @@ void CloudTimelineSaver::applyDraft(const QString& text) {
         }
         if (changed) {
             // setProjectSettings keeps a tempo it is not given.
-            if (m_model.applyEdit(QStringLiteral("setProjectSettings"), settings) == 0) {
-                fail(tr("The frame rate and size kept on this computer could not be applied."));
+            if (self->m_model.applyEdit(QStringLiteral("setProjectSettings"), settings) == 0) {
+                self->fail(tr("The frame rate and size kept on this computer could not be applied."));
             }
         }
     });

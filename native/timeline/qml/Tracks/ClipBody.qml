@@ -79,6 +79,10 @@ Item {
         Qt.callLater(finishReset)
     }
     function finishReset(): void { resettingParts = false }
+    // A rebind (pooled reuse on scroll) keeps the parts that only bind to the
+    // body's values. resettingParts recreates the parts that hold per-clip
+    // gesture or editor state: keyframes, fade grips, music jobs, edit marks.
+    function keepsOnRebind(id: string): bool { return id === "midiNoteLines" || id === "takeBadge" }
 
     readonly property color accent: TimelineVisuals.clipAccent(mediaType)
     // The clip's colour label: a CSS colour, or empty.
@@ -130,7 +134,7 @@ Item {
     // Pictures and audio are mutually exclusive, so share their loader.
     Loader {
         readonly property bool audio: body.mediaType === "audio"
-        active: !body.resettingParts && body.inViewport && body.mediaSource !== ""
+        active: body.inViewport && body.mediaSource !== ""
             && (audio || body.mediaType === "video" || body.mediaType === "overlay" || body.mediaType === "image")
         x: audio ? 0 : 1
         y: TimelineMetrics.clipNameBandHeight
@@ -167,7 +171,7 @@ Item {
     }
 
     Loader {
-        active: !body.resettingParts && body.mediaType === "group"
+        active: body.mediaType === "group"
         anchors.fill: parent
         sourceComponent: Item {
             GroupBracket {
@@ -178,12 +182,13 @@ Item {
                 durationMs: body.durationMs
                 widthPx: body.width
                 // JSON data from the document, controller, or shared JavaScript API.
-                property var span: body.gestures ? body.gestures.groupSpan(clipId) : ({})
+                property int spanRevision: 0
+                property var span: spanRevision >= 0 && body.gestures ? body.gestures.groupSpan(clipId) : ({})
                 spanStartMs: span.startMs ?? NaN
                 spanEndMs: span.endMs ?? NaN
                 Connections {
                     target: body.timeline
-                    function onChanged(changes: changeSet): void { if (changes.clipsChanged) groupBracket.span = body.gestures.groupSpan(groupBracket.clipId) }
+                    function onChanged(changes: changeSet): void { if (changes.clipsChanged) ++groupBracket.spanRevision }
                 }
             }
         }
@@ -229,7 +234,7 @@ Item {
     // Loaders: most clips have no fade, transition or lock, and the delegate
     // is created on every scroll that brings a clip into the window.
     Loader {
-        active: !body.resettingParts && body.showFades && body.fadeInPx >= 2
+        active: body.showFades && body.fadeInPx >= 2
         width: body.fadeInPx
         height: body.height
         sourceComponent: FadeRamp {
@@ -238,7 +243,7 @@ Item {
         }
     }
     Loader {
-        active: !body.resettingParts && body.showFades && body.fadeOutPx >= 2
+        active: body.showFades && body.fadeOutPx >= 2
         x: body.width - width
         width: body.fadeOutPx
         height: body.height
@@ -250,7 +255,7 @@ Item {
 
     Loader {
         id: repeatLoader
-        active: !body.resettingParts && body.repeatLengthMs > 0
+        active: body.repeatLengthMs > 0
         x: active ? Math.max(0, (body.viewState ? body.viewState.scrollLeftPx : 0) - body.contentX) : 0
         width: active ? Math.max(0, Math.min(body.width - x, body.viewState ? body.viewState.viewportWidthPx : body.width)) : 0
         height: body.height
@@ -299,7 +304,7 @@ Item {
 
     // The incoming transition: a hatched wedge with an accent edge.
     Loader {
-        active: !body.resettingParts && body.transitionType !== "" && body.transitionPx >= 2
+        active: body.transitionType !== "" && body.transitionPx >= 2
         width: body.transitionPx
         height: body.height
         sourceComponent: transitionWedge
@@ -430,7 +435,7 @@ Item {
     }
 
     Loader {
-        active: !body.resettingParts && body.locked
+        active: body.locked
         x: Ui.Metrics.md
         y: body.height - 4 - Ui.Metrics.iconXs
         sourceComponent: Ui.Icon {
@@ -452,7 +457,7 @@ Item {
                 id: panel
                 required property string modelData
                 anchors.fill: parent
-                active: !body.resettingParts && body.clipId !== "" && body.panelNeeded(modelData)
+                active: (!body.resettingParts || body.keepsOnRebind(modelData)) && body.clipId !== "" && body.panelNeeded(modelData)
                 property bool ready: false
                 function loadPanel(): void {
                     if (!ready || !active) { return }

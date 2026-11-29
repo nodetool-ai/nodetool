@@ -3,6 +3,7 @@
 #include "model/TimelineJson.h"
 #include "app/EditRegistry.h"
 #include "model/TimelineModel.h"
+#include "midi/MidiNotes.h"
 #include "midi/PianoRollController.h"
 #include "music/MusicPanelModel.h"
 #include "motion/gesture/ClipDelta.h"
@@ -1244,6 +1245,268 @@ private slots:
         QCOMPARE(sourceChanged.count(), 3);
         QCOMPARE(source.snapshot()->findClip("clip-0-0")->startMs, 500.0);
         QCOMPARE(sourceChanged.count(), timelineChanged.count() + previewChanged.count());
+    }
+
+    // O2: non-clip edits validate only touched parts without parsing clips;
+    // invalid non-clip and clip edits are still rejected.
+    void nonClipEditsValidateWithoutParsingClips() {
+        QJsonArray tracks;
+        QJsonArray clips;
+        for (int t = 0; t < 16; ++t) {
+            const QString id = QStringLiteral("t-%1").arg(t);
+            const bool midi = (t % 4 == 3);
+            tracks.append(QJsonObject{{"id", id}, {"name", id}, {"type", midi ? "midi" : "video"}, {"index", t}});
+            for (int c = 0; c < 20; ++c) {
+                QJsonObject clip{{"id", QStringLiteral("c-%1-%2").arg(t).arg(c)}, {"trackId", id},
+                                 {"mediaType", midi ? "midi" : "video"}, {"sourceType", "imported"},
+                                 {"status", "generated"}, {"versions", QJsonArray{}},
+                                 {"startMs", c * 1000.0}, {"durationMs", 900.0}};
+                if (midi && c == 0) {
+                    QJsonArray notes;
+                    for (int n = 0; n < 50; ++n) {
+                        notes.append(QJsonObject{{"id", QStringLiteral("n-%1-%2").arg(t).arg(n)},
+                                                 {"pitch", 60 + (n % 12)}, {"velocity", 90},
+                                                 {"startTick", n * 120.0}, {"durationTick", 120.0}});
+                    }
+                    clip.insert("notes", notes);
+                }
+                clips.append(clip);
+            }
+        }
+        const QJsonObject raw{{"id", "seq-o2"}, {"name", "O2"}, {"fps", 30.0}, {"width", 1920}, {"height", 1080},
+                              {"durationMs", 30000.0}, {"tracks", tracks}, {"clips", clips}, {"markers", QJsonArray{}},
+                              {"music", QJsonObject{{"promptHistory", QJsonArray{}}, {"autoCrossfadeMs", 5}}},
+                              {"tempo", QJsonObject{{"bpm", 120.0}, {"offsetMs", 0.0},
+                                                    {"timeSignature", QJsonObject{{"beatsPerBar", 4}, {"beatUnit", 4}}}}}};
+        const auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(*parsed.timeline);
+
+        struct ParseCounter final : TimelineModel::MeasurementObserver {
+            mutable int count = 0;
+            void phase(const char* name, bool begin) const noexcept override {
+                if (begin && QByteArrayView(name) == "parse") { ++count; }
+            }
+            void crossing(const char*, const QJsonValue&) const noexcept override {}
+        };
+        const auto parses = std::make_shared<ParseCounter>();
+        QVERIFY(model.setMeasurementObserver(parses));
+
+        // Track rename: 1 non-clip parse (cached into replaceDocument), 0 clip parses.
+        QCOMPARE(model.clipValidationParses(), quint64{0});
+        QVERIFY(model.applyEdit(QStringLiteral("Rename Track"), {}, [](QJsonObject doc, const QJsonObject&) {
+            auto ts = doc.value("tracks").toArray();
+            auto t0 = ts[0].toObject();
+            t0.insert("name", "Renamed 0");
+            ts[0] = t0;
+            doc.insert("tracks", ts);
+            return doc;
+        }));
+        QCOMPARE(model.clipValidationParses(), quint64{0});
+        QCOMPARE(parses->count, 1);
+
+        // Master mixer edit: 1 non-clip parse, 0 clip parses.
+        parses->count = 0;
+        QVERIFY(model.applyEdit(QStringLiteral("Master Gain"), {}, [](QJsonObject doc, const QJsonObject&) {
+            doc.insert("master", QJsonObject{{"volumeDb", -3.0}});
+            return doc;
+        }));
+        QCOMPARE(model.clipValidationParses(), quint64{0});
+        QCOMPARE(parses->count, 1);
+
+        // Music prompt history, autoCrossfade, key-only tempo, markers, projectId: 0 parses.
+        parses->count = 0;
+        QVERIFY(model.applyEdit(QStringLiteral("music.recordPrompt"), {{"prompt", "warm pad"}}));
+        QVERIFY(model.applyEdit(QStringLiteral("music.setAutoCrossfade"), {{"autoCrossfadeMs", 12}}));
+        QVERIFY(model.applyEdit(QStringLiteral("set_tempo"), {{"key", QJsonObject{{"tonic", "D"}, {"mode", "minor"}}}}));
+        QVERIFY(model.setProjectId(QStringLiteral("proj-o2")));
+        QVERIFY(!model.addMarker(500.0, QStringLiteral("Intro")).isEmpty());
+        QCOMPARE(model.clipValidationParses(), quint64{0});
+        QCOMPARE(parses->count, 0);
+
+        // Undo/redo of non-clip edits never parse clips.
+        while (model.undoStack()->canUndo()) { model.undoStack()->undo(); }
+        while (model.undoStack()->canRedo()) { model.undoStack()->redo(); }
+        QCOMPARE(model.clipValidationParses(), quint64{0});
+
+        // Invalid non-clip edits are still rejected without parsing clips.
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Track Type"), {}, [](QJsonObject doc, const QJsonObject&) {
+            auto ts = doc.value("tracks").toArray();
+            auto t0 = ts[0].toObject();
+            t0.insert("type", "bogus");
+            ts[0] = t0;
+            doc.insert("tracks", ts);
+            return doc;
+        }));
+        QVERIFY(!model.applyEdit(QStringLiteral("Drop Used Track"), {}, [](QJsonObject doc, const QJsonObject&) {
+            auto ts = doc.value("tracks").toArray();
+            ts.removeFirst();
+            doc.insert("tracks", ts);
+            return doc;
+        }));
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Master Mode"), {}, [](QJsonObject doc, const QJsonObject&) {
+            doc.insert("master", QJsonObject{{"automationMode", "invalid"}});
+            return doc;
+        }));
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Fps"), {}, [](QJsonObject doc, const QJsonObject&) {
+            doc.insert("fps", 0.0);
+            return doc;
+        }));
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Color Version"), {}, [](QJsonObject doc, const QJsonObject&) {
+            doc.insert("workingColorSpaceVersion", 2);
+            return doc;
+        }));
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Markers"), {}, [](QJsonObject doc, const QJsonObject&) {
+            doc.insert("markers", "not-an-array");
+            return doc;
+        }));
+        QCOMPARE(model.clipValidationParses(), quint64{0});
+
+        // Clip edits keep full clip validation and reject invalid clips.
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Clip Media"), {}, [](QJsonObject doc, const QJsonObject&) {
+            auto cs = doc.value("clips").toArray();
+            auto c0 = cs[0].toObject();
+            c0.insert("mediaType", "unknown");
+            cs[0] = c0;
+            doc.insert("clips", cs);
+            return doc;
+        }));
+        QVERIFY(model.clipValidationParses() > 0);
+        const auto parsesBeforeMulti = model.clipValidationParses();
+        QVERIFY(!model.applyEdit(QStringLiteral("Bad Multi-Key Clip"), {}, [](QJsonObject doc, const QJsonObject&) {
+            doc.insert("durationMs", 40000.0);
+            auto cs = doc.value("clips").toArray();
+            auto c0 = cs[0].toObject();
+            c0.insert("durationMs", -5.0);
+            cs[0] = c0;
+            doc.insert("clips", cs);
+            return doc;
+        }));
+        QVERIFY(model.clipValidationParses() > parsesBeforeMulti);
+        QVERIFY(model.clearMeasurementObserver());
+    }
+
+    // O4: note edit undo/redo applies the typed delta without O(notes) rescans,
+    // keeps PianoRollController in sync, and matches JSON/ChangeSet parity.
+    void noteUndoRedoAppliesTypedDeltaWithoutScanningAllNotes() {
+        QJsonArray notes;
+        for (int i = 0; i < 2000; ++i) {
+            notes.append(QJsonObject{{"id", QStringLiteral("n-%1").arg(i)},
+                                     {"pitch", 48 + (i % 24)}, {"velocity", 80},
+                                     {"startTick", i * 120.0}, {"durationTick", 120.0}});
+        }
+        const QJsonObject raw{
+            {"id", "seq-o4"}, {"name", "O4"}, {"fps", 30.0}, {"width", 1920}, {"height", 1080},
+            {"durationMs", 60000.0}, {"markers", QJsonArray{}},
+            {"tracks", QJsonArray{QJsonObject{{"id", "m0"}, {"name", "MIDI"}, {"type", "midi"}, {"index", 0}}}},
+            {"clips", QJsonArray{QJsonObject{{"id", "midi-0"}, {"trackId", "m0"}, {"mediaType", "midi"},
+                                             {"sourceType", "generated"}, {"status", "generated"},
+                                             {"versions", QJsonArray{}}, {"startMs", 0.0},
+                                             {"durationMs", 60000.0}, {"notes", notes}}}}};
+        const auto parsed = nt::parseTimeline(raw);
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(*parsed.timeline);
+
+        PianoRollController piano;
+        piano.setTimeline(&model);
+        piano.setClipId(QStringLiteral("midi-0"));
+        QCOMPARE(static_cast<int>(piano.typedNotes().size()), 2000);
+
+        struct Step {
+            QString name;
+            QJsonObject payload;
+        };
+        const QList<Step> steps{
+            {QStringLiteral("midi.moveNotes"),
+             {{"clipId", "midi-0"}, {"notes", QJsonArray{QJsonObject{{"id", "n-0"}, {"startTick", 60}, {"pitch", 64}}}}}},
+            {QStringLiteral("midi.resizeNotes"),
+             {{"clipId", "midi-0"}, {"notes", QJsonArray{QJsonObject{{"id", "n-0"}, {"durationTick", 240}}}}}},
+            {QStringLiteral("midi.setNoteVelocities"),
+             {{"clipId", "midi-0"}, {"notes", QJsonArray{QJsonObject{{"id", "n-0"}, {"velocity", 110}}}}}},
+            {QStringLiteral("midi.addNotes"),
+             {{"clipId", "midi-0"},
+              {"notes", QJsonArray{QJsonObject{{"id", "added-tail"}, {"pitch", 72}, {"velocity", 96},
+                                               {"startTick", 240000}, {"durationTick", 240}}}}}},
+            {QStringLiteral("midi.removeNotes"),
+             {{"clipId", "midi-0"}, {"noteIds", QJsonArray{"added-tail"}}}},
+            {QStringLiteral("midi.removeNotes"),
+             {{"clipId", "midi-0"}, {"noteIds", QJsonArray{"n-5"}}}},
+            {QStringLiteral("midi.patchNotes"),
+             {{"clipId", "midi-0"},
+              {"notes", QJsonArray{QJsonObject{{"id", "n-2"}, {"pitch", 67}, {"velocity", 100},
+                                               {"startTick", 240}, {"durationTick", 180}}}},
+              {"noteIds", QJsonArray{"n-10"}},
+              {"addedNotes", QJsonArray{QJsonObject{{"id", "patched-add"}, {"pitch", 74}, {"velocity", 88},
+                                                    {"startTick", 250000}, {"durationTick", 120}}}}}},
+        };
+
+        QSignalSpy changedSpy(&model, &TimelineModel::changed);
+        for (const auto& step : steps) {
+            const auto beforeRaw = model.timeline().raw;
+            const auto beforeNotes = model.findClip(QStringLiteral("midi-0"))->raw.value("notes").toArray();
+            changedSpy.clear();
+            QVERIFY2(model.applyEdit(step.name, step.payload) != 0, qPrintable(step.name));
+            const auto afterRaw = model.timeline().raw;
+            const auto afterNotes = model.findClip(QStringLiteral("midi-0"))->raw.value("notes").toArray();
+            QCOMPARE(model.noteHistoryScans(), quint64{0});
+            QCOMPARE(changedSpy.size(), 1);
+            ChangeSet expectedRanges;
+            expectedRanges.recordNoteRanges(QStringLiteral("midi-0"), beforeNotes, afterNotes);
+            QCOMPARE(qvariant_cast<ChangeSet>(changedSpy.last()[0]).noteRanges, expectedRanges.noteRanges);
+            QCOMPARE(static_cast<qsizetype>(piano.typedNotes().size()), afterNotes.size());
+            QCOMPARE(piano.noteById(QStringLiteral("n-0")).value("pitch").toInt(),
+                     afterNotes.at(0).toObject().value("pitch").toInt());
+
+            // Undo must apply the typed delta with 0 scans and exact state/ranges.
+            changedSpy.clear();
+            model.undoStack()->undo();
+            QCOMPARE(model.noteHistoryScans(), quint64{0});
+            QCOMPARE(model.timeline().raw, beforeRaw);
+            QCOMPARE(qvariant_cast<ChangeSet>(changedSpy.last()[0]).noteRanges, expectedRanges.noteRanges);
+            QCOMPARE(static_cast<qsizetype>(piano.typedNotes().size()), beforeNotes.size());
+
+            // Redo must apply the typed delta with 0 scans and exact state/ranges.
+            changedSpy.clear();
+            model.undoStack()->redo();
+            QCOMPARE(model.noteHistoryScans(), quint64{0});
+            QCOMPARE(model.timeline().raw, afterRaw);
+            QCOMPARE(qvariant_cast<ChangeSet>(changedSpy.last()[0]).noteRanges, expectedRanges.noteRanges);
+            QCOMPARE(static_cast<qsizetype>(piano.typedNotes().size()), afterNotes.size());
+        }
+
+        // Non-structural runtime/project updates keep the typed delta undo fast path intact.
+        QVERIFY(model.setProjectId(QStringLiteral("proj-o4")));
+        while (model.undoStack()->canUndo()) { model.undoStack()->undo(); }
+        QCOMPARE(model.noteHistoryScans(), quint64{0});
+        QCOMPARE(model.findClip(QStringLiteral("midi-0"))->raw.value("notes").toArray(), notes);
+        while (model.undoStack()->canRedo()) { model.undoStack()->redo(); }
+        QCOMPARE(model.noteHistoryScans(), quint64{0});
+
+        // Direct forward/reverse round-trip check of applyClipNoteDelta for combined update+remove+add.
+        const auto baseTyped = *parsed.timeline->findClip("midi-0")->notes;
+        const auto patched = nt::midi::patchTypedNotes(
+            QStringLiteral("midi.patchNotes"), *parsed.timeline,
+            {{"clipId", "midi-0"},
+             {"notes", QJsonArray{QJsonObject{{"id", "n-1"}, {"pitch", 70}, {"velocity", 99},
+                                              {"startTick", 120}, {"durationTick", 120}},
+                                  QJsonObject{{"id", "n-8"}, {"pitch", 71}, {"velocity", 98},
+                                              {"startTick", 960}, {"durationTick", 120}}}},
+             {"noteIds", QJsonArray{"n-4"}},
+             {"addedNotes", QJsonArray{QJsonObject{{"id", "delta-new"}, {"pitch", 75}, {"velocity", 95},
+                                                   {"startTick", 300000}, {"durationTick", 120}}}}});
+        QCOMPARE(patched.noteDeltas.size(), std::size_t{1});
+        std::shared_ptr<const std::vector<nt::MidiNote>> forwardNotes, roundTripNotes;
+        QJsonArray forwardRaw, roundTripRaw;
+        QVERIFY(nt::midi::applyClipNoteDelta(baseTyped, notes, patched.noteDeltas[0], false, forwardNotes, forwardRaw));
+        QCOMPARE(forwardRaw, patched.snapshot->findClip("midi-0")->raw.value("notes").toArray());
+        QVERIFY(nt::midi::applyClipNoteDelta(*forwardNotes, forwardRaw, patched.noteDeltas[0], true, roundTripNotes, roundTripRaw));
+        QCOMPARE(roundTripRaw, notes);
+        QCOMPARE(roundTripNotes->size(), baseTyped.size());
+        for (std::size_t i = 0; i < baseTyped.size(); ++i) {
+            QCOMPARE((*roundTripNotes)[i].raw, baseTyped[i].raw);
+        }
     }
 };
 

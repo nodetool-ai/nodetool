@@ -5,15 +5,36 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
+#include <cstddef>
 #include <functional>
 #include <source_location>
+#include <vector>
 
 namespace nt::app {
 using Edit = std::function<QJsonObject(QJsonObject, const QJsonObject&)>;
+// Reversible typed delta for one MIDI clip's notes array.
+struct ClipNoteDelta {
+    struct Updated {
+        std::size_t index = 0; // Index in the `before` note array.
+        nt::MidiNote before;
+        nt::MidiNote after;
+    };
+    struct Removed {
+        std::size_t index = 0; // Strictly ascending index in the `before` note array.
+        nt::MidiNote note;
+    };
+    QString clipId;
+    std::size_t beforeCount = 0;
+    std::size_t afterCount = 0;
+    std::vector<Updated> updated; // Sorted ascending by `index`, disjoint from `removed`.
+    std::vector<Removed> removed; // Sorted ascending by `index`.
+    std::vector<nt::MidiNote> added; // Appended at the end of `after`.
+};
 // UI-thread edit result. Snapshots share immutable note arrays with undo and render readers.
 struct TypedEditResult {
     std::shared_ptr<const nt::Timeline> snapshot;
     ChangeSet changes;
+    std::vector<ClipNoteDelta> noteDeltas;
 };
 using TypedEdit = std::function<TypedEditResult(const nt::Timeline&, const QJsonObject&)>;
 struct RegisteredTypedEdit {

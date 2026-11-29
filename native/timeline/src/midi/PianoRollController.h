@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <vector>
 
+struct ChangeSet;
 class TimelineModel;
 
 // UI-thread drag value. The renderer reads it only during scene-graph sync.
@@ -168,8 +169,13 @@ class PianoRollController : public QObject {
   private:
     QVariantMap computeNoteSummary() const;
     QVariantMap m_noteSummary{{"low", 48}, {"high", 72}, {"from", 0}, {"to", 0}, {"pitches", QVariantList{}}};
-    QSet<QPair<int, double>> m_noteOnsets;
+    mutable QSet<QPair<int, double>> m_noteOnsets;
+    mutable bool m_noteOnsetsValid = false;
     QSet<QPair<int, double>> m_toolOnsets;
+    // Shares the immutable typed note array with TimelineModel snapshots so
+    // note-only updates inspect only changed ranges instead of rescanning all notes.
+    std::shared_ptr<const std::vector<nt::MidiNote>> m_previousNotes;
+    bool applyNotesOnlyChange(const ChangeSet& changes);
     int m_noteRevision = 0;
     QString m_toolKind;
     std::vector<nt::MidiNote> m_toolNotes;

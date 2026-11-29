@@ -2504,6 +2504,7 @@ QJsonObject applyMusicClipEdit(QJsonObject raw, const QString& operation, const 
                 IdSet midiTracks;
                 for (const auto& value : raw.value("tracks").toArray()) { const auto track = value.toObject(); if (track.value("type").toString() == u"midi") { midiTracks.insert(track.value("id").toString()); } }
                 auto clips = raw.value("clips").toArray();
+                bool clipsChanged = false;
                 for (qsizetype i = 0; i < clips.size(); ++i) {
                     auto clip = clips[i].toObject();
                     if (clip.value("mediaType").toString() != u"midi" && !midiTracks.contains(clipTrackId(clip))) { continue; }
@@ -2516,8 +2517,9 @@ QJsonObject applyMusicClipEdit(QJsonObject raw, const QString& operation, const 
                         clip.insert("inPointMs", clip.value("inPointMs").toDouble() + overhang);
                     }
                     clips[i] = clip;
+                    clipsChanged = true;
                 }
-                raw.insert("clips", clips);
+                if (clipsChanged) { raw.insert("clips", clips); }
             }
             raw.insert("tempo", tempo);
         }

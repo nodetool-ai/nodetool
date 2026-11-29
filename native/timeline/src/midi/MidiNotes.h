@@ -2,8 +2,20 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QList>
+#include <QPair>
 
-namespace nt { struct Timeline; namespace app { struct TypedEditResult; } }
+#include <memory>
+#include <vector>
+
+namespace nt {
+struct MidiNote;
+struct Timeline;
+namespace app {
+struct ClipNoteDelta;
+struct TypedEditResult;
+}
+}
 
 namespace nt::midi {
 
@@ -50,4 +62,11 @@ inline constexpr int MAX_EXPRESSION_POINTS = 256;
 // for resize, {id,velocity} for velocities, full notes for add, noteIds for remove.
 [[nodiscard]] QJsonObject patchClipNotes(const QString& name, QJsonObject raw, const QJsonObject& payload);
 [[nodiscard]] nt::app::TypedEditResult patchTypedNotes(const QString& name, const nt::Timeline& before, const QJsonObject& payload);
+// Applies a ClipNoteDelta forward (reverse=false) or backward (reverse=true) to a clip's
+// typed notes and raw JSON array without scanning unchanged notes when there are no middle removals.
+[[nodiscard]] bool applyClipNoteDelta(const std::vector<nt::MidiNote>& currentNotes, const QJsonArray& currentRaw,
+                                      const nt::app::ClipNoteDelta& delta, bool reverse,
+                                      std::shared_ptr<const std::vector<nt::MidiNote>>& outNotes, QJsonArray& outRaw);
+// Computes exact inclusive changed-index ranges directly from the delta in O(k).
+[[nodiscard]] QList<QPair<qsizetype, qsizetype>> noteRangesFromDelta(const nt::app::ClipNoteDelta& delta);
 }  // namespace nt::midi
