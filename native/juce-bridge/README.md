@@ -39,10 +39,19 @@ the panel applies one undoable `setTrackInstrument` edit. A change outside a
 gesture commits after 250 ms. The session tells the processor before it
 deletes the editor, and deletes the editor before the processor.
 
-The timeline's `JuceInstrumentEditor` item embeds the editor on macOS with the
-Cocoa platform through `Component::addToDesktop` and the window's NSView. It
-follows the item's scene rectangle each frame. Elsewhere,
-`JuceInstrumentPanel.qml` shows the generic parameter list.
+`JuceEditorWindows` shows the synth's own editor in a top-level JUCE
+`DocumentWindow`, one window per track, on every platform. Each window has
+its own session. The window has the native title bar and a close button, is
+resizable only when the editor is, and stays on top while the application is
+active. Opening an open track's window raises it. The close button closes the
+window and its editor, never the instrument. A close deletes the window, then
+tells the processor and deletes the editor, then deletes the processor. The
+timeline owns one `JuceEditorWindows` as a Qt child of `TimelineModel`. It
+closes a window when its track is deleted or its device changes, closes all
+windows when the timeline ID changes or the model is destroyed, and closes all
+windows on application quit. `JuceInstrumentPanel.qml` shows the generic
+parameter list and an "Open editor" or "Close editor" button. Tests construct
+`JuceEditorWindows(false)`, so no window gets a native peer.
 
 Build only `tst_juceinstruments` and `tst_juceeditor` with the session's required lock wrapper and
 `-j4`. Run `ctest --test-dir native/timeline/build -R '^juce_'

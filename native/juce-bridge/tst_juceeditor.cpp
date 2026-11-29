@@ -1,7 +1,9 @@
 // Headless checks of the instrument editor session: the generic parameter
 // list, one commit per gesture, the live queue to the audio instrument and the
-// editor lifecycle without a native peer. UI thread only.
+// editor lifecycle without a native peer, and the track windows kept off the
+// desktop. UI thread only.
 #include "JuceEditorSession.h"
+#include "JuceEditorWindows.h"
 #include "JuceInstrument.h"
 #include <QGuiApplication>
 #include <QSignalSpy>
@@ -10,6 +12,8 @@
 using nt::jucebridge::JuceEditorSession;
 using nt::jucebridge::JuceInstrument;
 using nt::jucebridge::JuceParameterModel;
+using nt::jucebridge::JuceEditorWindows;
+using nt::jucebridge::JuceTrackInstrument;
 
 class TestJuceEditor : public QObject {
     Q_OBJECT
@@ -106,6 +110,76 @@ private slots:
             // The destructor removes the live editor before the processor.
             session.reset();
         }
+    }
+    void windowOpensOncePerTrackAndRaises() {
+        JuceEditorWindows windows(false);
+        QSignalSpy open(&windows, &JuceEditorWindows::openChanged);
+        QVERIFY(windows.open("a", {"prophetx", {}}, "Prophet"));
+        auto* window = windows.window("a");
+        QVERIFY(window != nullptr);
+        QVERIFY(!window->isOnDesktop());
+        QVERIFY(!window->isVisible());
+        QVERIFY(window->isUsingNativeTitleBar());
+        QCOMPARE(window->getContentComponent(), static_cast<juce::Component*>(windows.session("a")->editor()));
+        QCOMPARE(window->isResizable(), windows.session("a")->editor()->isResizable());
+        QVERIFY(windows.open("a", {"prophetx", {}}, "Prophet"));
+        QCOMPARE(windows.window("a"), window);
+        QCOMPARE(windows.count(), 1);
+        QCOMPARE(open.size(), 1);
+        QVERIFY(windows.open("b", {"junox", {}}, "Juno"));
+        QCOMPARE(windows.count(), 2);
+        QVERIFY(!windows.open("c", {"nope", {}}, "Nope"));
+        QVERIFY(!windows.isOpen("c"));
+    }
+    void syncClosesOnTrackDeleteAndDeviceChange() {
+        JuceEditorWindows windows(false);
+        QVERIFY(windows.open("a", {"prophetx", {}}, "A"));
+        QVERIFY(windows.open("b", {"junox", {}}, "B"));
+        QVERIFY(windows.open("c", {"drumx", {}}, "C"));
+        QSignalSpy open(&windows, &JuceEditorWindows::openChanged);
+        JuceEditorSession source(QStringLiteral("prophetx"), {});
+        source.beginEdit(0);
+        source.setParameter(0, 0.25);
+        source.endEdit(0);
+        QHash<QString, JuceTrackInstrument> tracks{{"a", {"prophetx", source.state()}}, {"b", {"prophetx", {}}}};
+        windows.sync(tracks);
+        QVERIFY(windows.isOpen("a"));
+        QVERIFY(!windows.isOpen("b"));
+        QVERIFY(!windows.isOpen("c"));
+        QCOMPARE(open.size(), 2);
+        QCOMPARE(windows.session("a")->state(), source.state());
+        windows.closeAll();
+        QCOMPARE(windows.count(), 0);
+    }
+    void closeButtonClosesOnlyTheWindow() {
+        JuceEditorWindows windows(false);
+        QVERIFY(windows.open("a", {"prophetx", {}}, "A"));
+        QSignalSpy open(&windows, &JuceEditorWindows::openChanged);
+        windows.window("a")->closeButtonPressed();
+        QVERIFY(windows.isOpen("a"));
+        QTRY_VERIFY(!windows.isOpen("a"));
+        QCOMPARE(open.size(), 1);
+        QCOMPARE(open.front().at(1).toBool(), false);
+    }
+    void windowEditsForwardWithTrack() {
+        JuceEditorWindows windows(false);
+        QVERIFY(windows.open("a", {"prophetx", {}}, "A"));
+        QSignalSpy changed(&windows, &JuceEditorWindows::parameterChanged);
+        QSignalSpy committed(&windows, &JuceEditorWindows::stateCommitted);
+        auto* session = windows.session("a");
+        session->beginEdit(0);
+        session->setParameter(0, session->parameter(0)->getValue() > 0.5 ? 0.1 : 0.9);
+        session->endEdit(0);
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(changed.front().at(0).toString(), QStringLiteral("a"));
+        QCOMPARE(committed.size(), 1);
+        QCOMPARE(committed.front().at(1).toString(), session->state());
+    }
+    void appQuitClosesWindows() {
+        JuceEditorWindows windows(false);
+        QVERIFY(windows.open("a", {"prophetx", {}}, "A"));
+        QVERIFY(QMetaObject::invokeMethod(QCoreApplication::instance(), "aboutToQuit", Qt::DirectConnection));
+        QCOMPARE(windows.count(), 0);
     }
 };
 

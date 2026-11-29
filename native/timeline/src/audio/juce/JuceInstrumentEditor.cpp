@@ -1,17 +1,66 @@
 #include "JuceInstrumentEditor.h"
-#include <QGuiApplication>
-#include <QQuickWindow>
+#include <QJsonObject>
 #include <stdexcept>
 
-JuceInstrumentEditor::JuceInstrumentEditor(QQuickItem* parent) : QQuickItem(parent) {}
+using nt::jucebridge::JuceEditorWindows;
+using nt::jucebridge::JuceTrackInstrument;
+
+namespace {
+const auto windowsName = QStringLiteral("juceEditorWindows");
+
+QHash<QString, JuceTrackInstrument> juceTracks(const TimelineModel& timeline) {
+    QHash<QString, JuceTrackInstrument> tracks;
+    for (const auto& track : timeline.timeline().tracks) {
+        const auto instrument = track.raw.value(u"instrument").toObject();
+        if (instrument.value(u"type").toString() != u"juce") { continue; }
+        tracks.insert(QString::fromStdString(track.id),
+                      {instrument.value(u"device").toString(), instrument.value(u"state").toString()});
+    }
+    return tracks;
+}
+
+// Connects the windows to their timeline. Both connections die with the
+// windows, which the timeline owns as a Qt child.
+void attach(JuceEditorWindows& windows, TimelineModel& timeline) {
+    QPointer<TimelineModel> model(&timeline);
+    QObject::connect(&windows, &JuceEditorWindows::parameterChanged, &windows,
+                     [model](const QString& trackId, int index, double value) {
+                         if (model) { (void)model->sendInstrumentParameter(trackId, index, value); }
+                     });
+    QObject::connect(&windows, &JuceEditorWindows::stateCommitted, &windows,
+                     [model](const QString& trackId, const QString& state) {
+                         if (!model || model->readOnly()) { return; }
+                         for (const auto& track : model->timeline().tracks) {
+                             if (QString::fromStdString(track.id) != trackId) { continue; }
+                             auto instrument = track.raw.value(u"instrument").toObject();
+                             if (instrument.value(u"type").toString() != u"juce") { return; }
+                             instrument.insert(u"state", state);
+                             model->applyEdit(QStringLiteral("setTrackInstrument"),
+                                              QJsonObject{{"trackId", trackId}, {"instrument", instrument}});
+                             return;
+                         }
+                     });
+    const auto sync = [model, w = QPointer<JuceEditorWindows>(&windows)] {
+        if (model && w) { w->sync(juceTracks(*model)); }
+    };
+    QObject::connect(&timeline, &TimelineModel::changed, &windows, sync);
+    QObject::connect(&timeline, &TimelineModel::documentReplaced, &windows, sync);
+    QObject::connect(&timeline, &TimelineModel::timelineIdChanged, &windows, &JuceEditorWindows::closeAll);
+}
+}
+
+JuceInstrumentEditor::JuceInstrumentEditor(QQuickItem* parent) : QQuickItem(parent) {
+    connect(this, &JuceInstrumentEditor::trackIdChanged, this, &JuceInstrumentEditor::windowOpenChanged);
+}
 JuceInstrumentEditor::~JuceInstrumentEditor() {
-    releaseEditor();
+    if (windowsWatch_) { disconnect(windowsWatch_); }
     session_.reset();
 }
 void JuceInstrumentEditor::setTimeline(TimelineModel* timeline) {
     if (timeline_ == timeline) { return; }
     timeline_ = timeline;
     emit timelineChanged();
+    watchWindows();
 }
 void JuceInstrumentEditor::setDevice(const QString& device) {
     if (device_ == device) { return; }
@@ -29,13 +78,6 @@ void JuceInstrumentEditor::setReadOnly(bool readOnly) {
     if (readOnly_ == readOnly) { return; }
     readOnly_ = readOnly;
     emit readOnlyChanged();
-    updateEmbedding();
-}
-void JuceInstrumentEditor::setEmbed(bool embed) {
-    if (embed_ == embed) { return; }
-    embed_ = embed;
-    emit embedChanged();
-    updateEmbedding();
 }
 QAbstractItemModel* JuceInstrumentEditor::parameters() const { return session_ ? session_->parameters() : nullptr; }
 void JuceInstrumentEditor::beginEdit(int index) { if (session_ && !readOnly_) { session_->beginEdit(index); } }
@@ -44,8 +86,41 @@ void JuceInstrumentEditor::setParameter(int index, double normalized) {
 }
 void JuceInstrumentEditor::endEdit(int index) { if (session_ && !readOnly_) { session_->endEdit(index); } }
 
+JuceEditorWindows* JuceInstrumentEditor::windows(bool create) {
+    if (!timeline_) { return nullptr; }
+    auto* found = timeline_->findChild<JuceEditorWindows*>(windowsName, Qt::FindDirectChildrenOnly);
+    if (found || !create) { return found; }
+    auto* windows = new JuceEditorWindows(true, timeline_.data());  // NOLINT(cppcoreguidelines-owning-memory): parented to the timeline
+    windows->setObjectName(windowsName);
+    attach(*windows, *timeline_);
+    watchWindows();
+    return windows;
+}
+void JuceInstrumentEditor::watchWindows() {
+    if (windowsWatch_) { disconnect(windowsWatch_); }
+    if (auto* w = windows(false)) {
+        windowsWatch_ = connect(w, &JuceEditorWindows::openChanged, this, [this](const QString& trackId, bool) {
+            if (trackId == trackId_) { emit windowOpenChanged(); }
+        });
+    }
+    emit windowOpenChanged();
+}
+bool JuceInstrumentEditor::windowOpen() const {
+    if (!timeline_ || trackId_.isEmpty()) { return false; }
+    const auto* w = timeline_->findChild<JuceEditorWindows*>(windowsName, Qt::FindDirectChildrenOnly);
+    return w && w->isOpen(trackId_);
+}
+bool JuceInstrumentEditor::openEditor(const QString& title) {
+    if (trackId_.isEmpty() || device_.isEmpty() || !hasEditor()) { return false; }
+    auto* w = windows(true);
+    if (session_) { session_->flush(); }
+    return w && w->open(trackId_, {device_, state_}, title);
+}
+void JuceInstrumentEditor::closeEditor() {
+    if (auto* w = windows(false)) { w->close(trackId_); }
+}
+
 void JuceInstrumentEditor::rebuild() {
-    releaseEditor();
     if (session_) { session_->flush(); }
     session_.reset();
     error_.clear();
@@ -66,48 +141,4 @@ void JuceInstrumentEditor::rebuild() {
         });
     }
     emit sessionChanged();
-    updateEmbedding();
-}
-void JuceInstrumentEditor::releaseEditor() {
-    if (frame_) { disconnect(frame_); }
-    if (session_ && session_->editor()) {
-        session_->editor()->removeFromDesktop();
-        session_->destroyEditor();
-    }
-    placed_ = {};
-    if (embedded_) { embedded_ = false; emit embeddedChanged(); }
-}
-void JuceInstrumentEditor::updateEmbedding() {
-#if JUCE_MAC
-    const bool want = embed_ && session_ && session_->hasEditor() && window() && isVisible() &&
-                      QGuiApplication::platformName() == QLatin1String("cocoa");
-#else
-    const bool want = false;
-#endif
-    if (!want) { releaseEditor(); return; }
-    if (embedded_) { followGeometry(); return; }
-    auto* editor = session_->createEditor();
-    if (!editor) { releaseEditor(); return; }
-    // The QQuickWindow's winId is its NSView. The editor peer becomes its subview.
-    editor->addToDesktop(0, reinterpret_cast<void*>(window()->winId()));  // NOLINT(performance-no-int-to-ptr): WId is the NSView
-    if (!editor->isOnDesktop()) { releaseEditor(); return; }
-    editor->setVisible(true);
-    setImplicitSize(editor->getWidth(), editor->getHeight());
-    embedded_ = true;
-    emit embeddedChanged();
-    frame_ = connect(window(), &QQuickWindow::afterAnimating, this, &JuceInstrumentEditor::followGeometry);
-    followGeometry();
-}
-void JuceInstrumentEditor::followGeometry() {
-    auto* editor = session_ ? session_->editor() : nullptr;
-    if (!editor || !embedded_) { return; }
-    const auto scene = mapRectToScene(QRectF(0, 0, width(), height())).toAlignedRect();
-    if (scene == placed_) { return; }
-    placed_ = scene;
-    editor->setBounds(scene.x(), scene.y(), scene.width(), scene.height());
-}
-void JuceInstrumentEditor::itemChange(ItemChange change, const ItemChangeData& value) {
-    QQuickItem::itemChange(change, value);
-    if (change == ItemSceneChange) { releaseEditor(); updateEmbedding(); }
-    if (change == ItemVisibleHasChanged) { updateEmbedding(); }
 }

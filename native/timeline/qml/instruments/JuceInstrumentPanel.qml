@@ -1,7 +1,7 @@
-// The panel of a `juce` track instrument. On macOS the synth's own JUCE editor
-// is embedded at the editor's size. Without an editor, or when embedding is
-// unavailable, a generic parameter list edits the same values. Each slider
-// drag or editor gesture becomes one undoable `setTrackInstrument` edit.
+// The panel of a `juce` track instrument. A generic parameter list edits the
+// synth's values. "Open editor" shows the synth's own JUCE editor in a separate
+// window, one per track. Each slider drag or editor gesture becomes one
+// undoable `setTrackInstrument` edit.
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
@@ -17,7 +17,6 @@ Column {
     // JSON data from the document, controller, or shared JavaScript API.
     property var instrument: ({})
     spacing: Ui.Metrics.sm
-    implicitWidth: editor.embedded ? editor.implicitWidth : Ui.Metrics.panelWidth
 
     JuceInstrumentEditor {
         id: editor
@@ -27,14 +26,29 @@ Column {
         device: root.instrument.device ? String(root.instrument.device) : ""
         instrumentState: root.instrument.state ? String(root.instrument.state) : ""
         readOnly: root.readOnly
-        visible: embedded
-        width: embedded ? implicitWidth : 0
-        height: embedded ? implicitHeight : 0
+        visible: false
         onStateCommitted: state => {
             if (!root.timeline || root.trackId === "" || root.readOnly) return
             const next = Object.assign({}, root.instrument)
             next.state = state
             root.timeline.applyEdit("setTrackInstrument", { trackId: root.trackId, instrument: next })
+        }
+    }
+
+    Ui.EditorButton {
+        objectName: "juceEditorWindowButton"
+        visible: editor.ready && editor.hasEditor
+        density: Ui.EditorButton.Compact
+        iconName: editor.windowOpen ? "close" : "openInNew"
+        text: editor.windowOpen ? qsTr("Close editor") : qsTr("Open editor")
+        description: qsTr("Show the instrument's own controls in a separate window")
+        onClicked: {
+            if (editor.windowOpen) {
+                editor.closeEditor()
+            } else {
+                const name = root.instrument.device ? String(root.instrument.device) : ""
+                editor.openEditor(name)
+            }
         }
     }
 
@@ -51,7 +65,7 @@ Column {
     ListView {
         id: list
         objectName: "juceParameterList"
-        visible: !editor.embedded && editor.ready
+        visible: editor.ready
         width: parent.width
         height: Math.min(contentHeight, Ui.Metrics.xxxl * 8)
         clip: true
