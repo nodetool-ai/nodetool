@@ -233,6 +233,12 @@ void TimelineSession::finishSwitch(const QUrl& server, const QString& timelineId
         fail(QStringLiteral("Could not save the current timeline. %1").arg(m_autosave->lastError()));
         return;
     }
+    // The same for a local file: replacing the document discards the saver's
+    // pending write, so an edit inside its debounce is written now.
+    if (m_flushLocal && !m_flushLocal()) {
+        fail(QStringLiteral("Could not save the current timeline."));
+        return;
+    }
 
     m_clock.pause();
     teardownAutosave();

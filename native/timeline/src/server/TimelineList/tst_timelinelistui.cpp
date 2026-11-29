@@ -1,5 +1,6 @@
 #include "../../../tests/TestAssetCacheRoot.h"
 #include "TestHttpServer.h"
+#include "app/startup/LocalDocumentSaver.h"
 #include "server/ServerTimelineProbe.h"
 #include "server/AutosaveController.h"
 #include "server/ServerClient.h"
@@ -955,6 +956,48 @@ Item {
         QVERIFY(model.readOnly());
         QVERIFY(model.addMarker(10, "edit").isEmpty());
         QCOMPARE(server.countRequests("POST", "/trpc/timeline.update"), 0);
+    }
+    // An edit of a local file made while the next server timeline loads is
+    // written to the file before the document is replaced.
+    void localEditDuringServerSwitchIsSaved() {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const auto restoreTarget = qScopeGuard([] { nt::server::clearActiveServerTarget(); });
+        nt::server::clearActiveServerTarget();
+        const auto path = tempDir.filePath("first.timeline.json");
+        {
+            const QByteArray bytes = R"({"id":"t-first","name":"local","fps":30,"width":640,"height":360,"tracks":[],"clips":[]})";
+            QFile f(path);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            QCOMPARE(f.write(bytes), bytes.size());
+        }
+        TestHttpServer server;
+        serveTwoTimelines(server, tempDir.filePath("no-folder"));
+
+        TimelineModel model;
+        PlaybackClock clock;
+        const auto loaded = nt::loadTimelineFile(path);
+        QVERIFY2(loaded.timeline.has_value(), qPrintable(loaded.error));
+        model.setTimeline(*loaded.timeline);
+        QVERIFY(!model.readOnly());
+
+        const nt::server::AssetCacheRoot cacheRoot(tempDir.filePath("cache"));
+        nt::server::TimelineSession session(model, clock, cacheRoot);
+        // The debounce is longer than the test, so only a flush writes.
+        auto saver = std::make_unique<nt::app::LocalDocumentSaver>(model, path, 600000);
+        session.setFlushLocalCallback([&saver] { return !saver || saver->flush(); });
+        session.setRefreshMediaCallback([&saver] { saver.reset(); });
+
+        QVERIFY(session.switchToServerTimeline(server.base(), QStringLiteral("t2"), {}, {}, QStringLiteral("Second Cut")));
+        QVERIFY(session.switching());
+        QVERIFY(!model.addMarker(1500, "made while loading").isEmpty());
+        const auto edited = model.timeline().raw;
+
+        QTRY_COMPARE(model.timelineId(), QStringLiteral("t2"));
+        QTRY_VERIFY(!session.switching());
+        const auto saved = nt::loadTimelineFile(path);
+        QVERIFY2(saved.timeline.has_value(), qPrintable(saved.error));
+        QCOMPARE(saved.timeline->raw, edited);
     }
 };
 QTEST_MAIN(TestTimelineListUi)
