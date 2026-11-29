@@ -1064,6 +1064,7 @@ void gatedRunsKeepTheirOwnValidationErrors() {
   constexpr int rounds = 40;
   std::atomic<int> validFailed{0};
   std::atomic<int> invalidPassed{0};
+  std::atomic<int> invalidRefused{0};
   {
     auto gate = std::make_shared<ThreadedGate>(d, /*poll=*/true, /*closeAfterUnits=*/0);
     d->attachBatchGate(gate);
@@ -1075,6 +1076,7 @@ void gatedRunsKeepTheirOwnValidationErrors() {
             d->run(*catalog, "color.invert@1", Json{{"amount", 1}}, {{"source", src}}, 60000, 1, "gate-pair");
             invalidPassed.fetch_add(1);
           } catch (const std::exception&) {
+            invalidRefused.fetch_add(1);
           }
         }
       });
@@ -1091,6 +1093,7 @@ void gatedRunsKeepTheirOwnValidationErrors() {
   }
   CHECK(validFailed.load() == 0);
   CHECK(invalidPassed.load() == 0);
+  CHECK(invalidRefused.load() == rounds);
   d->releaseRun("gate-pair");
 }
 
