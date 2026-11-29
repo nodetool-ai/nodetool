@@ -1,17 +1,17 @@
 # Imported source. Original build recipe: CMakeLists.original.cmake.
 set(instrument_sources
-    Source/PluginEditor.cpp
-    Source/PluginProcessor.cpp
-    Source/dsp/HammondEngine.cpp
-    Source/dsp/LeslieSimulator.cpp
-    Source/dsp/ScannerVibrato.cpp
-    Source/dsp/SpringReverb.cpp
-    Source/dsp/TonewheelGenerator.cpp
-    Source/dsp/TubePreamp.cpp
-    Source/ui/HammondLookAndFeel.cpp
+    source/PluginEditor.cpp
+    source/PluginProcessor.cpp
+    source/dsp/HammondEngine.cpp
+    source/dsp/LeslieSimulator.cpp
+    source/dsp/ScannerVibrato.cpp
+    source/dsp/SpringReverb.cpp
+    source/dsp/TonewheelGenerator.cpp
+    source/dsp/TubePreamp.cpp
+    source/ui/HammondLookAndFeel.cpp
 )
 add_library(nt_instrument_hammondx STATIC ${instrument_sources})
-target_include_directories(nt_instrument_hammondx PRIVATE Source)
+target_include_directories(nt_instrument_hammondx PRIVATE source)
 target_compile_definitions(nt_instrument_hammondx PRIVATE
     createPluginFilter=nt_create_hammondx
     JucePlugin_Name="HammondX B-3"
