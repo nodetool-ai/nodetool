@@ -18,6 +18,12 @@
  * an autosave re-exports only the blocks that changed since the last one. Opening and saving an unedited
  * document writes identical bytes; an edit rewrites only the blocks it
  * touched.
+ *
+ * A block is only editable when its export says what its source says. A block
+ * the importer reads differently from how it is written (a fence with an info
+ * string, an aligned table, a mixed nested list) loads as a
+ * {@link RawMarkdownNode}, so an edit can never rewrite it into something
+ * else.
  */
 import { AutoLinkNode, LinkNode } from "@lexical/link";
 import { ListItemNode, ListNode } from "@lexical/list";
@@ -36,6 +42,7 @@ import {
   $parseSerializedNode,
   $setSelection,
   createEditor,
+  HISTORIC_TAG,
   type EditorState,
   type Klass,
   type LexicalEditor,
@@ -100,6 +107,138 @@ export function $exportNodeTree(node: LexicalNode): SerializedLexicalNode {
   return json;
 }
 
+const LIST_MARKER = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+|$)(.*)$/;
+const FENCE_LINE = /^[ \t]*(?:`{3,}|~{3,})/;
+
+/** The column a run of leading spaces and tabs ends at, with tab stops of four. */
+const indentWidth = (whitespace: string): number => {
+  let width = 0;
+  for (const char of whitespace) {
+    width = char === "\t" ? width + 4 - (width % 4) : width + 1;
+  }
+  return width;
+};
+
+/**
+ * A block's text as the importer reads it. Lexical nests a list item once per
+ * four spaces and checks a task only for a lower-case `x`, so a list nested
+ * by its items' content columns is re-indented in steps of four and `[X]`
+ * becomes `[x]`. Neither changes what the Markdown means. A list this cannot
+ * re-indent safely is returned as written.
+ */
+export function prepareBlockText(block: MarkdownBlockSource): string {
+  const text = block.text.replace(/\r\n/g, "\n");
+  if (block.kind !== "list") {
+    return text;
+  }
+  const lines = text.split("\n");
+  const tasks = lines.map((line) =>
+    line.replace(/^([ \t]*[-*+][ \t]+)\[X\](?=[ \t])/, "$1[x]")
+  );
+  if (lines.some((line) => FENCE_LINE.test(line))) {
+    return tasks.join("\n");
+  }
+  /** The content column of each open item, outermost first. */
+  const open: number[] = [];
+  let moved = false;
+  let onlyItems = true;
+  const indented = tasks.map((line) => {
+    const match = LIST_MARKER.exec(line);
+    if (!match) {
+      onlyItems = false;
+      return line;
+    }
+    const [, whitespace, marker, space, rest] = match;
+    const width = indentWidth(whitespace);
+    while (open.length > 0 && width < open[open.length - 1]) {
+      open.pop();
+    }
+    if (open.length > 0 && width >= open[open.length - 1] + 4) {
+      // Deeper than a nested item can start: leave the reading to Lexical.
+      onlyItems = false;
+    }
+    const level = open.length;
+    const padding = indentWidth(space);
+    open.push(width + marker.length + (padding >= 1 && padding <= 4 ? padding : 1));
+    const next = `${" ".repeat(level * 4)}${marker}${space}${rest}`;
+    if (next !== line) {
+      moved = true;
+    }
+    return next;
+  });
+  // Moving an item under a continuation line or a blank line could change
+  // which item that line belongs to.
+  return moved && !onlyItems ? tasks.join("\n") : indented.join("\n");
+}
+
+const TABLE_DIVIDER_CELL = /^(:?)-+(:?)$/;
+
+/** A table row without the spacing around its pipes or the length of its dashes. */
+const normalizeTableLine = (line: string): string =>
+  line
+    .trim()
+    .split(/[ \t]*(?<!\\)\|[ \t]*/)
+    .map((cell) => cell.replace(TABLE_DIVIDER_CELL, "$1---$2"))
+    .join("|");
+
+const RULE_LINE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+
+/**
+ * Whether `exported` says what `source` says. The export may differ from the
+ * source only in spelling that cannot change the meaning: `_` or `*` as the
+ * emphasis mark, an added backslash before `*`, `_` or `~`, the mark of a
+ * rule, and the spacing of table pipes.
+ */
+export function sameMarkdown(
+  source: string,
+  exported: string,
+  kind: MarkdownBlockKind
+): boolean {
+  if (source === exported) {
+    return true;
+  }
+  if (kind === "rule") {
+    return RULE_LINE.test(source) && RULE_LINE.test(exported);
+  }
+  if (kind === "fence") {
+    // Code is literal: every byte of it counts.
+    return false;
+  }
+  let a = source;
+  let b = exported;
+  if (kind === "table") {
+    a = a.split("\n").map(normalizeTableLine).join("\n");
+    b = b.split("\n").map(normalizeTableLine).join("\n");
+  }
+  // A backslash inside math or a bare URL is part of the content.
+  const escapesAllowed = !/\$|:\/\/|www\./.test(source);
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+    } else if (a[i] === "_" && b[j] === "*") {
+      i++;
+      j++;
+    } else if (
+      escapesAllowed &&
+      b[j] === "\\" &&
+      b[j + 1] === a[i] &&
+      (a[i] === "*" || a[i] === "_" || a[i] === "~")
+    ) {
+      i++;
+      j += 2;
+    } else {
+      return false;
+    }
+  }
+  return i === a.length && j === b.length;
+}
+
+/** Imports kept per block text: a load after an edit re-imports few blocks. */
+const IMPORT_CACHE_LIMIT = 4000;
+
 /**
  * A Lexical editor with no DOM that converts between Markdown and node JSON.
  * The live editor never imports or exports Markdown itself, so its own state
@@ -113,21 +252,43 @@ export class HeadlessMarkdown {
       throw error;
     }
   });
+  private readonly imports = new Map<string, SerializedLexicalNode[]>();
 
-  /** The top-level nodes one block imports to, never none. */
+  /**
+   * The top-level nodes one block imports to, never none. A block whose
+   * export would not say what its source says imports as one raw node.
+   */
   importBlock(block: MarkdownBlockSource): SerializedLexicalNode[] {
     if (RAW_KINDS.has(block.kind)) {
       return [rawJSON(block.text)];
     }
+    const cacheKey = `${block.kind}\n${block.text}`;
+    const cached = this.imports.get(cacheKey);
+    if (cached) {
+      return cached;
+    }
+    const prepared = prepareBlockText(block);
     let nodes: SerializedLexicalNode[] = [];
     this.editor.update(
       () => {
-        $convertFromMarkdownString(block.text, DOCUMENT_TRANSFORMERS);
+        $convertFromMarkdownString(prepared, DOCUMENT_TRANSFORMERS);
         nodes = $getRoot().getChildren().map($exportNodeTree);
       },
       { discrete: true }
     );
-    return nodes.length > 0 ? nodes : [rawJSON(block.text)];
+    const exported = nodes
+      .map((json) => this.exportNode(json))
+      .filter((part) => part !== "")
+      .join("\n\n");
+    const result =
+      nodes.length > 0 && sameMarkdown(prepared, exported, block.kind)
+        ? nodes
+        : [rawJSON(block.text)];
+    if (this.imports.size >= IMPORT_CACHE_LIMIT) {
+      this.imports.clear();
+    }
+    this.imports.set(cacheKey, result);
+    return result;
   }
 
   /** The Markdown of one top-level node. */
@@ -151,6 +312,8 @@ interface BlockOrigin {
   block: MarkdownBlock;
   keys: NodeKey[];
   nodes: LexicalNode[] | null;
+  /** The editor state `nodes` belong to. */
+  state: EditorState | null;
   /**
    * Following blocks whose nodes Lexical merged into this block's on load,
    * such as two adjacent lists of the same type. They save with this block.
@@ -183,8 +346,12 @@ export class MarkdownDocumentBinding {
   private originalNext = new Map<string, string | null>();
   private exportCache = new Map<NodeKey, string>();
   private touched = new Set<NodeKey>();
-  private canonical = new Map<string, string>();
-  private initialState: EditorState | null = null;
+  private canonical = new Map<BlockOrigin, string>();
+  /**
+   * Origins {@link replaceBlocks} replaced, by their first node key. Undo
+   * brings their nodes back, and they still save from their source bytes.
+   */
+  private retired = new Map<NodeKey, BlockOrigin>();
 
   private isUntouched(origin: BlockOrigin, group: Group): boolean {
     return (
@@ -192,6 +359,21 @@ export class MarkdownDocumentBinding {
       sameList(origin.keys, group.keys) &&
       group.keys.every((key) => !this.touched.has(key))
     );
+  }
+
+  /** The origin whose nodes `group` holds: the current one or one undo restored. */
+  private originOf(group: Group): BlockOrigin | undefined {
+    if (group.id === null) {
+      return undefined;
+    }
+    const current = this.origins.get(group.id);
+    if (current && sameList(current.keys, group.keys)) {
+      return current;
+    }
+    const retired = this.retired.get(group.keys[0]);
+    return retired && retired.block.id === group.id && sameList(retired.keys, group.keys)
+      ? retired
+      : current;
   }
 
   constructor(private readonly newId: () => string) {}
@@ -235,8 +417,9 @@ export class MarkdownDocumentBinding {
     this.exportCache = new Map();
     this.touched = new Set();
     this.canonical = new Map();
-    this.initialState = editor.getEditorState();
-    this.initialState.read(() => {
+    this.retired = new Map();
+    const state = editor.getEditorState();
+    state.read(() => {
       let owner: BlockOrigin | null = null;
       document.blocks.forEach((block, index) => {
         const present = keysPerBlock[index].filter((key) => $getNodeByKey(key) !== null);
@@ -248,7 +431,7 @@ export class MarkdownDocumentBinding {
           this.originalNext.set(block.id, document.blocks[index + 1]?.id ?? null);
           return;
         }
-        owner = { block, keys: present, nodes: null, absorbed: [] };
+        owner = { block, keys: present, nodes: null, state, absorbed: [] };
         this.origins.set(block.id, owner);
         for (const key of present) this.blockOfKey.set(key, block.id);
         this.originalNext.set(block.id, document.blocks[index + 1]?.id ?? null);
@@ -273,14 +456,132 @@ export class MarkdownDocumentBinding {
   }
 
   /**
+   * Replace the content of some blocks as one edit that stays on the undo
+   * stack. `document` is the editor's document with blocks changed, removed
+   * or inserted; blocks it shares with the editor keep their nodes. Falls
+   * back to {@link load} when the result cannot be tracked per block.
+   */
+  replaceBlocks(editor: LexicalEditor, document: MarkdownBlockDocument): void {
+    const current = this.serialize(editor.getEditorState());
+    const currentText = new Map(current.blocks.map((block) => [block.id, block.text]));
+    const currentKeys = new Map<string, NodeKey[]>();
+    editor.getEditorState().read(() => {
+      for (const node of $getRoot().getChildren()) {
+        const id = this.blockOfKey.get(node.getKey());
+        if (id === undefined) continue;
+        const keys = currentKeys.get(id) ?? [];
+        keys.push(node.getKey());
+        currentKeys.set(id, keys);
+      }
+    });
+    const kept = new Set(document.blocks.map((block) => block.id));
+    const sameOrder = sameList(
+      current.blocks.filter((block) => kept.has(block.id)).map((block) => block.id),
+      document.blocks.filter((block) => currentText.has(block.id)).map((block) => block.id)
+    );
+    if (!sameOrder || document.leading !== current.leading) {
+      this.load(editor, document);
+      return;
+    }
+
+    const replaced: Array<{ block: MarkdownBlock; keys: NodeKey[] }> = [];
+    editor.update(
+      () => {
+        const root = $getRoot();
+        for (const block of current.blocks) {
+          if (kept.has(block.id)) continue;
+          for (const key of currentKeys.get(block.id) ?? []) $getNodeByKey(key)?.remove();
+        }
+        let previous: LexicalNode | null = null;
+        for (const block of document.blocks) {
+          const oldKeys = currentKeys.get(block.id) ?? [];
+          if (currentText.get(block.id) === block.text && oldKeys.length > 0) {
+            previous = $getNodeByKey(oldKeys[oldKeys.length - 1]);
+            continue;
+          }
+          const keys: NodeKey[] = [];
+          for (const json of this.codec.importBlock(block)) {
+            const node = $parseSerializedNode(json);
+            if (previous) {
+              previous.insertAfter(node);
+            } else {
+              const first = root.getFirstChild();
+              if (first) first.insertBefore(node);
+              else root.append(node);
+            }
+            previous = node;
+            keys.push(node.getKey());
+          }
+          for (const key of oldKeys) $getNodeByKey(key)?.remove();
+          replaced.push({ block, keys });
+        }
+        if (root.getChildrenSize() === 0) {
+          root.append($createParagraphNode());
+        }
+      },
+      { discrete: true }
+    );
+
+    const state = editor.getEditorState();
+    const intact = state.read(() =>
+      replaced.every(({ keys }) => keys.every((key) => $getNodeByKey(key) !== null))
+    );
+    if (!intact) {
+      // A node transform merged an inserted node into its neighbour.
+      this.load(editor, document);
+      return;
+    }
+    state.read(() => {
+      for (const { block, keys } of replaced) {
+        const before = this.origins.get(block.id);
+        if (before && before.keys.length > 0) {
+          this.retired.set(before.keys[0], before);
+        }
+        const origin: BlockOrigin = {
+          block,
+          keys,
+          nodes: keys.map((key) => $getNodeByKey(key) as LexicalNode),
+          state,
+          absorbed: []
+        };
+        this.origins.set(block.id, origin);
+        for (const key of keys) {
+          this.blockOfKey.set(key, block.id);
+          this.touched.delete(key);
+          this.exportCache.delete(key);
+        }
+      }
+    });
+    const last = document.blocks[document.blocks.length - 1];
+    if (last) {
+      this.finalGap = last.gap;
+    }
+    document.blocks.forEach((block, index) => {
+      if (!this.originalNext.has(block.id) || replaced.some((entry) => entry.block === block)) {
+        this.originalNext.set(block.id, document.blocks[index + 1]?.id ?? null);
+      }
+    });
+  }
+
+  /**
    * Record which top-level nodes each update touches. `onEdit` runs after
    * every update that changed content and was not a load. Returns the
    * unsubscribe function.
    */
   attach(editor: LexicalEditor, onEdit?: () => void): () => void {
     return editor.registerUpdateListener(
-      ({ editorState, dirtyElements, dirtyLeaves, tags }) => {
+      ({ editorState, prevEditorState, dirtyElements, dirtyLeaves, tags }) => {
         if (tags.has(DOCUMENT_LOAD_TAG)) return;
+        let onlyRoot = dirtyLeaves.size === 0 && dirtyElements.size > 0;
+        for (const key of dirtyElements.keys()) {
+          if (key !== "root") onlyRoot = false;
+        }
+        if (tags.has(HISTORIC_TAG) || onlyRoot) {
+          // Undo, redo and `setEditorState` swap the whole state and report
+          // no dirty nodes: find what changed by comparing the two states.
+          if (this.touchChangedNodes(prevEditorState, editorState)) onEdit?.();
+          return;
+        }
         if (dirtyElements.size === 0 && dirtyLeaves.size === 0) return;
         editorState.read(() => {
           for (const key of [...dirtyLeaves, ...dirtyElements.keys()]) {
@@ -296,11 +597,34 @@ export class MarkdownDocumentBinding {
     );
   }
 
+  /**
+   * Touch the top-level node of every node that differs between two states.
+   * Lexical clones a node to change it, so a changed node is a different
+   * object under the same key. Returns whether anything differed.
+   */
+  private touchChangedNodes(before: EditorState, after: EditorState): boolean {
+    if (before === after) return false;
+    let changed = false;
+    after.read(() => {
+      for (const [key, node] of after._nodeMap) {
+        if (before._nodeMap.get(key) === node) continue;
+        changed = true;
+        if (key === "root") continue;
+        const top = node.isAttached() ? node.getTopLevelElement() : null;
+        if (!top) continue;
+        this.touched.add(top.getKey());
+        this.exportCache.delete(top.getKey());
+      }
+    });
+    if (before._nodeMap.size !== after._nodeMap.size) changed = true;
+    return changed;
+  }
+
   /** The document the editor holds now, as blocks with stable ids. */
   serialize(state: EditorState): MarkdownBlockDocument {
     const groups: Group[] = [];
     const pending = new Map<NodeKey, SerializedLexicalNode>();
-    const needCanonical: string[] = [];
+    const needCanonical: BlockOrigin[] = [];
 
     state.read(() => {
       const seen = new Set<string>();
@@ -319,12 +643,12 @@ export class MarkdownDocumentBinding {
         groups.push(current);
       }
       for (const group of groups) {
-        const origin = group.id === null ? undefined : this.origins.get(group.id);
+        const origin = this.originOf(group);
         if (origin && this.isUntouched(origin, group)) {
           continue;
         }
-        if (origin?.nodes && sameList(origin.keys, group.keys) && !this.canonical.has(origin.block.id)) {
-          needCanonical.push(origin.block.id);
+        if (origin?.nodes && sameList(origin.keys, group.keys) && !this.canonical.has(origin)) {
+          needCanonical.push(origin);
         }
         for (const node of group.nodes) {
           if (!this.exportCache.has(node.getKey()) && !pending.has(node.getKey())) {
@@ -335,20 +659,19 @@ export class MarkdownDocumentBinding {
     });
 
     // The nodes as loaded only read correctly inside the state they belong to.
-    const canonicalJSON = new Map<string, SerializedLexicalNode[]>();
-    if (needCanonical.length > 0 && this.initialState) {
-      this.initialState.read(() => {
-        for (const id of needCanonical) {
-          const nodes = this.origins.get(id)?.nodes;
-          if (nodes) canonicalJSON.set(id, nodes.map($exportNodeTree));
-        }
+    const canonicalJSON = new Map<BlockOrigin, SerializedLexicalNode[]>();
+    for (const origin of needCanonical) {
+      const { nodes } = origin;
+      if (!nodes || !origin.state) continue;
+      origin.state.read(() => {
+        canonicalJSON.set(origin, nodes.map($exportNodeTree));
       });
     }
     for (const [key, json] of pending) {
       this.exportCache.set(key, this.codec.exportNode(json));
     }
-    for (const [id, jsons] of canonicalJSON) {
-      this.canonical.set(id, this.joinExports(jsons.map((json) => this.codec.exportNode(json))));
+    for (const [origin, jsons] of canonicalJSON) {
+      this.canonical.set(origin, this.joinExports(jsons.map((json) => this.codec.exportNode(json))));
     }
 
     const blocks: MarkdownBlock[] = [];
@@ -356,7 +679,7 @@ export class MarkdownDocumentBinding {
     // ends where the last block it absorbed ended.
     const endsAs = new Map<string, string>();
     for (const group of groups) {
-      const origin = group.id === null ? undefined : this.origins.get(group.id);
+      const origin = this.originOf(group);
       const exported = (): string =>
         this.joinExports(group.keys.map((key) => this.exportCache.get(key) ?? ""));
       if (
@@ -364,7 +687,7 @@ export class MarkdownDocumentBinding {
         (this.isUntouched(origin, group) ||
           (origin.nodes !== null &&
             sameList(origin.keys, group.keys) &&
-            exported() === this.canonical.get(origin.block.id)))
+            exported() === this.canonical.get(origin)))
       ) {
         blocks.push(origin.block, ...origin.absorbed);
         continue;
@@ -382,7 +705,7 @@ export class MarkdownDocumentBinding {
       // A block made after the load keeps the id it gets here.
       const id = this.newId();
       const block: MarkdownBlock = { id, text, gap: this.eol + this.eol, kind: kindOf(text) };
-      this.origins.set(id, { block, keys: group.keys, nodes: null, absorbed: [] });
+      this.origins.set(id, { block, keys: group.keys, nodes: null, state: null, absorbed: [] });
       for (const key of group.keys) this.blockOfKey.set(key, id);
       blocks.push(block);
     }

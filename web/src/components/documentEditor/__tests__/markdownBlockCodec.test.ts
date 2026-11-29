@@ -6,6 +6,7 @@ import {
   $getRoot,
   $isElementNode,
   createEditor,
+  HISTORIC_TAG,
   type LexicalEditor
 } from "lexical";
 import {
@@ -17,6 +18,7 @@ import {
 
 import {
   DOCUMENT_NODES,
+  HeadlessMarkdown,
   MarkdownDocumentBinding
 } from "../markdownBlockCodec";
 
@@ -188,5 +190,190 @@ describe("MarkdownDocumentBinding", () => {
       document.blocks.map((block) => block.id)
     );
     expect(after.blocks[1].text).toBe("TWO");
+  });
+
+  // Undo and redo swap the editor state and report no dirty nodes.
+  it("saves the text an undo restored, and the text a redo brought back", () => {
+    const source = "# Title\n\npara one\n";
+    const { editor, save } = open(source);
+    const before = editor.getEditorState();
+    setText(editor, 1, "para one EDITED");
+    // The autosave between the edit and the undo fills the export cache.
+    expect(save()).toBe("# Title\n\npara one EDITED\n");
+    const edited = editor.getEditorState();
+
+    editor.setEditorState(before, { tag: HISTORIC_TAG });
+    expect(save()).toBe(source);
+
+    editor.setEditorState(edited, { tag: HISTORIC_TAG });
+    expect(save()).toBe("# Title\n\npara one EDITED\n");
+  });
+
+  it("reports an undo as an edit and a selection change as none", () => {
+    const editor = createEditor({
+      namespace: "test",
+      nodes: [...DOCUMENT_NODES],
+      onError: (error) => {
+        throw error;
+      }
+    });
+    const binding = new MarkdownDocumentBinding(idCounter());
+    binding.load(editor, toDocument("one\n\ntwo\n"));
+    let edits = 0;
+    binding.attach(editor, () => {
+      edits++;
+    });
+    const before = editor.getEditorState();
+    setText(editor, 0, "ONE");
+    expect(edits).toBe(1);
+    editor.setEditorState(before, { tag: HISTORIC_TAG });
+    expect(edits).toBe(2);
+    editor.update(() => $getRoot().selectEnd(), { discrete: true });
+    expect(edits).toBe(2);
+  });
+
+  it("keeps the source bytes of blocks an undo did not change", () => {
+    const { editor, save } = open(SAMPLE);
+    const before = editor.getEditorState();
+    setText(editor, 2, "A new intro.");
+    save();
+    editor.setEditorState(before, { tag: HISTORIC_TAG });
+    expect(save()).toBe(SAMPLE);
+  });
+
+  describe("blocks the editor cannot write back", () => {
+    const codec = new HeadlessMarkdown();
+    const isRaw = (source: string): boolean => {
+      const [block] = splitMarkdownBlocks(source).blocks;
+      const nodes = codec.importBlock(block);
+      return nodes.length === 1 && nodes[0].type === "raw-markdown";
+    };
+
+    it.each([
+      ["a fence with an info string", "```ts title=x\nconst a = 1;\n```"],
+      ["a fence with blank edge lines", "```\n\ncode\n\n```"],
+      ["a tilde fence", "~~~\ncode\n~~~"],
+      ["a quote with an empty quoted line", "> a\n>\n> b"],
+      ["an aligned table", "| a | b |\n|:--|--:|\n| 1 | 2 |"],
+      ["a table with a pipe in code", "| a | b |\n|---|---|\n| `x|y` | c |"],
+      ["an ordered list with nested bullets", "1. a\n   - b\n   - c\n2. d"],
+      ["a setext heading", "Title\n---"],
+      ["math with underscores", "$$x_1 + y_2$$"],
+      ["a bare URL with underscores", "http://a.b/c_d_e and www.x_y_z.com"],
+      ["an escaped bracket", "\\[not a link\\](x)"]
+    ])("loads %s as source", (_name, source) => {
+      expect(isRaw(source)).toBe(true);
+    });
+
+    it.each([
+      ["a paragraph", "Intro with *emphasis* and __strong__ text."],
+      ["a star list", "* first\n* second"],
+      ["a compact table", "| a | b |\n|---|---|\n| 1 | 2 |"],
+      ["a checked task in upper case", "- [X] done"],
+      ["a list nested by two spaces", "- a\n  - b\n    - c\n- d"],
+      ["a list nested under an ordered item", "1. a\n   1. b\n   2. c\n2. d"],
+      ["an escaped heading mark", "\\# not a heading"],
+      ["a long rule", "----------"]
+    ])("keeps %s editable", (_name, source) => {
+      expect(isRaw(source)).toBe(false);
+    });
+
+    it("saves an edit next to such a block without rewriting the block", () => {
+      const source = "```ts title=x\nconst a = 1;\n```\n\nBody\n\n> a\n>\n> b\n";
+      const { editor, save } = open(source);
+      setText(editor, 1, "Body, edited");
+      expect(save()).toBe(source.replace("Body", "Body, edited"));
+    });
+  });
+
+  describe("an edit inside a block", () => {
+    /** Append `suffix` to the last text node of top-level node `index`. */
+    const appendText = (editor: LexicalEditor, index: number, suffix: string) => {
+      editor.update(
+        () => {
+          const top = $getRoot().getChildren()[index];
+          if ($isElementNode(top)) {
+            const texts = top.getAllTextNodes();
+            const last = texts[texts.length - 1];
+            last.setTextContent(last.getTextContent() + suffix);
+          }
+        },
+        { discrete: true }
+      );
+    };
+
+    it("keeps an upper-case task checked", () => {
+      const { editor, save } = open("- [X] done\n- [ ] open\n");
+      appendText(editor, 0, "!");
+      expect(save()).toBe("- [x] done\n- [ ] open!\n");
+    });
+
+    it("keeps the levels of a list nested by two spaces", () => {
+      const { editor, save } = open("- a\n  - b\n    - c\n- d\n");
+      appendText(editor, 0, "!");
+      expect(save()).toBe("- a\n    - b\n        - c\n- d!\n");
+    });
+
+    it("keeps an ordered list with nested numbers in one list", () => {
+      const { editor, save } = open("1. a\n   1. b\n   2. c\n2. d\n");
+      appendText(editor, 0, "!");
+      expect(save()).toBe("1. a\n    1. b\n    2. c\n2. d!\n");
+    });
+
+    it.each([
+      ["\\# not a heading"],
+      ["\\- not a list"],
+      ["1\\. not a list"],
+      ["\\> not a quote"]
+    ])("keeps the escape that starts %s", (line) => {
+      const { editor, save } = open(`${line}\n`);
+      appendText(editor, 0, "!");
+      expect(save()).toBe(`${line}!\n`);
+    });
+  });
+
+  describe("replaceBlocks", () => {
+    const withBlock = (
+      document: MarkdownBlockDocument,
+      index: number,
+      text: string
+    ): MarkdownBlockDocument => ({
+      ...document,
+      blocks: document.blocks.map((block, at) =>
+        at === index ? { ...block, text } : block
+      )
+    });
+
+    it("replaces one block and leaves the nodes of the others", () => {
+      const { editor, binding, document, save } = open(SAMPLE);
+      const keysBefore = editor.getEditorState().read(() => $getRoot().getChildrenKeys());
+      binding.replaceBlocks(editor, withBlock(document, 1, "# Renamed"));
+      const keysAfter = editor.getEditorState().read(() => $getRoot().getChildrenKeys());
+      expect(keysAfter.filter((key) => keysBefore.includes(key))).toHaveLength(
+        keysBefore.length - 1
+      );
+      expect(save()).toBe(SAMPLE.replace("# Launch   notes", "# Renamed"));
+    });
+
+    it("keeps every source byte when the replacement is undone", () => {
+      const { editor, binding, document, save } = open(SAMPLE);
+      const before = editor.getEditorState();
+      binding.replaceBlocks(editor, withBlock(document, 1, "# Renamed"));
+      save();
+      // Undo restores the nodes the block had before the replacement.
+      editor.setEditorState(before, { tag: HISTORIC_TAG });
+      expect(save()).toBe(SAMPLE);
+    });
+
+    it("removes and inserts blocks", () => {
+      const { editor, binding, document, save } = open("one\n\ntwo\n\nthree\n");
+      binding.replaceBlocks(editor, {
+        ...document,
+        blocks: document.blocks.filter((_, index) => index !== 1)
+      });
+      expect(save()).toBe("one\n\nthree\n");
+      binding.replaceBlocks(editor, document);
+      expect(save()).toBe("one\n\ntwo\n\nthree\n");
+    });
   });
 });
