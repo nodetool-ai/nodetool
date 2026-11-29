@@ -250,9 +250,19 @@ void allocation() {
 #ifndef NT_SANITIZED
     require(nt::testing::countsAnAllocation(), "Allocation counter positive control failed");
     auto executor = prepare(statePlan("damp", {1, 0.2}));
+    ControlStateStore store;
+    auto renderLinked = ControlExecutor::prepare(statePlan("damp", {1, 0.2}), ControlDomain::render, {&store}).executor;
+    require(renderLinked && renderLinked->tick(tickAt(128.0 / 48000)).accepted, "Store-backed control tick failed");
+    auto audioPlan = statePlan("damp", {1, 0.2});
+    for (auto& op : audioPlan["control"]["ops"]) { op["domain"] = "audio"; }
+    audioPlan["control"]["stateful"][0]["domain"] = "audio";
+    auto handedOver = ControlExecutor::prepare(audioPlan, ControlDomain::audio, {&store}).executor;
+    require(handedOver && handedOver->handedOverStates() == 1, "Handover executor not prepared");
+    handedOver->continueAt(128);
     nt::testing::allocations = 0; nt::testing::countAllocations = true;
     for (unsigned i = 0; i < 10000; ++i) { executor->tick(tickAt(i / 120.0)); }
     executor->reset();
+    require(handedOver->tick(tickAt(2 * 128.0 / 48000)).accepted, "Handover tick failed");
     nt::testing::countAllocations = false;
     require(nt::testing::allocations == 0, "Control tick allocated");
     std::cout << "C++ allocation audit: zero, positive control passed\n";

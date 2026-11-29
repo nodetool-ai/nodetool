@@ -1,12 +1,58 @@
 #include "nodetool/realtime/control.h"
 #include "nodetool/realtime/math.h"
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <queue>
+#include <type_traits>
 
 namespace nt::realtime {
 namespace {
+constexpr int kHandoverAttempts = 64;
+constexpr std::uint64_t kMaxAudioHandoverCatchup = 64;
+
+// Self-contained single-writer seqlock using atomic words so nodetool_realtime
+// stays free of audio-io dependencies and TSan-clean during cross-domain
+// stateful control hand-overs (section 11.3, RT-F47).
+template <typename T>
+class ControlSeqLock {
+    static_assert(std::is_trivially_copyable_v<T>);
+    static constexpr std::size_t kWords = (sizeof(T) + 7) / 8;
+
+public:
+    ControlSeqLock() noexcept { store(T{}); }
+
+    void store(const T& value) noexcept {
+        std::array<std::uint64_t, kWords> words{};
+        std::memcpy(words.data(), &value, sizeof(T));
+        const std::uint64_t s = m_seq.load(std::memory_order_relaxed);
+        m_seq.store(s + 1, std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_release);
+        for (std::size_t i = 0; i < kWords; ++i) { m_words[i].store(words[i], std::memory_order_relaxed); }
+        m_seq.store(s + 2, std::memory_order_release);
+    }
+
+    bool tryLoad(T& out, int attempts) const noexcept {
+        std::array<std::uint64_t, kWords> words{};
+        for (int i = 0; i < attempts; ++i) {
+            const std::uint64_t s1 = m_seq.load(std::memory_order_acquire);
+            if ((s1 & 1u) != 0) { continue; }
+            for (std::size_t w = 0; w < kWords; ++w) { words[w] = m_words[w].load(std::memory_order_relaxed); }
+            std::atomic_thread_fence(std::memory_order_acquire);
+            if (m_seq.load(std::memory_order_relaxed) != s1) { continue; }
+            std::memcpy(&out, words.data(), sizeof(T));
+            return true;
+        }
+        return false;
+    }
+
+private:
+    std::atomic<std::uint64_t> m_seq{0};
+    std::array<std::atomic<std::uint64_t>, kWords> m_words{};
+};
+
 enum class Op {
     constant, seconds, beats, dt, frame, width, height,
     add, subtract, multiply, divide, minimum, maximum, less, equal, remap,
@@ -39,11 +85,30 @@ struct Instruction {
     unsigned output = 0;
     unsigned width = 1;
     std::uint32_t seed = 0;
+    int stateIndex = -1;
     bool stateful = false;
     bool stepRequired = false;
 };
 // Cleared by the host in prepare/reset, exclusively mutated by the owner thread.
-struct State { std::array<double, 4> value{}; double phase = 0; std::uint64_t index = 0; bool high = false; };
+struct State {
+    std::array<double, 4> value{};
+    double phase = 0;
+    std::uint64_t index = 0;
+    ControlValue lastOutput{};
+    bool high = false;
+    bool hasOutput = false;
+};
+// Trivially copyable snapshot published after each step for cross-domain handover.
+struct StateSnapshot {
+    std::array<double, 4> value{};
+    double phase = 0;
+    std::uint64_t index = 0;
+    std::uint64_t completed = 0;
+    ControlValue lastOutput{};
+    bool high = false;
+    bool hasOutput = false;
+    bool valid = false;
+};
 std::uint32_t nodeSeed(std::uint32_t session, std::string_view node) {
     auto seed = session ^ 2166136261u;
     for (unsigned char c : node) { seed = (seed ^ c) * 16777619u; }
@@ -61,40 +126,170 @@ double phase(double value) noexcept {
 }
 }
 
+struct ControlStateBlock::Impl {
+    ControlDomain domain = ControlDomain::render;
+    // Live state and step watermark: owning domain's realtime thread only.
+    State state{};
+    std::uint64_t completed = 0;
+    // Written by the owning domain's realtime thread, read by the receiving
+    // domain's realtime thread during cross-domain handover (RT-F47).
+    ControlSeqLock<StateSnapshot> snapshot;
+
+    explicit Impl(ControlDomain d) noexcept : domain(d) {}
+
+    void publishSnapshot() noexcept {
+        StateSnapshot snap;
+        snap.value = state.value;
+        snap.phase = state.phase;
+        snap.index = state.index;
+        snap.completed = completed;
+        snap.lastOutput = state.lastOutput;
+        snap.high = state.high;
+        snap.hasOutput = state.hasOutput;
+        snap.valid = true;
+        snapshot.store(snap);
+    }
+};
+
+ControlStateBlock::ControlStateBlock(ControlDomain domain) : m_impl(std::make_unique<Impl>(domain)) {}
+ControlStateBlock::~ControlStateBlock() = default;
+ControlDomain ControlStateBlock::domain() const noexcept { return m_impl->domain; }
+
+ControlStateStore::Acquired ControlStateStore::acquire(const std::string& key, ControlDomain domain) {
+    auto& entry = m_entries[key];
+    auto& target = domain == ControlDomain::render ? entry.render : entry.audio;
+    auto& other = domain == ControlDomain::render ? entry.audio : entry.render;
+    if (!entry.render && !entry.audio) {
+        target = std::make_shared<ControlStateBlock>(domain);
+        entry.lastDomain = domain;
+        return {target, nullptr, true, false};
+    }
+    if (entry.lastDomain == domain && target) {
+        return {target, nullptr, false, false};
+    }
+    // Cross-domain hand-over (section 11.3, RT-F47): keep the previous
+    // domain's block alive for lock-free snapshot transfer and give the new
+    // domain its own block so both realtime threads never mutate one block.
+    std::shared_ptr<const ControlStateBlock> previous =
+        entry.lastDomain == ControlDomain::render ? entry.render : entry.audio;
+    if (!previous) { previous = other; }
+    target = std::make_shared<ControlStateBlock>(domain);
+    entry.lastDomain = domain;
+    return {target, previous, previous == nullptr, previous != nullptr};
+}
+
+std::size_t ControlStateStore::collect() {
+    std::size_t removed = 0;
+    for (auto it = m_entries.begin(); it != m_entries.end();) {
+        auto& entry = it->second;
+        if (entry.render && entry.render.use_count() == 1) { entry.render.reset(); }
+        if (entry.audio && entry.audio.use_count() == 1) { entry.audio.reset(); }
+        if (!entry.render && !entry.audio) {
+            it = m_entries.erase(it);
+            ++removed;
+            continue;
+        }
+        if (entry.lastDomain == ControlDomain::render && !entry.render && entry.audio) {
+            entry.lastDomain = ControlDomain::audio;
+        } else if (entry.lastDomain == ControlDomain::audio && !entry.audio && entry.render) {
+            entry.lastDomain = ControlDomain::render;
+        }
+        ++it;
+    }
+    return removed;
+}
+
 // Same exclusive affinity as ControlExecutor. All storage allocated at prepare.
 struct ControlExecutor::Storage {
+    struct StatefulBinding {
+        std::shared_ptr<ControlStateBlock> block;
+        std::shared_ptr<const ControlStateBlock> handoverFrom;
+        bool handoverApplied = false;
+    };
+
     std::vector<Instruction> instructions;
     std::vector<ControlValue> registers;
-    std::vector<State> states;
+    std::vector<StatefulBinding> bindings;
     ControlDomain domain = ControlDomain::render;
     double sampleRate = 44100;
     double quantum = 128;
     std::uint64_t completed = 0;
     double lastSeconds = 0;
+    std::size_t linked = 0;
+    std::size_t handedOver = 0;
     bool hasState = false;
+    bool pendingHandovers = false;
 
-    std::uint64_t evaluate(const TickContext& tick, bool advance) noexcept {
+    std::uint64_t evaluate(const TickContext& tick, bool advance, std::uint64_t stepNumber) noexcept {
         std::uint64_t evaluated = 0;
-        for (std::size_t index = 0; index < instructions.size(); ++index) {
-            const auto& instruction = instructions[index];
+        for (const auto& instruction : instructions) {
             auto& output = registers[instruction.output];
-            auto& state = states[index];
             if (advance && !instruction.stepRequired) { continue; }
-            if (instruction.stateful && !advance) { continue; }
+            if (instruction.stateful) {
+                auto& block = *bindings[static_cast<std::size_t>(instruction.stateIndex)].block->m_impl;
+                if (!advance) {
+                    if (block.state.hasOutput) { output = block.state.lastOutput; }
+                    continue;
+                }
+                if (stepNumber != 0 && block.completed >= stepNumber) {
+                    if (block.state.hasOutput) { output = block.state.lastOutput; }
+                    continue;
+                }
+                auto& state = block.state;
+                ++evaluated;
+                const auto input = [&](unsigned port, unsigned lane) {
+                    const auto& value = registers[instruction.inputs[port]];
+                    return value.lanes[value.width == 1 ? 0 : lane];
+                };
+                if (instruction.op == Op::oscillator || instruction.op == Op::hold) {
+                    const double increment = input(0, 0) * tick.dt;
+                    const double next = state.phase + increment;
+                    if (instruction.op == Op::hold && std::isfinite(next) && std::abs(next) < 0x1p52) {
+                        // Negative crossings move through the same cyclic uint64 sequence.
+                        state.index += static_cast<std::uint64_t>(floorBounded(next));
+                    }
+                    state.phase = phase(next);
+                }
+                for (unsigned lane = 0; lane < instruction.width; ++lane) {
+                    double value = 0;
+                    const auto a = [&] { return input(0, lane); };
+                    const auto b = [&] { return input(1, lane); };
+                    switch (instruction.op) {
+                    case Op::damp: {
+                        const double decay = b() <= 0 ? 0 : math::exponential(-tick.dt / b());
+                        value = a() + (state.value[lane] - a()) * decay;
+                        state.value[lane] = clearSmall(value); value = state.value[lane]; break;
+                    }
+                    case Op::envelope: {
+                        const bool high = a() > 0;
+                        const double duration = high ? b() : input(2, lane);
+                        const double step = duration <= 0 ? 1 : tick.dt / duration;
+                        value = std::clamp(state.value[lane] + (high ? step : -step), 0.0, 1.0);
+                        state.value[lane] = clearSmall(value); break;
+                    }
+                    case Op::oscillator: value = math::sine(6.2831853071795864769 * state.phase); break;
+                    case Op::hold: value = math::noise(state.index, instruction.seed); break;
+                    case Op::integrate: value = clearSmall(state.value[lane] + a() * tick.dt); state.value[lane] = value; break;
+                    case Op::counter: {
+                        const bool high = a() > 0;
+                        if (b() > 0) { state.value[0] = 0; }
+                        else if (high && !state.high) { state.value[0] += 1; }
+                        state.high = high; value = state.value[0]; break;
+                    }
+                    default: break;
+                    }
+                    output.lanes[lane] = value;
+                }
+                state.lastOutput = output;
+                state.hasOutput = true;
+                if (stepNumber != 0) { block.completed = stepNumber; }
+                continue;
+            }
             ++evaluated;
             const auto input = [&](unsigned port, unsigned lane) {
                 const auto& value = registers[instruction.inputs[port]];
                 return value.lanes[value.width == 1 ? 0 : lane];
             };
-            if (instruction.op == Op::oscillator || instruction.op == Op::hold) {
-                const double increment = input(0, 0) * tick.dt;
-                const double next = state.phase + increment;
-                if (instruction.op == Op::hold && std::isfinite(next) && std::abs(next) < 0x1p52) {
-                    // Negative crossings move through the same cyclic uint64 sequence.
-                    state.index += static_cast<std::uint64_t>(floorBounded(next));
-                }
-                state.phase = phase(next);
-            }
             for (unsigned lane = 0; lane < instruction.width; ++lane) {
                 double value = 0;
                 const auto a = [&] { return input(0, lane); };
@@ -132,32 +327,16 @@ struct ControlExecutor::Storage {
                         math::noise(static_cast<std::uint64_t>(bucket), instruction.seed) : 0;
                     break;
                 }
-                case Op::damp: {
-                    const double decay = b() <= 0 ? 0 : math::exponential(-tick.dt / b());
-                    value = a() + (state.value[lane] - a()) * decay;
-                    state.value[lane] = clearSmall(value); value = state.value[lane]; break;
-                }
-                case Op::envelope: {
-                    const bool high = a() > 0;
-                    const double duration = high ? b() : input(2, lane);
-                    const double step = duration <= 0 ? 1 : tick.dt / duration;
-                    value = std::clamp(state.value[lane] + (high ? step : -step), 0.0, 1.0);
-                    state.value[lane] = clearSmall(value); break;
-                }
-                case Op::oscillator: value = math::sine(6.2831853071795864769 * state.phase); break;
-                case Op::hold: value = math::noise(state.index, instruction.seed); break;
-                case Op::integrate: value = clearSmall(state.value[lane] + a() * tick.dt); state.value[lane] = value; break;
-                case Op::counter: {
-                    const bool high = a() > 0;
-                    if (b() > 0) { state.value[0] = 0; }
-                    else if (high && !state.high) { state.value[0] += 1; }
-                    state.high = high; value = state.value[0]; break;
-                }
+                default: break;
                 }
                 output.lanes[lane] = value;
             }
         }
         return evaluated;
+    }
+
+    void publishSnapshots() noexcept {
+        for (auto& binding : bindings) { binding.block->m_impl->publishSnapshot(); }
     }
 };
 
@@ -169,10 +348,26 @@ void registerControlOperations(Registry& registry) {
 ControlExecutor::ControlExecutor(std::unique_ptr<Storage> storage) : storage_(std::move(storage)) {}
 ControlExecutor::~ControlExecutor() = default;
 std::span<const ControlValue> ControlExecutor::registers() const noexcept { return storage_->registers; }
+void ControlExecutor::continueAt(std::uint64_t streamFrame) noexcept {
+    auto& data = *storage_;
+    const auto q = static_cast<std::uint64_t>(data.quantum);
+    data.completed = q == 0 ? 0 : streamFrame / q;
+    data.lastSeconds = static_cast<double>(data.completed) * data.quantum / data.sampleRate;
+}
+std::size_t ControlExecutor::linkedStates() const noexcept { return storage_->linked; }
+std::size_t ControlExecutor::handedOverStates() const noexcept { return storage_->handedOver; }
 void ControlExecutor::reset() noexcept {
-    std::fill(storage_->states.begin(), storage_->states.end(), State{});
-    for (auto& value : storage_->registers) { value.lanes.fill(0); }
-    storage_->completed = 0; storage_->lastSeconds = 0;
+    auto& data = *storage_;
+    for (auto& binding : data.bindings) {
+        auto& impl = *binding.block->m_impl;
+        impl.state = State{};
+        impl.completed = 0;
+        impl.snapshot.store(StateSnapshot{});
+        binding.handoverApplied = true;
+    }
+    data.pendingHandovers = false;
+    for (auto& value : data.registers) { value.lanes.fill(0); }
+    data.completed = 0; data.lastSeconds = 0;
 }
 
 ControlTickResult ControlExecutor::tick(const TickContext& context) noexcept {
@@ -185,7 +380,7 @@ ControlTickResult ControlExecutor::tick(const TickContext& context) noexcept {
     const double rounded = std::bit_cast<double>(std::bit_cast<std::uint64_t>(steps == 0 ? 0.0 : steps) + 1);
     const auto target = static_cast<std::uint64_t>(rounded);
     if (!data.hasState) {
-        const auto operations = data.evaluate(context, false);
+        const auto operations = data.evaluate(context, false, 0);
         data.completed = target; data.lastSeconds = context.seconds;
         return {true, 0, 0, operations};
     }
@@ -195,23 +390,71 @@ ControlTickResult ControlExecutor::tick(const TickContext& context) noexcept {
     // Audio ticks represent at most one quantum. Reject a gap instead of doing
     // unbounded catch-up work on the audio thread. Offline drivers tick each one.
     if (data.domain == ControlDomain::audio && count > 1) { return {}; }
+
+    std::uint64_t operations = 0;
+    bool stepped = false;
+    if (data.pendingHandovers) {
+        std::uint64_t minCompleted = data.completed;
+        for (auto& binding : data.bindings) {
+            if (!binding.handoverFrom || binding.handoverApplied) { continue; }
+            StateSnapshot snap;
+            if (binding.handoverFrom->m_impl->snapshot.tryLoad(snap, kHandoverAttempts) && snap.valid) {
+                auto& dst = *binding.block->m_impl;
+                dst.state.value = snap.value;
+                dst.state.phase = snap.phase;
+                dst.state.index = snap.index;
+                dst.state.lastOutput = snap.lastOutput;
+                dst.state.high = snap.high;
+                dst.state.hasOutput = snap.hasOutput;
+                dst.completed = snap.completed;
+                dst.publishSnapshot();
+                if (snap.completed < minCompleted) { minCompleted = snap.completed; }
+            }
+            binding.handoverApplied = true;
+        }
+        data.pendingHandovers = false;
+        // When a render-domain stateful op moves to the audio domain while the
+        // audio producer is ahead by the ring lead, catch the handed-over block
+        // up to data.completed (bounded so the audio thread never stalls).
+        if (minCompleted < data.completed) {
+            const std::uint64_t cap = data.domain == ControlDomain::audio ? kMaxAudioHandoverCatchup : limit;
+            const std::uint64_t catchupStart =
+                (data.completed - minCompleted > cap) ? (data.completed - cap) : minCompleted;
+            for (auto& binding : data.bindings) {
+                if (binding.block->m_impl->completed < catchupStart) {
+                    binding.block->m_impl->completed = catchupStart;
+                }
+            }
+            TickContext step = context;
+            step.dt = data.quantum / data.sampleRate;
+            for (std::uint64_t s = catchupStart + 1; s <= data.completed; ++s) {
+                step.seconds = static_cast<double>(s) * data.quantum / data.sampleRate;
+                step.beats = context.beats - (context.seconds - step.seconds) * context.beatsPerSecond;
+                step.frame = s;
+                operations += data.evaluate(step, true, s);
+                stepped = true;
+            }
+        }
+    }
+
     data.completed += missing - count;
     TickContext step = context;
     step.dt = data.quantum / data.sampleRate;
-    std::uint64_t operations = 0;
     for (std::uint64_t i = 0; i < count; ++i) {
         ++data.completed;
         step.seconds = static_cast<double>(data.completed) * data.quantum / data.sampleRate;
         step.beats = context.beats - (context.seconds - step.seconds) * context.beatsPerSecond;
         step.frame = data.completed;
-        operations += data.evaluate(step, true);
+        operations += data.evaluate(step, true, data.completed);
+        stepped = true;
     }
-    operations += data.evaluate(context, false);
+    if (stepped) { data.publishSnapshots(); }
+    operations += data.evaluate(context, false, 0);
     data.lastSeconds = context.seconds;
     return {true, count, missing - count, operations};
 }
 
-ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDomain domain) {
+ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDomain domain, ControlPrepareOptions options) {
     std::string current = "$control";
     const auto failure = [&](std::string reason, std::string detail) -> Prepared {
         return {nullptr, Diagnostic{current, std::move(reason), std::move(detail)}};
@@ -293,6 +536,8 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
         }
         std::queue<std::size_t> ready;
         for (std::size_t i = 0; i < incoming.size(); ++i) { if (incoming[i] == 0) { ready.push(i); } }
+        std::vector<const Plan*> sortedOps;
+        sortedOps.reserve(unsorted.size());
         while (!ready.empty()) {
             const auto i = ready.front(); ready.pop();
             current = operations[i]->at("node").get<std::string>();
@@ -312,10 +557,42 @@ ControlExecutor::Prepared ControlExecutor::prepare(const Plan& plan, ControlDoma
             instruction.width = width;
             data->registers[instruction.output].width = width;
             data->instructions.push_back(instruction);
+            sortedOps.push_back(operations[i]);
             for (auto target : edges[i]) { if (--incoming[target] == 0) { ready.push(target); } }
         }
         if (data->instructions.size() != unsorted.size()) { return failure("cycle", "Control dependency cycle"); }
-        data->states.resize(data->instructions.size());
+
+        // Acquire stateful control blocks only after all validation succeeds so
+        // a rejected plan never mutates ControlStateStore (section 11.3, RT-F47).
+        const auto rate = static_cast<unsigned>(data->sampleRate);
+        const auto quantum = static_cast<unsigned>(data->quantum);
+        for (std::size_t i = 0; i < data->instructions.size(); ++i) {
+            auto& instruction = data->instructions[i];
+            if (!instruction.stateful) { continue; }
+            const auto& opJson = *sortedOps[i];
+            Storage::StatefulBinding binding;
+            if (options.states) {
+                const auto key = Plan::array({
+                    opJson.at("node").get<std::string>(),
+                    opJson.at("op").get<std::string>(),
+                    opJson.at("stateVersion").get<unsigned>(),
+                    rate,
+                    quantum,
+                }).dump();
+                auto acquired = options.states->acquire(key, domain);
+                binding.block = std::move(acquired.block);
+                binding.handoverFrom = std::move(acquired.handoverFrom);
+                if (!acquired.created) { ++data->linked; }
+                if (acquired.handedOver) {
+                    ++data->handedOver;
+                    data->pendingHandovers = true;
+                }
+            } else {
+                binding.block = std::make_shared<ControlStateBlock>(domain);
+            }
+            instruction.stateIndex = static_cast<int>(data->bindings.size());
+            data->bindings.push_back(std::move(binding));
+        }
         return {std::make_unique<ControlExecutor>(std::move(data)), std::nullopt};
     } catch (const Plan::exception& error) { return failure("structure", error.what()); }
 }

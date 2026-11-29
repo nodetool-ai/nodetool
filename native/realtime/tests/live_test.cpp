@@ -252,6 +252,32 @@ void sessionOnNullDevice() {
         stats = session->stats();
         require(stats.planRevision == 401, "the rejected plan leaves the edited plan running");
 
+        // Stateful control op in the audio domain: state links across swaps
+        // and continues at streamFrame with zero control rejections.
+        auto statefulCtrl = [&](std::uint64_t rev, double target) {
+            auto doc = nlohmann::json::parse(tonePlan(rev, 0.25, 440, "audio", 1, "00000002"));
+            doc["control"] = {
+                {"registers", 3},
+                {"ops", nlohmann::json::array({
+                    {{"node", "k_t"}, {"op", "constant"}, {"domain", "audio"}, {"out", 0}, {"in", nlohmann::json::array()}, {"values", {target}}},
+                    {{"node", "k_tau"}, {"op", "constant"}, {"domain", "audio"}, {"out", 1}, {"in", nlohmann::json::array()}, {"values", {0.1}}},
+                })},
+                {"stateful", nlohmann::json::array({
+                    {{"node", "c_env"}, {"op", "damp"}, {"stateVersion", 1}, {"domain", "audio"}, {"out", 2}, {"in", {0, 1}}, {"values", nlohmann::json::array()}},
+                })},
+            };
+            doc["params"][1]["audioControl"] = 2;
+            return doc.dump();
+        };
+        session->update(statefulCtrl(403, 0.2));
+        require(session->waitForRevision(403, 2s), "first stateful control plan runs");
+        session->update(statefulCtrl(404, 0.3));
+        require(session->waitForRevision(404, 2s), "second stateful control plan links and continues cleanly");
+        stats = session->stats();
+        require(stats.controlStateBlocks == 1 && stats.linkedControlStates == 1,
+                "audio-domain stateful control op links across swaps");
+        require(stats.controlRejections == 0, "stateful control swap continues at streamFrame without rejection");
+
         // Device change: the ring is flushed and the clock gets a new generation.
         const auto generation = stats.clockGeneration;
         session->simulateDeviceChangeForTest();

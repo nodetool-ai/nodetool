@@ -80,6 +80,10 @@ struct LiveStats {
     // last published plan that linked a block of an earlier plan.
     std::uint64_t stateBlocks = 0;
     std::uint64_t linkedStates = 0;
+    // Stateful control blocks in the session's control state store, and the
+    // ops of the last published audio plan that linked an earlier block.
+    std::uint64_t controlStateBlocks = 0;
+    std::uint64_t linkedControlStates = 0;
 };
 
 // Test-only observation of the audio render thread. Both functions run on
