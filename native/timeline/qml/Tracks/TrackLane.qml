@@ -19,7 +19,7 @@ Rectangle {
     property bool retainedMuted: false
     property bool retainedVisible: false
     property string retainedTrackId: ""
-    property string retainedTrackColor: ""
+    property string retainedTrackColor
     required property string trackId
     required property string trackType
     required property bool trackVisible
