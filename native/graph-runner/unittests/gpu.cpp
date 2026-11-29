@@ -18,13 +18,17 @@
 #include "kernel/guest.h"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <cstdio>
 #include <cstdlib>
+#include <deque>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 #include <condition_variable>
 #include <mutex>
@@ -237,6 +241,143 @@ void recipeRuns() {
   CHECK(blurred[(5 * 8 + 5) * 4] > 0);  // diagonal: both
   d->releaseRun("recipe");
 }
+
+#ifdef NODETOOL_GRAPH_RUNNER_GPU
+// RT-9.2 rules 1-5 (WP14): verify that when a live BatchGate is attached to
+// gr::host::gpu::Device, upload(), run() (fragment + compute + recipe), and
+// read() route all queue writes and submits through the gate on the render
+// thread, never hold > 1 batch ahead of a frame, rely on the separate poll
+// thread for completion/readback callbacks, and produce pixel-identical output
+// to the ungated path.
+void batchGateRoutesUploadsRunsAndReadbacks() {
+  auto d = device();
+  CHECK(d != nullptr);
+  if (!d) return;
+
+  const auto native = d->nativeContext();
+  CHECK(native.valid());
+
+  // Compute ungated reference outputs first.
+  auto px = gradient(12, 10, true);
+  uint32_t w = 0, h = 0;
+  uint64_t refSrc = d->upload(px.data(), 12, 10, "gate-ref");
+  uint64_t refInv = d->run(*catalog, "color.invert@1", Json{{"amount", 1}}, {{"source", refSrc}}, 12, 10, "gate-ref");
+  uint64_t refBlur = d->run(*catalog, "filters.blur.gaussianSeparable@1", Json{{"radius", 2}, {"sigma", 1.2}},
+                            {{"source", refInv}}, 12, 10, "gate-ref");
+  auto expectedInv = d->read(refInv, w, h);
+  auto expectedBlur = d->read(refBlur, w, h);
+  d->releaseRun("gate-ref");
+
+  // Minimal SubmitGate-compatible BatchGate driven by a dedicated render thread
+  // and a dedicated poll thread (distinct from the calling batch thread).
+  struct TestGate final : gpu::BatchGate {
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::deque<std::function<void()>> queue;
+    bool inFlight = false;
+    bool closed = false;
+    uint64_t submittedUnits = 0;
+    uint64_t completedUnits = 0;
+    uint64_t frames = 0;
+    uint64_t batchesSinceFrame = 0;
+    uint64_t maxBatchesAheadOfFrame = 0;
+    std::atomic<uint64_t> unitsRunOnRenderThread{0};
+    std::thread::id renderThreadId;
+
+    bool submitBatch(std::function<void()> unit) override {
+      std::lock_guard lk(mutex);
+      if (closed) return false;
+      queue.push_back(std::move(unit));
+      cv.notify_one();
+      return true;
+    }
+
+    void batchDone() override {
+      std::lock_guard lk(mutex);
+      if (inFlight) {
+        inFlight = false;
+        ++completedUnits;
+      }
+      cv.notify_one();
+    }
+
+    void stepFrame() {
+      std::function<void()> unit;
+      {
+        std::lock_guard lk(mutex);
+        ++frames;
+        batchesSinceFrame = 0;
+        if (!inFlight && !queue.empty()) {
+          unit = std::move(queue.front());
+          queue.pop_front();
+          inFlight = true;
+          ++submittedUnits;
+          ++batchesSinceFrame;
+          maxBatchesAheadOfFrame = std::max(maxBatchesAheadOfFrame, batchesSinceFrame);
+        }
+      }
+      if (unit) {
+        if (std::this_thread::get_id() == renderThreadId) {
+          unitsRunOnRenderThread.fetch_add(1, std::memory_order_relaxed);
+        }
+        unit();
+      }
+    }
+
+    void close() {
+      std::lock_guard lk(mutex);
+      closed = true;
+      queue.clear();
+      cv.notify_all();
+    }
+  };
+
+  auto gate = std::make_shared<TestGate>();
+  std::atomic<bool> stop{false};
+  std::atomic<uint64_t> pollCalls{0};
+  std::thread renderThread([&] {
+    gate->renderThreadId = std::this_thread::get_id();
+    while (!stop.load(std::memory_order_acquire)) {
+      gate->stepFrame();
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+  });
+  std::thread pollThread([&] {
+    while (!stop.load(std::memory_order_acquire)) {
+      d->pollEvents();
+      pollCalls.fetch_add(1, std::memory_order_relaxed);
+      std::this_thread::sleep_for(std::chrono::microseconds(500));
+    }
+  });
+
+  // Ensure renderThread recorded its id before batch units run.
+  std::this_thread::sleep_for(std::chrono::milliseconds(5));
+
+  d->attachBatchGate(gate);
+  uint64_t src = d->upload(px.data(), 12, 10, "gate-live");
+  uint64_t inv = d->run(*catalog, "color.invert@1", Json{{"amount", 1}}, {{"source", src}}, 12, 10, "gate-live");
+  uint64_t blur = d->run(*catalog, "filters.blur.gaussianSeparable@1", Json{{"radius", 2}, {"sigma", 1.2}},
+                         {{"source", inv}}, 12, 10, "gate-live");
+  auto gotInv = d->read(inv, w, h);
+  auto gotBlur = d->read(blur, w, h);
+  d->detachBatchGate();
+  d->releaseRun("gate-live");
+
+  stop.store(true, std::memory_order_release);
+  gate->close();
+  renderThread.join();
+  pollThread.join();
+
+  CHECK(maxDiff(gotInv, expectedInv) == 0);
+  CHECK(maxDiff(gotBlur, expectedBlur) == 0);
+  // upload + fragment run + recipe run + 2 readback copies = 5 gated units.
+  CHECK(gate->submittedUnits >= 5);
+  CHECK(gate->completedUnits == gate->submittedUnits);
+  CHECK(gate->unitsRunOnRenderThread.load() == gate->submittedUnits);
+  CHECK(gate->maxBatchesAheadOfFrame <= 1);
+  CHECK(pollCalls.load() > 0);
+}
+#endif
 
 void texturesLiveForTheirRun() {
   auto d = device();
@@ -792,6 +933,7 @@ int main(int argc, char** argv) {
   }
   shaderPass();
   recipeRuns();
+  batchGateRoutesUploadsRunsAndReadbacks();
   everyModuleRuns();
   texturesLiveForTheirRun();
   javascriptFunctions();

@@ -65,7 +65,7 @@ add_test(NAME realtime-offline-driver COMMAND realtime-offline-test)
 set_tests_properties(realtime-offline-driver PROPERTIES TIMEOUT 60)
 # WP12 live session core: the prepare and audio render threads, the
 # buffered driver and the playback device.
-add_library(nodetool_realtime_live STATIC src/live_session.cpp src/params.cpp src/continuity.cpp src/visual_clock.cpp src/submit_gate.cpp src/live_bench.cpp)
+add_library(nodetool_realtime_live STATIC src/live_session.cpp src/params.cpp src/continuity.cpp src/visual_clock.cpp src/submit_gate.cpp src/render_loop.cpp src/live_bench.cpp)
 target_link_libraries(nodetool_realtime_live PUBLIC nodetool_realtime nodetool_audio_io Threads::Threads ${CMAKE_DL_LIBS})
 if(WIN32)
   target_compile_definitions(nodetool_realtime_live PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
