@@ -4506,7 +4506,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Value',
         description: undefined,
         min: undefined,
@@ -4587,7 +4587,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Value',
         description: undefined,
         min: undefined,
@@ -4668,7 +4668,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Value',
         description: undefined,
         min: undefined,
@@ -4746,7 +4746,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'document',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Document',
         description: undefined,
         min: undefined,
@@ -11303,7 +11303,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image A',
         description: 'First image (displayed on left/top)',
         min: undefined,
@@ -11324,7 +11324,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image B',
         description: 'Second image (displayed on right/bottom)',
         min: undefined,
@@ -11769,7 +11769,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The reference image the entity shows.',
         min: undefined,
@@ -12049,7 +12049,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'document',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Document',
         description: 'The document to save',
         min: undefined,
@@ -12749,7 +12749,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to normalize.',
         min: undefined,
@@ -12823,7 +12823,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'A',
         description: 'The first audio file.',
         min: undefined,
@@ -12844,7 +12844,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'B',
         description: 'The second audio file.',
         min: undefined,
@@ -12920,7 +12920,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -13069,7 +13069,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file.',
         min: undefined,
@@ -13173,7 +13173,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The mono audio file to convert.',
         min: undefined,
@@ -13247,7 +13247,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The stereo audio file to convert.',
         min: undefined,
@@ -13336,7 +13336,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to reverse.',
         min: undefined,
@@ -13411,7 +13411,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to apply fade-in to.',
         min: undefined,
@@ -13501,7 +13501,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to apply fade-out to.',
         min: undefined,
@@ -13590,7 +13590,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to loop.',
         min: undefined,
@@ -13730,7 +13730,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to trim.',
         min: undefined,
@@ -14121,7 +14121,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio to inspect.',
         min: undefined,
@@ -14533,7 +14533,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio to save',
         min: undefined,
@@ -15066,7 +15066,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The recording to transform',
         min: undefined,
@@ -16550,7 +16550,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to play as chunks.',
         min: undefined,
@@ -18643,7 +18643,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The clip that the voices play.',
         min: undefined,
@@ -19756,7 +19756,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to paste into.',
         min: undefined,
@@ -19777,7 +19777,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Paste',
         description: 'The image to paste.',
         min: undefined,
@@ -19883,7 +19883,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to scale.',
         min: undefined,
@@ -19972,7 +19972,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to resize.',
         min: undefined,
@@ -20121,7 +20121,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to resize.',
         min: undefined,
@@ -20225,7 +20225,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to place on the expanded canvas.',
         min: undefined,
@@ -20515,7 +20515,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to crop.',
         min: undefined,
@@ -20650,7 +20650,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to fit.',
         min: undefined,
@@ -20754,7 +20754,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to rotate and flip.',
         min: undefined,
@@ -20873,7 +20873,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to extract a channel from.',
         min: undefined,
@@ -20975,7 +20975,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to blur.',
         min: undefined,
@@ -21088,7 +21088,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust.',
         min: undefined,
@@ -21712,7 +21712,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to save',
         min: undefined,
@@ -21870,7 +21870,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The input image.',
         min: undefined,
@@ -21971,7 +21971,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Batch',
         description: 'The batch of images to convert.',
         min: undefined,
@@ -22718,7 +22718,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to upscale',
         min: undefined,
@@ -22852,7 +22852,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to remove the background from',
         min: undefined,
@@ -22951,7 +22951,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to estimate depth from',
         min: undefined,
@@ -23048,7 +23048,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to relight',
         min: undefined,
@@ -23176,7 +23176,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to vectorize',
         min: undefined,
@@ -23273,7 +23273,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to segment',
         min: undefined,
@@ -24740,7 +24740,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The video to save',
         min: undefined,
@@ -24899,7 +24899,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to extract frames from.',
         min: undefined,
@@ -25033,7 +25033,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to analyze for FPS.',
         min: undefined,
@@ -25108,7 +25108,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Frame',
         description: 'Collect input frames',
         min: undefined,
@@ -25252,7 +25252,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to trim.',
         min: undefined,
@@ -25372,7 +25372,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to resize.',
         min: undefined,
@@ -25477,7 +25477,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to rotate.',
         min: undefined,
@@ -25566,7 +25566,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to adjust speed.',
         min: undefined,
@@ -25656,7 +25656,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to retime.',
         min: undefined,
@@ -25872,7 +25872,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Main Video',
         description: 'The main (background) video.',
         min: undefined,
@@ -25895,7 +25895,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Overlay Video',
         description: 'The video to overlay on top.',
         min: undefined,
@@ -26031,7 +26031,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to adjust color balance.',
         min: undefined,
@@ -26150,7 +26150,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to denoise.',
         min: undefined,
@@ -26240,7 +26240,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to stabilize.',
         min: undefined,
@@ -26344,7 +26344,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to sharpen.',
         min: undefined,
@@ -26448,7 +26448,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to apply blur effect.',
         min: undefined,
@@ -26538,7 +26538,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to adjust saturation.',
         min: undefined,
@@ -26627,7 +26627,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to add subtitles to.',
         min: undefined,
@@ -26800,7 +26800,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to reverse.',
         min: undefined,
@@ -26875,7 +26875,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video A',
         description: 'The first video in the transition.',
         min: undefined,
@@ -26898,7 +26898,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video B',
         description: 'The second video in the transition.',
         min: undefined,
@@ -27123,7 +27123,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to add audio to.',
         min: undefined,
@@ -27146,7 +27146,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to add to the video.',
         min: undefined,
@@ -27272,7 +27272,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to apply chroma key effect.',
         min: undefined,
@@ -27395,7 +27395,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to separate.',
         min: undefined,
@@ -27470,7 +27470,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to extract a frame from.',
         min: undefined,
@@ -27560,7 +27560,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to analyze.',
         min: undefined,
@@ -27699,7 +27699,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'video',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Video',
         description: 'The input video to transform',
         min: undefined,
@@ -27885,7 +27885,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio track the mouth motion should follow',
         min: undefined,
@@ -36465,7 +36465,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image to convert to 3D',
         min: undefined,
@@ -39396,7 +39396,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The frame the video shows at this time.',
         min: undefined,
@@ -39767,7 +39767,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to slice into a grid.',
         min: undefined,
@@ -39883,7 +39883,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The generated sprite sheet.',
         min: undefined,
@@ -40078,7 +40078,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The generated tileset sheet.',
         min: undefined,
@@ -40243,7 +40243,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The generated image.',
         min: undefined,
@@ -40419,7 +40419,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The generated sound effect.',
         min: undefined,
@@ -40562,7 +40562,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The generated music track.',
         min: undefined,
@@ -41437,7 +41437,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust the contrast for.',
         min: undefined,
@@ -41546,7 +41546,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust the contrast for.',
         min: undefined,
@@ -41640,7 +41640,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to detail.',
         min: undefined,
@@ -41719,7 +41719,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to edge enhance.',
         min: undefined,
@@ -41798,7 +41798,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to equalize.',
         min: undefined,
@@ -41877,7 +41877,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to rank filter.',
         min: undefined,
@@ -41985,7 +41985,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to canny.',
         min: undefined,
@@ -42093,7 +42093,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to contour.',
         min: undefined,
@@ -42171,7 +42171,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to convert.',
         min: undefined,
@@ -42249,7 +42249,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to emboss.',
         min: undefined,
@@ -42327,7 +42327,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to expand.',
         min: undefined,
@@ -42435,7 +42435,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to find edges.',
         min: undefined,
@@ -42513,7 +42513,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust the brightness for.',
         min: undefined,
@@ -42591,7 +42591,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to posterize.',
         min: undefined,
@@ -42684,7 +42684,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to smooth.',
         min: undefined,
@@ -42762,7 +42762,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to solarize.',
         min: undefined,
@@ -43233,7 +43233,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to render on.',
         min: undefined,
@@ -43441,7 +43441,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to color correct.',
         min: undefined,
@@ -43671,7 +43671,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust.',
         min: undefined,
@@ -43781,7 +43781,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust.',
         min: undefined,
@@ -43981,7 +43981,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust.',
         min: undefined,
@@ -44151,7 +44151,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to apply the film look to.',
         min: undefined,
@@ -44284,7 +44284,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust.',
         min: undefined,
@@ -44448,7 +44448,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to color correct.',
         min: undefined,
@@ -44711,7 +44711,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to adjust.',
         min: undefined,
@@ -44821,7 +44821,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to apply split toning to.',
         min: undefined,
@@ -44976,7 +44976,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to apply vignette to.',
         min: undefined,
@@ -45115,7 +45115,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -45240,7 +45240,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -45335,7 +45335,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -45430,7 +45430,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -45540,7 +45540,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -45650,7 +45650,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -45775,7 +45775,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -46250,7 +46250,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -46405,7 +46405,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -46500,7 +46500,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -46625,7 +46625,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -46765,7 +46765,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -46890,7 +46890,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -47045,7 +47045,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -47125,7 +47125,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -47220,7 +47220,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to process.',
         min: undefined,
@@ -47792,7 +47792,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image asset to index',
         min: undefined,
@@ -48515,7 +48515,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to query',
         min: undefined,
@@ -49671,7 +49671,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to animate into a video',
         min: undefined,
@@ -50087,7 +50087,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to transcribe.',
         min: undefined,
@@ -50763,7 +50763,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to animate into a video',
         min: undefined,
@@ -51151,7 +51151,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to transcribe.',
         min: undefined,
@@ -55136,7 +55136,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to analyze',
         min: undefined,
@@ -55293,7 +55293,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to extract text from',
         min: undefined,
@@ -55894,7 +55894,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to edit.',
         min: undefined,
@@ -56084,7 +56084,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The source image to generate variations from (square PNG).',
         min: undefined,
@@ -56350,7 +56350,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to translate.',
         min: undefined,
@@ -56466,7 +56466,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'audio',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Audio',
         description: 'The audio file to transcribe (max 25 MB).',
         min: undefined,
@@ -57660,7 +57660,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'The image to analyze',
         min: undefined,
@@ -58360,7 +58360,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -58467,7 +58467,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -58589,7 +58589,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -58741,7 +58741,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -58875,7 +58875,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -58986,7 +58986,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -59123,7 +59123,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -59242,7 +59242,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -59355,7 +59355,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -59459,7 +59459,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -59533,7 +59533,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -59667,7 +59667,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -59778,7 +59778,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -59897,7 +59897,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -60049,7 +60049,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -60168,7 +60168,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -60362,7 +60362,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -60556,7 +60556,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -60645,7 +60645,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -60771,7 +60771,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -61535,7 +61535,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -61639,7 +61639,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -61750,7 +61750,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -61854,7 +61854,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -61980,7 +61980,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -62121,7 +62121,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -62232,7 +62232,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -62358,7 +62358,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -62499,7 +62499,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -62610,7 +62610,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -62721,7 +62721,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
@@ -62915,7 +62915,7 @@ export const LEGACY_DOMAIN_METADATA: NodeMetadata[] = [
           type: 'image',
           type_args: []
         },
-        required: false,
+        required: true,
         title: 'Image',
         description: 'Input image',
         min: undefined,
