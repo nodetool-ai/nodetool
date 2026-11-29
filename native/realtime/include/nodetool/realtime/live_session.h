@@ -16,6 +16,10 @@ namespace nt::realtime {
 
 struct LiveConfig {
     audio::PlaybackDevice::Backend backend = audio::PlaybackDevice::Backend::Null;
+    // Optional substring match for a specific system audio output device
+    // (for example, a silent loopback device). When non-empty on System
+    // backend, open() fails rather than falling back to the default speakers.
+    std::string deviceName;
     unsigned sampleRate = 44100; // 44100 or 48000. Every plan must match.
     unsigned periodFrames = 256;
     unsigned minLeadQuanta = 8;  // The ring lead is two device periods and at least this.
@@ -106,6 +110,9 @@ public:
     LiveSession(const LiveSession&) = delete;
     LiveSession& operator=(const LiveSession&) = delete;
 
+    // Thread-safe: predicts the audible audio stream position (seconds) at a
+    // steady_clock monotonic presentation time (seconds) (design D7b, D7c).
+    double predictAudioSeconds(double presentationSeconds) const;
     // Queues a plan for the prepare thread, which loads, validates and
     // publishes it. A rejected plan leaves the active plan running.
     void update(std::string planJson);

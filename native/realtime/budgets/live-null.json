@@ -1,9 +1,12 @@
 {
-  "description": "Section 13 audio budget for live bench on the null device. Frame budgets wait for the render thread (WP14).",
+  "description": "Section 13 and section 15 budget for live bench in headless CI (null audio, paced or software GPU render loop).",
   "audio": {
     "meanRenderMs": 1.45,
     "underruns": 0,
     "minRingFillPeriods": 1,
     "nonFiniteSamples": 0
+  },
+  "frames": {
+    "maxBatchesAheadOfFrame": 1
   }
 }

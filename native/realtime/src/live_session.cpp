@@ -351,6 +351,9 @@ struct CallbackStats {
     std::int64_t leadFrames = 0;
     std::int64_t minRingFillFrames = -1;
     std::uint64_t devicePeriodFrames = 0;
+    double clockAnchorSeconds = 0.0;
+    double clockStreamSeconds = 0.0;
+    bool hasClockAnchor = false;
 };
 // Render time histogram: 10 µs bins, the last one holds every longer quantum.
 constexpr std::size_t kRenderBins = 2048;
@@ -463,6 +466,11 @@ struct LiveSession::Impl {
         }
         callback.callbackFrames += static_cast<std::uint64_t>(frames);
         callback.leadFrames = lead.load(std::memory_order_relaxed);
+        callback.clockAnchorSeconds = std::chrono::duration<double>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        callback.clockStreamSeconds = static_cast<double>(callback.callbackFrames) /
+            static_cast<double>(config.sampleRate);
+        callback.hasClockAnchor = true;
         callbackStats.store(callback);
     }
     // ---- device notification thread ----
@@ -618,11 +626,30 @@ std::unique_ptr<LiveSession> LiveSession::open(const LiveConfig& config, std::st
     impl->ring = std::make_unique<nt::audio::PcmRing>(impl->maxLead + kQuantumFrames + config.periodFrames, 0);
 
     std::string deviceError;
+    audio::PlaybackDevice::Selector selector;
+    if (config.backend == audio::PlaybackDevice::Backend::System && !config.deviceName.empty()) {
+        const std::string_view target(config.deviceName);
+        selector = [target](std::span<const std::string> names) noexcept -> std::optional<std::size_t> {
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                if (names[i] == target) { return i; }
+            }
+            for (std::size_t i = 0; i < names.size(); ++i) {
+                if (names[i].find(target) != std::string::npos) { return i; }
+            }
+            return std::nullopt;
+        };
+    }
     impl->device = audio::PlaybackDevice::open(
         {config.backend, static_cast<int>(config.sampleRate), static_cast<int>(config.periodFrames), 2},
-        {&Impl::render, &Impl::notify, impl.get()}, {}, &deviceError);
+        {&Impl::render, &Impl::notify, impl.get()}, selector, &deviceError);
     if (!impl->device) {
         if (error) { *error = deviceError; }
+        return {};
+    }
+    if (config.backend == audio::PlaybackDevice::Backend::System && !config.deviceName.empty() &&
+        !impl->device->selectedDevice()) {
+        impl->device->close();
+        if (error) { *error = "requested audio output device not found: " + config.deviceName; }
         return {};
     }
     const std::weak_ptr<Impl> weak = impl;
@@ -665,6 +692,15 @@ void LiveSession::update(std::string planJson) {
         m_impl->jobs.push_back(std::move(planJson));
     }
     m_impl->cv.notify_one();
+}
+
+double LiveSession::predictAudioSeconds(double presentationSeconds) const {
+    const auto c = m_impl->callbackStats.load();
+    if (!c.hasClockAnchor) {
+        const auto a = m_impl->audioStats.load();
+        return static_cast<double>(a.streamFrame) / static_cast<double>(m_impl->config.sampleRate);
+    }
+    return c.clockStreamSeconds + (presentationSeconds - c.clockAnchorSeconds);
 }
 
 LiveStats LiveSession::stats() const {
