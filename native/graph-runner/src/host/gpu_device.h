@@ -20,6 +20,31 @@
 
 namespace gr::host::gpu {
 
+// Typed non-owning borrow of the process-wide wgpu-native handles (RT-9.2).
+// Valid for the lifetime of the Device (which lives for the process).
+struct NativeDeviceContext {
+  void* instance = nullptr;
+  void* adapter = nullptr;
+  void* device = nullptr;
+  void* queue = nullptr;
+
+  bool valid() const noexcept {
+    return instance != nullptr && adapter != nullptr && device != nullptr && queue != nullptr;
+  }
+};
+
+// Thread-safe submit gate hook attached while a realtime live session shares
+// this GPU device (RT-9.2 rules 1-5, RT-F44). Every batch queue write and
+// command submission runs inside submitBatch(); the session's prepare thread
+// polls the device so batch readbacks wait on callbacks without calling
+// wgpuDevicePoll.
+class BatchGate {
+public:
+  virtual ~BatchGate() = default;
+  virtual bool submitBatch(std::function<void()> unit) = 0;
+  virtual void batchDone() = 0;
+};
+
 class Device {
 public:
   virtual ~Device() = default;
@@ -32,6 +57,16 @@ public:
 
   // Adapter name, backend and type, for logs.
   virtual std::string description() const = 0;
+  // Typed borrow of the wgpu-native handles for a live session (RT-9.2).
+  virtual NativeDeviceContext nativeContext() const { return {}; }
+  // Attaches or detaches a live session's SubmitGate (RT-9.2 rules 1-5).
+  // Thread-safe; while attached, upload(), run(), runInto(), and read() route
+  // queue writes and submits through the gate and skip concurrent error scopes.
+  virtual void attachBatchGate(std::shared_ptr<BatchGate>) {}
+  virtual void detachBatchGate() {}
+  // Non-blocking poll for the live session's prepare/poll thread (RT-9.2 rule 5).
+  // Never takes the batch mutex.
+  virtual void pollEvents() {}
   // Internal binding seam. Native handles are borrowed under the device lock.
   // native-rules #5: hands raw WGPU instance, device and queue to the callback
   virtual void compute(const std::function<void(void*, void*, void*)>&) {

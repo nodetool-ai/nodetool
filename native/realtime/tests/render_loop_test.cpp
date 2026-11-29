@@ -1,6 +1,10 @@
 // WP14 headless checks: the visual clock against a simulated audio clock with
-// drift and jitter, and the submit gate's bound of one batch unit ahead of a
-// frame, deterministic and under threads.
+// drift and jitter, the submit gate's bound of one batch unit ahead of a frame,
+// SurfaceDescriptor validation, AdaptiveScale, RenderLoop idle/resize/surface
+// loss/Wayland timeout/poll-thread/detach lifecycle, and device-lost isolation
+// from a live audio session.
+#include "nodetool/realtime/live_session.h"
+#include "nodetool/realtime/render_loop.h"
 #include "nodetool/realtime/submit_gate.h"
 #include "nodetool/realtime/visual_clock.h"
 #include "audio/SanitizerBuild.h"
@@ -8,13 +12,17 @@
 #include "audio/TestAllocationCounter.h"
 #endif
 
+#include <nlohmann/json.hpp>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <iostream>
 #include <limits>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -256,6 +264,473 @@ void gateUnderThreads() {
     require(renderAllocations.load() == 0, "the render thread allocated for a unit: " + std::to_string(renderAllocations.load()));
 }
 
+void surfaceDescriptorValidation() {
+    int dummyA = 1;
+    int dummyB = 2;
+    std::string err;
+
+    require(SurfaceDescriptor::metal(&dummyA, 1920, 1080, true).validate(&err), "valid metal descriptor rejected: " + err);
+    require(SurfaceDescriptor::win32(&dummyA, &dummyB, 1280, 720, false).validate(&err), "valid win32 descriptor rejected: " + err);
+    require(SurfaceDescriptor::xlib(&dummyA, 42, 800, 600, true).validate(&err), "valid xlib descriptor rejected: " + err);
+    require(SurfaceDescriptor::xcb(&dummyA, 7, 800, 600, false).validate(&err), "valid xcb descriptor rejected: " + err);
+    require(SurfaceDescriptor::wayland(&dummyA, &dummyB, 1920, 1080, true).validate(&err), "valid wayland descriptor rejected: " + err);
+
+    SurfaceDescriptor empty;
+    require(!empty.validate(&err), "SurfaceKind::None should fail");
+    require(!SurfaceDescriptor::metal(nullptr, 100, 100).validate(&err), "null metal layer should fail");
+    require(!SurfaceDescriptor::win32(&dummyA, nullptr, 100, 100).validate(&err), "null HWND should fail");
+    require(!SurfaceDescriptor::xlib(&dummyA, 0, 100, 100).validate(&err), "zero Xlib window should fail");
+    require(!SurfaceDescriptor::xcb(&dummyA, 0, 100, 100).validate(&err), "zero XCB window should fail");
+    require(!SurfaceDescriptor::wayland(&dummyA, nullptr, 100, 100).validate(&err), "null wl_surface should fail");
+    require(!SurfaceDescriptor::metal(&dummyA, 0, 100).validate(&err), "zero width should fail");
+    require(!SurfaceDescriptor::metal(&dummyA, 100, 0).validate(&err), "zero height should fail");
+
+    auto badLatency = SurfaceDescriptor::metal(&dummyA, 100, 100);
+    badLatency.desiredMaxFrameLatency = 0;
+    require(!badLatency.validate(&err), "latency 0 should fail");
+    badLatency.desiredMaxFrameLatency = 4;
+    require(!badLatency.validate(&err), "latency 4 should fail");
+
+    auto badTimeout = SurfaceDescriptor::wayland(&dummyA, &dummyB, 100, 100);
+    badTimeout.acquireTimeout = std::chrono::milliseconds{0};
+    require(!badTimeout.validate(&err), "non-positive acquireTimeout should fail");
+}
+
+void adaptiveScaleStepsDownAndRecovers() {
+    AdaptiveScaleConfig cfg;
+    cfg.enabled = true;
+    cfg.missThreshold = 3;
+    cfg.windowFrames = 10;
+    cfg.recoverFrames = 15;
+    AdaptiveScale s(cfg);
+    require(s.scale() == 1.0, "initial scale must be 1.0");
+
+    // Sporadic misses below threshold do not step down.
+    require(!s.observeFrame(true), "1st miss should not step down");
+    require(!s.observeFrame(false), "clean frame should not step down");
+    require(!s.observeFrame(true), "2nd miss should not step down");
+    for (int i = 0; i < 8; ++i) { require(!s.observeFrame(false), "clean frame should not change scale"); }
+    require(s.scale() == 1.0 && s.stepDowns() == 0, "sporadic misses should not step down");
+
+    // Sustained misses step 1.0 -> 0.75 -> 0.5.
+    require(!s.observeFrame(true), "1st sustained miss should not step down yet");
+    require(!s.observeFrame(true), "2nd sustained miss should not step down yet");
+    require(s.observeFrame(true), "3rd miss in window should step down to 0.75");
+    require(std::abs(s.scale() - 0.75) < 1e-9 && s.stepDowns() == 1, "expected scale 0.75");
+    const auto sz75 = s.scaledSize(1920, 1080);
+    require(sz75.first == 1440 && sz75.second == 810, "unexpected 0.75 scaled size");
+
+    require(!s.observeFrame(true), "1st miss at 0.75 should not step down yet");
+    require(!s.observeFrame(true), "2nd miss at 0.75 should not step down yet");
+    require(s.observeFrame(true), "3rd miss at 0.75 should step down to 0.5");
+    require(std::abs(s.scale() - 0.5) < 1e-9 && s.stepDowns() == 2, "expected scale 0.5");
+    const auto sz50 = s.scaledSize(1, 1);
+    require(sz50.first == 1 && sz50.second == 1, "scaled size must clamp to at least 1x1");
+
+    // Further misses clamp at 0.5.
+    for (int i = 0; i < 6; ++i) { require(!s.observeFrame(true), "scale should clamp at 0.5"); }
+    require(std::abs(s.scale() - 0.5) < 1e-9 && s.stepDowns() == 2, "scale should clamp at 0.5");
+
+    // Recover 0.5 -> 0.75 -> 1.0 after consecutive clean frames.
+    for (int i = 0; i < 14; ++i) { require(!s.observeFrame(false), "should not step up before recoverFrames"); }
+    require(s.observeFrame(false), "15th clean frame should step up to 0.75");
+    require(std::abs(s.scale() - 0.75) < 1e-9 && s.stepUps() == 1, "expected recovery to 0.75");
+    for (int i = 0; i < 14; ++i) { require(!s.observeFrame(false), "should not step up to 1.0 early"); }
+    require(s.observeFrame(false), "next 15 clean frames should step up to 1.0");
+    require(std::abs(s.scale() - 1.0) < 1e-9 && s.stepUps() == 2, "expected recovery to 1.0");
+
+    // Disabled config never steps down.
+    AdaptiveScaleConfig offCfg = cfg;
+    offCfg.enabled = false;
+    AdaptiveScale off(offCfg);
+    for (int i = 0; i < 30; ++i) { require(!off.observeFrame(true), "disabled scale should never change"); }
+    require(off.scale() == 1.0, "disabled AdaptiveScale must remain 1.0");
+}
+
+struct FakeBackendState {
+    std::mutex mutex;
+    std::deque<AcquireStatus> scriptedAcquires;
+    std::deque<double> scriptedStepSeconds;
+    std::uint32_t lastConfigWidth = 0;
+    std::uint32_t lastConfigHeight = 0;
+    int configureCount = 0;
+    int unconfigureCount = 0;
+    int acquireCount = 0;
+    int renderCount = 0;
+    int presentCount = 0;
+    int surfaceChangedFrames = 0;
+    double lastRenderScale = 1.0;
+    double clockSeconds = 1.0;
+    double defaultStepSeconds = 0.004;
+    std::chrono::microseconds acquireSleep{500};
+    std::atomic<std::uint64_t> pollCalls{0};
+    std::atomic<bool> pollOnRenderThread{false};
+    std::atomic<bool> deviceLost{false};
+    std::string lostReason;
+    std::thread::id renderThreadId;
+    bool hasRenderThreadId = false;
+    std::thread::id pollThreadId;
+    bool hasPollThreadId = false;
+};
+
+// Thread affinity: configure/acquire/renderAndSubmit/present/unconfigure on
+// RenderLoop's render thread; poll() on RenderLoop's prepare/poll thread.
+class FakeRenderBackend final : public RenderTargetBackend {
+public:
+    explicit FakeRenderBackend(std::shared_ptr<FakeBackendState> state) : m_state(std::move(state)) {}
+
+    bool configure(std::uint32_t width, std::uint32_t height, std::string*) override {
+        const std::lock_guard lock(m_state->mutex);
+        m_state->lastConfigWidth = width;
+        m_state->lastConfigHeight = height;
+        ++m_state->configureCount;
+        return true;
+    }
+
+    AcquireStatus acquire(std::chrono::milliseconds) override {
+        std::chrono::microseconds sleepFor{0};
+        AcquireStatus status = AcquireStatus::Optimal;
+        {
+            const std::lock_guard lock(m_state->mutex);
+            recordRenderThreadLocked();
+            ++m_state->acquireCount;
+            sleepFor = m_state->acquireSleep;
+            double step = m_state->defaultStepSeconds;
+            if (!m_state->scriptedStepSeconds.empty()) {
+                step = m_state->scriptedStepSeconds.front();
+                m_state->scriptedStepSeconds.pop_front();
+            }
+            m_state->clockSeconds += step;
+            if (!m_state->scriptedAcquires.empty()) {
+                status = m_state->scriptedAcquires.front();
+                m_state->scriptedAcquires.pop_front();
+            }
+            if (status == AcquireStatus::DeviceLost) {
+                m_state->deviceLost.store(true, std::memory_order_release);
+                if (m_state->lostReason.empty()) { m_state->lostReason = "injected device lost"; }
+            }
+        }
+        if (sleepFor.count() > 0) { std::this_thread::sleep_for(sleepFor); }
+        return status;
+    }
+
+    bool renderAndSubmit(const RenderFrameContext& frame) override {
+        const std::lock_guard lock(m_state->mutex);
+        recordRenderThreadLocked();
+        ++m_state->renderCount;
+        m_state->lastRenderScale = frame.renderScale;
+        if (frame.surfaceChanged) { ++m_state->surfaceChangedFrames; }
+        return true;
+    }
+
+    void present() override {
+        const std::lock_guard lock(m_state->mutex);
+        recordRenderThreadLocked();
+        ++m_state->presentCount;
+    }
+
+    void unconfigure() override {
+        const std::lock_guard lock(m_state->mutex);
+        recordRenderThreadLocked();
+        ++m_state->unconfigureCount;
+    }
+
+    void poll() override {
+        m_state->pollCalls.fetch_add(1, std::memory_order_relaxed);
+        const std::lock_guard lock(m_state->mutex);
+        m_state->pollThreadId = std::this_thread::get_id();
+        m_state->hasPollThreadId = true;
+        if (m_state->hasRenderThreadId && m_state->pollThreadId == m_state->renderThreadId) {
+            m_state->pollOnRenderThread.store(true, std::memory_order_release);
+        }
+    }
+
+    bool deviceLost() const override { return m_state->deviceLost.load(std::memory_order_acquire); }
+
+    std::string deviceLostReason() const override {
+        const std::lock_guard lock(m_state->mutex);
+        return m_state->lostReason;
+    }
+
+private:
+    void recordRenderThreadLocked() {
+        m_state->renderThreadId = std::this_thread::get_id();
+        m_state->hasRenderThreadId = true;
+    }
+
+    std::shared_ptr<FakeBackendState> m_state;
+};
+
+template <typename Predicate>
+bool waitUntil(Predicate&& pred, std::chrono::milliseconds timeout = std::chrono::milliseconds{3000}) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (pred()) { return true; }
+        std::this_thread::sleep_for(std::chrono::milliseconds{2});
+    }
+    return pred();
+}
+
+void renderLoopIdleResizeSurfaceLossAndPollThread() {
+    auto state = std::make_shared<FakeBackendState>();
+    state->defaultStepSeconds = 1.0 / 60.0;
+    state->acquireSleep = std::chrono::microseconds{500};
+
+    RenderLoopConfig cfg;
+    cfg.modePeriodSeconds = 1.0 / 60.0;
+    cfg.width = 640;
+    cfg.height = 480;
+    cfg.startPlaying = false;
+    cfg.hasVolatilePass = false;
+    cfg.pollInterval = std::chrono::microseconds{500};
+    cfg.nowSeconds = [state] {
+        const std::lock_guard lock(state->mutex);
+        return state->clockSeconds;
+    };
+
+    std::string err;
+    auto loop = RenderLoop::open(std::make_unique<FakeRenderBackend>(state), cfg, &err);
+    require(loop != nullptr, "RenderLoop::open failed: " + err);
+
+    // 1) Idle detection (design 9.4 / F51): open draws the initial frame once,
+    // then paused + no volatile pass skips frames without calling acquire(),
+    // while still draining queued batch units.
+    require(waitUntil([&] { return loop->stats().idleSkips >= 5; }), "idle loop did not record idle skips");
+    {
+        const auto s = loop->stats();
+        require(s.framesRendered == 1, "idle loop should render only the initial attach frame");
+        const std::lock_guard lock(state->mutex);
+        require(state->acquireCount == 1, "idle loop should not call acquire() while idle");
+    }
+
+    // Batch unit drains even while idle.
+    std::atomic<int> idleBatchesRan{0};
+    require(loop->submitBatch([&] {
+        idleBatchesRan.fetch_add(1, std::memory_order_relaxed);
+        loop->batchDone();
+    }), "submitBatch rejected while idle");
+    require(waitUntil([&] { return idleBatchesRan.load() == 1; }), "batch unit did not drain while idle");
+    require(loop->stats().batchUnitsCompleted >= 1, "completed batch count did not advance while idle");
+
+    // 2) Dirty single-frame render while paused, then back to idle.
+    loop->markDirty();
+    require(waitUntil([&] { return loop->stats().framesRendered >= 2; }), "markDirty did not render a frame");
+    const std::uint64_t skipsAfterDirty = loop->stats().idleSkips;
+    require(waitUntil([&] { return loop->stats().idleSkips > skipsAfterDirty + 2; }),
+            "loop did not return to idle after dirty frame");
+    require(loop->stats().framesRendered == 2, "paused dirty render drew more than one frame");
+
+    // 3) Play with no volatile pass renders one frame and stays idle (F51).
+    loop->play();
+    require(waitUntil([&] { return loop->stats().framesRendered >= 3; }), "play() did not draw initial play frame");
+    const std::uint64_t skipsAfterStaticPlay = loop->stats().idleSkips;
+    require(waitUntil([&] { return loop->stats().idleSkips > skipsAfterStaticPlay + 2; }),
+            "static graph (hasVolatilePass=false) should stay idle while playing");
+    require(loop->stats().framesRendered == 3, "static graph should not re-render without changes");
+
+    // 4) Enabling a volatile pass renders continuously and re-anchors cleanly (0 misses).
+    loop->setHasVolatilePass(true);
+    require(waitUntil([&] { return loop->stats().framesRendered >= 12; }), "volatile play did not render frames");
+    require(loop->stats().missedRefreshes == 0, "resuming from idle should not count missed refreshes");
+
+    // 5) Resize triggers reconfigure on render thread and marks surfaceChanged.
+    loop->resizeSurface(1280, 720);
+    require(waitUntil([&] {
+        const std::lock_guard lock(state->mutex);
+        return state->lastConfigWidth == 1280 && state->lastConfigHeight == 720 && state->surfaceChangedFrames >= 1;
+    }), "resizeSurface did not reconfigure surface");
+    require(loop->stats().surfaceReconfigures >= 1, "resize did not increment surfaceReconfigures");
+
+    // 5) Surface loss (Outdated, Lost), Occluded, and Wayland Timeout (RT-R1).
+    const std::uint64_t reconfigsBefore = loop->stats().surfaceReconfigures;
+    {
+        const std::lock_guard lock(state->mutex);
+        state->scriptedAcquires.push_back(AcquireStatus::Outdated);
+        state->scriptedAcquires.push_back(AcquireStatus::Lost);
+        state->scriptedAcquires.push_back(AcquireStatus::Occluded);
+        state->scriptedAcquires.push_back(AcquireStatus::Timeout);
+        state->scriptedAcquires.push_back(AcquireStatus::Optimal);
+    }
+    require(waitUntil([&] {
+        const auto s = loop->stats();
+        return s.surfaceReconfigures >= reconfigsBefore + 2 && s.occludedFrames >= 1 && s.acquireTimeouts >= 1;
+    }), "surface loss / occluded / timeout statuses were not handled");
+
+    // 6) Prepare/poll thread invariant (design 9.2 rule 5).
+    require(waitUntil([&] { return state->pollCalls.load() >= 5; }), "poll thread did not call poll()");
+    require(!state->pollOnRenderThread.load(), "poll() ran on the render thread");
+    {
+        const std::lock_guard lock(state->mutex);
+        require(state->hasRenderThreadId && state->hasPollThreadId && state->pollThreadId != state->renderThreadId,
+                "poll thread and render thread must be distinct");
+    }
+
+    // 7) Detach surface (design section 7): unconfigures before returning.
+    loop->detachSurface();
+    require(loop->stats().detached, "detachSurface did not mark loop detached");
+    {
+        const std::lock_guard lock(state->mutex);
+        require(state->unconfigureCount == 1, "detachSurface did not call unconfigure() before returning");
+    }
+}
+
+void renderLoopAdaptiveScaleUnderMisses() {
+    auto state = std::make_shared<FakeBackendState>();
+    state->defaultStepSeconds = 1.0 / 60.0;
+    state->acquireSleep = std::chrono::microseconds{200};
+
+    // Prime 5 normal frames, then 4 missed refreshes (3x period jumps), then
+    // 20 clean frames so adaptive scale steps down to 0.75 and recovers to 1.0.
+    for (int i = 0; i < 5; ++i) { state->scriptedStepSeconds.push_back(1.0 / 60.0); }
+    for (int i = 0; i < 4; ++i) { state->scriptedStepSeconds.push_back(3.0 / 60.0); }
+
+    RenderLoopConfig cfg;
+    cfg.modePeriodSeconds = 1.0 / 60.0;
+    cfg.width = 1920;
+    cfg.height = 1080;
+    cfg.adaptiveScale.enabled = true;
+    cfg.adaptiveScale.missThreshold = 3;
+    cfg.adaptiveScale.windowFrames = 10;
+    cfg.adaptiveScale.recoverFrames = 15;
+    cfg.nowSeconds = [state] {
+        const std::lock_guard lock(state->mutex);
+        return state->clockSeconds;
+    };
+
+    std::string err;
+    auto loop = RenderLoop::open(std::make_unique<FakeRenderBackend>(state), cfg, &err);
+    require(loop != nullptr, "RenderLoop::open failed: " + err);
+
+    require(waitUntil([&] {
+        const auto s = loop->stats();
+        return s.scaleStepDowns >= 1 && s.scaleStepUps >= 1 && std::abs(s.renderScale - 1.0) < 1e-9;
+    }), "adaptive render scale did not step down and recover");
+    require(loop->stats().missedRefreshes >= 6, "expected missed refreshes during injected stall");
+    loop->detachSurface();
+}
+
+std::string minimalAudioPlan(std::uint64_t revision) {
+    nlohmann::json plan = {
+        {"schemaVersion", 1}, {"revision", revision},
+        {"session", {{"sampleRate", 48000}, {"quantum", 128}, {"channels", "stereo"}, {"width", 64}, {"height", 64}, {"seed", 1}}},
+        {"params", nlohmann::json::array({
+            {{"slot", 0}, {"node", "tone"}, {"field", "frequency"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 220.0}},
+            {{"slot", 1}, {"node", "tone"}, {"field", "amplitude"}, {"smooth", "none"}, {"sync", "audio"}, {"value", 0.2}}})},
+        {"slots", nlohmann::json::array()},
+        {"control", {{"registers", 0}, {"ops", nlohmann::json::array()}, {"stateful", nlohmann::json::array()}}},
+        {"render", {{"passes", nlohmann::json::array()}}},
+        {"audio", {
+            {"buffers", nlohmann::json::array({{{"id", 0}, {"channels", "stereo"}}})},
+            {"nodes", nlohmann::json::array({{{"node", "tone"}, {"kernel", "oscillator"}, {"stateVersion", 1},
+                {"in", nlohmann::json::array()}, {"out", {0}}, {"params", {0, 1}}}})},
+            {"sinks", nlohmann::json::array({{{"node", "out"}, {"buffer", 0}, {"kind", "device"}, {"subgraphHash", "00001401"}}})}}}};
+    return plan.dump();
+}
+
+// Design section 17: GPU device loss stops rendering and reports the error,
+// while the live audio session continues rendering without underruns.
+void renderLoopDeviceLostIsolatesFromLiveAudio() {
+    LiveConfig audioCfg;
+    audioCfg.backend = nt::audio::PlaybackDevice::Backend::Null;
+    audioCfg.sampleRate = 48000;
+    audioCfg.periodFrames = 256;
+    audioCfg.requestRealtimeClass = false;
+    std::string err;
+    auto audioSession = LiveSession::open(audioCfg, &err);
+    require(audioSession != nullptr, "LiveSession::open(Null) failed: " + err);
+    audioSession->update(minimalAudioPlan(1));
+    require(audioSession->waitForRevision(1, std::chrono::milliseconds{2000}), "audio plan revision 1 did not publish");
+
+    auto state = std::make_shared<FakeBackendState>();
+    state->defaultStepSeconds = 1.0 / 60.0;
+    state->acquireSleep = std::chrono::microseconds{500};
+
+    std::atomic<int> deviceLostCallbacks{0};
+    std::mutex lostMsgMutex;
+    std::string callbackReason;
+
+    RenderLoopConfig renderCfg;
+    renderCfg.modePeriodSeconds = 1.0 / 60.0;
+    renderCfg.width = 640;
+    renderCfg.height = 360;
+    renderCfg.predictAudioSeconds = [&audioSession](double) {
+        const auto s = audioSession->stats();
+        return static_cast<double>(s.streamFrame) / 48000.0;
+    };
+    renderCfg.onDeviceLost = [&](const std::string& reason) {
+        {
+            const std::lock_guard lock(lostMsgMutex);
+            callbackReason = reason;
+        }
+        deviceLostCallbacks.fetch_add(1, std::memory_order_release);
+    };
+
+    auto loop = RenderLoop::open(std::make_unique<FakeRenderBackend>(state), renderCfg, &err);
+    require(loop != nullptr, "RenderLoop::open failed: " + err);
+    require(waitUntil([&] { return loop->stats().framesRendered >= 5; }), "render loop did not start");
+
+    // Trigger GPU device loss.
+    {
+        const std::lock_guard lock(state->mutex);
+        state->lostReason = "simulated GPU reset";
+        state->scriptedAcquires.push_back(AcquireStatus::DeviceLost);
+    }
+    require(waitUntil([&] { return deviceLostCallbacks.load(std::memory_order_acquire) == 1 && loop->stats().deviceLost; }),
+            "device lost callback or stats did not fire");
+    require(loop->deviceLostReason().find("simulated GPU reset") != std::string::npos,
+            "deviceLostReason did not propagate");
+    {
+        const std::lock_guard lock(lostMsgMutex);
+        require(callbackReason.find("simulated GPU reset") != std::string::npos,
+                "onDeviceLost callback received wrong reason");
+    }
+
+    // Picture stays stopped while audio continues advancing with 0 underruns.
+    const std::uint64_t framesAfterLoss = loop->stats().framesRendered;
+    const std::uint64_t audioQuantaBefore = audioSession->stats().quanta;
+    std::this_thread::sleep_for(std::chrono::milliseconds{80});
+    const auto audioAfter = audioSession->stats();
+    require(loop->stats().framesRendered == framesAfterLoss, "render loop kept drawing after device loss");
+    require(audioAfter.quanta > audioQuantaBefore + 5, "audio session stopped after GPU device loss");
+    require(audioAfter.underruns == 0, "audio session suffered underruns during GPU device loss");
+    loop->detachSurface();
+}
+
+void renderLoopSubmitGatePacingMatchesWp01() {
+    auto state = std::make_shared<FakeBackendState>();
+    state->defaultStepSeconds = 1.0 / 120.0;
+    state->acquireSleep = std::chrono::microseconds{1000};
+
+    RenderLoopConfig cfg;
+    cfg.modePeriodSeconds = 1.0 / 120.0;
+    cfg.width = 640;
+    cfg.height = 360;
+    cfg.submitGateCapacity = 8;
+
+    std::string err;
+    auto loop = RenderLoop::open(std::make_unique<FakeRenderBackend>(state), cfg, &err);
+    require(loop != nullptr, "RenderLoop::open failed: " + err);
+
+    constexpr int kBatches = 24;
+    std::atomic<int> executed{0};
+    std::thread batchWorker([&] {
+        for (int i = 0; i < kBatches; ++i) {
+            const bool accepted = loop->submitBatch([&] {
+                executed.fetch_add(1, std::memory_order_relaxed);
+                loop->batchDone();
+            });
+            require(accepted, "submitBatch rejected while loop running");
+        }
+    });
+    batchWorker.join();
+    require(waitUntil([&] { return executed.load() == kBatches && loop->stats().framesRendered >= 24; }),
+            "batches did not drain under RenderLoop");
+    const auto s = loop->stats();
+    require(s.maxBatchesAheadOfFrame <= 1, "RenderLoop allowed more than 1 batch ahead of a frame");
+    require(s.batchUnitsCompleted == kBatches, "unexpected completed batch count");
+    loop->detachSurface();
+}
+
 } // namespace
 
 int main() {
@@ -263,6 +738,12 @@ int main() {
         visualClockFollowsDriftingAudio();
         gateKeepsOneBatchAhead();
         gateUnderThreads();
+        surfaceDescriptorValidation();
+        adaptiveScaleStepsDownAndRecovers();
+        renderLoopIdleResizeSurfaceLossAndPollThread();
+        renderLoopAdaptiveScaleUnderMisses();
+        renderLoopDeviceLostIsolatesFromLiveAudio();
+        renderLoopSubmitGatePacingMatchesWp01();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;
