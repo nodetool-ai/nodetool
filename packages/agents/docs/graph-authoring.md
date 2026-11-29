@@ -83,5 +83,5 @@ result hook (`SANDBOX_CAPABILITY_RESULT_HOOK_GLOBAL`). Both CodeAct executors
 put the prelude in `NODETOOL_API_PRELUDE_FULL` and pass the offset globals per
 action.
 
-Tests: `tests/graph-dsl.test.ts`, `tests/graph-dsl-source-lines.test.ts`,
+Tests: `tests/graph-dsl.test.ts`, `tests/capabilities-workflow-source-lines.test.ts`,
 `tests/dsl-handle-interpolation.test.ts`, `tests/dsl-workflow-authoring.test.ts`.

@@ -239,8 +239,8 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     contract: "4f4d26e7374f",
     selfcheck: "capability-suites",
     suites: [
+      "packages/agents/tests/capabilities-workflow-source-lines.test.ts",
       "packages/agents/tests/nodetool-api-workflows.test.ts",
-      "packages/agents/tests/mcp-tools.test.ts",
     ],
     evals: [
       {
