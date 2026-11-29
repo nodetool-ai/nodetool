@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
+include(${CMAKE_CURRENT_LIST_DIR}/../cmake/CompilerCache.cmake)
 project(NodeToolTimeline VERSION 0.1.0 LANGUAGES CXX)
 if(APPLE)
     enable_language(OBJCXX)
