@@ -86,10 +86,6 @@ jest.mock("../../../stores/useAuth", () => ({
     selector({ user: null })
 }));
 
-jest.mock("../../setup/image/startImageFlow", () => ({
-  startImageFlow: jest.fn()
-}));
-
 const timelineUpdate = jest.fn();
 const gameCreate = jest.fn(async () => ({ game: { id: "game-1", projectId: "p-game", name: "Untitled game" } }));
 jest.mock("../../../trpc/client", () => ({
@@ -107,7 +103,6 @@ jest.mock("../openPageTab", () => ({
 }));
 
 import { useGuidedFlowStarters } from "../useGuidedFlowStarters";
-import { startImageFlow } from "../../setup/image/startImageFlow";
 
 const renderStarters = (onStarted = jest.fn()) => {
   const hook = renderHook(
