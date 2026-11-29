@@ -72,10 +72,7 @@ Five blocks, in order:
    prices come from `src/data/stageCosts.ts`.
 5. **The way in.** Five short FAQ answers cover hardware, accounts, costs, editions and
    editing the agent's work. They emit matching FAQPage schema. Keep the
-   download and Cloud actions. Under them, one quiet community row: Star on
-   GitHub with the live star count, Join the Discord, and email. The hero
-   trust line links "Open source" to GitHub with the same count. No popups,
-   banners or modals ask for a star or a join.
+   download and Cloud actions, with GitHub, Discord, and email in one line.
 
 ## Comparison pages
 
