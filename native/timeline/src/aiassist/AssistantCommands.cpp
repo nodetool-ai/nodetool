@@ -717,23 +717,31 @@ QVariantMap AssistantCommands::execute(const QString& name, const QVariantMap& a
             }
         }
         if (callId.isEmpty()) { return failure("Plugin tools require an asynchronous call id.").toVariantMap(); }
-        const auto snapshot = m_model.timeline().raw;
+        // D21: the capture is the root pointer. The worker encodes it (D8).
+        const auto captured = m_model.documentSnapshot();
         // Shared ownership keeps the process client alive until the worker finishes.
         const auto client = nt::audio::vst::sharedVstHostClient();
         const QPointer<AssistantCommands> self(this);
-        m_encoder.start([self, client, snapshot, name, json, callId, stop = m_pluginStop.get_token()] {
+        m_encoder.start([self, client, captured, name, json, callId, stop = m_pluginStop.get_token()] {
+            const QJsonObject snapshot = captured ? captured->toJson() : QJsonObject{};
             auto outcome = nt::audio::vst::runPluginTool(name, json, snapshot, *client, stop);
+            const bool changed = outcome.document != snapshot;
             if (stop.stop_requested() || !self) { return; }
-            QMetaObject::invokeMethod(self, [self, snapshot, outcome = std::move(outcome), callId]() mutable {
+            QMetaObject::invokeMethod(self, [self, captured, changed, outcome = std::move(outcome), callId]() mutable {
                 if (!self) { return; }
-                if (outcome.result.value("ok").toBool() && outcome.document != snapshot) {
+                if (outcome.result.value("ok").toBool() && changed) {
                     auto* currentEditor = self->gestures();
                     auto* takes = TakeSwitcher::forTimeline(&self->m_model);
-                    if (self->m_model.readOnly() || self->m_model.timeline().raw != snapshot || !currentEditor ||
+                    // A pointer comparison: an undo back to the captured root passes.
+                    if (self->m_model.readOnly() || self->m_model.documentSnapshot() != captured || !currentEditor ||
                         !currentEditor->gestureKind().isEmpty() || currentEditor->trimMode()->active() || (takes && takes->recording())) {
                         outcome.result = failure("The timeline changed while the plugin request ran. Read its state and retry.");
-                    } else if (self->m_model.applyEdit(QStringLiteral("Edit plugin"), {},
-                        [next = outcome.document](QJsonObject, const QJsonObject&) { return next; }) == 0) {
+                    } else if (self->m_model.applyEdit(QStringLiteral("Edit plugin"), {}, nt::app::Edit(
+                        [next = outcome.document](const nt::schema::Root& root, const QJsonObject&) -> nt::app::EditResult {
+                            // A typed edit outside the registry: decode the reply, keep every equal node.
+                            const auto fresh = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(next));
+                            return {nt::app::reconcile(root, fresh), {}};
+                        })) == 0) {
                         outcome.result = failure("Could not save the plugin edit.");
                     }
                 }

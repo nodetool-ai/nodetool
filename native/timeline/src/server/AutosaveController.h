@@ -69,6 +69,7 @@
 #include "server/ServerTimeline.h"
 #include "server/sync/ResourceChangeClient.h"
 #include "server/sync/TimelineMerge.h"
+#include "model/generated/TimelineSchema.h"
 
 #include <QElapsedTimer>
 #include <QDeadlineTimer>
@@ -125,6 +126,15 @@ public:
 
 // The document part of a raw sequence: everything but the sequence-row fields.
 QJsonObject documentForSave(const QJsonObject& rawSequence);
+// The same projection of a typed root (D9 boundary: `toJson`, then the selection).
+QJsonObject documentForSave(const nt::schema::Root& root);
+// What a save sends and acknowledges: `{document, fps, width, height}`.
+QJsonObject saveContent(const nt::schema::Root& root);
+// D22: true when the save projections of the two roots are equal. Equal
+// pointers give the answer with no field comparison.
+bool sameSaveContent(const nt::schema::Root& a, const nt::schema::Root& b);
+// The typed root of a raw sequence, with no normalization (D1, D9 boundary).
+nt::schema::Root rootFromJson(const QJsonObject& rawSequence);
 
 class AutosaveController : public QObject {
     Q_OBJECT
@@ -144,7 +154,9 @@ class AutosaveController : public QObject {
     Q_PROPERTY(bool restoringEarlier READ restoringEarlier NOTIFY stateChanged)
 
 public:
-    using DocumentFn = std::function<QJsonObject()>;
+    // Returns the current typed root on the UI thread (D8). A save captures it
+    // and encodes it on a worker.
+    using DocumentFn = std::function<nt::schema::Root()>;
 
     AutosaveController(AssetCacheRoot cache, SaveTarget target, QUndoStack* undo, DocumentFn document,
                        QString baseUpdatedAt, QObject* parent = nullptr);
@@ -189,6 +201,8 @@ public:
     void setQuitFallbackDirs(const QStringList& dirs);
     // Borrowed stream for the final quit recovery log.
     void setLastResortStream(FILE* stream) { m_lastResortStream = stream; }
+    // Test seam: runs on the encoding worker before a save encodes its captured root.
+    void setBeforeEncode(std::function<void()> hook) { m_beforeEncode = std::move(hook); }
 
     // Saves now, dirty or not. Blocks until the server answers.
     SaveResult saveNow();
@@ -232,7 +246,15 @@ private:
     QStringList copyDirs() const;
     SaveResult keepConflictCopy();
     SaveResult save(ServerClient& client);
-    QJsonObject currentContent() const;
+    struct Encoded {
+        QJsonObject raw;      // the full sequence of the captured root
+        QJsonObject content;  // saveContent of the captured root
+    };
+    // Encodes `root` on a worker while this thread runs its event loop (D8, D22).
+    Encoded encodeOnWorker(const nt::schema::Root& root);
+    // The root of the last committed-change notification differs from the
+    // current one: a gesture preview is active.
+    bool previewActive() const;
     void syncClean();
     // Writes `doc` to `<id>.<suffix>.json`; returns the path, or sets `error`.
     QString writeCopy(const QString& suffix, const QJsonObject& doc, QString* error = nullptr);
@@ -284,14 +306,13 @@ private:
     QElapsedTimer m_fetchElapsed;
     int m_retryBaseMs = 1000;
     int m_retryAttempt = 0;
-    // UI-thread identity includes previews and row settings, independently of
-    // undo indices. QJson values share unchanged parts without encoding bytes.
-    mutable QJsonObject m_identityDocument;
-    mutable QJsonObject m_currentContent;
-    QJsonObject m_ackContent;  // the content the server acknowledged (or the load)
-    QJsonObject m_committedContent;  // updated only by committed-change notifications
+    // D22. Shared with the model and its undo history: each root is an
+    // immutable snapshot that several owners keep (typed-document.md D3).
+    nt::schema::Root m_ackRoot;  // the root whose save the server acknowledged (or the load)
+    nt::schema::Root m_committedRoot;  // updated only by committed-change notifications
     bool m_ackComplete = true;  // false when the server stripped fields
-    QJsonObject m_copyContent;  // the raw document in m_keptCopy
+    nt::schema::Root m_copyRoot;  // the document in m_keptCopy
+    std::function<void()> m_beforeEncode;
     bool m_syncing = false;
     bool m_autosave = true;
     bool m_saving = false;

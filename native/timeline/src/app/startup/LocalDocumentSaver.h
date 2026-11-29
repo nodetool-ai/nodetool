@@ -31,8 +31,9 @@ private:
     };
     void startSave();
     bool finishSave();
-    // Shared with the worker and undo readers, excluding uncommitted previews.
-    std::shared_ptr<const nt::Timeline> m_committedSnapshot;
+    // The committed typed root (D8). Shared with the worker, the model and the
+    // undo history, because the worker reads it after the model moves on.
+    nt::schema::Root m_committedSnapshot;
     std::future<SaveResult> m_pending;
     std::unique_ptr<SnapshotJsonCache> m_jsonCache = std::make_unique<SnapshotJsonCache>();
     QTimer m_completion;

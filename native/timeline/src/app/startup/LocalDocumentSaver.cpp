@@ -68,9 +68,9 @@ void LocalDocumentSaver::startSave() try {
         [snapshot = m_committedSnapshot, envelope = m_timelineFile, path = m_path, cache = std::move(m_jsonCache)]() mutable {
             const bool onGuiThread = QThread::isMainThread();
             const auto bytes = envelope.isEmpty()
-                ? cache->serialize(snapshot->raw)
+                ? cache->serialize(snapshot)
                 // Preserve the project-file envelope and its existing indentation.
-                : QJsonDocument(nt::timelineFileWithSequence(envelope, snapshot->raw)).toJson();
+                : QJsonDocument(nt::timelineFileWithSequence(envelope, snapshot->toJson())).toJson();
             QSaveFile file(path);
             if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) {
                 return SaveResult{QStringLiteral("Cannot save %1: %2").arg(path, file.errorString()), onGuiThread, std::move(cache)};

@@ -117,13 +117,14 @@ public:
     Q_INVOKABLE void cancelClose();
     QString error() const { return m_error; }
 
-    // The raw sequence with its document part (documentForSave) replaced by
-    // `draft`. The sequence row fields stay, except the settings the draft
-    // names.
-    static QJsonObject withDraft(const QJsonObject& rawSequence, const QJsonObject& draft);
-    // What is sent for a raw sequence: documentForSave and its fps, width
-    // and height.
-    static QJsonObject cloudDraft(const QJsonObject& rawSequence);
+    // The sequence of `root` with its document part (documentForSave)
+    // replaced by `draft`. The sequence row fields stay, except the settings
+    // the draft names.
+    static QJsonObject withDraft(const nt::schema::Root& root, const QJsonObject& draft);
+    // What is sent for a root: documentForSave and its fps, width and height.
+    static QJsonObject cloudDraft(const nt::schema::Root& root);
+    // The top-level keys of cloudDraft, for SnapshotJsonCache.
+    static bool isCloudDraftKey(QStringView key);
 
 signals:
     void errorChanged();
@@ -159,10 +160,11 @@ private:
         QByteArray hash;
         SnapshotJsonCache cache;
     };
-    // Immutable snapshots are shared with the model. The future exclusively
+    // Typed roots (D8), shared with the model and its undo history: each is
+    // an immutable snapshot that several owners keep. The future exclusively
     // owns its codec cache until get() hands it back to the UI thread.
-    std::shared_ptr<const nt::Timeline> m_lastSnapshot;
-    std::shared_ptr<const nt::Timeline> m_pendingSnapshot;
+    nt::schema::Root m_lastSnapshot;
+    nt::schema::Root m_pendingSnapshot;
     SnapshotJsonCache m_saveCache;
     std::future<Serialized> m_serialization;
     QTimer m_saveDeadline;

@@ -194,9 +194,9 @@ public:
     // The document as the server holds it (D9 boundary): derived from `m_root`.
     QJsonArray clipsJson() const;
     QByteArray documentJson() const;
-    // UI-thread handoff to persistence. Unlike snapshot(), this does not build
-    // audio mixer handoffs. The receiver owns an immutable document reference.
-    std::shared_ptr<const nt::Timeline> documentSnapshot() const { return m_timeline; }
+    // UI-thread handoff to persistence (D8): the typed root. Unlike snapshot(),
+    // this builds no player projection. A worker reads it with no lock.
+    nt::schema::Root documentSnapshot() const { return m_root; }
     // Diagnostic maxima per undo command.
     qint64 undoRetainedEntityBytes() const;
     qsizetype undoRetainedSnapshotClips() const;

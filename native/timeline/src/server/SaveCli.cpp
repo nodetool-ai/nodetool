@@ -104,7 +104,7 @@ int saveCli(int argc, char** argv) {
     const QString base = loaded.timeline->raw.value(u"updatedAt").toString();
     TimelineModel model;
     model.setTimeline(*loaded.timeline);
-    AutosaveController save(assetCache, *target, model.undoStack(), [&model]() { return model.timeline().raw; }, base);
+    AutosaveController save(assetCache, *target, model.undoStack(), [&model]() { return model.root(); }, base);
     save.setAutosave(parser.isSet(autoOpt));
     out.insert(QStringLiteral("baseUpdatedAt"), base);
 

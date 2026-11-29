@@ -1,80 +1,121 @@
 #pragma once
 
+#include "model/generated/TimelineSchema.h"
+
+#include <QByteArray>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QStringView>
 
-// Single-thread-owned codec cache. Immutable JSON parts are shared with the
-// snapshot. Only changed entities are encoded again at the persistence boundary.
+#include <functional>
+#include <utility>
+
+// Codec cache keyed by node address (typed-document.md, Autosave and cloud
+// save). It encodes a typed root and reuses the bytes of each clip and track
+// box and of the marker list that the last encoded root shares. It keeps that
+// root, so each cached address refers to a live node and no new node can have
+// the address of a cached one. The output equals
+// `QJsonDocument(fields).toJson(Compact)` of the selected `root->toJson()` keys.
+// Thread affinity: one thread at a time. The owner moves it to a worker and
+// back through a future (CloudTimelineSaver, LocalDocumentSaver).
 class SnapshotJsonCache {
 public:
-    QByteArray serialize(const QJsonObject& raw) {
-        return object(raw, m_fields, true);
+    // Top-level keys to write. Empty: every key.
+    using KeyFilter = std::function<bool(QStringView key)>;
+
+    QByteArray serialize(const nt::schema::Root& root, const KeyFilter& keep = {}) {
+        if (!root) { return QByteArrayLiteral("{}"); }
+        const auto& doc = *root;
+        // The rows and markers are encoded through the address cache, so the
+        // header encodes the other fields with empty lists in their place.
+        auto header = doc;
+        header.tracks = {};
+        header.clips = {};
+        header.markers = {};
+        const QJsonObject fields = header.toJson();
+        QByteArray result("{");
+        bool first = true;
+        for (auto it = fields.begin(); it != fields.end(); ++it) {
+            const QString key = it.key();
+            if (keep && !keep(key)) { continue; }
+            if (!first) { result += ','; }
+            first = false;
+            result += valueBytes(key);
+            result += ':';
+            if (key == u"clips" && !doc.omittedFields_.test(kClipsBit)) {
+                result += rows(doc.clips, m_clips);
+            } else if (key == u"tracks" && !doc.omittedFields_.test(kTracksBit)) {
+                result += rows(doc.tracks, m_tracks);
+            } else if (key == u"markers" && !doc.omittedFields_.test(kMarkersBit)) {
+                result += markers(doc);
+            } else {
+                result += valueBytes(it.value());
+            }
+        }
+        result += '}';
+        // Replace the kept root only now: the old root keeps every cached
+        // address alive while the new root is compared with it.
+        m_root = root;
+        return result;
     }
     quint64 encodedEntities() const { return m_encodedEntities; }
 
 private:
-    struct Entity {
-        QJsonValue value;
-        QByteArray bytes;
-    };
-    struct Part : Entity {
-        QHash<QString, Entity> entities;
-    };
-    QHash<QString, Part> m_fields;
-    QHash<QString, Part> m_documentFields;
-    quint64 m_encodedEntities = 0;
+    static constexpr std::size_t kTracksBit = 7;
+    static constexpr std::size_t kClipsBit = 8;
+    static constexpr std::size_t kMarkersBit = 9;
 
     static QByteArray valueBytes(const QJsonValue& value) {
         auto bytes = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
         return bytes.mid(1, bytes.size() - 2);
     }
-    QByteArray object(const QJsonObject& raw, QHash<QString, Part>& fields, bool envelope) {
-        QByteArray result("{");
+
+    template <typename T>
+    QByteArray rows(const nt::schema::Rows<T>& list, QHash<const void*, QByteArray>& cache) {
+        QHash<const void*, QByteArray> retained;
+        retained.reserve(static_cast<qsizetype>(list.size()));
+        QByteArray array("[");
         bool first = true;
-        for (auto it = raw.begin(); it != raw.end(); ++it) {
-            if (!first) { result += ','; }
+        for (const auto& box : list) {
+            if (!first) { array += ','; }
             first = false;
-            result += valueBytes(it.key());
-            result += ':';
-            auto& part = fields[it.key()];
-            if (part.bytes.isEmpty() || part.value != it.value()) {
-                const auto key = it.key();
-                const auto value = it.value();
-                if (envelope && key == "document" && value.isObject()) {
-                    part.bytes = object(value.toObject(), m_documentFields, false);
-                } else if ((key == "clips" || key == "tracks" || key == "markers") && value.isArray()) {
-                    QHash<QString, Entity> retained;
-                    QByteArray array("[");
-                    qsizetype index = 0;
-                    for (const auto& row : value.toArray()) {
-                        if (index != 0) { array += ','; }
-                        // Index also distinguishes malformed or missing ids. The
-                        // cache is a codec, never an authority for entity identity.
-                        const auto id = QString::number(index++) + ':' + row.toObject().value("id").toString();
-                        auto entity = part.entities.value(id);
-                        if (entity.bytes.isEmpty() || entity.value != row) {
-                            entity = {row, valueBytes(row)};
-                            ++m_encodedEntities;
-                        }
-                        array += entity.bytes;
-                        retained.insert(id, std::move(entity));
-                    }
-                    array += ']';
-                    part.entities = std::move(retained);
-                    part.bytes = std::move(array);
-                } else { part.bytes = valueBytes(value); }
-                part.value = value;
+            const void* key = &box.get();
+            const auto found = cache.constFind(key);
+            QByteArray bytes;
+            if (found != cache.cend()) {
+                bytes = *found;
+            } else {
+                bytes = valueBytes(box.get().toJson());
+                ++m_encodedEntities;
             }
-            result += part.bytes;
+            array += bytes;
+            retained.insert(key, std::move(bytes));
         }
-        for (auto it = fields.begin(); it != fields.end();) {
-            if (!raw.contains(it.key())) { it = fields.erase(it); }
-            else { ++it; }
-        }
-        result += '}';
-        return result;
+        array += ']';
+        cache = std::move(retained);
+        return array;
     }
+
+    QByteArray markers(const nt::schema::Document& doc) {
+        if (m_root && !m_root->omittedFields_.test(kMarkersBit) && !m_markers.isEmpty() &&
+            m_root->markers == doc.markers) {
+            return m_markers;
+        }
+        QJsonArray array;
+        for (const auto& marker : doc.markers) { array.append(marker.toJson()); }
+        m_markers = valueBytes(array);
+        m_encodedEntities += static_cast<quint64>(doc.markers.size());
+        return m_markers;
+    }
+
+    // The last encoded root. Shared with the model and the history, because
+    // it must keep the cached addresses alive after the model moves on.
+    nt::schema::Root m_root;
+    QHash<const void*, QByteArray> m_clips;
+    QHash<const void*, QByteArray> m_tracks;
+    QByteArray m_markers;
+    quint64 m_encodedEntities = 0;
 };

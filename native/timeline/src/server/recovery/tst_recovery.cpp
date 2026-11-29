@@ -81,7 +81,7 @@ private slots:
         TimelineModel model;
         QVERIFY(load(model, document(0)));
         AutosaveController save(nt::server::AssetCacheRoot(dir.path()), {http.base(), {}, "seq", dir.path(), {}}, model.undoStack(),
-                                [&model] { return model.timeline().raw; }, "u0");
+                                [&model] { return model.root(); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(false);
         save.setQuitFallbackDirs({});
@@ -119,7 +119,7 @@ private slots:
         TimelineModel model;
         QVERIFY(load(model, document(0)));
         AutosaveController save(nt::server::AssetCacheRoot(dir.path()), {http.base(), {}, "seq", dir.path(), {}}, model.undoStack(),
-                                [&model] { return model.timeline().raw; }, "u0");
+                                [&model] { return model.root(); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(false);
         save.setQuitFallbackDirs({});
@@ -166,7 +166,7 @@ private slots:
         TimelineModel model;
         QVERIFY(load(model, document(0)));
         AutosaveController save(nt::server::AssetCacheRoot(dir.path()), {http.base(), {}, "seq", dir.path(), {}}, model.undoStack(),
-                                [&model] { return model.timeline().raw; }, "u0");
+                                [&model] { return model.root(); }, "u0");
         save.setExternalSync(false);
         save.setQuitFallbackDirs({});
         save.setDebounceMs(25);

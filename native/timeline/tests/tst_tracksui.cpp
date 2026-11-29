@@ -4248,7 +4248,7 @@ private slots:
         const QJsonObject raw{{"id", "t1"}, {"name", "Cut"}, {"fps", 30}, {"updatedAt", "u1"},
                               {"clips", QJsonArray{}}, {"tracks", QJsonArray{}}, {"markers", QJsonArray{}}};
         const QJsonObject draft{{"clips", QJsonArray{QJsonObject{{"id", "c"}}}}, {"tracks", QJsonArray{}}};
-        const QJsonObject merged = nt::account::CloudTimelineSaver::withDraft(raw, draft);
+        const QJsonObject merged = nt::account::CloudTimelineSaver::withDraft(nt::server::rootFromJson(raw), draft);
         QCOMPARE(merged.value("id").toString(), QStringLiteral("t1"));
         QCOMPARE(merged.value("name").toString(), QStringLiteral("Cut"));
         QCOMPARE(merged.value("updatedAt").toString(), QStringLiteral("u1"));
@@ -4256,7 +4256,7 @@ private slots:
         QVERIFY(!merged.contains("markers"));
         // The settings a draft names replace the row's.
         const QJsonObject withRate =
-            nt::account::CloudTimelineSaver::withDraft(raw, QJsonObject{{"tracks", QJsonArray{}}, {"fps", 24}});
+            nt::account::CloudTimelineSaver::withDraft(nt::server::rootFromJson(raw), QJsonObject{{"tracks", QJsonArray{}}, {"fps", 24}});
         QCOMPARE(withRate.value("fps").toInt(), 24);
     }
 
@@ -4346,7 +4346,7 @@ private slots:
         timer.start();
         qsizetype bytes = 0;
         for (int i = 0; i < 10; ++i) {
-            bytes = QJsonDocument(nt::account::CloudTimelineSaver::cloudDraft(model.timeline().raw))
+            bytes = QJsonDocument(nt::account::CloudTimelineSaver::cloudDraft(model.root()))
                         .toJson(QJsonDocument::Compact).size();
         }
         const double beforeMs = timer.nsecsElapsed() / 1e6 / 10;
@@ -4359,6 +4359,27 @@ private slots:
         qInfo() << "Cloud save GUI serialization versus immutable handoff ms" << beforeMs << afterMs
                 << "bytes" << bytes;
         QVERIFY(bytes > 1000000);
+
+        // The worker encoding: the address cache writes the bytes of
+        // `cloudDraft` and encodes again only the nodes an edit replaced.
+        const auto expected = QJsonDocument(nt::account::CloudTimelineSaver::cloudDraft(model.root()))
+                                  .toJson(QJsonDocument::Compact);
+        SnapshotJsonCache cold;
+        timer.restart();
+        const auto first = cold.serialize(model.documentSnapshot(), &nt::account::CloudTimelineSaver::isCloudDraftKey);
+        const double coldMs = timer.nsecsElapsed() / 1e6;
+        QCOMPARE(first, expected);
+        const auto encodedCold = cold.encodedEntities();
+        QVERIFY(model.moveClip(model.root()->clips[0].get().id, model.root()->clips[0].get().startMs + 10));
+        timer.restart();
+        const auto second = cold.serialize(model.documentSnapshot(), &nt::account::CloudTimelineSaver::isCloudDraftKey);
+        const double warmMs = timer.nsecsElapsed() / 1e6;
+        QCOMPARE(second, QJsonDocument(nt::account::CloudTimelineSaver::cloudDraft(model.root()))
+                             .toJson(QJsonDocument::Compact));
+        // The move replaced few clip boxes: the cache encodes only those.
+        const auto encodedWarm = cold.encodedEntities() - encodedCold;
+        QVERIFY2(encodedWarm >= 1 && encodedWarm < 10, qPrintable(QString::number(encodedWarm)));
+        qInfo() << "Stress toJson on the worker ms, without and with the address cache" << coldMs << warmMs;
     }
 
     // Edits in quick succession produce one save after the edits stop.
@@ -4456,7 +4477,7 @@ private slots:
         const auto rows = rig.drafts.list({}, {}).drafts;
         QCOMPARE(rows.size(), std::size_t(1));
         QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(rows[0].draft)).object(),
-                 nt::account::CloudTimelineSaver::cloudDraft(model.timeline().raw));
+                 nt::account::CloudTimelineSaver::cloudDraft(model.root()));
     }
 
     // A kept draft goes to the document once it is applied whole: the
@@ -4465,7 +4486,7 @@ private slots:
         CloudSaverRig rig;
         TimelineModel model;
         model.setTimeline(makeTimeline({1, 2}));
-        QJsonObject kept = nt::account::CloudTimelineSaver::cloudDraft(makeTimelineJson({1, 1}));
+        QJsonObject kept = nt::account::CloudTimelineSaver::cloudDraft(nt::server::rootFromJson(makeTimelineJson({1, 1})));
         kept.insert("fps", 25);
         rig.keep(QJsonDocument(kept).toJson(QJsonDocument::Compact).toStdString());
         nt::account::CloudTimelineSaver saver(model, rig.session, rig.options());
@@ -4481,7 +4502,7 @@ private slots:
     void cloudDraftCarriesTheSettings() {
         const QJsonObject raw{{"id", "t1"}, {"name", "Cut"}, {"fps", 25}, {"width", 1280}, {"height", 720},
                               {"updatedAt", "u1"}, {"clips", QJsonArray{}}, {"tracks", QJsonArray{}}};
-        const QJsonObject draft = nt::account::CloudTimelineSaver::cloudDraft(raw);
+        const QJsonObject draft = nt::account::CloudTimelineSaver::cloudDraft(nt::server::rootFromJson(raw));
         QCOMPARE(draft.value("fps").toInt(), 25);
         QCOMPARE(draft.value("width").toInt(), 1280);
         QCOMPARE(draft.value("height").toInt(), 720);
@@ -4656,7 +4677,7 @@ private slots:
         {
             http.setPost([&](const QByteArray&, const QByteArray&) { return stripOk; });
             nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), dir.filePath("blocked/no-such-folder")};
-            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, docFn, QStringLiteral("u0"));
+            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, [&] { return nt::server::rootFromJson(docFn()); }, QStringLiteral("u0"));
             saver.setQuitFallbackDirs({dir.filePath("blocked/also-not")});
             saver.setAutosave(false);
             // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
@@ -4677,7 +4698,7 @@ private slots:
             http.setPost([&](const QByteArray&, const QByteArray&) { return ++calls == 1 ? unavailable : stripOk; });
             const QString backup = dir.filePath(QStringLiteral("stale-copy"));
             nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), backup};
-            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, docFn, QStringLiteral("u0"));
+            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, [&] { return nt::server::rootFromJson(docFn()); }, QStringLiteral("u0"));
             saver.setQuitFallbackDirs({dir.filePath("blocked/also-not")});
             saver.setAutosave(false);
             // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
@@ -4712,7 +4733,7 @@ private slots:
         {
             http.setPost([&](const QByteArray&, const QByteArray&) { return stripOk; });
             nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), dir.filePath("blocked/no-such-folder")};
-            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, docFn, QStringLiteral("u0"));
+            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, [&] { return nt::server::rootFromJson(docFn()); }, QStringLiteral("u0"));
             const QString fallback = dir.filePath(QStringLiteral("fallback"));
             saver.setQuitFallbackDirs({fallback});
             saver.setAutosave(false);
@@ -4737,7 +4758,7 @@ private slots:
         {
             http.setPost([&](const QByteArray&, const QByteArray&) { return conflictBody; });
             nt::server::SaveTarget t{http.base(), QString(), QStringLiteral("ui"), dir.path()};
-            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, docFn, QStringLiteral("u0"));
+            nt::server::AutosaveController saver(nt::server::AssetCacheRoot(dir.path()), t, &undo, [&] { return nt::server::rootFromJson(docFn()); }, QStringLiteral("u0"));
             saver.setQuitFallbackDirs({dir.filePath(QStringLiteral("fallback"))});
             saver.setAutosave(false);
             // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns

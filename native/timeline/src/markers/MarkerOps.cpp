@@ -99,6 +99,94 @@ QJsonArray remove(QJsonArray markers, const QStringList& ids) {
     return after.size() == markers.size() ? markers : after;
 }
 
+namespace {
+using nt::schema::List;
+using nt::schema::TimelineMarker;
+
+constexpr std::size_t kMarkersBit = 9;
+
+QStringList idsIn(const QJsonValue& value) {
+    QStringList ids;
+    for (const auto& id : value.toArray()) { ids.append(id.toString()); }
+    return ids;
+}
+
+// `value("id").toString()` of the JSON marker.
+QString markerId(const TimelineMarker& marker) {
+    return marker.omittedFields_.test(0) ? marker.extras.value(u"id").toString() : marker.id;
+}
+
+void setOptionalText(std::optional<QString>& field, QJsonObject& extras, const char* key, const QString& text) {
+    extras.remove(QLatin1String(key));
+    if (text.isEmpty()) { field.reset(); }
+    else { field = text; }
+}
+
+nt::app::EditResult withMarkers(const nt::schema::Root& root, const List<TimelineMarker>& markers) {
+    const bool present = !root->omittedFields_.test(kMarkersBit);
+    if (present && markers == root->markers) { return {}; }
+    return {nt::app::updateRoot(root, [&](nt::schema::Document doc) { return doc.withMarkers(markers); }), {}};
+}
+}  // namespace
+
+nt::app::EditResult addTyped(const nt::schema::Root& root, const QJsonObject& payload) {
+    if (!root) { return {}; }
+    // The payload decodes once, into the marker that makeMarker builds.
+    auto markers = root->markers;
+    markers = markers.push_back(TimelineMarker::fromJson(makeMarker(payload)));
+    return withMarkers(root, markers);
+}
+
+nt::app::EditResult updateTyped(const nt::schema::Root& root, const QJsonObject& payload) {
+    if (!root) { return {}; }
+    const QStringList ids = idsIn(payload.value(u"ids"));
+    const QJsonObject patch = payload.value(u"patch").toObject();
+    const auto& markers = root->markers;
+    if (ids.isEmpty()) { return withMarkers(root, markers); }
+    const bool moves = patch.contains(u"timeMs") || patch.contains(u"durationMs");
+    if (moves && ids.size() > 1) { return withMarkers(root, markers); }
+    QStringList missing = ids;
+    for (const auto& m : markers) { missing.removeAll(markerId(m)); }
+    if (!missing.isEmpty()) { return withMarkers(root, markers); }
+    auto after = markers;
+    for (std::size_t i = 0; i < markers.size(); ++i) {
+        const auto& current = markers[i];
+        if (!ids.contains(markerId(current))) { continue; }
+        auto m = current;
+        if (patch.contains(u"label")) {
+            m = m.withLabel(patch.value(u"label").toString());
+            m.extras.remove(u"label");
+        }
+        if (patch.contains(u"note")) { setOptionalText(m.note, m.extras, "note", patch.value(u"note").toString()); }
+        if (patch.contains(u"color")) { setOptionalText(m.color, m.extras, "color", patch.value(u"color").toString()); }
+        if (patch.contains(u"author")) { setOptionalText(m.author, m.extras, "author", patch.value(u"author").toString()); }
+        if (patch.contains(u"timeMs")) {
+            m = m.withTimeMs(wholeMs(patch.value(u"timeMs").toDouble()));
+            m.extras.remove(u"timeMs");
+        }
+        if (patch.contains(u"durationMs")) {
+            m.extras.remove(u"durationMs");
+            if (const double duration = wholeMs(patch.value(u"durationMs").toDouble()); duration > 0) {
+                m.durationMs = duration;
+            } else {
+                m.durationMs.reset();
+            }
+        }
+        if (!(m == current)) { after = after.set(i, std::move(m)); }
+    }
+    return withMarkers(root, after);
+}
+
+nt::app::EditResult removeTyped(const nt::schema::Root& root, const QJsonObject& payload) {
+    if (!root) { return {}; }
+    const QStringList ids = idsIn(payload.value(u"ids"));
+    auto after = root->markers;
+    for (std::size_t i = after.size(); i > 0; --i) {
+        if (ids.contains(markerId(after[i - 1]))) { after = after.erase(i - 1); }
+    }
+    return withMarkers(root, after.size() == root->markers.size() ? root->markers : after);
+}
+
 std::vector<QJsonObject> sorted(const QJsonArray& markers) {
     std::vector<QJsonObject> list;
     list.reserve(size_t(markers.size()));

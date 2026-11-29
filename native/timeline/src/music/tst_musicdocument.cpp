@@ -158,7 +158,7 @@ private slots:
         QUndoStack undo;
         auto draft = requireValue(parsed.timeline).raw;
         nt::server::SaveTarget target{http.base(), QString(), "music-seq", dir.path(), QString()};
-        nt::server::AutosaveController save(nt::server::AssetCacheRoot(dir.path()), target, &undo, [&draft] { return draft; }, "u0");
+        nt::server::AutosaveController save(nt::server::AssetCacheRoot(dir.path()), target, &undo, [&draft] { return nt::server::rootFromJson(draft); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(true);
         // An edit the native model owns: a marker. Everything else rides along untouched.

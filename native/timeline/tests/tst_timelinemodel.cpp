@@ -8,6 +8,7 @@
 #include "midi/PianoRollController.h"
 #include "music/MusicPanelModel.h"
 #include "motion/gesture/ClipDelta.h"
+#include "model/SnapshotJsonCache.h"
 #include <QAbstractItemModelTester>
 
 #include <QJsonArray>
@@ -19,6 +20,10 @@
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QtTest>
+
+#include <future>
+#include <stop_token>
+#include <thread>
 
 namespace {
 
@@ -62,6 +67,62 @@ void load(TimelineModel& model) {
 class TestTimelineModel : public QObject {
     Q_OBJECT
 private slots:
+    // Threads (typed-document.md test plan, D8, R10): a worker encodes a
+    // captured root in a loop while this thread edits, undoes and redoes.
+    // The ThreadSanitizer build runs this test with no report.
+    void workerEncodesACapturedRootDuringEdits() {
+        TimelineModel model;
+        load(model);
+        const auto captured = model.documentSnapshot();
+        const QJsonObject expected = captured->toJson();
+        // The worker owns its root pointer and a stop token: no reference to
+        // this frame crosses the thread.
+        std::jthread worker([root = captured](std::stop_token stop) {
+            SnapshotJsonCache cache;
+            while (!stop.stop_requested()) {
+                const QJsonObject json = root->toJson();
+                const QByteArray bytes = cache.serialize(root);
+                if (json.isEmpty() || bytes.isEmpty()) { return; }
+            }
+        });
+        for (int i = 0; i < 200; ++i) {
+            // A move to the current start is no edit, so its result is not checked.
+            model.moveClip(QStringLiteral("clip-0-2"), 2000 + (i % 7) * 10 + 10);
+            if (i % 3 == 0) { model.undoStack()->undo(); }
+            if (i % 5 == 0) { model.undoStack()->redo(); }
+        }
+        worker.request_stop();
+        worker.join();
+        QCOMPARE(captured->toJson(), expected);
+    }
+
+    // The same, with a root that the model and the history dropped while the
+    // worker holds it. The worker completes, and the last owner frees it.
+    void workerKeepsARootTheHistoryDropped() {
+        TimelineModel model;
+        load(model);
+        QVERIFY(model.moveClip(QStringLiteral("clip-0-2"), 2500));
+        std::weak_ptr<const nt::schema::Document> watch = model.documentSnapshot();
+        const QJsonObject expected = model.documentSnapshot()->toJson();
+        std::promise<void> started;
+        auto ready = started.get_future();
+        std::promise<QJsonObject> encoded;
+        auto result = encoded.get_future();
+        std::jthread worker([root = model.documentSnapshot(), started = std::move(started),
+                             encoded = std::move(encoded)](std::stop_token stop) mutable {
+            started.set_value();
+            QJsonObject json;
+            for (int i = 0; i < 50 && !stop.stop_requested(); ++i) { json = root->toJson(); }
+            encoded.set_value(json);
+        });
+        ready.wait();
+        model.undoStack()->clear();
+        load(model);  // a new document: the model no longer holds the root
+        QCOMPARE(result.get(), expected);
+        worker.join();
+        QVERIFY(watch.expired());
+    }
+
     void savedClipsHaveRequiredFields_data() {
         QTest::addColumn<QString>("status");
         QTest::newRow("legacy-missing") << QString();
@@ -397,25 +458,35 @@ private slots:
 
     void a8SnapshotCodecCachesSharedEntities() {
         SnapshotJsonCache cache;
-        auto raw = document();
-        const auto expected = [](const QJsonObject& value) {
-            return QJsonDocument(value).toJson(QJsonDocument::Compact);
+        const auto expected = [](const nt::schema::Root& value) {
+            return QJsonDocument(value->toJson()).toJson(QJsonDocument::Compact);
         };
-        QCOMPARE(cache.serialize(raw), expected(raw));
+        auto root = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(document()));
+        QCOMPARE(cache.serialize(root), expected(root));
         QCOMPARE(cache.encodedEntities(), quint64(8));
-        QCOMPARE(cache.serialize(raw), expected(raw));
+        QCOMPARE(cache.serialize(root), expected(root));
         QCOMPARE(cache.encodedEntities(), quint64(8));
-        auto clips = raw.value("clips").toArray();
-        auto clip = clips[5].toObject();
-        clip.insert("extension", QJsonObject{{"escaped", "quote\"\n"}, {"null", QJsonValue::Null}});
-        clips[5] = clip; raw.insert("clips", clips);
-        QCOMPARE(cache.serialize(raw), expected(raw));
+        // A path copy of one clip: the cache encodes that clip box only.
+        root = nt::app::updateClipAt(root, 5, [](nt::schema::TimelineClip clip) {
+            clip.extras.insert("extension", QJsonObject{{"escaped", "quote\"\n"}, {"null", QJsonValue::Null}});
+            return clip;
+        });
+        QCOMPARE(cache.serialize(root), expected(root));
         QCOMPARE(cache.encodedEntities(), quint64(9));
-        raw.remove("tracks");
-        raw.insert("unknown", QJsonArray{true, QJsonValue::Null, -2.5});
-        QCOMPARE(cache.serialize(raw), expected(raw));
-        QCOMPARE(cache.serialize(QJsonObject{{"document", raw}, {"format", "nodetool.timeline"}}),
-            expected(QJsonObject{{"document", raw}, {"format", "nodetool.timeline"}}));
+        // An omitted key and an unknown key (D2) keep the bytes of toJson.
+        root = nt::app::updateRoot(root, [](nt::schema::Document doc) {
+            doc.tracks = {};
+            doc.omittedFields_.set(7);
+            doc.extras.insert("unknown", QJsonArray{true, QJsonValue::Null, -2.5});
+            return doc;
+        });
+        QCOMPARE(cache.serialize(root), expected(root));
+        QVERIFY(!QJsonDocument::fromJson(cache.serialize(root)).object().contains("tracks"));
+        // A key filter selects top-level fields, as the cloud draft does.
+        const auto filtered = cache.serialize(root, [](QStringView key) { return key != u"name"; });
+        auto withoutName = root->toJson();
+        withoutName.remove("name");
+        QCOMPARE(filtered, QJsonDocument(withoutName).toJson(QJsonDocument::Compact));
     }
 
     void a8FullSessionHistoryParity() {

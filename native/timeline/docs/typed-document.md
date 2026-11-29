@@ -1110,6 +1110,34 @@ after boxing optional sub-objects (`sizeof(TimelineClip)=2,288 B`,
 | `agent` | `bytesKeptPerUndoStep` / `jsonParses` / `dataChangedRows` | 372,874 / 32 / 24 | **3,760 / 24 / 24** | 3,760 / 24 / 24 |
 | `playback`, `scroll`, `zoom` | all | 0 / 0 / 0 | **unchanged** | pass |
 
+### Step 3 measurements (sub-steps 3.1 to 3.3)
+
+`tst_timeline_perf` before step 3 (commit `ce25e455a5`) and after sub-step 3.3.
+The budgets in `ui-120hz.json` do not change. Sub-step 3.6 lowers them. Each
+of the six scenarios fails only its `listenersCalled` budget, before and
+after. No other counter rises.
+
+| Scenario | `bytesKeptPerUndoStep` | `snapshotClipsKeptPerUndoStep` | `jsonParses` before / after | `payloadBytes` | `dataChangedRows` | `listenersCalled` |
+|---|---:|---:|---:|---:|---:|---:|
+| `note_patch` | 4,288 | 0 | 0 / 0 | 0 | 0 | 15,480 |
+| `clip_drag` | 6,048 | 0 | 0 / 0 | 313,188 | 50 | 3,668 |
+| `model_change` | 3,488 | 0 | 8 / **0** | 823,221 | 24 | 15,900 |
+| `undo_redo` | 4,288 | 0 | 0 / 0 | 0 | 0 | 43,720 |
+| `agent` | 3,760 | 0 | 24 / **16** | 823,914 | 24 | 15,900 |
+| `agent_note_patch` | 4,288 | 0 | 0 / 0 | 0 | 0 | 15,480 |
+
+The `jsonParses` drop comes from the typed `setTrack*` and `markers.*` edits.
+The 16 parses that stay in `agent` come from the music `move_clip` edit,
+which still runs through the JSON adapter.
+
+The cloud save encodes the stress document on the worker in 41.5 ms without
+the address cache and in 0.40 ms with it after one clip move, which encodes
+1 to 9 entities again (`cloudSaverSnapshotHandoffMeasurement`).
+
+The JSON adapter wraps 188 of 213 registered edits after sub-step 3.3
+(`jsonEditAdapterRatchet` in `tst_assistantcommands`). The test fails when
+the count rises.
+
 ## Test plan
 
 Round trip:

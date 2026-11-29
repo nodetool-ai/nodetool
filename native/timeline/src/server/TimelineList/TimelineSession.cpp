@@ -80,7 +80,7 @@ void TimelineSession::updateWindowTitle() {
 
 void TimelineSession::installAutosave(const SaveTarget& target, const QString& baseUpdatedAt) {
     m_autosave = std::make_unique<AutosaveController>(
-        m_cache, target, m_model.undoStack(), [this]() { return m_model.timeline().raw; }, baseUpdatedAt);
+        m_cache, target, m_model.undoStack(), [this]() { return m_model.root(); }, baseUpdatedAt);
     connect(&m_model, &TimelineModel::commandSettled, m_autosave.get(), &AutosaveController::documentChanged);
     connect(m_autosave.get(), &AutosaveController::projectChanged, &m_model, &TimelineModel::setProjectId);
     // The Library's project check can also move the document (AssetBrowser::receive).

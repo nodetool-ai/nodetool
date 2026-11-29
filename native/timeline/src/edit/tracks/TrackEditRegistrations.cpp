@@ -12,8 +12,8 @@ const bool patches = [] {
     for (const auto& field : {"name", "heightPx", "visible", "locked", "muted", "solo"}) {
         const auto name = QString::fromLatin1(field);
         const auto suffix = name == "heightPx" ? QStringLiteral("Height") : name.first(1).toUpper() + name.sliced(1);
-        nt::app::registerEdit("setTrack" + suffix, [name](QJsonObject doc, const QJsonObject& payload) {
-            return nt::tracks::patchTrack(std::move(doc), payload, name);
+        nt::app::registerEdit("setTrack" + suffix, [name](const nt::schema::Root& root, const QJsonObject& payload) {
+            return nt::tracks::patchTrack(root, payload, name);
         });
     }
     return true;

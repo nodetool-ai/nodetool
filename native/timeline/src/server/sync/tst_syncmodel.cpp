@@ -76,7 +76,7 @@ private slots:
         TimelineModel model;
         model.setTimeline(std::move(*parsed.timeline));
         AutosaveController save(nt::server::AssetCacheRoot(cache.path()), {http.base(), {}, "seq", cache.path(), {}}, model.undoStack(),
-            [&] { return model.timeline().raw; }, "u0");
+            [&] { return model.root(); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(false);
         save.setQuitFallbackDirs({});
@@ -123,7 +123,7 @@ private slots:
         QVERIFY(parsed.timeline);
         model.setTimeline(std::move(*parsed.timeline));
         AutosaveController save(nt::server::AssetCacheRoot(cache.path()), {http.base(), {}, "seq", cache.path(), {}}, model.undoStack(),
-            [&] { return model.timeline().raw; }, "u0");
+            [&] { return model.root(); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(false);
         save.setQuitFallbackDirs({});
@@ -201,7 +201,7 @@ private slots:
         TimelineModel model;
         model.setTimeline(std::move(*parsed.timeline));
         AutosaveController save(nt::server::AssetCacheRoot(cache.path()), {http.base(), {}, "seq", cache.path(), {}}, model.undoStack(),
-            [&] { return model.timeline().raw; }, "u0");
+            [&] { return model.root(); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(false);
         save.setQuitFallbackDirs({});
@@ -251,7 +251,7 @@ private slots:
             return QJsonDocument(QJsonObject{{"result", QJsonObject{{"data", server}}}}).toJson();
         });
         http.setPost([](const QByteArray&, const QByteArray&) { return QByteArray(R"({"result":{"data":{"updatedAt":"u2"}}})"); });
-        AutosaveController save(nt::server::AssetCacheRoot(cache.path()), {http.base(), {}, "seq", cache.path(), {}}, model.undoStack(), [&] { return model.timeline().raw; }, "u0");
+        AutosaveController save(nt::server::AssetCacheRoot(cache.path()), {http.base(), {}, "seq", cache.path(), {}}, model.undoStack(), [&] { return model.root(); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(false);
         save.setQuitFallbackDirs({});
@@ -406,7 +406,7 @@ private slots:
         QVERIFY(QFile::exists(QString::fromStdString(replacement.mediaPath)));
         fetched.mediaLeases.clear();
         AutosaveController save(root, {http.base(), {}, "seq", cache.path(), {}}, model.undoStack(),
-            [&] { return model.timeline().raw; }, "u0");
+            [&] { return model.root(); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(false);
         save.setQuitFallbackDirs({});

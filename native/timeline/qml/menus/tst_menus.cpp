@@ -341,7 +341,7 @@ private slots:
         });
         nt::server::AutosaveController saver(nt::server::AssetCacheRoot(backup.path()),
             {http.base(), {}, "manual", backup.path()}, model.undoStack(),
-            [this] { return model.timeline().raw; }, "base");
+            [this] { return model.root(); }, "base");
         saver.setExternalSync(false);
         saver.setDebounceMs(60000);
         QVERIFY(view->rootObject()->setProperty("saver", QVariant::fromValue<QObject*>(&saver)));

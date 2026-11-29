@@ -417,7 +417,7 @@ int measurementChecks() {
     auto hashDocument = model.timeline().raw;
     const auto originalHashDocument = hashDocument;
     nt::server::AutosaveController autosave(saveCache, {}, model.undoStack(),
-        [&] { return hashDocument; }, "base");
+        [&] { return nt::server::rootFromJson(hashDocument); }, "base");
     autosave.setExternalSync(false);
     autosave.setAutosave(false);
     QSignalSpy hashes(&autosave, &nt::server::AutosaveController::contentHashed);
@@ -578,7 +578,7 @@ int main(int argc, char* argv[]) try {
     nt::server::AssetCacheRoot cacheRoot(tempCacheDir.path());
     nt::app::LocalDocumentSaver localSaver(model, tempCacheDir.filePath("local.json"));
     nt::server::AutosaveController autosave(cacheRoot, {}, model.undoStack(),
-        [&] { return model.timeline().raw; }, "base");
+        [&] { return model.root(); }, "base");
     autosave.setExternalSync(false);
     autosave.setAutosave(false);
     QObject::connect(&model, &TimelineModel::commandSettled, &autosave,

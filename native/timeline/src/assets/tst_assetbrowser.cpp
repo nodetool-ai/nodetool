@@ -1170,7 +1170,7 @@ private slots:
         QTemporaryDir cache;
         QUndoStack undo;
         const QJsonObject raw{{"id", "seq"}};
-        nt::server::AutosaveController save(nt::server::AssetCacheRoot(cache.path()), {http.base(), {}, "seq", cache.path(), {}}, &undo, [&] { return raw; }, "u0");
+        nt::server::AutosaveController save(nt::server::AssetCacheRoot(cache.path()), {http.base(), {}, "seq", cache.path(), {}}, &undo, [&] { return nt::server::rootFromJson(raw); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(false);
         AssetBrowser browser(m_testCache.root());

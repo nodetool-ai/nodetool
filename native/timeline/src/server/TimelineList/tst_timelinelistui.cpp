@@ -175,7 +175,7 @@ private slots:
         TimelineModel model;
         model.setTimeline(*loaded.timeline);
         nt::server::AutosaveController save(root, {server.base(), {}, "settings-test", cache.path(), {}},
-            model.undoStack(), [&model] { return model.timeline().raw; }, "u0");
+            model.undoStack(), [&model] { return model.root(); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(false);
         save.setQuitFallbackDirs({});
@@ -210,7 +210,7 @@ private slots:
         QTemporaryDir cache;
         QUndoStack undo;
         const QJsonObject raw{{"id", "seq"}};
-        nt::server::AutosaveController save(nt::server::AssetCacheRoot(cache.path()), {server.base(), {}, "seq", cache.path(), {}}, &undo, [&] { return raw; }, "u0");
+        nt::server::AutosaveController save(nt::server::AssetCacheRoot(cache.path()), {server.base(), {}, "seq", cache.path(), {}}, &undo, [&] { return nt::server::rootFromJson(raw); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(false);
         nt::server::TimelineDocumentController actions;

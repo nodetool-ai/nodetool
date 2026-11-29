@@ -49,7 +49,7 @@ private slots:
         QVERIFY(saver.lastError().isEmpty());
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
-        QCOMPARE(QJsonDocument::fromJson(file.readAll()).object(), model.timeline().raw);
+        QCOMPARE(QJsonDocument::fromJson(file.readAll()).object(), model.documentSnapshot()->toJson());
     }
     void localFileFollowsEdits() {
         QTemporaryDir dir;

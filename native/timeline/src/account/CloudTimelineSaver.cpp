@@ -27,7 +27,8 @@ namespace {
 constexpr const char* kSettings[] = {"fps", "width", "height"};
 }  // namespace
 
-QJsonObject CloudTimelineSaver::withDraft(const QJsonObject& rawSequence, const QJsonObject& draft) {
+QJsonObject CloudTimelineSaver::withDraft(const nt::schema::Root& root, const QJsonObject& draft) {
+    const QJsonObject rawSequence = root ? root->toJson() : QJsonObject{};
     QJsonObject merged = draft;
     const QJsonObject document = server::documentForSave(rawSequence);
     for (auto it = rawSequence.begin(); it != rawSequence.end(); ++it) {
@@ -38,7 +39,16 @@ QJsonObject CloudTimelineSaver::withDraft(const QJsonObject& rawSequence, const 
     return merged;
 }
 
-QJsonObject CloudTimelineSaver::cloudDraft(const QJsonObject& rawSequence) {
+bool CloudTimelineSaver::isCloudDraftKey(QStringView key) {
+    for (const char* row : {"id", "projectId", "workflowId", "name", "durationMs", "createdAt", "updatedAt",
+                            "schemaVersion"}) {
+        if (key == QLatin1String(row)) { return false; }
+    }
+    return true;
+}
+
+QJsonObject CloudTimelineSaver::cloudDraft(const nt::schema::Root& root) {
+    const QJsonObject rawSequence = root ? root->toJson() : QJsonObject{};
     QJsonObject draft = server::documentForSave(rawSequence);
     for (const char* key : kSettings) {
         if (rawSequence.contains(QLatin1String(key))) {
@@ -140,15 +150,15 @@ bool CloudTimelineSaver::eventFilter(QObject* watched, QEvent* event) {
 }
 
 nt::server::SaveDocumentResult CloudTimelineSaver::saveDocument() {
-    if (m_model.timeline().raw.isEmpty()) {
+    if (!m_model.root()) {
         return {.ok = false, .error = QStringLiteral("Open a document first.")};
     }
     if (m_model.readOnly()) {
         return {.ok = false, .error = QStringLiteral("The document is read-only.")};
     }
     if (m_saveDebounce.isActive()) { captureEdit(); }
-    if (!m_lastSnapshot || (m_model.documentSnapshot() != m_lastSnapshot &&
-                           cloudDraft(m_model.timeline().raw) != cloudDraft(m_lastSnapshot->raw))) {
+    // The draft is the save projection, so the typed comparison decides (D22).
+    if (!m_lastSnapshot || !server::sameSaveContent(m_model.documentSnapshot(), m_lastSnapshot)) {
         return {.ok = false, .error = tr("Finish or cancel the current edit before saving.")};
     }
     flushSerialization();
@@ -229,7 +239,7 @@ void CloudTimelineSaver::finishSerialization(bool wait) {
             [snapshot = std::move(snapshot), cache = std::move(m_saveCache),
              beforeSerialize = m_options.beforeSerialize]() mutable {
                 if (beforeSerialize) { beforeSerialize(); }
-                const auto bytes = cache.serialize(cloudDraft(snapshot->raw));
+                const auto bytes = cache.serialize(snapshot, &CloudTimelineSaver::isCloudDraftKey);
                 return Serialized{QString::fromUtf8(bytes),
                     QCryptographicHash::hash(bytes, QCryptographicHash::Sha256), std::move(cache)};
             });
@@ -254,7 +264,7 @@ void CloudTimelineSaver::fail(const QString& error) {
 
 void CloudTimelineSaver::applyDraft(const QString& text) {
     const QJsonObject draft = QJsonDocument::fromJson(text.toUtf8()).object();
-    const QJsonObject current = m_model.timeline().raw;
+    const auto current = m_model.root();
     if (draft.isEmpty() || draft == cloudDraft(current)) {
         // The revision opened is what the cloud holds: nothing to send yet.
         m_lastSnapshot = m_model.documentSnapshot();
@@ -296,7 +306,7 @@ void CloudTimelineSaver::applyDraft(const QString& text) {
         for (const auto& media : result.timeline->clips) {
             self->m_model.registerMedia(media);
         }
-        const QJsonObject before = cloudDraft(self->m_model.timeline().raw);
+        const QJsonObject before = cloudDraft(self->m_model.root());
         if (server::documentForSave(draft) != server::documentForSave(before) &&
             self->m_model.applyEdit(QStringLiteral("restoreDocument"), QJsonObject{{QStringLiteral("document"), draft}}) == 0) {
             self->m_recovering = true;

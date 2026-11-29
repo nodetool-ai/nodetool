@@ -723,7 +723,7 @@ QJsonArray TimelineModel::clipsJson() const {
 }
 
 QByteArray TimelineModel::documentJson() const {
-    return m_jsonCache.serialize(m_timeline->raw);
+    return m_jsonCache.serialize(m_root);
 }
 
 bool TimelineModel::replaceClips(const QJsonArray& clips) {

@@ -7,6 +7,7 @@
 #include "aiassist/AssistantCommands.h"
 #include "aiassist/AssistantSession.h"
 #include "app/EditRegistry.h"
+#include "midi/JuceInstrumentEdits.h"
 #include "app/MenuRegistry.h"
 #include "edit/trim/TrimMode.h"
 #include "export/FrameCapture.h"
@@ -33,6 +34,18 @@ static const QString TRACK_A = "22222222222200000000000000000002";
 static const QString TIMELINE = "99999999999900000000000000000009";
 static const QString MARKER = "77777777777700000000000000000007";
 static const QString CLIP_VIDEO = "66666666666600000000000000000006";
+
+// The protocol test host and its gain plugin, from the vst-host build.
+static bool useTestPluginHost() {
+    const QDir build(QCoreApplication::applicationDirPath());
+    const auto host = build.absoluteFilePath("../../vst-host/build/tst_vsthostprotocol_artefacts/Release/tst_vsthostprotocol");
+    const auto plugin = build.absoluteFilePath("../../vst-host/build/GainEffect_artefacts/Release/VST3/NodeTool Test Gain.vst3");
+    if (!QFileInfo::exists(host) || !QFileInfo::exists(plugin)) { return false; }
+    const auto client = nt::audio::vst::sharedVstHostClient();
+    client->setOverrideExecutable(host);
+    client->setExtraScanDirs({QFileInfo(plugin).absolutePath()});
+    return true;
+}
 
 class TestAssistantCommands : public WiringFixture {
     Q_OBJECT
@@ -282,6 +295,27 @@ for line in sys.stdin:
         commands = std::make_unique<AssistantCommands>(model, clock);
         commands->setEditor(view->rootObject());
         QVERIFY2(closeMs < 300, qPrintable(QStringLiteral("Closing waited %1 ms for plugin RPC").arg(closeMs)));
+    }
+
+    // typed-document.md step 3.3: the registered edits that still run through
+    // the JSON adapter. The count only falls. Step 3.5 needs zero.
+    void jsonEditAdapterRatchet() {
+        // The JUCE edits register on first use. Register them here, so the
+        // count does not depend on the order of the tests.
+        nt::midi::registerJuceInstrumentEdits();
+        QStringList json;
+        for (auto it = nt::app::edits().cbegin(); it != nt::app::edits().cend(); ++it) {
+            if (!it.value().isTyped()) { json << it.key(); }
+        }
+        for (auto it = nt::app::editOverrides().cbegin(); it != nt::app::editOverrides().cend(); ++it) {
+            if (!it.value().isTyped()) { json << it.key() + QStringLiteral(" (override)"); }
+        }
+        json.sort();
+        qInfo().noquote() << "JSON adapter edits:" << json.size() << "of"
+                          << nt::app::edits().size() + nt::app::editOverrides().size();
+        qInfo().noquote() << json.join(u' ');
+        constexpr qsizetype kJsonEditCeiling = 188;
+        QVERIFY2(json.size() <= kJsonEditCeiling, qPrintable(QString::number(json.size())));
     }
 
     // Acceptance: a registered command that is neither allowed nor denied fails this test.
@@ -1041,6 +1075,62 @@ for line in sys.stdin:
         QVERIFY(!completed[0][1].toMap().value("ok").toBool());
         QVERIFY(completed[0][1].toMap().value("error").toString().contains("changed"));
         QCOMPARE(doc(), edited);
+    }
+
+    // D21, R13: the plugin host runs on a worker with the captured root. The
+    // reply is refused when the editor state changed in between.
+    void pluginReplyAfterADocumentEditIsRefused() {
+        QVERIFY(useTestPluginHost());
+        QSignalSpy completed(commands.get(), &AssistantCommands::toolCompleted);
+        const QVariantMap args{{"timeline_id", TIMELINE}, {"track", TRACK_A}, {"plugin", "NodeTool Test Gain"}};
+        QVERIFY(commands->execute("ui_timeline_load_plugin", args, "edit-race").value("deferred").toBool());
+        // The reply is queued to this thread, so this edit lands between the capture and the reply.
+        QVERIFY(run("setTrackName", {{"track_id", TRACK_A}, {"name", "Changed during plugin RPC"}}).value("ok").toBool());
+        const auto edited = doc();
+        const auto root = model.documentSnapshot();
+        QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 1, 180000);
+        const auto result = completed[0][1].toMap();
+        QVERIFY(!result.value("ok").toBool());
+        QVERIFY2(result.value("error").toString().contains("retry"), qPrintable(result.value("error").toString()));
+        QCOMPARE(doc(), edited);
+        QCOMPARE(model.documentSnapshot(), root);
+        QCOMPARE(model.undoStack()->count(), 1);
+    }
+    void pluginReplyAfterAGestureStartIsRefused() {
+        QVERIFY(useTestPluginHost());
+        QSignalSpy completed(commands.get(), &AssistantCommands::toolCompleted);
+        const QVariantMap args{{"timeline_id", TIMELINE}, {"track", TRACK_A}, {"plugin", "NodeTool Test Gain"}};
+        const auto root = model.documentSnapshot();
+        QVERIFY(commands->execute("ui_timeline_load_plugin", args, "gesture-race").value("deferred").toBool());
+        QVERIFY(gestures()->pressClip(CLIP_C, "body", 100, 100, Qt::NoModifier));
+        QVERIFY(!gestures()->gestureKind().isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 1, 180000);
+        const auto result = completed[0][1].toMap();
+        QVERIFY(!result.value("ok").toBool());
+        QVERIFY2(result.value("error").toString().contains("retry"), qPrintable(result.value("error").toString()));
+        gestures()->cancelGesture();
+        QCOMPARE(model.documentSnapshot(), root);
+        QCOMPARE(model.undoStack()->count(), 0);
+    }
+    // An undo back to the captured root passes the pointer comparison.
+    void pluginReplyAfterAnUndoToTheCapturedRootApplies() {
+        QVERIFY(useTestPluginHost());
+        QSignalSpy completed(commands.get(), &AssistantCommands::toolCompleted);
+        const QVariantMap args{{"timeline_id", TIMELINE}, {"track", TRACK_A}, {"plugin", "NodeTool Test Gain"}};
+        QVERIFY(run("setTrackName", {{"track_id", TRACK_A}, {"name", "Before the plugin"}}).value("ok").toBool());
+        const auto root = model.documentSnapshot();
+        QVERIFY(commands->execute("ui_timeline_load_plugin", args, "undo-race").value("deferred").toBool());
+        QVERIFY(run("setTrackName", {{"track_id", TRACK_A}, {"name", "Undone during plugin RPC"}}).value("ok").toBool());
+        model.undoStack()->undo();
+        QCOMPARE(model.documentSnapshot(), root);
+        QTRY_COMPARE_WITH_TIMEOUT(completed.size(), 1, 180000);
+        const auto result = completed[0][1].toMap();
+        QVERIFY2(result.value("ok").toBool(), qPrintable(result.value("error").toString()));
+        QVERIFY(model.documentSnapshot() != root);
+        // reconcile keeps every clip box that the plugin edit did not change.
+        for (std::size_t i = 0; i < root->clips.size(); ++i) {
+            QCOMPARE(&model.documentSnapshot()->clips[i].get(), &root->clips[i].get());
+        }
     }
 
     void scopesRefuseBadInputSynchronously() {
