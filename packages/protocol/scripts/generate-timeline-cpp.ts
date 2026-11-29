@@ -6,7 +6,10 @@
  * Policy:
  * - `.refine` / `.superRefine` (validation-only): recorded in a header comment
  *   block and JSON manifest (`skipped-refinements.json`); server remains validator.
- * - `.trim()` (`overwrite` on string): mapped directly to `QString::trimmed()` in `fromJson`.
+ * - `.trim()` (`overwrite` on string): accepted without failing the strict gate,
+ *   but NOT applied during `fromJson` (decoding preserves exact wire values so
+ *   load+save round-trips never alter the document). Edit paths may call
+ *   `nt::schema::normalizeTrimmed(...)` on fields annotated with `// zod: .trim()`.
  * - `z.json()` (`lazy`): mapped to `QJsonValue`; general recursive `z.lazy()` is supported.
  * - Strict gate: fails on `.transform`, `.preprocess`, non-trim `overwrite`, or
  *   any unknown Zod def/check kind unless annotated with `.meta({ cpp: { ... } })`.
@@ -966,6 +969,13 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     "    std::optional<T> value;",
     "    bool operator==(const Nullable&) const = default;",
     "};",
+    "",
+    "// Edit-time normalization helper for Zod `.trim()` string fields (marked `// zod: .trim()`).",
+    "// `fromJson()` intentionally preserves exact wire values without normalization;",
+    "// apply `normalizeTrimmed()` only when a value is edited.",
+    "inline QString normalizeTrimmed(const QString& value) {",
+    "    return value.trimmed();",
+    "}",
     ""
   );
 
@@ -1035,18 +1045,26 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
   };
 }
 
+function typeHasTrim(t: TypeIR): boolean {
+  if (t.kind === "string") return Boolean(t.trim);
+  if (t.kind === "array") return typeHasTrim(t.element);
+  if (t.kind === "nullable") return typeHasTrim(t.inner);
+  return false;
+}
+
 function emitStructHeader(out: string[], s: StructDecl): void {
   out.push(`struct ${s.name} {`);
   for (const f of s.fields) {
+    const trimNote = typeHasTrim(f.typeNode) ? "  // zod: .trim()" : "";
     if (f.defaultExpr !== undefined) {
-      out.push(`    ${f.cppType} ${f.cppName} = ${f.defaultExpr};`);
+      out.push(`    ${f.cppType} ${f.cppName} = ${f.defaultExpr};${trimNote}`);
     } else if (f.sharedCollection && !f.optional && !f.nullable) {
       const elemType = f.typeNode.kind === "array" ? cppTypeOf(f.typeNode.element) : "QJsonValue";
       out.push(
-        `    ${f.cppType} ${f.cppName} = std::make_shared<const std::vector<${elemType}>>();`
+        `    ${f.cppType} ${f.cppName} = std::make_shared<const std::vector<${elemType}>>();${trimNote}`
       );
     } else {
-      out.push(`    ${f.cppType} ${f.cppName}{};`);
+      out.push(`    ${f.cppType} ${f.cppName}{};${trimNote}`);
     }
   }
   out.push("    QJsonObject extras;");
@@ -1249,7 +1267,7 @@ function emitJsonTypePredicate(varName: string, t: TypeIR): string {
 function emitFromJsonValueExpr(expr: string, t: TypeIR): string {
   switch (t.kind) {
     case "string":
-      return t.trim ? `${expr}.toString().trimmed()` : `${expr}.toString()`;
+      return `${expr}.toString()`;
     case "number":
       return t.isInt ? `static_cast<int64_t>(${expr}.toInteger())` : `${expr}.toDouble()`;
     case "boolean":

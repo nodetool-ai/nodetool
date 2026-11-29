@@ -169,17 +169,7 @@ private slots:
         QCOMPARE(doc.toJson(), withExtras);
     }
 
-    void trimsConfiguredStringFieldsAndPreservesNullVsOmitted() {
-        QJsonObject versionObj;
-        versionObj.insert(QStringLiteral("id"), QStringLiteral("v1"));
-        versionObj.insert(QStringLiteral("sourceType"), QStringLiteral("generated"));
-        versionObj.insert(QStringLiteral("candidateId"), QStringLiteral("  cand-42  "));
-        versionObj.insert(QStringLiteral("createdAt"), QStringLiteral("2026-11-29T00:00:00Z"));
-
-        const nt::schema::ClipVersion parsed = nt::schema::ClipVersion::fromJson(versionObj);
-        QVERIFY(parsed.candidateId.has_value());
-        QCOMPARE(*parsed.candidateId, QStringLiteral("cand-42"));
-
+    void preservesNullVsOmitted() {
         // Nullable optional field: omitted vs explicit null vs string
         QJsonObject docOmitted;
         docOmitted.insert(QStringLiteral("id"), QStringLiteral("doc1"));
@@ -194,6 +184,113 @@ private slots:
         QVERIFY(!d2.templateId->value.has_value());
         QVERIFY(d2.toJson().contains(QStringLiteral("templateId")));
         QVERIFY(d2.toJson().value(QStringLiteral("templateId")).isNull());
+    }
+
+    void roundTripsRawWhitespaceInTrimmedFields() {
+        // Fixture 1: ProductionGenerationSnapshotReferencesItem with leading/trailing whitespace
+        // in Zod .trim() fields (descriptor, assetId, entityId, revision).
+        {
+            const QByteArray rawRef = QByteArrayLiteral(R"json({
+                "kind": "character",
+                "assetId": "  asset-1  ",
+                "entityId": "\tentity-7\n",
+                "descriptor": "  voice  ",
+                "revision": " rev-2 "
+            })json");
+            QJsonParseError err{};
+            const QJsonObject input = QJsonDocument::fromJson(rawRef, &err).object();
+            QCOMPARE(err.error, QJsonParseError::NoError);
+
+            const auto parsed = nt::schema::ProductionGenerationSnapshotReferencesItem::fromJson(input);
+            QCOMPARE(parsed.assetId, QStringLiteral("  asset-1  "));
+            QVERIFY(parsed.entityId.has_value());
+            QCOMPARE(*parsed.entityId, QStringLiteral("\tentity-7\n"));
+            QCOMPARE(parsed.descriptor, QStringLiteral("  voice  "));
+            QVERIFY(parsed.revision.has_value());
+            QCOMPARE(*parsed.revision, QStringLiteral(" rev-2 "));
+
+            const QJsonObject output = parsed.toJson();
+            const QString diff = describeJsonDiff(output, input);
+            QVERIFY2(output == input, qPrintable(QStringLiteral("reference diff: %1").arg(diff)));
+        }
+
+        // Fixture 2: Full raw TimelineDocument with leading/trailing whitespace across
+        // required, optional, and array-element Zod .trim() fields.
+        {
+            const QByteArray rawDoc = QByteArrayLiteral(R"json({
+                "tracks": [],
+                "markers": [],
+                "clips": [
+                    {
+                        "id": "clip-1",
+                        "trackId": "track-1",
+                        "versions": [
+                            {
+                                "id": "v1",
+                                "createdAt": "2026-11-29T00:00:00Z",
+                                "jobId": "job-1",
+                                "assetId": "asset-1",
+                                "workflowUpdatedAt": "2026-11-29T00:00:00Z",
+                                "dependencyHash": "hash-1",
+                                "paramOverridesSnapshot": {},
+                                "status": "success",
+                                "candidateId": "  cand-42  ",
+                                "batchId": "  batch-9  ",
+                                "productionSnapshot": {
+                                    "schemaVersion": 1,
+                                    "batchId": "  batch-9  ",
+                                    "requestId": " req-1 ",
+                                    "candidateId": "  cand-42  ",
+                                    "variationId": "\tvar-1\t",
+                                    "variationIndex": 0,
+                                    "destinationKind": "timeline_clip",
+                                    "destinationId": "  clip-1  ",
+                                    "operation": "initial_generation",
+                                    "entityIds": ["  ent-a  ", " ent-b "],
+                                    "referenceAssetIds": ["  ref-a  "],
+                                    "references": [
+                                        {
+                                            "kind": "character",
+                                            "assetId": "  ref-a  ",
+                                            "descriptor": "  voice  "
+                                        }
+                                    ],
+                                    "prompt": "  wide shot  ",
+                                    "speech": {
+                                        "text": "  hello world  ",
+                                        "direction": "\twhisper\n"
+                                    }
+                                }
+                            }
+                        ]
+                    }
+                ]
+            })json");
+            QJsonParseError err{};
+            const QJsonObject input = QJsonDocument::fromJson(rawDoc, &err).object();
+            QCOMPARE(err.error, QJsonParseError::NoError);
+
+            const auto parsed = nt::schema::TimelineDocument::fromJson(input);
+            QVERIFY(parsed.clips && parsed.clips->size() == 1);
+            const auto& clip = parsed.clips->at(0);
+            QCOMPARE(clip.versions.size(), size_t(1));
+            const auto& version = clip.versions.at(0);
+            QVERIFY(version.candidateId.has_value());
+            QCOMPARE(*version.candidateId, QStringLiteral("  cand-42  "));
+            QVERIFY(version.productionSnapshot.has_value());
+            const auto& snap = *version.productionSnapshot;
+            QVERIFY(snap.references.has_value() && snap.references->size() == 1);
+            QCOMPARE(snap.references->at(0).descriptor, QStringLiteral("  voice  "));
+            QVERIFY(snap.entityIds.has_value() && snap.entityIds->size() == 2);
+            QCOMPARE(snap.entityIds->at(0), QStringLiteral("  ent-a  "));
+
+            const QJsonObject output = parsed.toJson();
+            const QString diff = describeJsonDiff(output, input);
+            QVERIFY2(output == input, qPrintable(QStringLiteral("document diff: %1").arg(diff)));
+        }
+
+        // Edit-time helper trims on demand without affecting decode.
+        QCOMPARE(nt::schema::normalizeTrimmed(QStringLiteral("  voice  ")), QStringLiteral("voice"));
     }
 };
 

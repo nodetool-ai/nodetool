@@ -157,9 +157,29 @@ describe("timeline C++ walker, policy, and strict gate", () => {
     expect(files.header).toContain("std::optional<Nullable<QString>> templateId");
     expect(files.header).toContain("using DocTracksItemFx = std::variant<");
     expect(files.header).toContain("QJsonObject extras;");
-    expect(files.source).toContain("val.toString().trimmed()");
+    expect(files.header).toContain("inline QString normalizeTrimmed(const QString& value)");
+    expect(files.header).toContain("QString id{};  // zod: .trim()");
+    expect(files.source).not.toContain(".trimmed()");
+    expect(files.source).toContain("out.id = val.toString();");
     expect(files.source).toContain("out.extras.insert(key, val);");
     expect(files.source).toContain("QJsonObject obj = extras;");
+  });
+
+  it("preserves exact wire values in fromJson for .trim() strings and arrays while marking them for edit-time normalization", () => {
+    const schema = z.object({
+      descriptor: z.string().trim(),
+      tags: z.array(z.string().trim()).optional(),
+      plain: z.string()
+    });
+
+    const files = generateFromSchemas([{ name: "TrimSample", schema }]);
+    expect(files.source).not.toContain(".trimmed()");
+    expect(files.source).toContain("out.descriptor = val.toString();");
+    expect(files.source).toContain("v.push_back(el.toString());");
+    expect(files.header).toContain("QString descriptor{};  // zod: .trim()");
+    expect(files.header).toContain("std::optional<std::vector<QString>> tags{};  // zod: .trim()");
+    expect(files.header).toContain("QString plain{};\n");
+    expect(files.header).toContain("inline QString normalizeTrimmed(const QString& value)");
   });
 
   it("supports recursive z.lazy() types (both array children and direct optional child)", () => {

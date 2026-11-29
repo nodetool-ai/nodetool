@@ -56,6 +56,13 @@ struct Nullable {
     bool operator==(const Nullable&) const = default;
 };
 
+// Edit-time normalization helper for Zod `.trim()` string fields (marked `// zod: .trim()`).
+// `fromJson()` intentionally preserves exact wire values without normalization;
+// apply `normalizeTrimmed()` only when a value is edited.
+inline QString normalizeTrimmed(const QString& value) {
+    return value.trimmed();
+}
+
 struct TrackGainEffect;
 struct TrackEq3Effect;
 struct TrackFilterEffect;
@@ -2245,10 +2252,10 @@ struct TimelineClipQuantize {
 
 struct ProductionGenerationSnapshotReferencesItem {
     ProductionReferenceKind kind{};
-    QString assetId{};
-    std::optional<QString> entityId{};
-    QString descriptor{};
-    std::optional<QString> revision{};
+    QString assetId{};  // zod: .trim()
+    std::optional<QString> entityId{};  // zod: .trim()
+    QString descriptor{};  // zod: .trim()
+    std::optional<QString> revision{};  // zod: .trim()
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
@@ -2257,14 +2264,14 @@ struct ProductionGenerationSnapshotReferencesItem {
 };
 
 struct ProductionGenerationSnapshotSpeech {
-    std::optional<QString> text{};
-    std::optional<QString> direction{};
+    std::optional<QString> text{};  // zod: .trim()
+    std::optional<QString> direction{};  // zod: .trim()
     std::optional<QJsonValue> voice{};
-    std::optional<QString> audioAssetId{};
-    std::optional<QString> scriptId{};
-    std::optional<QString> scriptLineId{};
-    std::optional<QString> speakerId{};
-    std::optional<QString> takeId{};
+    std::optional<QString> audioAssetId{};  // zod: .trim()
+    std::optional<QString> scriptId{};  // zod: .trim()
+    std::optional<QString> scriptLineId{};  // zod: .trim()
+    std::optional<QString> speakerId{};  // zod: .trim()
+    std::optional<QString> takeId{};  // zod: .trim()
     std::optional<double> durationMs{};
     QJsonObject extras;
 
@@ -2283,10 +2290,10 @@ struct ProductionPlayableWindow {
 };
 
 struct ProductionGenerationSnapshotSourceContext {
-    QString sequenceId{};
-    QString clipId{};
-    QString sourceAssetId{};
-    std::optional<QString> sourceTakeId{};
+    QString sequenceId{};  // zod: .trim()
+    QString clipId{};  // zod: .trim()
+    QString sourceAssetId{};  // zod: .trim()
+    std::optional<QString> sourceTakeId{};  // zod: .trim()
     double sourceStartMs{};
     double sourceEndMs{};
     double timelineStartMs{};
@@ -2301,35 +2308,35 @@ struct ProductionGenerationSnapshotSourceContext {
 
 struct ProductionGenerationSnapshot {
     int64_t schemaVersion = 1;
-    QString batchId{};
-    QString requestId{};
-    QString candidateId{};
-    QString variationId{};
+    QString batchId{};  // zod: .trim()
+    QString requestId{};  // zod: .trim()
+    QString candidateId{};  // zod: .trim()
+    QString variationId{};  // zod: .trim()
     int64_t variationIndex{};
     ProductionDestinationKind destinationKind{};
-    QString destinationId{};
-    std::optional<QString> ownerId{};
-    std::optional<QString> projectId{};
-    std::optional<QString> documentId{};
+    QString destinationId{};  // zod: .trim()
+    std::optional<QString> ownerId{};  // zod: .trim()
+    std::optional<QString> projectId{};  // zod: .trim()
+    std::optional<QString> documentId{};  // zod: .trim()
     std::optional<int64_t> targetVersion{};
-    std::optional<QString> originatingBeatId{};
-    std::optional<QString> originatingShotId{};
+    std::optional<QString> originatingBeatId{};  // zod: .trim()
+    std::optional<QString> originatingShotId{};  // zod: .trim()
     ProductionOperation operation{};
-    std::optional<QString> authoringFingerprint{};
-    std::optional<std::vector<QString>> entityIds{};
-    std::optional<std::vector<QString>> referenceAssetIds{};
+    std::optional<QString> authoringFingerprint{};  // zod: .trim()
+    std::optional<std::vector<QString>> entityIds{};  // zod: .trim()
+    std::optional<std::vector<QString>> referenceAssetIds{};  // zod: .trim()
     std::optional<std::vector<ProductionGenerationSnapshotReferencesItem>> references{};
-    std::optional<std::vector<QString>> requiredCapabilities{};
-    std::optional<QString> executionRoute{};
-    std::optional<QString> prompt{};
+    std::optional<std::vector<QString>> requiredCapabilities{};  // zod: .trim()
+    std::optional<QString> executionRoute{};  // zod: .trim()
+    std::optional<QString> prompt{};  // zod: .trim()
     std::optional<ProductionGenerationSnapshotSpeech> speech{};
-    std::optional<QString> provider{};
-    std::optional<QString> model{};
+    std::optional<QString> provider{};  // zod: .trim()
+    std::optional<QString> model{};  // zod: .trim()
     std::optional<QJsonValue> parameters{};
-    std::optional<QString> outputFormat{};
+    std::optional<QString> outputFormat{};  // zod: .trim()
     std::optional<int64_t> requestedDurationMs{};
     std::optional<ProductionPlayableWindow> playableWindow{};
-    std::optional<QString> parentTakeId{};
+    std::optional<QString> parentTakeId{};  // zod: .trim()
     std::optional<ProductionGenerationSnapshotSourceContext> sourceContext{};
     QJsonObject extras;
     std::bitset<9> omittedFields_{};
@@ -2353,7 +2360,7 @@ struct CaptionWord {
 };
 
 struct ProductionCandidateResultAudio {
-    QString assetId{};
+    QString assetId{};  // zod: .trim()
     double durationMs{};
     ProductionCandidateResultAudioPlayback playback{};
     std::vector<CaptionWord> words{};
@@ -2378,19 +2385,19 @@ struct ProductionCandidateResult {
 struct ClipVersionGenerationRecipe {
     int64_t schemaVersion{};
     QString task{};
-    QString prompt{};
-    QString provider{};
-    QString model{};
+    QString prompt{};  // zod: .trim()
+    QString provider{};  // zod: .trim()
+    QString model{};  // zod: .trim()
     double durationMs{};
-    std::optional<QString> negativePrompt{};
-    std::optional<QString> aspectRatio{};
-    std::optional<QString> resolution{};
+    std::optional<QString> negativePrompt{};  // zod: .trim()
+    std::optional<QString> aspectRatio{};  // zod: .trim()
+    std::optional<QString> resolution{};  // zod: .trim()
     std::optional<double> width{};
     std::optional<double> height{};
     std::optional<double> strength{};
     std::optional<int64_t> numInferenceSteps{};
     std::optional<int64_t> seed{};
-    std::optional<std::vector<QString>> referenceAssetIds{};
+    std::optional<std::vector<QString>> referenceAssetIds{};  // zod: .trim()
     QJsonObject extras;
     std::bitset<6> omittedFields_{};
 
@@ -2399,9 +2406,9 @@ struct ClipVersionGenerationRecipe {
 };
 
 struct ClipVersionLineDeliverySourceContextVoice {
-    QString provider{};
-    QString model{};
-    QString voice{};
+    QString provider{};  // zod: .trim()
+    QString model{};  // zod: .trim()
+    QString voice{};  // zod: .trim()
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
@@ -2410,13 +2417,13 @@ struct ClipVersionLineDeliverySourceContextVoice {
 };
 
 struct ClipVersionLineDeliverySourceContext {
-    QString scriptId{};
-    QString lineId{};
-    std::optional<QString> speakerId{};
-    QString text{};
+    QString scriptId{};  // zod: .trim()
+    QString lineId{};  // zod: .trim()
+    std::optional<QString> speakerId{};  // zod: .trim()
+    QString text{};  // zod: .trim()
     ClipVersionLineDeliverySourceContextVoice voice{};
-    std::optional<QString> direction{};
-    std::optional<QString> language{};
+    std::optional<QString> direction{};  // zod: .trim()
+    std::optional<QString> language{};  // zod: .trim()
     std::optional<ClipVersionLineDeliverySourceContextPace> pace{};
     std::optional<double> targetDurationMs{};
     QJsonObject extras;
@@ -2431,7 +2438,7 @@ struct ClipVersionLineDelivery {
     QString modelTask{};
     QString requestId{};
     ClipVersionLineDeliverySourceContext sourceContext{};
-    std::optional<QString> instructions{};
+    std::optional<QString> instructions{};  // zod: .trim()
     std::optional<double> speed{};
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
@@ -2471,8 +2478,8 @@ struct ClipVersionMediaEditSourceContext {
 struct ClipVersionMediaEdit {
     QString action{};
     QString modelTask{};
-    std::optional<std::vector<QString>> referenceAssetIds{};
-    std::optional<std::vector<QString>> entityIds{};
+    std::optional<std::vector<QString>> referenceAssetIds{};  // zod: .trim()
+    std::optional<std::vector<QString>> entityIds{};  // zod: .trim()
     QString requestId{};
     QString instruction{};
     QString provider{};
@@ -2574,10 +2581,10 @@ struct ClipVersion {
     std::optional<QString> prompt{};
     std::optional<QString> negativePrompt{};
     std::optional<QString> parentTakeId{};
-    std::optional<QString> candidateId{};
-    std::optional<QString> batchId{};
-    std::optional<QString> requestId{};
-    std::optional<QString> variationId{};
+    std::optional<QString> candidateId{};  // zod: .trim()
+    std::optional<QString> batchId{};  // zod: .trim()
+    std::optional<QString> requestId{};  // zod: .trim()
+    std::optional<QString> variationId{};  // zod: .trim()
     std::optional<int64_t> variationIndex{};
     std::optional<ProductionGenerationSnapshot> productionSnapshot{};
     std::optional<ProductionCandidateResult> productionResult{};
@@ -4547,9 +4554,9 @@ struct TimelineMusic {
 
 struct ProductionReferenceBinding {
     ProductionReferenceKind kind{};
-    QString asset_id{};
-    std::optional<QString> entity_id{};
-    std::optional<QString> label{};
+    QString asset_id{};  // zod: .trim()
+    std::optional<QString> entity_id{};  // zod: .trim()
+    std::optional<QString> label{};  // zod: .trim()
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
@@ -4558,9 +4565,9 @@ struct ProductionReferenceBinding {
 };
 
 struct CreativeContextOrigin {
-    QString document_id{};
+    QString document_id{};  // zod: .trim()
     CreativeContextOriginDocumentKind document_kind{};
-    std::optional<QString> authoring_fingerprint{};
+    std::optional<QString> authoring_fingerprint{};  // zod: .trim()
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
@@ -4570,13 +4577,13 @@ struct CreativeContextOrigin {
 
 struct CreativeContext {
     int64_t schema_version = 1;
-    std::optional<QString> product_name{};
-    std::optional<QString> product_description{};
-    std::optional<QString> audience{};
-    std::optional<QString> objective{};
-    std::optional<QString> tone{};
-    std::optional<std::vector<QString>> approved_claims{};
-    std::optional<std::vector<QString>> prohibited_claims{};
+    std::optional<QString> product_name{};  // zod: .trim()
+    std::optional<QString> product_description{};  // zod: .trim()
+    std::optional<QString> audience{};  // zod: .trim()
+    std::optional<QString> objective{};  // zod: .trim()
+    std::optional<QString> tone{};  // zod: .trim()
+    std::optional<std::vector<QString>> approved_claims{};  // zod: .trim()
+    std::optional<std::vector<QString>> prohibited_claims{};  // zod: .trim()
     std::optional<std::vector<ProductionReferenceBinding>> reference_bindings{};
     std::optional<CreativeContextOrigin> origin{};
     QJsonObject extras;
@@ -4642,9 +4649,9 @@ struct TimelineSetupPreparedGeneration {
 };
 
 struct ProductionSpeechBindingVoice {
-    QString provider{};
-    QString model{};
-    QString voice{};
+    QString provider{};  // zod: .trim()
+    QString model{};  // zod: .trim()
+    QString voice{};  // zod: .trim()
     std::optional<QJsonValue> settings{};
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
@@ -4654,12 +4661,12 @@ struct ProductionSpeechBindingVoice {
 };
 
 struct ProductionSpeechBinding {
-    std::optional<QString> script_line_id{};
-    std::optional<QString> speaker_id{};
-    std::optional<QString> text{};
-    std::optional<QString> direction{};
-    std::optional<QString> audio_asset_id{};
-    std::optional<QString> voice_id{};
+    std::optional<QString> script_line_id{};  // zod: .trim()
+    std::optional<QString> speaker_id{};  // zod: .trim()
+    std::optional<QString> text{};  // zod: .trim()
+    std::optional<QString> direction{};  // zod: .trim()
+    std::optional<QString> audio_asset_id{};  // zod: .trim()
+    std::optional<QString> voice_id{};  // zod: .trim()
     std::optional<ProductionSpeechBindingVoice> voice{};
     QJsonObject extras;
 
@@ -4668,9 +4675,9 @@ struct ProductionSpeechBinding {
 };
 
 struct ProductionReference {
-    QString uri{};
-    std::optional<QString> name{};
-    std::optional<QString> revision{};
+    QString uri{};  // zod: .trim()
+    std::optional<QString> name{};  // zod: .trim()
+    std::optional<QString> revision{};  // zod: .trim()
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
@@ -4679,10 +4686,10 @@ struct ProductionReference {
 };
 
 struct ProductionProtectedInput {
-    QString id{};
+    QString id{};  // zod: .trim()
     ProductionProtectedContentKind kind{};
-    std::optional<QString> asset_id{};
-    std::optional<QString> entity_id{};
+    std::optional<QString> asset_id{};  // zod: .trim()
+    std::optional<QString> entity_id{};  // zod: .trim()
     std::optional<QString> value{};
     std::vector<ProductionProtectedTransformation> allowed_transformations = {};
     QJsonObject extras;
@@ -4704,7 +4711,7 @@ struct Production {
     std::optional<std::vector<ProductionProtectedInput>> protected_inputs{};
     std::optional<int64_t> duration_ms{};
     std::optional<int64_t> speech_duration_ms{};
-    std::optional<QString> local_direction{};
+    std::optional<QString> local_direction{};  // zod: .trim()
     int64_t requested_take_count = 1;
     QJsonObject extras;
     std::bitset<3> omittedFields_{};

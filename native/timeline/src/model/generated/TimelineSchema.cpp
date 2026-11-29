@@ -8376,7 +8376,7 @@ ProductionGenerationSnapshotReferencesItem ProductionGenerationSnapshotReference
         }
         else if (key == QStringLiteral("assetId")) {
             if (val.isString()) {
-                out.assetId = val.toString().trimmed();
+                out.assetId = val.toString();
                 out.omittedFields_.reset(1);
             } else {
                 out.extras.insert(key, val);
@@ -8384,14 +8384,14 @@ ProductionGenerationSnapshotReferencesItem ProductionGenerationSnapshotReference
         }
         else if (key == QStringLiteral("entityId")) {
             if (val.isString()) {
-                out.entityId = val.toString().trimmed();
+                out.entityId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("descriptor")) {
             if (val.isString()) {
-                out.descriptor = val.toString().trimmed();
+                out.descriptor = val.toString();
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -8399,7 +8399,7 @@ ProductionGenerationSnapshotReferencesItem ProductionGenerationSnapshotReference
         }
         else if (key == QStringLiteral("revision")) {
             if (val.isString()) {
-                out.revision = val.toString().trimmed();
+                out.revision = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -8438,14 +8438,14 @@ ProductionGenerationSnapshotSpeech ProductionGenerationSnapshotSpeech::fromJson(
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("text")) {
             if (val.isString()) {
-                out.text = val.toString().trimmed();
+                out.text = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("direction")) {
             if (val.isString()) {
-                out.direction = val.toString().trimmed();
+                out.direction = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -8455,35 +8455,35 @@ ProductionGenerationSnapshotSpeech ProductionGenerationSnapshotSpeech::fromJson(
         }
         else if (key == QStringLiteral("audioAssetId")) {
             if (val.isString()) {
-                out.audioAssetId = val.toString().trimmed();
+                out.audioAssetId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("scriptId")) {
             if (val.isString()) {
-                out.scriptId = val.toString().trimmed();
+                out.scriptId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("scriptLineId")) {
             if (val.isString()) {
-                out.scriptLineId = val.toString().trimmed();
+                out.scriptLineId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("speakerId")) {
             if (val.isString()) {
-                out.speakerId = val.toString().trimmed();
+                out.speakerId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("takeId")) {
             if (val.isString()) {
-                out.takeId = val.toString().trimmed();
+                out.takeId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -8582,7 +8582,7 @@ ProductionGenerationSnapshotSourceContext ProductionGenerationSnapshotSourceCont
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("sequenceId")) {
             if (val.isString()) {
-                out.sequenceId = val.toString().trimmed();
+                out.sequenceId = val.toString();
                 out.omittedFields_.reset(0);
             } else {
                 out.extras.insert(key, val);
@@ -8590,7 +8590,7 @@ ProductionGenerationSnapshotSourceContext ProductionGenerationSnapshotSourceCont
         }
         else if (key == QStringLiteral("clipId")) {
             if (val.isString()) {
-                out.clipId = val.toString().trimmed();
+                out.clipId = val.toString();
                 out.omittedFields_.reset(1);
             } else {
                 out.extras.insert(key, val);
@@ -8598,7 +8598,7 @@ ProductionGenerationSnapshotSourceContext ProductionGenerationSnapshotSourceCont
         }
         else if (key == QStringLiteral("sourceAssetId")) {
             if (val.isString()) {
-                out.sourceAssetId = val.toString().trimmed();
+                out.sourceAssetId = val.toString();
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -8606,7 +8606,7 @@ ProductionGenerationSnapshotSourceContext ProductionGenerationSnapshotSourceCont
         }
         else if (key == QStringLiteral("sourceTakeId")) {
             if (val.isString()) {
-                out.sourceTakeId = val.toString().trimmed();
+                out.sourceTakeId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -8706,7 +8706,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("batchId")) {
             if (val.isString()) {
-                out.batchId = val.toString().trimmed();
+                out.batchId = val.toString();
                 out.omittedFields_.reset(1);
             } else {
                 out.extras.insert(key, val);
@@ -8714,7 +8714,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("requestId")) {
             if (val.isString()) {
-                out.requestId = val.toString().trimmed();
+                out.requestId = val.toString();
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -8722,7 +8722,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("candidateId")) {
             if (val.isString()) {
-                out.candidateId = val.toString().trimmed();
+                out.candidateId = val.toString();
                 out.omittedFields_.reset(3);
             } else {
                 out.extras.insert(key, val);
@@ -8730,7 +8730,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("variationId")) {
             if (val.isString()) {
-                out.variationId = val.toString().trimmed();
+                out.variationId = val.toString();
                 out.omittedFields_.reset(4);
             } else {
                 out.extras.insert(key, val);
@@ -8758,7 +8758,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("destinationId")) {
             if (val.isString()) {
-                out.destinationId = val.toString().trimmed();
+                out.destinationId = val.toString();
                 out.omittedFields_.reset(7);
             } else {
                 out.extras.insert(key, val);
@@ -8766,21 +8766,21 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("ownerId")) {
             if (val.isString()) {
-                out.ownerId = val.toString().trimmed();
+                out.ownerId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("projectId")) {
             if (val.isString()) {
-                out.projectId = val.toString().trimmed();
+                out.projectId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("documentId")) {
             if (val.isString()) {
-                out.documentId = val.toString().trimmed();
+                out.documentId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -8794,14 +8794,14 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("originatingBeatId")) {
             if (val.isString()) {
-                out.originatingBeatId = val.toString().trimmed();
+                out.originatingBeatId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("originatingShotId")) {
             if (val.isString()) {
-                out.originatingShotId = val.toString().trimmed();
+                out.originatingShotId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -8820,21 +8820,21 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("authoringFingerprint")) {
             if (val.isString()) {
-                out.authoringFingerprint = val.toString().trimmed();
+                out.authoringFingerprint = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("entityIds")) {
             if (val.isArray()) {
-                out.entityIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString().trimmed()); } return v; }();
+                out.entityIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("referenceAssetIds")) {
             if (val.isArray()) {
-                out.referenceAssetIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString().trimmed()); } return v; }();
+                out.referenceAssetIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -8848,21 +8848,21 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("requiredCapabilities")) {
             if (val.isArray()) {
-                out.requiredCapabilities = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString().trimmed()); } return v; }();
+                out.requiredCapabilities = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("executionRoute")) {
             if (val.isString()) {
-                out.executionRoute = val.toString().trimmed();
+                out.executionRoute = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("prompt")) {
             if (val.isString()) {
-                out.prompt = val.toString().trimmed();
+                out.prompt = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -8876,14 +8876,14 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("provider")) {
             if (val.isString()) {
-                out.provider = val.toString().trimmed();
+                out.provider = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("model")) {
             if (val.isString()) {
-                out.model = val.toString().trimmed();
+                out.model = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -8893,7 +8893,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("outputFormat")) {
             if (val.isString()) {
-                out.outputFormat = val.toString().trimmed();
+                out.outputFormat = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -8914,7 +8914,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("parentTakeId")) {
             if (val.isString()) {
-                out.parentTakeId = val.toString().trimmed();
+                out.parentTakeId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -9128,7 +9128,7 @@ ProductionCandidateResultAudio ProductionCandidateResultAudio::fromJson(const QJ
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("assetId")) {
             if (val.isString()) {
-                out.assetId = val.toString().trimmed();
+                out.assetId = val.toString();
                 out.omittedFields_.reset(0);
             } else {
                 out.extras.insert(key, val);
@@ -9260,7 +9260,7 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
         }
         else if (key == QStringLiteral("prompt")) {
             if (val.isString()) {
-                out.prompt = val.toString().trimmed();
+                out.prompt = val.toString();
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -9268,7 +9268,7 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
         }
         else if (key == QStringLiteral("provider")) {
             if (val.isString()) {
-                out.provider = val.toString().trimmed();
+                out.provider = val.toString();
                 out.omittedFields_.reset(3);
             } else {
                 out.extras.insert(key, val);
@@ -9276,7 +9276,7 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
         }
         else if (key == QStringLiteral("model")) {
             if (val.isString()) {
-                out.model = val.toString().trimmed();
+                out.model = val.toString();
                 out.omittedFields_.reset(4);
             } else {
                 out.extras.insert(key, val);
@@ -9292,21 +9292,21 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
         }
         else if (key == QStringLiteral("negativePrompt")) {
             if (val.isString()) {
-                out.negativePrompt = val.toString().trimmed();
+                out.negativePrompt = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("aspectRatio")) {
             if (val.isString()) {
-                out.aspectRatio = val.toString().trimmed();
+                out.aspectRatio = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("resolution")) {
             if (val.isString()) {
-                out.resolution = val.toString().trimmed();
+                out.resolution = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -9348,7 +9348,7 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
         }
         else if (key == QStringLiteral("referenceAssetIds")) {
             if (val.isArray()) {
-                out.referenceAssetIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString().trimmed()); } return v; }();
+                out.referenceAssetIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -9418,7 +9418,7 @@ ClipVersionLineDeliverySourceContextVoice ClipVersionLineDeliverySourceContextVo
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("provider")) {
             if (val.isString()) {
-                out.provider = val.toString().trimmed();
+                out.provider = val.toString();
                 out.omittedFields_.reset(0);
             } else {
                 out.extras.insert(key, val);
@@ -9426,7 +9426,7 @@ ClipVersionLineDeliverySourceContextVoice ClipVersionLineDeliverySourceContextVo
         }
         else if (key == QStringLiteral("model")) {
             if (val.isString()) {
-                out.model = val.toString().trimmed();
+                out.model = val.toString();
                 out.omittedFields_.reset(1);
             } else {
                 out.extras.insert(key, val);
@@ -9434,7 +9434,7 @@ ClipVersionLineDeliverySourceContextVoice ClipVersionLineDeliverySourceContextVo
         }
         else if (key == QStringLiteral("voice")) {
             if (val.isString()) {
-                out.voice = val.toString().trimmed();
+                out.voice = val.toString();
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -9469,7 +9469,7 @@ ClipVersionLineDeliverySourceContext ClipVersionLineDeliverySourceContext::fromJ
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("scriptId")) {
             if (val.isString()) {
-                out.scriptId = val.toString().trimmed();
+                out.scriptId = val.toString();
                 out.omittedFields_.reset(0);
             } else {
                 out.extras.insert(key, val);
@@ -9477,7 +9477,7 @@ ClipVersionLineDeliverySourceContext ClipVersionLineDeliverySourceContext::fromJ
         }
         else if (key == QStringLiteral("lineId")) {
             if (val.isString()) {
-                out.lineId = val.toString().trimmed();
+                out.lineId = val.toString();
                 out.omittedFields_.reset(1);
             } else {
                 out.extras.insert(key, val);
@@ -9485,14 +9485,14 @@ ClipVersionLineDeliverySourceContext ClipVersionLineDeliverySourceContext::fromJ
         }
         else if (key == QStringLiteral("speakerId")) {
             if (val.isString()) {
-                out.speakerId = val.toString().trimmed();
+                out.speakerId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("text")) {
             if (val.isString()) {
-                out.text = val.toString().trimmed();
+                out.text = val.toString();
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -9508,14 +9508,14 @@ ClipVersionLineDeliverySourceContext ClipVersionLineDeliverySourceContext::fromJ
         }
         else if (key == QStringLiteral("direction")) {
             if (val.isString()) {
-                out.direction = val.toString().trimmed();
+                out.direction = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("language")) {
             if (val.isString()) {
-                out.language = val.toString().trimmed();
+                out.language = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -9617,7 +9617,7 @@ ClipVersionLineDelivery ClipVersionLineDelivery::fromJson(const QJsonObject& obj
         }
         else if (key == QStringLiteral("instructions")) {
             if (val.isString()) {
-                out.instructions = val.toString().trimmed();
+                out.instructions = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -9856,14 +9856,14 @@ ClipVersionMediaEdit ClipVersionMediaEdit::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("referenceAssetIds")) {
             if (val.isArray()) {
-                out.referenceAssetIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString().trimmed()); } return v; }();
+                out.referenceAssetIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("entityIds")) {
             if (val.isArray()) {
-                out.entityIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString().trimmed()); } return v; }();
+                out.entityIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -10584,28 +10584,28 @@ ClipVersion ClipVersion::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("candidateId")) {
             if (val.isString()) {
-                out.candidateId = val.toString().trimmed();
+                out.candidateId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("batchId")) {
             if (val.isString()) {
-                out.batchId = val.toString().trimmed();
+                out.batchId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("requestId")) {
             if (val.isString()) {
-                out.requestId = val.toString().trimmed();
+                out.requestId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("variationId")) {
             if (val.isString()) {
-                out.variationId = val.toString().trimmed();
+                out.variationId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -22452,7 +22452,7 @@ ProductionReferenceBinding ProductionReferenceBinding::fromJson(const QJsonObjec
         }
         else if (key == QStringLiteral("asset_id")) {
             if (val.isString()) {
-                out.asset_id = val.toString().trimmed();
+                out.asset_id = val.toString();
                 out.omittedFields_.reset(1);
             } else {
                 out.extras.insert(key, val);
@@ -22460,14 +22460,14 @@ ProductionReferenceBinding ProductionReferenceBinding::fromJson(const QJsonObjec
         }
         else if (key == QStringLiteral("entity_id")) {
             if (val.isString()) {
-                out.entity_id = val.toString().trimmed();
+                out.entity_id = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("label")) {
             if (val.isString()) {
-                out.label = val.toString().trimmed();
+                out.label = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -22504,7 +22504,7 @@ CreativeContextOrigin CreativeContextOrigin::fromJson(const QJsonObject& obj) {
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("document_id")) {
             if (val.isString()) {
-                out.document_id = val.toString().trimmed();
+                out.document_id = val.toString();
                 out.omittedFields_.reset(0);
             } else {
                 out.extras.insert(key, val);
@@ -22524,7 +22524,7 @@ CreativeContextOrigin CreativeContextOrigin::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("authoring_fingerprint")) {
             if (val.isString()) {
-                out.authoring_fingerprint = val.toString().trimmed();
+                out.authoring_fingerprint = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -22566,49 +22566,49 @@ CreativeContext CreativeContext::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("product_name")) {
             if (val.isString()) {
-                out.product_name = val.toString().trimmed();
+                out.product_name = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("product_description")) {
             if (val.isString()) {
-                out.product_description = val.toString().trimmed();
+                out.product_description = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("audience")) {
             if (val.isString()) {
-                out.audience = val.toString().trimmed();
+                out.audience = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("objective")) {
             if (val.isString()) {
-                out.objective = val.toString().trimmed();
+                out.objective = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("tone")) {
             if (val.isString()) {
-                out.tone = val.toString().trimmed();
+                out.tone = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("approved_claims")) {
             if (val.isArray()) {
-                out.approved_claims = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString().trimmed()); } return v; }();
+                out.approved_claims = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("prohibited_claims")) {
             if (val.isArray()) {
-                out.prohibited_claims = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString().trimmed()); } return v; }();
+                out.prohibited_claims = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -22946,7 +22946,7 @@ ProductionSpeechBindingVoice ProductionSpeechBindingVoice::fromJson(const QJsonO
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("provider")) {
             if (val.isString()) {
-                out.provider = val.toString().trimmed();
+                out.provider = val.toString();
                 out.omittedFields_.reset(0);
             } else {
                 out.extras.insert(key, val);
@@ -22954,7 +22954,7 @@ ProductionSpeechBindingVoice ProductionSpeechBindingVoice::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("model")) {
             if (val.isString()) {
-                out.model = val.toString().trimmed();
+                out.model = val.toString();
                 out.omittedFields_.reset(1);
             } else {
                 out.extras.insert(key, val);
@@ -22962,7 +22962,7 @@ ProductionSpeechBindingVoice ProductionSpeechBindingVoice::fromJson(const QJsonO
         }
         else if (key == QStringLiteral("voice")) {
             if (val.isString()) {
-                out.voice = val.toString().trimmed();
+                out.voice = val.toString();
                 out.omittedFields_.reset(2);
             } else {
                 out.extras.insert(key, val);
@@ -23002,42 +23002,42 @@ ProductionSpeechBinding ProductionSpeechBinding::fromJson(const QJsonObject& obj
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("script_line_id")) {
             if (val.isString()) {
-                out.script_line_id = val.toString().trimmed();
+                out.script_line_id = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("speaker_id")) {
             if (val.isString()) {
-                out.speaker_id = val.toString().trimmed();
+                out.speaker_id = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("text")) {
             if (val.isString()) {
-                out.text = val.toString().trimmed();
+                out.text = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("direction")) {
             if (val.isString()) {
-                out.direction = val.toString().trimmed();
+                out.direction = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("audio_asset_id")) {
             if (val.isString()) {
-                out.audio_asset_id = val.toString().trimmed();
+                out.audio_asset_id = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("voice_id")) {
             if (val.isString()) {
-                out.voice_id = val.toString().trimmed();
+                out.voice_id = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -23090,7 +23090,7 @@ ProductionReference ProductionReference::fromJson(const QJsonObject& obj) {
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("uri")) {
             if (val.isString()) {
-                out.uri = val.toString().trimmed();
+                out.uri = val.toString();
                 out.omittedFields_.reset(0);
             } else {
                 out.extras.insert(key, val);
@@ -23098,14 +23098,14 @@ ProductionReference ProductionReference::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("name")) {
             if (val.isString()) {
-                out.name = val.toString().trimmed();
+                out.name = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("revision")) {
             if (val.isString()) {
-                out.revision = val.toString().trimmed();
+                out.revision = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -23139,7 +23139,7 @@ ProductionProtectedInput ProductionProtectedInput::fromJson(const QJsonObject& o
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
-                out.id = val.toString().trimmed();
+                out.id = val.toString();
                 out.omittedFields_.reset(0);
             } else {
                 out.extras.insert(key, val);
@@ -23159,14 +23159,14 @@ ProductionProtectedInput ProductionProtectedInput::fromJson(const QJsonObject& o
         }
         else if (key == QStringLiteral("asset_id")) {
             if (val.isString()) {
-                out.asset_id = val.toString().trimmed();
+                out.asset_id = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("entity_id")) {
             if (val.isString()) {
-                out.entity_id = val.toString().trimmed();
+                out.entity_id = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -23319,7 +23319,7 @@ Production Production::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("local_direction")) {
             if (val.isString()) {
-                out.local_direction = val.toString().trimmed();
+                out.local_direction = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
