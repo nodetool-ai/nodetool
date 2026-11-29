@@ -27,6 +27,7 @@ import type {
   ImageToImageParams,
   ImageToVideoParams,
   LanguageModel,
+  MusicCoverParams,
   MusicModel,
   StreamingAudioChunk,
   TextToImageParams,
@@ -47,6 +48,9 @@ import { recordGenerationReceiptAsync } from "../generation-receipt.js";
 import { endFrameUnsupportedError } from "./manifest-models.js";
 
 const log = createLogger("nodetool.runtime.providers.minimax");
+
+/** The `/v1/music_generation` model that covers a reference song. */
+export const MINIMAX_MUSIC_COVER_MODEL = "music-cover";
 
 // H3 may take ten minutes to send its first response headers. undici loads on
 // the first H3 request so browser bundles of this module never import it.
@@ -242,7 +246,8 @@ export class MinimaxProvider extends OpenAICompatProvider {
       "image_to_video",
       "reference_to_video",
       "text_to_speech",
-      "text_to_music"
+      "text_to_music",
+      "music_cover"
     ];
   }
 
@@ -548,44 +553,100 @@ export class MinimaxProvider extends OpenAICompatProvider {
     ];
   }
 
+  /**
+   * The `model` values `/v1/music_generation` accepts
+   * (https://platform.minimax.io/docs/api-reference/music-generation). The
+   * `-free` tiers are left out: MiniMax announced their discontinuation.
+   */
   override async getAvailableMusicModels(): Promise<MusicModel[]> {
     return [
-      { id: "music-2.6", name: "MiniMax Music 2.6", provider: "minimax" },
-      { id: "music-1.5", name: "MiniMax Music 1.5", provider: "minimax" },
-      { id: "music-01", name: "MiniMax Music 01", provider: "minimax" }
+      {
+        id: "music-3.0",
+        name: "MiniMax Music 3.0",
+        provider: "minimax",
+        supportedTasks: ["text_to_music"]
+      },
+      {
+        id: "music-2.6",
+        name: "MiniMax Music 2.6",
+        provider: "minimax",
+        supportedTasks: ["text_to_music"]
+      },
+      {
+        id: MINIMAX_MUSIC_COVER_MODEL,
+        name: "MiniMax Music Cover",
+        provider: "minimax",
+        supportedTasks: ["music_cover"]
+      }
     ];
   }
 
   /**
    * Generate a full song from a style prompt and lyrics — POST
-   * /v1/music_generation. Returns the encoded audio file (mp3/wav). MiniMax
-   * music requires lyrics; when none are supplied an instrumental marker is
-   * used so the capability stays usable with a prompt alone.
+   * /v1/music_generation. Returns the encoded audio file (mp3/wav). Without
+   * lyrics the song is requested as an instrumental (`is_instrumental`).
    */
   override async textToMusic(
     params: TextToMusicParams
   ): Promise<EncodedAudioResult> {
     if (!params.prompt) throw new Error("prompt must not be empty");
-
-    const fmt = (params.audioFormat ?? "mp3").toLowerCase() === "wav"
-      ? "wav"
-      : "mp3";
+    const model = params.model.id || "music-3.0";
+    if (model === MINIMAX_MUSIC_COVER_MODEL) {
+      throw new Error(`${model} covers a reference song; use musicCover`);
+    }
+    const lyrics = params.lyrics?.trim();
     const body: Record<string, unknown> = {
-      model: params.model.id || "music-2.6",
-      prompt: params.prompt,
-      lyrics: params.lyrics?.trim() || "[Instrumental]",
-      audio_setting: {
-        sample_rate: 44100,
-        bitrate: 256000,
-        format: fmt
-      },
-      output_format: "hex"
+      model,
+      prompt: params.prompt
     };
+    if (lyrics) {
+      body.lyrics = lyrics;
+    } else {
+      body.is_instrumental = true;
+    }
+    log.debug("MiniMax textToMusic", { model });
+    return this._generateMusic(body, params.audioFormat, params.signal);
+  }
 
-    log.debug("MiniMax textToMusic", { model: body.model, format: fmt });
+  /**
+   * Re-render a reference song in a new style — POST /v1/music_generation with
+   * `model: "music-cover"` and the song as `audio_base64`. The reference must
+   * run 6 seconds to 6 minutes. Without lyrics MiniMax transcribes the
+   * reference's own.
+   */
+  override async musicCover(
+    source: Uint8Array,
+    params: MusicCoverParams
+  ): Promise<EncodedAudioResult> {
+    const prompt = params.prompt?.trim();
+    if (!prompt) throw new Error("MiniMax music cover needs a style prompt");
+    if (source.byteLength === 0) throw new Error("MiniMax music cover needs source audio");
+    const body: Record<string, unknown> = {
+      model: MINIMAX_MUSIC_COVER_MODEL,
+      prompt,
+      audio_base64: Buffer.from(source).toString("base64")
+    };
+    const lyrics = params.lyrics?.trim();
+    if (lyrics) body.lyrics = lyrics;
+    log.debug("MiniMax musicCover", { bytes: source.byteLength });
+    return this._generateMusic(body, params.audioFormat, params.signal);
+  }
 
-    const data = await this._postJson("music_generation", body);
-
+  private async _generateMusic(
+    body: Record<string, unknown>,
+    audioFormat: string | null | undefined,
+    signal: AbortSignal | undefined
+  ): Promise<EncodedAudioResult> {
+    const fmt = (audioFormat ?? "mp3").toLowerCase() === "wav" ? "wav" : "mp3";
+    const data = await this._postJson(
+      "music_generation",
+      {
+        ...body,
+        audio_setting: { sample_rate: 44100, bitrate: 256000, format: fmt },
+        output_format: "hex"
+      },
+      signal
+    );
     const payload = data.data as Record<string, unknown> | undefined;
     const audioHex = payload?.audio as string | undefined;
     if (!audioHex) {

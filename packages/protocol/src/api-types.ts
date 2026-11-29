@@ -1319,6 +1319,8 @@ export const PROVIDER_IDS = {
   STABLE_DIFFUSION_CPP: "stable_diffusion_cpp",
   // A Wan2GP server the user runs, reached over MCP.
   WANGP: "wangp",
+  // An ACE-Step 1.5 API server the user runs (music generation and editing).
+  ACE_STEP: "ace_step",
   WHISPER_CPP: "whisper_cpp",
   WHISPER_CPP_SERVER: "whisper_cpp_server",
   VLLM: "vllm",

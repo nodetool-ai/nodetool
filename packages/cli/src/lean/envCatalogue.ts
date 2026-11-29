@@ -33,7 +33,7 @@ const CORE_VARIABLES: readonly EnvVariable[] = [
 ];
 
 /** Credential names that hold an address or project id rather than a secret. */
-const NON_SECRET_CREDENTIALS = new Set(["AZURE_OPENAI_ENDPOINT", "GOOGLE_CLOUD_PROJECT", "LLAMA_CPP_URL", "VLLM_BASE_URL"]);
+const NON_SECRET_CREDENTIALS = new Set(["AZURE_OPENAI_ENDPOINT", "GOOGLE_CLOUD_PROJECT", "LLAMA_CPP_URL", "ACE_STEP_API_URL", "VLLM_BASE_URL"]);
 
 function providerVariables(): EnvVariable[] {
   const byName = new Map<string, { providers: string[]; names: string[] }>();

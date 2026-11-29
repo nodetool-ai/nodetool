@@ -749,6 +749,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://github.com/ggml-org/llama.cpp"
   },
   {
+    key: "ACE_STEP_API_KEY",
+    providerId: PROVIDER_IDS.ACE_STEP,
+    name: "ACE-Step",
+    description:
+      "Bearer auth for an ACE-Step API server started with ACESTEP_API_KEY. Set the server address in ACE_STEP_API_URL.",
+    section: "compute",
+    docsUrl: "https://github.com/ace-step/ACE-Step-1.5/blob/main/docs/en/API.md"
+  },
+  {
     key: "GOOGLE_MAIL_USER",
     name: "Google Mail",
     description:

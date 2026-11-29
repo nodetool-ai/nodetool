@@ -49,6 +49,7 @@ import { Wan2GPProvider } from "./wan2gp-provider.js";
 import { OpenAIProvider } from "./openai-provider.js";
 import { CodexProvider } from "./codex-provider.js";
 import { OllamaProvider } from "./ollama-provider.js";
+import { AceStepProvider } from "./ace-step-provider.js";
 import { GroqProvider } from "./groq-provider.js";
 import { MinimaxProvider } from "./minimax-provider.js";
 import { MistralProvider } from "./mistral-provider.js";
@@ -280,6 +281,7 @@ export {
 export type { ExtensionTab } from "./extension-tab.js";
 export { GeminiProvider };
 export { LlamaProvider };
+export { AceStepProvider } from "./ace-step-provider.js";
 export { NodeLlamaCppProvider };
 export { StableDiffusionCppProvider };
 export { Wan2GPProvider, resetWan2GPListings, wan2gpBaseSettings, wan2gpResolution } from "./wan2gp-provider.js";
@@ -939,6 +941,15 @@ if (!_cloudProfile) {
     { LLAMA_CPP_URL: "" },
     { LLAMA_API_KEY: "", LLAMA_CPP_CONTEXT_LENGTH: "" },
     { access: "local_service", displayName: "llama.cpp server" }
+  );
+  // ACE-Step 1.5 API server (`python -m acestep.api_server`). The URL is
+  // required so the music picker stays empty until the user names a server.
+  registerBuiltinProvider(
+    PROVIDER_IDS.ACE_STEP,
+    AceStepProvider,
+    { ACE_STEP_API_URL: "" },
+    { ACE_STEP_API_KEY: "" },
+    { access: "local_service", displayName: "ACE-Step" }
   );
   // In-process llama.cpp via the native node-llama-cpp binding. No secret
   // required; models are GGUF files under NODE_LLAMA_CPP_MODELS_DIR (defaults
