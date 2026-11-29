@@ -3,6 +3,7 @@
 // PianoRollPanel it is given, and every edit is one undo entry there. UI thread only.
 pragma ComponentBehavior: Bound
 import QtQuick
+import NodeTool.Timeline
 import NodeTool.UiPrimitives as Ui
 import "PianoRollTools.js" as Tools
 
@@ -46,59 +47,75 @@ Rectangle {
             spacing: Ui.Metrics.sm
             readonly property real inner: width - 2 * padding
 
-            SectionLabel { text: qsTr("Region parameters") }
-            SectionLabel { objectName: "midiRegionTransposeLabel"; text: qsTr("Transpose") }
-            Ui.NumberField {
-                objectName: "midiRegionTranspose"
-                width: column.inner
-                accessibleName: qsTr("Region transpose")
-                valid: Number.isInteger(Number(text))
-                errorText: qsTr("Enter a whole number from -48 to 48.")
-                enabled: root.panel.controllerEditable
-                value: root.panel.regionParams.transpose ?? 0
-                from: -48
-                to: 48
-                stepSize: 1
-                onValueCommitted: next => root.panel.setRegionParam("transpose", next)
+            Ui.Text {
+                text: qsTr("REGION")
+                role: Ui.Typography.SansCaption
+                tone: Ui.Text.Secondary
             }
-            SectionLabel { objectName: "midiRegionVelocityLabel"; text: qsTr("Velocity offset") }
-            Ui.NumberField {
-                objectName: "midiRegionVelocity"
-                width: column.inner
-                accessibleName: qsTr("Region velocity offset")
-                valid: Number.isInteger(Number(text))
-                errorText: qsTr("Enter a whole number from -127 to 127.")
-                enabled: root.panel.controllerEditable
-                value: root.panel.regionParams.velocityOffset ?? 0
-                from: -127
-                to: 127
-                stepSize: 1
-                onValueCommitted: next => root.panel.setRegionParam("velocityOffset", next)
-            }
-            SectionLabel { objectName: "midiRegionQuantizeLabel"; text: qsTr("Quantize") }
-            Ui.Select {
-                objectName: "midiRegionQuantize"
-                width: column.inner
-                accessibleName: qsTr("Region quantize")
-                enabled: root.panel.controllerEditable
-                options: [{value: "off", label: qsTr("Off")}, {value: "1/4", label: "1/4"}, {value: "1/8", label: "1/8"},
-                    {value: "1/16", label: "1/16"}, {value: "1/32", label: "1/32"}, {value: "1/8T", label: "1/8T"}, {value: "1/16T", label: "1/16T"}]
-                value: root.panel.regionParams.quantize?.grid ?? "off"
-                onValueCommitted: next => root.panel.setRegionParam("quantize", next === "off" ? null : {grid: next, strength: root.panel.regionParams.quantize?.strength ?? 100})
-            }
-            SectionLabel { objectName: "midiRegionQuantizeStrengthLabel"; text: qsTr("Quantize strength") }
-            Ui.NumberField {
-                objectName: "midiRegionQuantizeStrength"
-                width: column.inner
-                accessibleName: qsTr("Region quantize strength")
-                enabled: root.panel.controllerEditable && root.panel.regionParams.quantize != null
-                value: root.panel.regionParams.quantize?.strength ?? 100
-                from: 0
-                to: 100
-                stepSize: 1
-                onValueCommitted: next => {
-                    const quantize = root.panel.regionParams.quantize
-                    if (quantize && root.panel.controllerEditable) root.panel.setRegionParam("quantize", {grid: quantize.grid, strength: next})
+            // Region parameters: a label | field grid (design handoff, bottom panel).
+            Grid {
+                id: regionGrid
+                columns: 2
+                columnSpacing: TimelineMetrics.inspectorGridColumnGap
+                rowSpacing: Ui.Metrics.sm
+                verticalItemAlignment: Grid.AlignVCenter
+                readonly property real labelWidth: column.inner - TimelineMetrics.pianoRollInspectorFieldWidth - columnSpacing
+                SectionLabel { objectName: "midiRegionTransposeLabel"; width: regionGrid.labelWidth; text: qsTr("Transpose") }
+                Ui.NumberField {
+                    objectName: "midiRegionTranspose"
+                    width: TimelineMetrics.pianoRollInspectorFieldWidth
+                    horizontalAlignment: TextInput.AlignRight
+                    accessibleName: qsTr("Region transpose")
+                    valid: Number.isInteger(Number(text))
+                    errorText: qsTr("Enter a whole number from -48 to 48.")
+                    enabled: root.panel.controllerEditable
+                    value: root.panel.regionParams.transpose ?? 0
+                    from: -48
+                    to: 48
+                    stepSize: 1
+                    onValueCommitted: next => root.panel.setRegionParam("transpose", next)
+                }
+                SectionLabel { objectName: "midiRegionVelocityLabel"; width: regionGrid.labelWidth; text: qsTr("Velocity offset") }
+                Ui.NumberField {
+                    objectName: "midiRegionVelocity"
+                    width: TimelineMetrics.pianoRollInspectorFieldWidth
+                    horizontalAlignment: TextInput.AlignRight
+                    accessibleName: qsTr("Region velocity offset")
+                    valid: Number.isInteger(Number(text))
+                    errorText: qsTr("Enter a whole number from -127 to 127.")
+                    enabled: root.panel.controllerEditable
+                    value: root.panel.regionParams.velocityOffset ?? 0
+                    from: -127
+                    to: 127
+                    stepSize: 1
+                    onValueCommitted: next => root.panel.setRegionParam("velocityOffset", next)
+                }
+                SectionLabel { objectName: "midiRegionQuantizeLabel"; width: regionGrid.labelWidth; text: qsTr("Quantize") }
+                Ui.Select {
+                    objectName: "midiRegionQuantize"
+                    width: TimelineMetrics.pianoRollInspectorFieldWidth
+                    accessibleName: qsTr("Region quantize")
+                    enabled: root.panel.controllerEditable
+                    options: [{value: "off", label: qsTr("Off")}, {value: "1/4", label: "1/4"}, {value: "1/8", label: "1/8"},
+                        {value: "1/16", label: "1/16"}, {value: "1/32", label: "1/32"}, {value: "1/8T", label: "1/8T"}, {value: "1/16T", label: "1/16T"}]
+                    value: root.panel.regionParams.quantize?.grid ?? "off"
+                    onValueCommitted: next => root.panel.setRegionParam("quantize", next === "off" ? null : {grid: next, strength: root.panel.regionParams.quantize?.strength ?? 100})
+                }
+                SectionLabel { objectName: "midiRegionQuantizeStrengthLabel"; width: regionGrid.labelWidth; text: qsTr("Strength") }
+                Ui.NumberField {
+                    objectName: "midiRegionQuantizeStrength"
+                    width: TimelineMetrics.pianoRollInspectorFieldWidth
+                    horizontalAlignment: TextInput.AlignRight
+                    accessibleName: qsTr("Region quantize strength")
+                    enabled: root.panel.controllerEditable && root.panel.regionParams.quantize != null
+                    value: root.panel.regionParams.quantize?.strength ?? 100
+                    from: 0
+                    to: 100
+                    stepSize: 1
+                    onValueCommitted: next => {
+                        const quantize = root.panel.regionParams.quantize
+                        if (quantize && root.panel.controllerEditable) root.panel.setRegionParam("quantize", {grid: quantize.grid, strength: next})
+                    }
                 }
             }
             Ui.Chip {

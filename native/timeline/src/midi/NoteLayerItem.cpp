@@ -565,7 +565,8 @@ QSGNode* NoteLayerItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
                 const int pitch = pitchOf(row);
                 if (pitch < 0 || pitch > 127) { continue; }
                 const double y = row * m_rowHeight;
-                if (blackKey(pitch)) { draw.rect(0,y,w,m_rowHeight,m_selectedColor); }
+                // Black-key rows read darker than the canvas, as the keys beside them.
+                if (blackKey(pitch)) { draw.rect(0,y,w,m_rowHeight,alpha(m_scrim,0.35)); }
                 draw.rect(0,y+m_rowHeight-1,w,1,pitch % 12 == 0 ? alpha(m_borderStrong,0.45) : m_borderSubtle);
             }
             const double beat = m_clipViewKey.beat, bar = m_clipViewKey.bar;
@@ -617,6 +618,8 @@ QSGNode* NoteLayerItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
                         draw.rect(0,std::round(bottom)-1,w,1,alpha(m_borderStrong,k==0 ? 0.9 : 0.55));
                     }
                     if (c <= 127) { text(draw,pitchName(c),w-m_margin,base-whiteHeight/2,tint(c)>0.5 ? m_textOnAccent : ink,true); }
+                    // E labels too, so every octave reads at two points.
+                    if (c+4 <= 127) { text(draw,pitchName(c+4),w-m_margin,base-2.5*whiteHeight,tint(c+4)>0.5 ? m_textOnAccent : ink,true); }
                 }
                 const double bw = std::round(w*0.6);
                 for (int pitch = low; pitch <= std::min(127,root->pitch); ++pitch) {
@@ -639,7 +642,11 @@ QSGNode* NoteLayerItem::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
                 text(draw,"127",w-m_scaleInset,std::round(base-usable)+labelHeight/2,m_textSecondary,true);
                 text(draw,"64",w-m_scaleInset,std::round(base-usable*64/127),m_textSecondary,true);
                 text(draw,"0",w-m_scaleInset,std::round(base)-labelHeight/2,m_textSecondary,true);
-            } else { for (int q = 0; q < 4; ++q) { draw.rect(0,std::round(base-usable*q/4),w,1,m_borderSubtle); } }
+            } else {
+                for (int q = 0; q < 4; ++q) { draw.rect(0,std::round(base-usable*q/4),w,1,m_borderSubtle); }
+                // The mid line at velocity 64 reads stronger than the quarter lines.
+                draw.rect(0,std::round(base-usable*64/127),w,1,alpha(m_borderStrong,0.6));
+            }
         } else if (m_drawingKind == "curve" && valid && m_curveMax > m_curveMin) {
             draw.rect(0,0,w,1,m_borderSubtle);
             const auto valueY = [&](double value) { return m_margin + (m_curveMax-std::clamp(value,m_curveMin,m_curveMax))/(m_curveMax-m_curveMin)*(h-2*m_margin); };

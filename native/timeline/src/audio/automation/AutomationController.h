@@ -64,6 +64,8 @@ class MixerChannelRow {
     Q_PROPERTY(QString id READ id CONSTANT)
     Q_PROPERTY(QString name READ name CONSTANT)
     Q_PROPERTY(QString type READ type CONSTANT)
+    // The track color from the document, or empty when the track has none.
+    Q_PROPERTY(QString color READ color CONSTANT)
     Q_PROPERTY(double volumeDb READ volumeDb CONSTANT)
     Q_PROPERTY(double pan READ pan CONSTANT)
     Q_PROPERTY(bool muted READ muted CONSTANT)
@@ -78,6 +80,7 @@ public:
     QString id() const { return m_value.value("id").toString(); }
     QString name() const { return m_value.value("name").toString(); }
     QString type() const { return m_value.value("type").toString(); }
+    QString color() const { return m_value.value("color").toString(); }
     double volumeDb() const { return m_value.value("volumeDb").toDouble(); }
     double pan() const { return m_value.value("pan").toDouble(); }
     bool muted() const { return m_value.value("muted").toBool(); }

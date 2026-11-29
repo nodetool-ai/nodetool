@@ -260,6 +260,10 @@ private slots:
         QVERIFY(qobject_cast<QAbstractItemModel*>(list));
     }
 
+    void mixerChannelRowCarriesTrackColor() {
+        QCOMPARE(MixerChannelRow(QJsonObject{{"id","a"},{"color","#d65c5c"}}).color(),QString("#d65c5c"));
+        QCOMPARE(MixerChannelRow(QJsonObject{{"id","a"}}).color(),QString());
+    }
     void perf2MixerModelKeepsPersistentRows() {
         MixerChannelModel channels;
         QAbstractItemModelTester tester(&channels,QAbstractItemModelTester::FailureReportingMode::QtTest);
@@ -438,7 +442,7 @@ private slots:
         };
         const int strips=count(count,qobject_cast<QQuickItem*>(root.get()));
         qInfo()<<"PERF2 observed instantiated strips"<<strips;
-        QVERIFY2(strips<12,qPrintable(QString::number(strips)));
+        QVERIFY2(strips<16,qPrintable(QString::number(strips)));
         QVERIFY(channels);
         QVERIFY(item("mixer-strip-master"));
         const double masterX=item("mixer-strip-master")->x();
@@ -2691,10 +2695,36 @@ ChannelStrip { x:130; width:120; height:360; timeline:parent.timeline; master:tr
         QCOMPARE(model.undoStack()->count(),2);
         QCOMPARE(track()["effects"].toArray(),effects);
     }
+    // A review render of the mixer at the design size (the bottom panel of a 1600x1000 window),
+    // written when NT_PANEL_SCREENSHOTS is set.
+    void mixerReviewScreenshot() {
+        const auto folder=qEnvironmentVariable("NT_PANEL_SCREENSHOTS");
+        if (folder.isEmpty()) { QSKIP("NT_PANEL_SCREENSHOTS unset"); }
+        auto raw=doc(); QJsonArray tracks;
+        const char* names[]={"Drums","Impacts","Gallop Bass","Lead","Stabs","Pad","Arp"};
+        const char* colors[]={"#e5736b","#e0a050","#5b8fe8","#a98be6","#3fbf8a","#3fb6c4","#a8c45a"};
+        const char* instruments[]={"drum","sampler","bass","subtractive","wavetable","subtractive","wavetable"};
+        const double volumes[]={0,-3,-2,-4,-9,-12,-6}, pans[]={0,0,0,.05,-.2,.2,-.1};
+        for (int i=0;i<7;++i) {
+            QJsonObject t{{"id",QString("t%1").arg(i)},{"type","midi"},{"index",i},{"name",names[i]},{"color",colors[i]},
+                {"volumeDb",volumes[i]},{"pan",pans[i]},{"instrument",QJsonObject{{"type",instruments[i]}}}};
+            if (i==3) { t["effects"]=QJsonArray{QJsonObject{{"id","fx1"},{"type","gain"},{"enabled",true}}}; }
+            if (i==6) { t["effects"]=QJsonArray{QJsonObject{{"id","fx2"},{"type","filter"},{"enabled",true}},QJsonObject{{"id","fx3"},{"type","compressor"},{"enabled",true}}}; t["muted"]=true; }
+            if (i==4) { t["solo"]=true; }
+            tracks.append(t);
+        }
+        raw["tracks"]=tracks;
+        model.setTimeline(*nt::parseTimelineJson(QJsonDocument(raw).toJson()).timeline);
+        QVERIFY(open(R"(MixerView { width:1490; height:440; required timeline; selectedChannelId: "t2" })"));
+        window->resize(1490,440);
+        QTRY_VERIFY(item("mixer-strip-t6"));
+        QTest::qWait(150);
+        QVERIFY(window->grabWindow().save(QDir(folder).filePath("mixer-review.png")));
+    }
     void mixerOrderAndInserts() {
         QVERIFY(open(R"(MixerView { width:800; height:360; required timeline })"));
         QVERIFY(item("mixer-strip-a")); QVERIFY(!item("mixer-strip-v")); QVERIFY(item("mixer-strip-master"));
-        QCOMPARE(item("mixer-strip-a")->width(),120.);
+        QCOMPARE(item("mixer-strip-a")->width(),72.);
         auto raw=doc(); auto tracks=raw["tracks"].toArray();
         tracks.append(QJsonObject{{"id","m"},{"type","midi"},{"name","Keys"},{"index",2}});
         tracks.append(QJsonObject{{"id","b"},{"type","audio"},{"name","Bass"},{"index",3}});
@@ -2704,6 +2734,11 @@ ChannelStrip { x:130; width:120; height:360; timeline:parent.timeline; master:tr
         QTRY_VERIFY(item("mixer-strip-a")->mapToScene({0,0}).x()<item("mixer-strip-m")->mapToScene({0,0}).x());
         QVERIFY(item("mixer-strip-m")->mapToScene({0,0}).x()<item("mixer-strip-b")->mapToScene({0,0}).x());
         QVERIFY(item("mixer-strip-b")->mapToScene({0,0}).x()<item("mixer-strip-master")->mapToScene({0,0}).x());
+        // A review screenshot of the strips, written when NT_PANEL_SCREENSHOTS is set.
+        if (const auto folder=qEnvironmentVariable("NT_PANEL_SCREENSHOTS"); !folder.isEmpty()) {
+            QTest::qWait(80);
+            QVERIFY(window->grabWindow().save(QDir(folder).filePath("mixer.png")));
+        }
         click("add-effect-a"); click("add-filter-a");
         const auto effects=track()["effects"].toArray(); QCOMPARE(effects.size(),1);
         const auto id=effects[0].toObject()["id"].toString();

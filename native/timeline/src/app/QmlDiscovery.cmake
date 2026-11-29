@@ -191,6 +191,7 @@ if(NOT DEFINED NT_QML_DISCOVERY_FILES)
         qml/mixer/MixerFader.qml
         qml/mixer/MixerMeter.qml
         qml/mixer/MixerPanel.qml
+        qml/mixer/MixerToggle.qml
         qml/mixer/MixerToolbar.qml
         qml/mixer/MixerView.qml
         qml/mixer/effectCurves.js

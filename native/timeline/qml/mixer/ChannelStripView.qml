@@ -15,6 +15,8 @@ Item {
     property string channelName: ""
     property bool master: false
     property bool compact: false
+    // The track color: the strip's top bar and its instrument icon.
+    property color trackColor: Ui.Theme.textPrimary
     property real liveDb: channel.volumeDb || 0
     property real livePan: channel.pan || 0
     property real draftDb: channel.volumeDb || 0
@@ -47,22 +49,17 @@ Item {
     }
     function endVolume() { if(volumeGesture) { volumeCommit(draftDb); volumeGesture=false; volumeEnded() } }
     function endPan() { if(panGesture) { panCommit(draftPan); panGesture=false; panEnded() } }
-    Ui.Icon {
-        visible: !root.master; name: TimelineVisuals.trackIconName(root.channel.type)
-        size: Ui.Metrics.iconXs; y: 1; domainColor: TimelineVisuals.trackAccent(root.channel.type)
-    }
     Ui.Text { role: Ui.Typography.SansLabel;
-        id: head; x: root.master ? 0 : Ui.Metrics.iconXs+Ui.Metrics.xs
+        id: head; x: 0
         width: parent.width-x; height: Math.max(Ui.Metrics.iconSm, implicitHeight)
         text: root.channelName; elide: Text.ElideRight; }
     Ui.Surface {
         id: device; variant: Ui.Surface.Input; anchors.top: head.bottom; anchors.topMargin: Ui.Metrics.xs
-        width: parent.width; height: Math.max(Ui.Metrics.small, deviceLabel.implicitHeight + Ui.Metrics.xs)
+        radius: TimelineMetrics.mixerSlotRadius; border.width: 0
+        width: parent.width; height: TimelineMetrics.mixerSlotHeight
         // JSON data from the document, controller, or shared JavaScript API.
-        readonly property var inst: root.channel.instrument || ({})
-        readonly property string midiDeviceText: inst.type === "vst"
-            ? ((inst.plugin && inst.plugin.name) || "VST3 Instrument")
-            : (({subtractive:"Synth",wavetable:"WT-1 Wavetable",bass:"BL-1 Bass",drum:"DR-1 Drums",sampler:"Sampler"})[inst.type || "subtractive"] || "Instrument")
+        // The same label the track header shows.
+        readonly property string midiDeviceText: TimelineVisuals.instrumentLabel(root.channel)
         Ui.Text {
             id: deviceLabel
             visible: root.master || root.channel.type !== "midi"
@@ -81,10 +78,24 @@ Item {
             anchors.fill: parent
             density: Ui.EditorButton.Compact
             variant: Ui.EditorButton.Flat
-            contentAlignment: Qt.AlignLeft
-            text: device.midiDeviceText
+            // The slot draws its own icon and label, so a long name truncates inside 72.
             accessibleName: root.channelName + " instrument: " + device.midiDeviceText
             onClicked: root.openInstrument(instrumentButton)
+            text: device.midiDeviceText
+            display: Controls.AbstractButton.IconOnly
+            Controls.ToolTip.text: device.midiDeviceText
+            Controls.ToolTip.visible: hovered
+            Controls.ToolTip.delay: Ui.Metrics.tooltipDelay
+            Row {
+                anchors.fill: parent; anchors.leftMargin: Ui.Metrics.xs; anchors.rightMargin: Ui.Metrics.xs
+                spacing: Ui.Metrics.xs
+                Ui.Icon { anchors.verticalCenter: parent.verticalCenter; name: "piano"; size: Ui.Metrics.iconXs; domainColor: root.trackColor }
+                Ui.Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - Ui.Metrics.iconXs - parent.spacing
+                    text: device.midiDeviceText; role: Ui.Typography.SansCaption; elide: Text.ElideRight
+                }
+            }
         }
     }
     InsertSlots {
@@ -101,12 +112,12 @@ Item {
         Item {
             id: side
             width: root.compact ? parent.width : 36
-            height: root.compact ? 64 : parent.height
+            height: root.compact ? TimelineMetrics.mixerPanRowHeight : parent.height
             x: root.compact ? 0 : parent.width-width
             visible: !root.master
             Item {
                 id: pan; objectName: "pan-" + root.channelId
-                width: 28; height: 28; x: root.compact ? 0 : 4
+                width: TimelineMetrics.mixerPanKnobSize; height: TimelineMetrics.mixerPanKnobSize; x: root.compact ? 0 : Ui.Metrics.xs
                 property bool dragging: false
                 property real startX: 0
                 property real startY: 0
@@ -180,30 +191,28 @@ Item {
                     onDoubleClicked: { pan.dragging=false; root.panStarted(); root.panGesture=false; root.panCommit(0); root.panEnded() }
                 }
             }
-            Ui.Text { role: Ui.Typography.MonoCaption; x: root.compact ? 30 : 0; y: root.compact ? 8 : 30; width: 36; text: Taper.formatPan(root.displayPan); tone: Ui.Text.Secondary; horizontalAlignment: Text.AlignHCenter }
+            Ui.Text { role: Ui.Typography.MonoCaption; x: root.compact ? TimelineMetrics.mixerPanKnobSize + Ui.Metrics.xs : 0; anchors.verticalCenter: root.compact ? pan.verticalCenter : undefined; y: root.compact ? 0 : 30; width: root.compact ? parent.width - x : 36; elide: Text.ElideRight; text: Taper.formatPan(root.displayPan); tone: Ui.Text.Secondary; horizontalAlignment: Text.AlignHCenter }
             Item {
-                x: 0; y: root.compact ? 32 : 60; height: root.compact ? Ui.Metrics.compact : Ui.Metrics.compact * 2 + Ui.Metrics.xs
+                x: 0; y: root.compact ? TimelineMetrics.mixerPanKnobSize + Ui.Metrics.sm : 60; height: root.compact ? TimelineMetrics.mixerToggleHeight : Ui.Metrics.compact * 2 + Ui.Metrics.xs
                 width: parent.width
                 // The roomy strip stacks the two toggles beside the fader.
-                Ui.EditorButton {
-                    objectName: "mute-" + root.channelId
+                MixerToggle {
+                    buttonName: "mute-" + root.channelId
                     width: root.compact ? (side.width - Ui.Metrics.xs) / 2 : side.width
-                    density: Ui.EditorButton.Compact
-                    text: "M"
-                    checkable: true
-                    checked: !!root.channel.muted
+                    label: "M"
+                    on: !!root.channel.muted
+                    onColor: Ui.Theme.statusWarning
                     accessibleName: (root.channel.muted ? "Unmute " : "Mute ") + root.channelName
                     onClicked: root.mute()
                 }
-                Ui.EditorButton {
-                    objectName: "solo-" + root.channelId
+                MixerToggle {
+                    buttonName: "solo-" + root.channelId
                     x: root.compact ? (side.width + Ui.Metrics.xs) / 2 : 0
                     y: root.compact ? 0 : Ui.Metrics.compact + Ui.Metrics.xs
                     width: root.compact ? (side.width - Ui.Metrics.xs) / 2 : side.width
-                    density: Ui.EditorButton.Compact
-                    text: "S"
-                    checkable: true
-                    checked: !!root.channel.solo
+                    label: "S"
+                    on: !!root.channel.solo
+                    onColor: Ui.Theme.statusSuccess
                     accessibleName: (root.channel.solo ? "Unsolo " : "Solo ") + root.channelName
                     onClicked: root.solo()
                 }
@@ -211,7 +220,7 @@ Item {
         }
         Item {
             id: level
-            y: root.compact ? 68 : 0; height: parent.height-y
+            y: root.compact ? TimelineMetrics.mixerPanRowHeight + Ui.Metrics.xs : 0; height: parent.height-y
             width: root.compact || root.master ? parent.width : parent.width-40
             MixerFader {
                 id: fader; objectName: "fader-" + root.channelId
@@ -230,7 +239,7 @@ Item {
                 objectName: "mixer-meter-"+root.channelId
                 clock: root.meterClock
                 active: root.metering
-                x: fader.x+fader.width+Ui.Metrics.xs; width: 12; height: parent.height
+                x: fader.x+fader.width+Ui.Metrics.xs; width: TimelineMetrics.mixerMeterWidth; height: parent.height
                 channelId: root.channelId
             }
         }
@@ -241,7 +250,9 @@ Item {
         anchors.bottom: parent.bottom
         width: parent.width
         density: Ui.EditorButton.Compact
-        value: activeFocus ? (root.channel.volumeDb || 0).toFixed(1) : Taper.formatDb(root.displayDb)
+        role: Ui.Typography.MonoCaption
+        // The 72-wide strip drops the unit, so "-12.0" fits; the accessible name keeps it.
+        value: activeFocus ? (root.channel.volumeDb || 0).toFixed(1) : Taper.formatDb(root.displayDb).replace(" dB", "")
         horizontalAlignment: TextInput.AlignHCenter
         valid: Taper.parseDb(text) !== null
         errorText: qsTr("Enter a level in dB")

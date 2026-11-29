@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import NodeTool.Timeline
 import NodeTool.UiPrimitives as Ui
 import "faderTaper.js" as Taper
 
@@ -23,6 +24,10 @@ FocusScope {
         focus: true
         cancelOnFocusLoss: true
         anchors.fill: parent
+        capWidth: TimelineMetrics.mixerFaderCapWidth
+        capHeight: TimelineMetrics.mixerFaderCapHeight
+        capRadius: TimelineMetrics.mixerFaderCapRadius
+        capCenterLine: true
         value: Taper.dbToFaderPosition(root.value)
         marks: Taper.FADER_MARKS.filter(mark => root.height > 160 || mark[0] === 0 || mark[0] === -120)
             .map(mark => ({position: Taper.dbToFaderPosition(mark[0]), label: mark[1]}))

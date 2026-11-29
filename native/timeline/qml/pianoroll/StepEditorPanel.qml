@@ -21,6 +21,13 @@ Rectangle {
     property var region: null
     property alias clipId: controller.clipId
     readonly property alias midi: controller
+    // The track color of the clip, or the accent when the document has none.
+    readonly property color trackColor: {
+        for (const text of [controller.trackColor, controller.clipColor]) {
+            if (/^#[0-9a-fA-F]{6}$/.test(text)) return text
+        }
+        return Ui.Theme.accentPrimary
+    }
     readonly property PlaybackClock clock: editor ? editor.clock : null
     readonly property ClipGestureController gestures: region ? region.gestures : null
     property string laneSet: "automatic"
@@ -49,8 +56,8 @@ Rectangle {
     property real pxPerTick: 0.1
     property real rowZoom: 1
     property real scrollTick: 0
-    readonly property real rowHeight: Ui.Metrics.standard * rowZoom
-    readonly property real nameWidth: Ui.Metrics.xxxl * 5
+    readonly property real rowHeight: TimelineMetrics.stepEditorRowHeight * rowZoom
+    readonly property real nameWidth: TimelineMetrics.stepEditorLaneNameWidth
     readonly property real rulerHeight: Ui.Metrics.compact
     readonly property real phase: {
         const start = controller.startMs
@@ -641,7 +648,7 @@ Rectangle {
         visible: root.inspectorVisible
         x: 0
         y: toolbar.height + (banner.visible ? banner.height : 0)
-        width: visible ? Math.min(Ui.Metrics.xxxl * 7, root.width / 3) : 0
+        width: visible ? Math.min(TimelineMetrics.stepEditorInspectorWidth, root.width / 3) : 0
         height: root.height - y
     }
     Item {

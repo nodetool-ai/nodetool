@@ -7,11 +7,15 @@ Ui.Surface {
     id: root
     variant: Ui.Surface.Canvas
     property TimelineModel timeline: null
-    readonly property bool compact: width <= 520
-    readonly property real masterWidth: compact ? 88 : 120
-    readonly property real channelsWidth: compact || !channels.count ? width-masterWidth-16 : Math.min(width-masterWidth-16,channels.count*124+4)
-    readonly property real stripWidth: compact ? Math.max(80,(channelsWidth-16)/3) : 120
+    // Strips are a fixed width and stay left-aligned; the canvas right of them stays empty (D67).
+    readonly property bool compact: true
+    readonly property real stripWidth: TimelineMetrics.mixerStripWidth
+    readonly property real masterWidth: TimelineMetrics.mixerStripWidth
+    readonly property real channelsWidth: !channels.count ? width-masterWidth-4*Ui.Metrics.xs
+        : Math.min(width-masterWidth-4*Ui.Metrics.xs, channels.count*(stripWidth+TimelineMetrics.mixerStripGap))
     implicitHeight: 300
+    // The strip the user clicked last; its border reads one step lighter.
+    property string selectedChannelId: ""
     AutomationController { id: controller; timeline: root.timeline }
     ListView {
         id: channels
@@ -20,7 +24,7 @@ Ui.Surface {
         orientation: ListView.Horizontal
         reuseItems: true
         cacheBuffer: root.stripWidth
-        spacing: Ui.Metrics.xs
+        spacing: TimelineMetrics.mixerStripGap
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: controller.channels
@@ -33,6 +37,8 @@ Ui.Surface {
             ListView.onPooled: { pooled=true; cancelGesture() }
             ListView.onReused: pooled=false
             trackId: channelTrackId; timeline: root.timeline; compact: root.compact
+            selected: root.selectedChannelId === channelTrackId
+            onSelectRequested: root.selectedChannelId = channelTrackId
             onOpenEffect: (trackId,effectId,anchor) => effectPopover.show(trackId,effectId,anchor)
             onOpenInstrument: (trackId,anchor) => instrumentPopover.show(trackId,anchor)
         }
@@ -45,8 +51,15 @@ Ui.Surface {
         horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
         tone: Ui.Text.Secondary;
     }
-    Ui.Separator { x: channels.x + channels.width + Ui.Metrics.xs; height: parent.height; orientation: Qt.Vertical }
+    // The master sits pinned right of the strips on a canvas-tinted gutter.
+    Rectangle {
+        x: channels.x + channels.width + Ui.Metrics.xs; width: root.masterWidth + 2 * Ui.Metrics.xs; height: parent.height
+        color: TimelineVisuals.mixerMasterGutter
+        Ui.Separator { height: parent.height; orientation: Qt.Vertical }
+    }
     ChannelStrip {
+        selected: root.selectedChannelId === "master"
+        onSelectRequested: root.selectedChannelId = "master"
         x: channels.x+channels.width+2*Ui.Metrics.xs; y: Ui.Metrics.xs
         width: root.masterWidth; height: parent.height-2*Ui.Metrics.xs; master: true; timeline: root.timeline; compact: root.compact
         onOpenEffect: (trackId,effectId,anchor) => effectPopover.show(trackId,effectId,anchor)

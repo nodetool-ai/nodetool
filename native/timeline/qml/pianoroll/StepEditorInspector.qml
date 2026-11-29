@@ -3,6 +3,7 @@
 // Per-lane settings are session state, never MIDI document fields.
 pragma ComponentBehavior: Bound
 import QtQuick
+import NodeTool.Timeline
 import NodeTool.UiPrimitives as Ui
 import "PianoRollTools.js" as Tools
 
@@ -52,14 +53,17 @@ Rectangle {
             Row {
                 width: column.inner
                 spacing: Ui.Metrics.md
-                Ui.Icon {
+                // The track card: the instrument icon on a tile in a track tint.
+                Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
-                    name: "piano"
-                    size: Ui.Metrics.iconLg
+                    width: TimelineMetrics.stepEditorTrackTile; height: width
+                    radius: TimelineMetrics.mixerSlotRadius
+                    color: TimelineVisuals.alphaColor(root.panel.trackColor, 0.2)
+                    Ui.Icon { anchors.centerIn: parent; name: "piano"; size: Ui.Metrics.iconSm; domainColor: root.panel.trackColor }
                 }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - Ui.Metrics.iconLg - Ui.Metrics.md
+                    width: parent.width - TimelineMetrics.stepEditorTrackTile - Ui.Metrics.md
                     Ui.Text {
                         width: parent.width
                         role: Ui.Typography.SansLabel
@@ -107,66 +111,85 @@ Rectangle {
                 width: column.inner
                 title: qsTr("Lane: %1").arg(root.panel.laneName(root.lane))
                 onExpansionRequested: next => expanded = next
-                FieldLabel { text: qsTr("Grid") }
-                Ui.Select {
+                Row {
                     width: column.inner
-                    accessibleName: qsTr("Grid")
-                    density: Ui.EditorButton.Compact
-                    enabled: !!root.lane
-                    options: Tools.QUANTIZE_OPTIONS.filter(entry => Tools.DIVISION_TICKS[entry.value] !== undefined)
-                    value: root.setting.grid
-                    onValueCommitted: value => root.panel.setLaneSetting("grid", value)
-                }
-                FieldLabel { text: qsTr("Pen Width") }
-                Ui.NumberField {
-                    width: column.inner
-                    accessibleName: qsTr("Pen Width")
-                    density: Ui.EditorButton.Compact
-                    enabled: !!root.lane
-                    from: 1
-                    to: 16
-                    property string targetLaneKey: ""
-                    value: root.setting.penWidth
-                    onEditStarted: targetLaneKey = root.panel.selectedLaneKey
-                    onValueCommitted: value => {
-                        root.panel.setLaneSettingFor(targetLaneKey, "penWidth", Math.round(value));
-                        text = displayValue;
+                    spacing: TimelineMetrics.inspectorGridColumnGap
+                    FieldLabel { anchors.verticalCenter: parent.verticalCenter; width: parent.width - TimelineMetrics.stepEditorInspectorFieldWidth - parent.spacing; text: qsTr("Grid") }
+                    Ui.Select {
+                        width: TimelineMetrics.stepEditorInspectorFieldWidth
+                        accessibleName: qsTr("Grid")
+                        density: Ui.EditorButton.Compact
+                        enabled: !!root.lane
+                        options: Tools.QUANTIZE_OPTIONS.filter(entry => Tools.DIVISION_TICKS[entry.value] !== undefined)
+                        value: root.setting.grid
+                        onValueCommitted: value => root.panel.setLaneSetting("grid", value)
                     }
                 }
-                FieldLabel { text: qsTr("Style") }
-                Ui.Select {
+                Row {
                     width: column.inner
-                    accessibleName: qsTr("Style")
-                    density: Ui.EditorButton.Compact
-                    enabled: !!root.lane
-                    options: [
-                        {
-                            label: qsTr("No Frames"),
-                            value: "filled"
-                        },
-                        {
-                            label: qsTr("Frames"),
-                            value: "frames"
+                    spacing: TimelineMetrics.inspectorGridColumnGap
+                    FieldLabel { anchors.verticalCenter: parent.verticalCenter; width: parent.width - TimelineMetrics.stepEditorInspectorFieldWidth - parent.spacing; text: qsTr("Pen Width") }
+                    Ui.NumberField {
+                        width: TimelineMetrics.stepEditorInspectorFieldWidth
+                        horizontalAlignment: TextInput.AlignRight
+                        accessibleName: qsTr("Pen Width")
+                        density: Ui.EditorButton.Compact
+                        enabled: !!root.lane
+                        from: 1
+                        to: 16
+                        property string targetLaneKey: ""
+                        value: root.setting.penWidth
+                        onEditStarted: targetLaneKey = root.panel.selectedLaneKey
+                        onValueCommitted: value => {
+                            root.panel.setLaneSettingFor(targetLaneKey, "penWidth", Math.round(value));
+                            text = displayValue;
                         }
-                    ]
-                    value: root.setting.frames ? "frames" : "filled"
-                    onValueCommitted: value => root.panel.setLaneSetting("frames", value === "frames")
+                    }
                 }
-                FieldLabel { visible: !!root.lane && root.lane.type === "note"; text: qsTr("Length (ticks)") }
-                Ui.NumberField {
+                Row {
                     width: column.inner
+                    spacing: TimelineMetrics.inspectorGridColumnGap
+                    FieldLabel { anchors.verticalCenter: parent.verticalCenter; width: parent.width - TimelineMetrics.stepEditorInspectorFieldWidth - parent.spacing; text: qsTr("Style") }
+                    Ui.Select {
+                        width: TimelineMetrics.stepEditorInspectorFieldWidth
+                        accessibleName: qsTr("Style")
+                        density: Ui.EditorButton.Compact
+                        enabled: !!root.lane
+                        options: [
+                            {
+                                label: qsTr("No Frames"),
+                                value: "filled"
+                            },
+                            {
+                                label: qsTr("Frames"),
+                                value: "frames"
+                            }
+                        ]
+                        value: root.setting.frames ? "frames" : "filled"
+                        onValueCommitted: value => root.panel.setLaneSetting("frames", value === "frames")
+                    }
+                }
+                Row {
                     visible: !!root.lane && root.lane.type === "note"
-                    objectName: "stepEditorLength"
-                    accessibleName: qsTr("Length")
-                    density: Ui.EditorButton.Compact
-                    from: 1
-                    to: 9007199254740991
-                    property string targetLaneKey: ""
-                    value: root.setting.length
-                    onEditStarted: targetLaneKey = root.panel.selectedLaneKey
-                    onValueCommitted: value => {
-                        root.panel.setLaneSettingFor(targetLaneKey, "length", Math.round(value));
-                        text = displayValue;
+                    width: column.inner
+                    spacing: TimelineMetrics.inspectorGridColumnGap
+                    FieldLabel { anchors.verticalCenter: parent.verticalCenter; width: parent.width - TimelineMetrics.stepEditorInspectorFieldWidth - parent.spacing; text: qsTr("Length") }
+                    Ui.NumberField {
+                        width: TimelineMetrics.stepEditorInspectorFieldWidth
+                        horizontalAlignment: TextInput.AlignRight
+                        visible: !!root.lane && root.lane.type === "note"
+                        objectName: "stepEditorLength"
+                        accessibleName: qsTr("Length")
+                        density: Ui.EditorButton.Compact
+                        from: 1
+                        to: 9007199254740991
+                        property string targetLaneKey: ""
+                        value: root.setting.length
+                        onEditStarted: targetLaneKey = root.panel.selectedLaneKey
+                        onValueCommitted: value => {
+                            root.panel.setLaneSettingFor(targetLaneKey, "length", Math.round(value));
+                            text = displayValue;
+                        }
                     }
                 }
             }

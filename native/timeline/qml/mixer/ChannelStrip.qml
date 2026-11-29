@@ -14,7 +14,10 @@ Ui.Surface {
     readonly property mixerChannelRow channel: controller.channelRow
     readonly property string channelId: master ? "master" : trackId
     readonly property string channelName: master ? "Master" : (channel.name || trackId)
-    readonly property color accent: master ? Ui.Theme.textPrimary : TimelineVisuals.trackAccent(channel.type)
+    readonly property color accent: master ? Ui.Theme.textPrimary : TimelineVisuals.mixerTrackColor(channel.color, channel.type)
+    property bool selected: false
+    signal selectRequested()
+    border.color: TimelineVisuals.mixerStripBorder(selected)
     property bool volumeConsumed: false
     property bool panConsumed: false
     // The params whose live value this strip holds in the mixer override during a drag.
@@ -78,10 +81,11 @@ Ui.Surface {
     signal openEffect(string trackId, string effectId, var anchor)
     signal openInstrument(string trackId, var anchor)
     objectName: "mixer-strip-" + channelId
-    implicitWidth: 120; implicitHeight: 300
+    implicitWidth: TimelineMetrics.mixerStripWidth; implicitHeight: 300
     AutomationController { id: previewController; timeline: root.previewTimeline; trackId: root.previewTrackId; master: root.previewMaster }
     AutomationController { id: controller; timeline: root.timeline; trackId: root.trackId; master: root.master }
-    Rectangle { x: 1; y: 0; width: parent.width-2; height: 3; color: root.accent; radius: Ui.Metrics.micro }
+    Rectangle { x: 1; y: 0; width: parent.width-2; height: TimelineMetrics.mixerAccentBarHeight; color: root.accent; radius: Ui.Metrics.micro }
+    TapHandler { onTapped: root.selectRequested() }
     Connections { target: root.timeline; function onDocumentReplaced() { view.cancelGesture() } }
     AutomationReadout { id: volumeReading; timeline: root.timeline; trackId: root.trackId; target: ({kind:"mixer",param:"volumeDb"}); clock: root.visible && root.metering && root.recorder ? root.recorder.clock : null }
     AutomationReadout { id: panReading; timeline: root.timeline; trackId: root.trackId; target: ({kind:"mixer",param:"pan"}); clock: root.visible && root.metering && root.recorder ? root.recorder.clock : null }
@@ -93,6 +97,7 @@ Ui.Surface {
         liveDb: root.master ? (root.channel.volumeDb || 0) : volumeReading.value
         livePan: panReading.value
         volumeRecording: root.volumeConsumed
+        trackColor: root.accent
         channel: root.channel; channelId: root.channelId; channelName: root.channelName; master: root.master; compact: root.compact
         onVolumeStarted: root.start("volumeDb")
         onVolumePreview: db => { if (root.recorder && (root.volumeConsumed || root.recorder.consumes(root.trackId))) { if (!root.volumeConsumed) { root.start("volumeDb") }; view.draftDb=Math.max(-60,Math.min(6,db)); root.recorder.record(root.trackId,"volumeDb",view.draftDb) } else { root.preview("volumeDb",db) } }

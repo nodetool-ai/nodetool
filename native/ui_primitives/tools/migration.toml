@@ -1913,6 +1913,16 @@ qml_callers = ["native/timeline/qml/mixer/ChannelStripView.qml", "native/timelin
 replacement = "NodeTool.UiPrimitives: Ui.Fader"
 
 [[file]]
+path = "native/timeline/qml/mixer/MixerToggle.qml"
+category = "domain"
+controls = ["Rectangle", "Ui.EditorButton", "Ui.Text"]
+signals = ["clicked"]
+test_host = "tst_automationui"
+test_scope = "build/import"
+qml_callers = ["native/timeline/qml/mixer/ChannelStripView.qml"]
+replacement = "Mute and solo toggle with a status fill, as the track header toggle"
+
+[[file]]
 path = "native/timeline/qml/mixer/MixerMeter.qml"
 category = "domain"
 controls = ["Ui.LevelMeter"]
@@ -5242,3 +5252,11 @@ binding = "onDoubleClicked"
 rule = "manual-control"
 owner = "Step Sequencer row header"
 reason = "A double click on the row header opens Rename Row, as Shift-Return does."
+
+[[exception]]
+path = "native/timeline/qml/mixer/ChannelStrip.qml"
+object = "root/TapHandler[0]"
+binding = "onTapped"
+rule = "manual-control"
+owner = "Timeline mixer"
+reason = "A tap on the strip background selects the strip for its lighter border; every strip control keeps its own keyboard-reachable primitive."

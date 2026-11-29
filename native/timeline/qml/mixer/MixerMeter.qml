@@ -78,6 +78,7 @@ Item {
     Ui.LevelMeter {
         anchors.fill: parent
         scalar: true
+        scaleGradient: !root.horizontal
         horizontal: root.horizontal
         accessibleName: qsTr("Channel level")
         levelLeft: Taper.dbToFaderPosition(Levels.db(root.horizontal ? root.heldLeft : root.peakLeft))

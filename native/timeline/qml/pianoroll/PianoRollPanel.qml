@@ -26,11 +26,11 @@ Rectangle {
     readonly property real baseRowHeight: Ui.Metrics.lg
     property real rowZoom: 1
     readonly property real rowHeight: baseRowHeight * rowZoom
-    readonly property real keyboardWidth: Ui.Metrics.xxxl * 2
-    readonly property real rulerHeight: Ui.Metrics.small
-    readonly property real stripHeight: Ui.Metrics.iconXs
+    readonly property real keyboardWidth: TimelineMetrics.pianoRollKeyboardWidth
+    readonly property real rulerHeight: TimelineMetrics.pianoRollRulerHeight
+    readonly property real stripHeight: TimelineMetrics.pianoRollRegionBandHeight
     readonly property real gridTop: rulerHeight + stripHeight
-    readonly property real velocityHeight: Ui.Metrics.xxxl * 3
+    readonly property real velocityHeight: TimelineMetrics.pianoRollVelocityHeight
     readonly property real laneBarHeight: Ui.Metrics.standard
     readonly property real laneMargin: Ui.Metrics.sm
     readonly property real pointSize: Ui.Metrics.sm
@@ -665,7 +665,7 @@ Rectangle {
     PianoRollInspector {
         id: inspector
         anchors { left: parent.left; top: toolbar.bottom; bottom: parent.bottom }
-        width: visible ? Ui.Metrics.xxxl * 7 : 0
+        width: visible ? TimelineMetrics.pianoRollInspectorWidth : 0
         visible: controller.valid && root.inspectorVisible
         panel: root
     }

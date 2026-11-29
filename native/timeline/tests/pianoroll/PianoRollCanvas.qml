@@ -29,11 +29,11 @@ Rectangle {
     readonly property real baseRowHeight: Ui.Metrics.lg
     property real rowZoom: 1
     readonly property real rowHeight: baseRowHeight * rowZoom
-    readonly property real keyboardWidth: Ui.Metrics.xxxl * 2
-    readonly property real rulerHeight: Ui.Metrics.small
-    readonly property real stripHeight: Ui.Metrics.iconXs
+    readonly property real keyboardWidth: TimelineMetrics.pianoRollKeyboardWidth
+    readonly property real rulerHeight: TimelineMetrics.pianoRollRulerHeight
+    readonly property real stripHeight: TimelineMetrics.pianoRollRegionBandHeight
     readonly property real gridTop: rulerHeight + stripHeight
-    readonly property real velocityHeight: Ui.Metrics.xxxl * 3
+    readonly property real velocityHeight: TimelineMetrics.pianoRollVelocityHeight
     readonly property real laneBarHeight: Ui.Metrics.standard
     readonly property real laneMargin: Ui.Metrics.sm
     readonly property real pointSize: Ui.Metrics.sm
@@ -623,7 +623,7 @@ Rectangle {
     Local.PianoRollInspector {
         id: inspector
         anchors { left: parent.left; top: toolbar.bottom; bottom: parent.bottom }
-        width: visible ? Ui.Metrics.xxxl * 7 : 0
+        width: visible ? TimelineMetrics.pianoRollInspectorWidth : 0
         visible: controller.valid && root.inspectorVisible
         panel: root
     }
@@ -714,6 +714,10 @@ Rectangle {
                         const y = base - whiteHeight / 2
                         ctx.fillStyle = tint(c) > 0.5 ? Ui.Theme.textOnAccent : ink
                         ctx.fillText(Notes.pitchName(c), width - Ui.Metrics.xs, y)
+                    }
+                    if (c + 4 >= 0 && c + 4 <= 127) {
+                        ctx.fillStyle = tint(c + 4) > 0.5 ? Ui.Theme.textOnAccent : ink
+                        ctx.fillText(Notes.pitchName(c + 4), width - Ui.Metrics.xs, base - 2.5 * whiteHeight)
                     }
                 }
                 const blackWidth = Math.round(width * 0.6)
@@ -899,8 +903,10 @@ Rectangle {
                         if (pitch === undefined || pitch < 0) break
                         const y = row * root.rowHeight
                         if (Notes.isBlackKey(pitch)) {
-                            ctx.fillStyle = Ui.Theme.actionSelected
+                            ctx.fillStyle = Ui.Theme.scrimModal
+                            ctx.globalAlpha = 0.35
                             ctx.fillRect(0, y, width, root.rowHeight)
+                            ctx.globalAlpha = 1
                         }
                         // The B-C boundary marks the octave.
                         ctx.fillStyle = pitch % 12 === 0 ? Ui.Theme.borderStrong : Ui.Theme.borderSubtle
@@ -1387,6 +1393,10 @@ Rectangle {
                 // Faint guides at a quarter, half and three quarters of full velocity, and the baseline.
                 ctx.fillStyle = Ui.Theme.borderSubtle
                 for (let q = 0; q < 4; ++q) ctx.fillRect(0, Math.round(base - usable * q / 4), width, 1)
+                ctx.fillStyle = Ui.Theme.borderStrong
+                ctx.globalAlpha = 0.6
+                ctx.fillRect(0, Math.round(base - usable * 64 / 127), width, 1)
+                ctx.globalAlpha = 1
                 const clipMode = root.noteColorMode === "clip"
                 // One stem per note with a round head, in the note's color. A selected note's head
                 // is white with a ring in its color, and its stem is brighter.

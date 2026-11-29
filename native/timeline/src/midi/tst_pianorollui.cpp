@@ -1217,9 +1217,13 @@ Item {
             var Ui={Metrics:{border:1,xs:4},Theme:{actionSelected:'selected',surfaceCanvas:'canvas',borderSubtle:'grid',borderControl:'bar',textPrimary:'text',accentPrimary:{r:0.2,g:0.4,b:0.8}}};
             var Tools={divisionTicks:()=>120, stepLineTicks:(from,to,step,phase)=>{var out=[];for(var t=phase+Math.ceil((from-phase)/step)*step;t<=to;t+=step)out.push(t);return out;}};
             var fills=[],strokes=[];
-            var ctx={reset:()=>{},fillRect:function(x,y,w,h){fills.push({color:this.fillStyle,x:x,y:y,w:w,h:h});},strokeRect:function(){strokes.push(this.strokeStyle);}};
+            var TimelineMetrics={stepEditorStepInsetX:3,stepEditorStepInsetY:2,stepEditorStepRadius:3};
+            var TimelineVisuals={alphaColor:(c,a)=>'tint',lighterColor:(c,f)=>'light'};
+            var ctx={reset:()=>{},fillRect:function(x,y,w,h){fills.push({color:this.fillStyle,x:x,y:y,w:w,h:h});},strokeRect:function(){strokes.push(this.strokeStyle);},
+                beginPath:()=>{},roundedRect:function(x,y,w,h){this.lastRect={x:x,y:y,w:w,h:h};},
+                fill:function(){var r=this.lastRect;fills.push({color:this.fillStyle,x:r.x,y:r.y,w:r.w,h:r.h});},stroke:function(){strokes.push(this.strokeStyle);}};
             var getContext=()=>ctx,width=960,height=32;
-            var panel={scrollTick:0,pxPerTick:0.002,phase:0,selectedLane:null,selectedIds:[],
+            var panel={scrollTick:0,pxPerTick:0.002,phase:0,selectedLane:null,selectedIds:[],trackColor:'track',
                 laneSettings:()=>({grid:'1/32',penWidth:5,frames:true}),laneRange:()=>({min:1,max:127}),laneData:()=>null,
                 midi:{valid:true,windowFromTick:0,windowToTick:1000000,gridStepTicks:()=>3840},
                 eventsOf:()=>[{id:'n',startTick:480,velocity:100}],tickOf:(l,e)=>e.startTick,valueOf:(l,e)=>e.velocity};
@@ -1653,6 +1657,35 @@ Item {
             newClickSequence();
         }
         shot("curve-lane");
+    }
+
+    // Review renders at the design size (the bottom panel of a 1600x1000 window), written
+    // when NT_PANEL_SCREENSHOTS is set. Run with QT_SCALE_FACTOR=2 for the 2x reference.
+    void bottomPanelReviewRenders() {
+        if (qEnvironmentVariable("NT_PANEL_SCREENSHOTS").isEmpty()) { QSKIP("NT_PANEL_SCREENSHOTS unset"); }
+        window->resize(1490, 405);
+        qobject_cast<QQuickItem*>(root.get())->setSize({1490, 405});
+        framed();
+        setNotes(R"([{"id":"a","pitch":62,"velocity":110,"startTick":0,"durationTick":240},
+                     {"id":"b","pitch":65,"velocity":70,"startTick":240,"durationTick":240},
+                     {"id":"c","pitch":69,"velocity":96,"startTick":480,"durationTick":480},
+                     {"id":"d","pitch":67,"velocity":40,"startTick":960,"durationTick":240},
+                     {"id":"e","pitch":74,"velocity":127,"startTick":1200,"durationTick":720},
+                     {"id":"f","pitch":57,"velocity":90,"startTick":1920,"durationTick":960}])");
+        item("panel")->setProperty("topPitch", 78);
+        QVERIFY(captureStepEditor("piano-roll-review"));
+        openStepEditor();
+        window->resize(1490, 405);
+        qobject_cast<QQuickItem*>(root.get())->setSize({1490, 405});
+        setNotes(R"([{"id":"k1","pitch":36,"velocity":120,"startTick":0,"durationTick":120},
+                     {"id":"k2","pitch":36,"velocity":100,"startTick":960,"durationTick":120},
+                     {"id":"s1","pitch":38,"velocity":90,"startTick":480,"durationTick":120},
+                     {"id":"s2","pitch":38,"velocity":60,"startTick":1440,"durationTick":120},
+                     {"id":"h1","pitch":42,"velocity":70,"startTick":0,"durationTick":120},
+                     {"id":"h2","pitch":42,"velocity":40,"startTick":240,"durationTick":120},
+                     {"id":"h3","pitch":42,"velocity":80,"startTick":480,"durationTick":120},
+                     {"id":"h4","pitch":42,"velocity":50,"startTick":720,"durationTick":120}])");
+        QVERIFY(captureStepEditor("step-editor-review"));
     }
 
     // A review screenshot of the piano roll with a short phrase, written when NT_PANEL_SCREENSHOTS is set.

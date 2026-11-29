@@ -1,6 +1,7 @@
 // One virtualized lane. The parent owns selection, settings and gesture previews.
 pragma ComponentBehavior: Bound
 import QtQuick
+import NodeTool.Timeline
 import NodeTool.UiPrimitives as Ui
 import "PianoRollTools.js" as Tools
 import "PianoRollNotes.js" as Notes
@@ -25,12 +26,14 @@ Item {
     // accent bar at its left edge and the selected shade across header and steps.
     Ui.EditorButton {
         x: Ui.Metrics.micro
-        width: row.panel.nameWidth - x
+        // The name stops short of the note label, so a long drum name elides instead of overlapping it.
+        width: row.panel.nameWidth - x - (pitchLabel.visible ? pitchLabel.width + Ui.Metrics.md : 0)
         height: parent.height
         text: row.panel.laneName(row.lane)
         accessibleName: qsTr("Select lane %1").arg(text)
         variant: Ui.EditorButton.Flat
         contentAlignment: Qt.AlignLeft
+        textRole: Ui.Typography.MonoLabel
         textTone: row.selected ? Ui.Text.Primary : Ui.Text.Secondary
         checked: row.selected
         onClicked: {
@@ -40,6 +43,7 @@ Item {
     }
     // A named drum lane also shows its note, right-aligned, as a DAW step editor does.
     Ui.Text {
+        id: pitchLabel
         x: row.panel.nameWidth - width - Ui.Metrics.md
         anchors.verticalCenter: parent.verticalCenter
         visible: !!row.lane && row.lane.type === "note" && text !== row.panel.laneName(row.lane)
@@ -83,8 +87,15 @@ Item {
             const ctx = getContext("2d");
             ctx.reset();
             // Alternate rows carry a faint band, so a beam is easy to follow to its lane.
-            ctx.fillStyle = row.selected ? Ui.Theme.actionSelected : Ui.Theme.surfaceCanvas;
+            ctx.fillStyle = Ui.Theme.surfaceCanvas;
             ctx.fillRect(0, 0, width, height);
+            // The selected lane: a 5% accent wash across its grid row.
+            if (row.selected) {
+                ctx.globalAlpha = 0.05;
+                ctx.fillStyle = Ui.Theme.accentPrimary;
+                ctx.fillRect(0, 0, width, height);
+                ctx.globalAlpha = 1;
+            }
             if (!row.selected && row.index % 2 === 1) {
                 ctx.globalAlpha = 0.35;
                 ctx.fillStyle = Ui.Theme.surfacePanel;
@@ -136,6 +147,26 @@ Item {
                 const y = lane.type === "note" ? height * (1 - value / 127) : height * (range.max - value) / (range.max - range.min);
                 const beamHeight = Math.max(Ui.Metrics.border, Math.abs(zero - y));
                 const top = data && data.kind === "pitchBend" ? Math.min(zero, y) : height - beamHeight;
+                if (lane.type === "note") {
+                    // A step: a dark track tint with a value bar filling from the bottom in the track color.
+                    const cellWidth = Math.max(settings.penWidth, step * panel.pxPerTick - 2 * TimelineMetrics.stepEditorStepInsetX);
+                    const cellX = Math.round(x) + (cellWidth > settings.penWidth ? TimelineMetrics.stepEditorStepInsetX : 0);
+                    const cellY = TimelineMetrics.stepEditorStepInsetY, cellHeight = height - 2 * cellY;
+                    const radius = TimelineMetrics.stepEditorStepRadius;
+                    ctx.globalAlpha = event.muted ? 0.4 : 1;
+                    ctx.fillStyle = TimelineVisuals.alphaColor(panel.trackColor, 0.22);
+                    ctx.beginPath(); ctx.roundedRect(cellX, cellY, cellWidth, cellHeight, radius, radius); ctx.fill();
+                    const barHeight = Math.max(Ui.Metrics.border, cellHeight * value / 127);
+                    ctx.fillStyle = selected.has(event.id) ? TimelineVisuals.lighterColor(panel.trackColor, 1.3) : panel.trackColor;
+                    ctx.beginPath(); ctx.roundedRect(cellX, cellY + cellHeight - barHeight, cellWidth, barHeight, radius, radius); ctx.fill();
+                    if (selected.has(event.id) || settings.frames) {
+                        ctx.strokeStyle = selected.has(event.id) ? Ui.Theme.textPrimary : Ui.Theme.borderControl;
+                        ctx.lineWidth = Ui.Metrics.border;
+                        ctx.beginPath(); ctx.roundedRect(cellX + 0.5, cellY + 0.5, cellWidth - 1, cellHeight - 1, radius, radius); ctx.stroke();
+                    }
+                    ctx.globalAlpha = 1;
+                    continue;
+                }
                 const rgb = lane.type === "note" ? Notes.velocityColor(value) : [Ui.Theme.accentPrimary.r * 255, Ui.Theme.accentPrimary.g * 255, Ui.Theme.accentPrimary.b * 255];
                 const color = Notes.mixColor(rgb, [255, 255, 255], selected.has(event.id) ? 0.5 : 0);
                 ctx.fillStyle = color;
