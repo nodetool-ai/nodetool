@@ -48,8 +48,8 @@ This layout has these costs:
 - One copy of the data. The typed tree is the authority. `raw` is deleted.
 - An edit copies only the path from the root to the changed node.
 - An undo entry holds two root pointers. Undo and redo swap the root.
-- The model finds the changed rows by pointer comparison, with no JSON
-  comparison.
+- The model finds the changed document rows by pointer comparison, with no
+  JSON comparison. Runtime changes keep their own invalidation (D19).
 - The save worker reads a snapshot with no lock.
 - A document that goes through load and save keeps every key, known or
   unknown.
@@ -73,7 +73,7 @@ The mapping rules:
 | Zod | C++ |
 |---|---|
 | `.refine`, `.superRefine` | Skipped. The server validates. The generator writes each skipped rule to a manifest. |
-| `.trim()` | `QString::trimmed` in `fromJson` |
+| `.trim()` | No change on decode. `fromJson` keeps the wire value. |
 | `z.json()` | `QJsonValue` |
 | `.transform`, `.preprocess`, an unknown def kind | The generator stops, unless `.meta({cpp})` names a hand-written function. |
 | An array | An immer container or `std::vector`, by the element type (D15) |
@@ -81,6 +81,15 @@ The mapping rules:
 Reason for the stop: a silent skip of a transform changes the data that the
 client reads. A stop makes the author decide. Reason for the manifest: a
 reviewer can see which server rules the client does not enforce.
+
+`fromJson` does no normalization. It does not trim a string, and it does not
+change the case or the form of a value. An edit function trims a value only
+when the edit writes that field.
+
+Reason: a decode that trims changes a document that the user did not edit.
+The load and save round trip is then not lossless, `reconcile` finds a
+difference from the server document, and the save state shows an edit that
+does not exist.
 
 The drift check is `npm run generate:timeline-cpp:check`. It generates into
 memory and fails when the output differs from the checked-in files.
@@ -146,6 +155,9 @@ Reason: the walk visits only the changed paths. It replaces
 `recordNoteRanges`. The same walk serves an edit, an undo, a settlement and an
 adopted external change, so each of them gives the same notifications.
 
+The walk sees document changes only. A change of runtime data gives no new
+root, so the walk reports nothing for it. D19 covers these changes.
+
 ### D6: A drag is one undo entry
 
 Each step of a drag commits a root. The steps fold into one entry with
@@ -156,38 +168,47 @@ first `before` and the last `after`.
 Reason: the intermediate roots are released when the entry merges, so a long
 drag holds no more memory than a single edit.
 
-### D7: The undo budget counts the bytes that only one entry holds
+### D7: Step 2 measures history memory and enforces no byte budget
 
-The history has a byte budget. An entry costs the bytes that only this entry
-holds: the nodes that are reachable from its roots and from no other root in
-the history. A node that two entries share costs its bytes one time in the
-total, not one time for each entry. The history drops the oldest entry when
-the total exceeds the budget. It always keeps a minimum number of entries. D18
-gives the two values.
+The history has no byte budget in the initial migration. `QUndoStack` stays
+(D10), and it has no entry limit now. No code computes a byte cost for an
+entry. Step 2 measures the memory of the history with two measurements that
+do not depend on the D5 walk:
 
-Reason: an entry count does not bound memory. One entry can replace all clips
-and another can change one number. A count of the full size of each root is
-also wrong, because the roots share almost all nodes. The minimum count keeps
-undo usable after one very large edit.
+- **Allocations.** The test binary counts the live bytes of the process
+  before and after a known sequence of edits. A counting `operator new` gives
+  the bytes of the immer nodes, because `cpp_heap` sends each node there. The
+  heap statistics of the platform give the bytes of the Qt buffers.
+- **Chunks visited for each edit.** A benchmark counts the chunks that the D5
+  walk visits and the nodes that an edit copies. The count must depend on the
+  tree depth, not on the list length.
 
+A decision on a byte budget and on a history class that enforces it follows
+these measurements (Q10).
+
+Reason: the walk cannot give the exact bytes that an entry retains.
+
+- The public interface of immer gives the leaf chunks of a container. It
+  gives no inner branch node and no node size.
+- `QString` and `QJsonObject` share their buffers between copies. The walk
+  cannot see how many owners a buffer has.
+- A sum over the history counts each node one time only if the `before` root
+  of each entry is the `after` root of the entry below it. Nothing enforces
+  this. A settlement replaces the `after` root of one command, also for a
+  command that is not at the undo cursor. `rebaseHistory` writes both roots
+  of every command again.
+
+A wrong cost is worse than no cost, because a budget would then drop an entry
+too early or too late.
+
+The history memory still falls in step 2 with no budget. Two roots share each
+node that an edit did not touch (D4), so an entry adds the copied path only.
 The sharing holds only when each large value is one shared node. These values
 are nodes with an address:
 
 - a row (`Box<T>` in `Rows<T>`)
 - a list (`List<T>`), which includes the analysis samples
 - a blob (`Box<QString>`), which includes each plugin state (D15)
-
-The D5 walk gives the cost of an entry at commit time. The walk stops at each
-pair of equal addresses, so it never counts a shared node. The cost is the sum
-of these parts for the nodes in `after` that are not in `before`:
-
-- `sizeof` of each copied struct, box, branch and leaf
-- the buffer size of each new blob
-- the serialized size of each changed `extras` object
-
-The `before` root of an entry is the `after` root of the entry below it, so
-the sum over the history counts each node one time. The cost of the oldest
-entry also includes the nodes that only its `before` root holds.
 
 ### D8: A worker reads a snapshot with no lock
 
@@ -216,16 +237,25 @@ All code between the boundaries reads typed fields.
 Reason: each JSON read in the editor is a string lookup and a variant
 conversion. It also hides schema errors until run time.
 
-### D10: A dedicated history class replaces `QUndoStack` (was Q1)
+### D10: `QUndoStack` stays for the initial migration (was Q1)
 
-`TimelineModel` owns a small `QObject` history class with the properties and
-signals that QML and C++ use today (`canUndo`, `canRedo`, `undoText`, `index`,
-`count`, `clean`, `indexChanged`, `cleanChanged`, `setIndex`, `setClean`,
-`resetClean`).
+This decision reverses the first D10, which replaced `QUndoStack` with a
+dedicated history class. The user approved the reversal.
 
-Reason: `QUndoStack` cannot drop entries by bytes (R7), forces three
-`const_cast` workarounds (`TimelineModel.cpp`, `AssistantCommands.cpp`), and
-has no macro callers in production.
+`TimelineModel` keeps its `QUndoStack`. `DocumentCommand` stays a
+`QUndoCommand` and holds two roots (D4). QML and C++ users of `undoStack`
+do not change. The three `const_cast` sites stay (`TimelineModel.cpp`,
+`AssistantCommands.cpp`), because `QUndoStack` gives a command as `const`.
+
+Reason: the only reason for a custom class was the byte budget, and D7 shows
+that the cost of an entry cannot be computed exactly. The settlement and the
+autosave clean state also depend on the exact behavior of `QUndoStack`
+(`index`, `count`, `setClean`, `resetClean`). A change of the document type
+and a change of the history class in the same step make a failure hard to
+find.
+
+A custom history class is a later decision (Q10). It needs the two
+measurements of D7 first.
 
 ### D11: `timeline-player` keeps `TimelineTypes.h` in step 2 (was Q3)
 
@@ -316,8 +346,8 @@ samples (18,000 entries allowed), keyframes (4,096) and controller points
 lane). With `List<T>`, a struct copy costs one reference count for each list,
 and the cost does not depend on the list length. A rule by element type needs
 no list of names that can drift from the schema. A blob in a box has one
-address, so the D5 walk and the D7 cost see with one pointer comparison that a
-state did not change.
+address, so the D5 walk sees with one pointer comparison that a state did not
+change.
 
 The cost is one or two allocations for each non-empty small list (R9). An
 empty list makes no allocation.
@@ -368,25 +398,24 @@ and `extras`, so it is not trivially copyable with any id type. A clip holds
 at most 4,096 notes, and `m_noteIndex` in `PianoRollController` gives the
 lookup by id.
 
-### D18: The budget is 256 MB of unique bytes, with a floor of 10 entries (was Q8)
+### D18: 256 MB and a floor of 10 entries are targets, not limits (was Q8)
 
-This decision follows the user: the history shares each unchanged object
-between all entries, and the budget counts only the bytes that one entry
-holds (D7).
+The user decided that the history shares each unchanged object between all
+entries, and that a budget counts only the bytes that one entry holds.
 
-The default byte budget is 256 MB. The history always keeps the 10 newest
-entries. Both values are constants in the history class (D10).
+No code enforces a budget in the initial migration (D7, D10). The two values
+stay as the targets that the step 2 measurement checks: the measured live
+bytes of the stress history stay below 256 MB, and 10 entries that each
+change one full-size plugin state stay below 256 MB. If Q10 gives a custom
+history class, these values are its start values.
 
-Reason for the budget: a plugin state that did not change is the same
+Reason for the targets: a plugin state that did not change is the same
 `Box<QString>` node in each root. It costs its bytes one time for the full
 history. One state allows 8,000,000 characters (`VST_STATE_MAX_CHARS`), which
 is 16 MB in a `QString`. A history of 1,000 note edits on a track with this
 state holds 16 MB for the state and the copied paths of the edits. It does
-not hold 16 GB.
-
-Reason for the floor: only an entry that changes a blob adds the bytes of the
-blob. 10 entries that each change one full-size state hold 160 MB, which
-stays below the budget. A larger floor cannot make this promise.
+not hold 16 GB. Only an entry that changes a blob adds the bytes of the blob.
+10 entries that each change one full-size state hold 160 MB.
 
 Three rules keep the sharing complete:
 
@@ -397,8 +426,71 @@ Three rules keep the sharing complete:
 - An edit replaces a blob only when the content differs. The setter of a blob
   field compares the content first and keeps the old box when it is equal.
 
-Step 2 measures the stress document against these values (see
-[Measurement plan](#measurement-plan)).
+### D19: Runtime invalidation stays next to the document ranges
+
+A QML row shows document fields and runtime data. The D5 walk reports the
+document fields. Each runtime change keeps an explicit invalidation that
+names the rows and the roles:
+
+- **Resolved media paths.** `registerMedia` and the matte registration change
+  `mediaPath`, `audioPath` or `generatedMattePath` with no new root. They
+  continue to call `markClipsChanged` with the clip ids.
+- **Stacking.** A change of one clip can change `StackingIndexRole` of a
+  neighbor row whose clip node did not change. `LaneClipModel` keeps its
+  `restacked` set and emits the role for each row in the set.
+
+`ChangeSet` is the union of the walk result and the runtime marks.
+
+Reason: `LaneClipModel::updatePool` now compares `raw`, `mediaPath` and
+`audioPath`, and it adds each restacked clip. A model that compares only
+document nodes shows an old thumbnail after a media download and a wrong
+stacking order after a move.
+
+### D20: Settlement and history rebase stay two functions
+
+The two rebase policies are different, and one function cannot do both.
+
+- `rebaseDocumentDelta` (settlement) patches fields recursively. If the
+  server changed one key of a top-level object and the user changed a sibling
+  key, the result keeps both changes.
+- `rebaseHistoryDocument` (history) pairs the rows of each collection by id.
+  It replaces each other top-level value in full when `before` and `after`
+  differ. A sibling key that differs in `snapshot` is lost by design, as in
+  the merge scalars.
+
+Both JSON functions stay in service until the root migration is complete.
+Each one then gets its own typed port (see [Rebase](#rebase)).
+
+Reason: a common `rebase()` must select one policy for a changed top-level
+object. With the history policy, a settlement loses a local edit of a sibling
+field. With the settlement policy, undo after an external change gives a
+document that differs from the merge result.
+
+### D21: An asynchronous edit binds to the root that it captured
+
+Some edits wait for a worker or for another process and do not come from the
+registry. The plugin tools are the case of today: `AssistantCommands`
+captures the document, calls the plugin host on a worker, and applies the
+reply with an edit lambda on the UI thread. The typed port keeps each part of
+this protocol explicitly (see
+[Asynchronous plugin edits](#asynchronous-plugin-edits)).
+
+Reason: these edits do not go through a registered edit function, so a port
+of the registry does not reach them. They have their own conflict rule, and a
+port that loses the rule lets a late reply overwrite a newer edit.
+
+### D22: A save result binds to the root that the save captured
+
+Each save request holds the root that it captured on the UI thread. When the
+result arrives, the controller records this captured root as the saved root.
+It never records the root that is current at that time. The document is
+clean only when the save projection of the current root equals the save
+projection of the saved root.
+
+Reason: the typed design moves the encoding to a worker, so an edit can occur
+between the capture and the acknowledgement. A handler that reads the current
+document at that time marks the newer edit as saved, and the edit is lost on
+close.
 
 ## Data layout
 
@@ -584,6 +676,8 @@ and its bits. There is no side table.
    when the content is equal (D18).
 9. The manifest writer keeps the `client` field of each entry (D16) and
    fails when an entry has none.
+10. `emitFromJsonValueExpr` writes no `trimmed()` call. The `trim` flag of
+    the string `TypeIR` no longer changes the decode (D1).
 
 ### Changes to the checked-in files
 
@@ -641,8 +735,8 @@ auto next = updateClip(root, clipId, [&](schema::Clip clip) {
 1. Find the edit in the registry.
 2. Run the edit on the current root.
 3. Stop when the result is null or the same pointer as the current root.
-4. Emit `beforeCommand`. If a listener changed the root, run the edit again on
-   the new root.
+4. Emit `beforeCommand`. A listener can install a root or push its own
+   command here. If the root changed, run the edit again on the new root.
 5. Push a `DocumentCommand` with the two roots. Its `redo()` installs the new
    root.
 6. Run the D5 walk between the installed root and the previous root, and emit
@@ -650,6 +744,9 @@ auto next = updateClip(root, clipId, [&](schema::Clip clip) {
 
 The install step is the same for an edit, an undo, a redo, a settlement and an
 adopted external change.
+
+`applyEdit` keeps a second overload that takes the edit function from the
+caller. An asynchronous edit uses it (D21).
 
 `applyEdit` no longer validates by a parse. A typed edit cannot produce a tree
 that the schema types reject. The semantic checks that the parser does now
@@ -670,7 +767,8 @@ them in service until each one is ported:
 `reconcile` walks the two trees and returns a root that uses the old node at
 each place where the old node and the fresh node are equal. It pairs rows and
 list elements by `id` and compares them with the generated `operator==`.
-Without it, a JSON edit gives a tree that shares nothing, and D4, D5 and D7 lose their value.
+Without it, a JSON edit gives a tree that shares nothing, and D4 and D5 lose
+their value.
 
 The adapter costs a full serialization and a full parse for each edit. It is a
 migration tool. A counter reports each use, and step 3 ends when the counter
@@ -681,41 +779,65 @@ is zero for all registered edits.
 ### Settlement
 
 `settleCommand(token, document)` receives the document that the server
-resolved for a command. It changes to this sequence:
+resolved for a command. It keeps the order and each check of the code of
+today:
 
-1. `fromJson` the server document.
-2. `reconcile` it with the `after` root of the command.
-3. If a listener changed the root in `beforeCommand`, rebase the settled root
-   onto the current root (see Rebase).
-4. Replace the `after` root of the command.
-5. Install the root when the command is at the undo cursor.
+1. Find the command with the token. Stop with `false` if it is not the last
+   entry of the stack. The token is then stale.
+2. `fromJson` the server document and run `validate`. Stop on an error.
+3. If the command is at the undo cursor, emit `beforeCommand`.
+4. Check again that the command is the last entry. A listener can push its
+   running edit in `beforeCommand`, and the token is then stale. Stop with
+   `false`.
+5. If a listener changed the root in `beforeCommand`, apply the settlement
+   rebase (D20) to move the settled document onto the current root.
+6. `reconcile` the result with the `after` root of the command.
+7. Replace the `after` root of the command.
+8. If the command is at the undo cursor, install the root and emit
+   `commandSettled`.
 
-`settleDocument` follows the same sequence with no command.
+A command that the user already undid is not at the cursor. Its settlement
+changes the redo history only: steps 3 to 5 and step 8 do not run, and the
+installed root stays.
+
+`settleDocument` follows steps 2, 3, 5, 6 and 8 with no command.
 
 ### Rebase
 
-Two functions rebase JSON documents now: `rebaseHistoryDocument` in
-[TimelineMerge.h](../src/server/sync/TimelineMerge.h) for an adopted external
-change, and `nt::motion::rebaseDocumentDelta` for a settlement. `rebaseHistory`
-calls the first for both roots of every command.
+Two functions rebase JSON documents now, each with its own policy (D20):
 
-In step 3 the two functions become one typed function:
+- `nt::motion::rebaseDocumentDelta` in
+  [ClipDelta.cpp](../src/motion/gesture/ClipDelta.cpp) for a settlement.
+- `rebaseHistoryDocument` in
+  [TimelineMerge.cpp](../src/server/sync/TimelineMerge.cpp) for an adopted
+  external change. `rebaseHistory` calls it for both roots of every command.
+
+Both stay on JSON through the root migration. The adapter for each is
+`toJson`, rebase, `fromJson`, `reconcile`.
+
+After the root migration, each function gets a typed port with the same
+policy:
 
 ```cpp
-schema::Root rebase(const schema::Root& snapshot,
-                    const schema::Root& before, const schema::Root& after);
+// Settlement: patches fields recursively.
+schema::Root rebaseSettlement(const schema::Root& base,
+                              const schema::Root& before, const schema::Root& after);
+
+// History: pairs rows by id, replaces each other top-level value in full.
+schema::Root rebaseHistoryRoot(const schema::Root& snapshot,
+                               const schema::Root& before, const schema::Root& after);
 ```
 
-It uses the D5 walk between `before` and `after` to get the changed, removed
-and inserted units. It then applies them to `snapshot` with the path-copy
-helpers. A history root that the delta does not touch keeps its pointer, so a
-rebase of a long history costs one walk for each root and copies only the
-touched paths.
+Each port uses the D5 walk between `before` and `after` to find the changed
+units and applies them with the path-copy helpers. A history root that the
+delta does not touch keeps its pointer.
 
-Until step 3, the JSON functions stay as the reference. The adapter is
-`toJson`, rebase, `fromJson`, `reconcile`. The typed function ships after a
-test proves that it gives the same result as the JSON function on the sync
-test fixtures.
+Each port ships only after a test proves that it gives the same document as
+its JSON function. The fixtures include one case that separates the two
+policies: the local edit and the remote edit change different sibling keys of
+the same top-level object. The settlement port keeps both keys. The history
+port gives the result of `rebaseHistoryDocument`. The JSON function is
+deleted only after its port passes.
 
 ### Merge
 
@@ -742,6 +864,31 @@ only the new nodes.
 `documentForSave`, `cloudDraft` and `withDraft` select top-level fields. They
 become typed projections of the root.
 
+The clean state follows D22. `AutosaveController` now holds `m_ackContent`,
+the JSON content that it sent, and `dirty()` compares it with the current
+content. The typed controller holds these roots:
+
+- `m_committedRoot`: the root of the last committed edit.
+- `m_ackRoot`: the root that the server acknowledged.
+
+Rules:
+
+1. A save request captures the current root. The request holds this root
+   until its result arrives.
+2. The result handler sets `m_ackRoot` to the captured root of the request.
+   It does not read the current root for this purpose.
+3. `dirty()` compares the save projection of the current root with the save
+   projection of `m_ackRoot`. Equal pointers give the answer with no field
+   comparison.
+4. `syncClean` calls `setClean` or `resetClean` on the undo stack from
+   `dirty()`, as it does now.
+5. If the current root differs from the captured root when the result
+   arrives, the document stays dirty and the controller schedules the next
+   save.
+
+An undo to the acknowledged root gives a clean document, because the
+installed root is the `m_ackRoot` pointer.
+
 ### Agent commands
 
 An agent command calls `applyEdit(name, payload)` with a JSON payload. The
@@ -750,12 +897,48 @@ generated payload struct where the schema has one. The agent path and the UI
 path run the same edit function, so each headless tool keeps parity with its
 UI gesture.
 
+### Asynchronous plugin edits
+
+A plugin tool does not use the registry (D21). The flow in
+[AssistantCommands.cpp](../src/aiassist/AssistantCommands.cpp) is:
+
+1. On the UI thread, refuse a tool that changes the document during a
+   gesture, a trim, a take recording or in a read-only timeline.
+2. Capture the document.
+3. On a worker, call `runPluginTool` with the captured document and the
+   shared host client.
+4. On the UI thread, refuse the reply if the document differs from the
+   captured document, or if one of the states of item 1 is active now.
+5. Apply the reply document with an edit lambda as the edit `Edit plugin`.
+
+The typed port keeps each item:
+
+- The capture is the root pointer. The worker calls `toJson` on it (D8).
+- The comparison in item 4 is a pointer comparison of the current root and
+  the captured root. An undo to the captured root passes, as it does now.
+- The edit lambda is a typed `Edit` that is not in the registry. It does
+  `fromJson` on the reply document, then `reconcile` with the current root.
+  `applyEdit` keeps its overload for an edit function that the caller gives.
+- The checks of item 1 run again in item 4, with the editor state of that
+  time.
+
+The host has a second conflict rule in
+[VstHostClient.cpp](../src/audio/vst/VstHostClient.cpp). For a plugin with an
+open editor, `sendAssistantRequest` reads the live editor state first and
+runs the request on a temporary instance with that state. It records the
+captured state and the result state in `m_assistantEdits`. The later
+`setState` request sends the captured state as `expectedState`, so the host
+adopts the result only if the live editor did not change. The state strings
+cross the process boundary, so this comparison stays a content comparison.
+The port does not replace it with a `Box<QString>` address.
+
 ## QML models
 
 The models receive `changed(ChangeSet)` as they do now. The content of
 `ChangeSet` stays: clip ids with changed fields, track ids with changed
 fields, marker ids, note ranges, document fields and the structural flags. The
-source of the content changes from JSON comparison to the D5 walk.
+source of the document content changes from JSON comparison to the D5 walk.
+The runtime marks of D19 are added to the same `ChangeSet`.
 
 The walk, from the root down:
 
@@ -778,7 +961,10 @@ Consumers:
   the `ChangeSet`.
 - `LaneClipModel` keeps its row list for one track. It maps each changed clip
   id to a row and emits `dataChanged` with the changed roles. A structural
-  change still goes through the insert, remove and move path.
+  change still goes through the insert, remove and move path. `updatePool`
+  stops the comparison of `raw`. It keeps the comparison of `mediaPath` and
+  `audioPath` and the `restacked` set, because a node address does not show
+  these changes (D19).
 - The piano roll (`PianoRollController`, `MidiNotes`) reads `noteRanges` and
   updates only these rows. It reads `Note` values from the `flex_vector`
   directly. The `notes` JSON array and the separate
@@ -815,11 +1001,15 @@ bring the cost back.
 
 New measurements:
 
-- `bytesKeptPerUndoStep` changes its definition to the D7 cost: bytes that
-  only the entry holds. The old definition counts serialized JSON. Record both
+- `bytesKeptPerUndoStep` changes its definition to the D7 allocation
+  measurement: the rise of the live bytes for one undo step, from the
+  counting allocator. The old definition counts serialized JSON. Record both
   for one step of the migration so the numbers can be compared.
-- A counter for the nodes that one edit copies. The test asserts an upper
-  limit that depends on the tree depth, not on the list length.
+- A counter for the nodes that one edit copies and for the chunks that the D5
+  walk visits (D7). The test asserts an upper limit that depends on the tree
+  depth, not on the list length.
+- The live bytes of the stress history, against the targets of D18. This
+  number does not gate CI. It is the input for Q10.
 - A counter for uses of the JSON edit adapter.
 - A timing of `toJson` on the worker for the stress document, with and without
   the address cache. Times do not gate CI.
@@ -859,23 +1049,63 @@ Structural sharing:
 - `reconcile(a, fromJson(toJson(a)))` returns `a`.
 - The D5 walk gives the same `ChangeSet` as the JSON comparison of today, for
   each edit in the stress workload. This test runs while both paths exist.
-- The D7 cost of a merged drag equals the cost of one edit from the first root
-  to the last root.
-- The history drops the oldest entry at the byte budget and keeps the minimum
-  count (D18).
+- A merged drag keeps the first `before` root and the last `after` root. The
+  live bytes after the merge equal the live bytes of one edit from the first
+  root to the last root.
 - After an edit of one clip field, `markers`, `transcript` and each list of
   each other clip have the same identity in the old root and the new root.
 - After 100 note edits on a track with a 16 MB plugin state, each root holds
-  the same `Box<QString>` address. The total cost of the history is below
-  1 MB plus zero state bytes.
-- An entry that changes one state counts its buffer one time. A setter call
-  with equal content keeps the box address.
+  the same `Box<QString>` address. The live bytes rise by less than 1 MB.
+- A setter call with equal content keeps the box address.
 - A settlement with an equal state and equal analysis samples keeps both
   addresses (`reconcile`).
-- The sum of the entry costs equals the allocator total for a known history
-  (R6).
+- The chunk count of the walk for one note edit has the same upper limit for
+  a list of 100 notes and a list of 4,096 notes (D7).
 - `DocumentIndex` keeps its instance after a note edit and builds again after
   a clip move (D13). `registerMedia` changes a path with no new root.
+
+Decode:
+
+- A string with spaces at its start and end, in a field with `.trim()` in the
+  schema, has the same bytes after `toJson(fromJson(x))` (D1).
+- An edit that writes this field stores the trimmed value.
+
+Runtime invalidation (D19):
+
+- `registerMedia` for one clip gives `dataChanged` for the row of this clip
+  with the path roles, and the root pointer does not change.
+- A move that restacks a neighbor gives `StackingIndexRole` for the neighbor
+  row. The neighbor clip node has the same address before and after.
+
+Settlement:
+
+- A listener of `beforeCommand` pushes a command during `settleCommand`. The
+  call returns `false`, the `after` root of the stale command does not
+  change, and the pushed command stays on the stack.
+- A settlement of a command that is undone changes its `after` root. The
+  installed root stays, and no `commandSettled` signal occurs. A redo then
+  installs the settled root.
+- A token of a command that is not the last entry returns `false`.
+
+Asynchronous plugin edits (D21):
+
+- A document edit occurs between the capture and the reply. The reply is
+  refused with the retry message, and the document keeps the edit.
+- A gesture starts between the capture and the reply. The reply is refused.
+- The state of a live plugin editor changes between the capture in
+  `sendAssistantRequest` and the reply. The test pins the result of today:
+  the `setState` request carries `expectedState`, and the host does not
+  adopt the result over the newer editor state.
+
+Save state (D22):
+
+- An edit occurs while the worker encodes a save. After the acknowledgement,
+  the document is dirty, the undo stack is not clean, and the next save is
+  scheduled.
+- An edit occurs after the request is sent and before the acknowledgement.
+  The result is the same.
+- With no edit, the acknowledgement makes the document clean. An undo and a
+  redo back to the acknowledged root keep it clean.
 
 Threads:
 
@@ -892,8 +1122,12 @@ Threads:
 
 Sync:
 
-- The typed `rebase` gives the same document as `rebaseHistoryDocument` and
-  `rebaseDocumentDelta` on the `tst_sync` and `tst_syncmodel` fixtures.
+- `rebaseSettlement` gives the same document as `rebaseDocumentDelta`, and
+  `rebaseHistoryRoot` gives the same document as `rebaseHistoryDocument`, on
+  the `tst_sync` and `tst_syncmodel` fixtures.
+- One fixture has a local edit and a remote edit of different sibling keys in
+  the same top-level object. The two JSON functions give different documents
+  for it, and each port equals its JSON function (D20).
 - An undo after an adopted external change gives the same document as today.
 
 ## Risks
@@ -925,13 +1159,16 @@ Sync:
 - **R5: JSON edits destroy sharing.** An edit through the adapter gives a
   fresh tree. Mitigation: `reconcile` restores sharing. Its cost is a full
   walk, so the hot edits (note patch, clip drag, clip move) are ported first.
-- **R6: The byte cost of an entry is wrong.** A node that two entries share is
-  counted in neither or in both. The budget then drops too early or too late.
-  Mitigation: D7 states the rule, and each large value is one node with an
-  address. A test compares the
-  sum of the costs with the allocator total for a known history.
+- **R6: The history memory is not bounded.** `QUndoStack` has no entry limit
+  now, and step 2 adds no byte budget (D7). A long session with many blob
+  edits can hold much memory. Mitigation: the roots share each unchanged
+  node, so the history holds less than the two `raw` documents for each entry
+  of today. Step 2 measures the live bytes against the targets of D18, and
+  Q10 decides on a budget.
 - **R7: `QUndoStack` cannot drop an entry by bytes.** Its limit is an entry
-  count, and the limit can change only on an empty stack. Mitigation: see D10.
+  count, and the limit can change only on an empty stack. This risk is
+  accepted for the initial migration (D10). A budget needs a custom history
+  class (Q10).
 - **R8: Two document forms exist during the migration.** Code that reads
   `raw` and code that reads typed fields see different sources. Mitigation:
   from step 2, the typed tree is the authority and `raw` is a derived value
@@ -947,6 +1184,24 @@ Sync:
   hand-written `.meta({cpp})` type with a mutable cache breaks D8.
   Mitigation: the ThreadSanitizer test covers each custom type, and a custom
   type must have no mutable member.
+- **R11: A typed rebase applies the wrong policy.** The settlement and the
+  history rebase differ for a changed top-level object (D20). Mitigation: two
+  ports, both JSON functions in service through the root migration, and the
+  sibling fixture.
+- **R12: A settlement writes to a stale command.** A listener can push a
+  command in `beforeCommand`. Mitigation: the settlement keeps both checks of
+  the last entry, and a test pushes during the settlement.
+- **R13: An asynchronous reply overwrites a newer edit.** The plugin tools do
+  not use the registry, so a registry port does not reach them. Mitigation:
+  the explicit port of D21 and its race tests.
+- **R14: A late save result marks a newer edit as saved.** Mitigation: the
+  result binds to its captured root (D22), with a test for an edit during the
+  encoding and during the acknowledgement.
+- **R15: A QML row shows old runtime data.** A node address does not change
+  for a new media path or a new stacking index. Mitigation: D19 and its
+  tests.
+- **R16: A decode changes a value.** Mitigation: `fromJson` does no
+  normalization (D1), and a round-trip test covers a string with spaces.
 
 ## Migration steps
 
@@ -991,11 +1246,12 @@ Each step merges separately and leaves the editor in a working state.
       registered JSON edit in the adapter and count each use. Implement
       `applyEdit` as [Edit API](#edit-api) specifies, with `diff` as the only
       source of `ChangeSet`. Delete `differingKeys` and `recordNoteRanges`.
-   7. **History.** Add the history class (D10) with the byte budget (D7, D18).
-      `DocumentCommand` holds two roots (D4) and merges by `mergeId` (D6).
-      Delete the note-only fast path, the compact snapshots,
-      `m_rawStructureEpoch` and the three `const_cast` sites. Change the QML
-      and C++ users of `undoStack` to the new class.
+   7. **History.** `QUndoStack` stays (D10). `DocumentCommand` holds two
+      roots (D4) and merges by `mergeId` (D6). Delete the note-only fast
+      path, the compact snapshots and `m_rawStructureEpoch`. The `const_cast`
+      sites stay. `settleCommand` and `settleDocument` follow
+      [Settlement](#settlement) with the JSON rebase adapter. Add the
+      settlement tests of the test plan.
    8. **Hot edits.** Port these edits from JSON to typed edits: the note
       edits in `MidiNotes.cpp`, and the clip move, drag and trim edits. Each
       ported edit keeps its registry name and its payload. Each one gets a
@@ -1004,30 +1260,33 @@ Each step merges separately and leaves the editor in a working state.
    9. **Models.** `TrackListModel` and `LaneClipModel` read the `ChangeSet`
       and stop the comparison of `raw`. `PianoRollController` and `MidiNotes`
       read `List<MidiNote>` and `noteRanges`. Delete the
-      `std::shared_ptr<const std::vector<MidiNote>>` copy.
+      `std::shared_ptr<const std::vector<MidiNote>>` copy. Keep the runtime
+      invalidation of D19 and add its tests.
    10. **Budgets.** Record the counters of
        [Measurement plan](#measurement-plan). Measure the leaf size for notes
        and the R9 limits. Lower the `note_patch`, `clip_drag` and `undo_redo`
-       budgets in `ui-120hz.json`.
+       budgets in `ui-120hz.json`. Record the allocation measurement and the
+       chunk benchmark of D7, and answer Q10 with the numbers.
 3. **Sync, agents and the remaining code. Delete `raw`.**
    1. **Savers.** `AutosaveController` and `CloudTimelineSaver` capture
       `m_root` on the UI thread and call `toJson` on the worker.
       `SnapshotJsonCache` changes its key to the node address and holds the
       root that it encoded last. `documentForSave`, `cloudDraft` and
-      `withDraft` become functions from `schema::Root` to `QJsonObject`. The
-      ThreadSanitizer tests of the test plan must pass.
-   2. **Typed rebase.** Add `rebase(snapshot, before, after)` in
-      `src/server/sync/`. Add a test that runs it and the two JSON functions
-      on the `tst_sync` and `tst_syncmodel` fixtures and compares the
-      documents. Then change `rebaseHistory`, `settleCommand` and
-      `settleDocument` to the typed function, and delete
-      `rebaseHistoryDocument` and the call to `rebaseDocumentDelta`.
-      `mergeTimelineDocuments` stays on JSON (see [Merge](#merge)).
+      `withDraft` become functions from `schema::Root` to `QJsonObject`.
+      `AutosaveController` binds each result to its captured root (D22). The
+      ThreadSanitizer tests and the save state tests of the test plan must
+      pass.
+   2. **Asynchronous plugin edits.** Port the plugin tool path in
+      `AssistantCommands` as
+      [Asynchronous plugin edits](#asynchronous-plugin-edits) specifies. Keep
+      the `expectedState` protocol of `VstHostClient`. Add the race tests of
+      the test plan before the change.
    3. **Remaining edits.** List the registered edits by the adapter counter
       from one run of the stress workload and the agent scenarios. Port them
       in this order, one edit family for each commit, with the comparison
       test of step 2.8. An agent command and its UI gesture share the edit, so
-      one port serves both.
+      one port serves both. Each edit that writes a field with `.trim()`
+      trims the new value (D1).
    4. **Readers.** Find each read of `timeline().raw`, `clip.raw` and
       `track.raw` with a search of `native/timeline/src`. Change each one to
       typed fields. A read of a key that the schema does not name reads
@@ -1038,22 +1297,33 @@ Each step merges separately and leaves the editor in a working state.
       3.4 must return no result before this sub-step.
    6. **Budgets.** Lower the `model_change` and `agent` budgets. Delete the
       old definition of `bytesKeptPerUndoStep`.
+   7. **Typed rebase.** This sub-step starts only after sub-step 5, when no
+      `raw` root exists. Add `rebaseSettlement` and `rebaseHistoryRoot` (D20),
+      one commit for each. Each commit adds the comparison test with its JSON
+      function on the `tst_sync` and `tst_syncmodel` fixtures and the sibling
+      fixture. Change `settleCommand` and `settleDocument` to
+      `rebaseSettlement`, and `rebaseHistory` to `rebaseHistoryRoot`. Delete
+      each JSON function only after its port passes.
+      `mergeTimelineDocuments` stays on JSON (see [Merge](#merge)).
 
 ## Open questions
 
-No question is open. Q1 to Q9 are decisions:
+Q1 to Q9 are decisions. Q10 is open.
 
 | Question | Decision |
 |---|---|
-| Q1: history class | D10 |
+| Q1: history class | D10. `QUndoStack` stays. Q10 can open it again. |
 | Q2: runtime data | D13 |
 | Q3: player types | D11 |
 | Q4: clip list layout | D14 |
 | Q5: persistent lists | D15 |
 | Q6: skipped `.refine` rules | D16 |
 | Q7: note id type | D17 |
-| Q8: undo budget | D18 |
+| Q8: undo budget | D18. The values are targets with no enforcement. |
 | Q9: immer dependency | D12 |
 
-D18 records the user decision on the undo budget. Its budget and floor values
-are defaults that the step 2 measurement checks.
+**Q10: Does the history need a byte budget and a custom history class?** The
+answer waits for the two measurements of D7 in step 2.10. A custom class is
+necessary only if the measured live bytes of the stress history exceed the
+targets of D18. It must then keep the settlement checks and the clean state
+behavior that `QUndoStack` gives now (D10).
