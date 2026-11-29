@@ -1053,6 +1053,17 @@ void FfmpegDecoder::run() {
         }
         if (gen != workerGen) {
             seekTarget = target;
+            {
+                // The target can have moved since frameAt() started this
+                // generation. frameAt() measures a backward move from
+                // m_restartSec, so it follows the seek that runs. Without
+                // this, the next frameAt() at `seekTarget` sees a backward
+                // move from the older target and seeks to it a second time.
+                std::lock_guard lock(m_requestMutex);
+                if (m_requestGen.load(std::memory_order_relaxed) == gen) {
+                    m_restartSec.store(seekTarget, std::memory_order_release);
+                }
+            }
             workerSettled = false;
             seekPick.reset();
             resetSeekDrainState();
