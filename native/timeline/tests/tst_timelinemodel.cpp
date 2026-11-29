@@ -1,6 +1,7 @@
 // TimelineModel change notification costs: which edits reset the track rows,
 // bump the takes revision or mark every clip changed.
 #include "model/TimelineJson.h"
+#include "model/DocumentFields.h"
 #include "app/EditRegistry.h"
 #include "model/DocumentDiff.h"
 #include "model/TimelineModel.h"
@@ -1884,7 +1885,7 @@ private slots:
         const auto rootBefore = model.root();
         QSignalSpy changedSpy(&model, &TimelineModel::changed);
         nt::Clip media;
-        media.raw = c0;
+        media.node = nt::doc::clipNode(c0);
         media.mediaPath = "/tmp/resolved.mp4";
         model.registerMedia(media);
         QCOMPARE(model.root().get(), rootBefore.get());

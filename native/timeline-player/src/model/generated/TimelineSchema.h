@@ -35,6 +35,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QAnyStringView>
 #include <QString>
 
 #include <immer/box.hpp>
@@ -79,6 +80,17 @@ template <typename T> using Rows = immer::flex_vector<Box<T>, Memory>;
 // apply `normalizeTrimmed()` only when a value is edited.
 inline QString normalizeTrimmed(const QString& value) {
     return value.trimmed();
+}
+
+// `object.value(key)` for any string view, as `json` reads `extras`.
+inline QJsonValue jsonValueOf(const QJsonObject& object, QAnyStringView key) {
+    return key.visit([&object](auto view) -> QJsonValue {
+        if constexpr (std::is_same_v<decltype(view), QUtf8StringView>) {
+            return object.value(QString::fromUtf8(view.data(), view.size()));
+        } else {
+            return object.value(view);
+        }
+    });
 }
 
 struct TrackGainEffect;
@@ -1390,6 +1402,13 @@ struct TrackGainEffect {
 
     static TrackGainEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 struct TrackEq3Effect {
@@ -1420,6 +1439,19 @@ struct TrackEq3Effect {
 
     static TrackEq3Effect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double lowFreqOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(lowFreq) : extras.value(QLatin1StringView("lowFreq")).toDouble(fallback_); }
+    double lowGainDbOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(lowGainDb) : extras.value(QLatin1StringView("lowGainDb")).toDouble(fallback_); }
+    double midFreqOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(midFreq) : extras.value(QLatin1StringView("midFreq")).toDouble(fallback_); }
+    double midQOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(midQ) : extras.value(QLatin1StringView("midQ")).toDouble(fallback_); }
+    double midGainDbOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(midGainDb) : extras.value(QLatin1StringView("midGainDb")).toDouble(fallback_); }
+    double highFreqOr(double fallback_ = 0) const { return !omittedFields_.test(8) ? double(highFreq) : extras.value(QLatin1StringView("highFreq")).toDouble(fallback_); }
+    double highGainDbOr(double fallback_ = 0) const { return !omittedFields_.test(9) ? double(highGainDb) : extras.value(QLatin1StringView("highGainDb")).toDouble(fallback_); }
 };
 
 struct TrackFilterEffect {
@@ -1442,6 +1474,15 @@ struct TrackFilterEffect {
 
     static TrackFilterEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    double frequencyOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(frequency) : extras.value(QLatin1StringView("frequency")).toDouble(fallback_); }
+    double qOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(q) : extras.value(QLatin1StringView("q")).toDouble(fallback_); }
 };
 
 struct TrackCompressorEffect {
@@ -1468,6 +1509,17 @@ struct TrackCompressorEffect {
 
     static TrackCompressorEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double thresholdDbOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(thresholdDb) : extras.value(QLatin1StringView("thresholdDb")).toDouble(fallback_); }
+    double ratioOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(ratio) : extras.value(QLatin1StringView("ratio")).toDouble(fallback_); }
+    double attackMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
+    double releaseMsOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(releaseMs) : extras.value(QLatin1StringView("releaseMs")).toDouble(fallback_); }
+    double kneeDbOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(kneeDb) : extras.value(QLatin1StringView("kneeDb")).toDouble(fallback_); }
 };
 
 struct TrackFableEffect {
@@ -1488,6 +1540,13 @@ struct TrackFableEffect {
 
     static TrackFableEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
 };
 
 struct VstPluginRef {
@@ -1507,6 +1566,14 @@ struct VstPluginRef {
 
     static VstPluginRef fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString uidOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(uid) : extras.value(QLatin1StringView("uid")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    QString vendorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(vendor) : extras.value(QLatin1StringView("vendor")).toString(fallback_); }
+    QString pathOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(path) : extras.value(QLatin1StringView("path")).toString(fallback_); }
+    QString formatOr(const QString& fallback_ = {}) const { return format.has_value() ? QString(toJsonString(*format)) : extras.value(QLatin1StringView("format")).toString(fallback_); }
 };
 
 struct TrackVstEffect {
@@ -1530,6 +1597,14 @@ struct TrackVstEffect {
 
     static TrackVstEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString stateOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) && state.has_value() ? QString((*state).get()) : extras.value(QLatin1StringView("state")).toString(fallback_); }
+    double wetOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(wet) : extras.value(QLatin1StringView("wet")).toDouble(fallback_); }
 };
 
 struct TrackColorCorrectionEffect {
@@ -1565,6 +1640,23 @@ struct TrackColorCorrectionEffect {
 
     static TrackColorCorrectionEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double exposureOr(double fallback_ = 0) const { return exposure.has_value() ? double(*exposure) : extras.value(QLatin1StringView("exposure")).toDouble(fallback_); }
+    double rolloffOr(double fallback_ = 0) const { return rolloff.has_value() ? double(*rolloff) : extras.value(QLatin1StringView("rolloff")).toDouble(fallback_); }
+    double whitesOr(double fallback_ = 0) const { return whites.has_value() ? double(*whites) : extras.value(QLatin1StringView("whites")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double brightnessOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(brightness) : extras.value(QLatin1StringView("brightness")).toDouble(fallback_); }
+    double contrastOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(contrast) : extras.value(QLatin1StringView("contrast")).toDouble(fallback_); }
+    double saturationOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(saturation) : extras.value(QLatin1StringView("saturation")).toDouble(fallback_); }
+    double hueOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(hue) : extras.value(QLatin1StringView("hue")).toDouble(fallback_); }
+    double temperatureOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(temperature) : extras.value(QLatin1StringView("temperature")).toDouble(fallback_); }
+    double tintOr(double fallback_ = 0) const { return !omittedFields_.test(8) ? double(tint) : extras.value(QLatin1StringView("tint")).toDouble(fallback_); }
+    double shadowsOr(double fallback_ = 0) const { return !omittedFields_.test(9) ? double(shadows) : extras.value(QLatin1StringView("shadows")).toDouble(fallback_); }
+    double highlightsOr(double fallback_ = 0) const { return !omittedFields_.test(10) ? double(highlights) : extras.value(QLatin1StringView("highlights")).toDouble(fallback_); }
 };
 
 struct TrackVideoBlurEffect {
@@ -1583,6 +1675,13 @@ struct TrackVideoBlurEffect {
 
     static TrackVideoBlurEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double radiusOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
 };
 
 struct TrackSharpenEffect {
@@ -1603,6 +1702,14 @@ struct TrackSharpenEffect {
 
     static TrackSharpenEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double amountOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
+    double thresholdOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(threshold) : extras.value(QLatin1StringView("threshold")).toDouble(fallback_); }
 };
 
 struct TrackVignetteEffect {
@@ -1628,6 +1735,18 @@ struct TrackVignetteEffect {
 
     static TrackVignetteEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double intensityOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(intensity) : extras.value(QLatin1StringView("intensity")).toDouble(fallback_); }
+    double radiusOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
+    double centerXOr(double fallback_ = 0) const { return centerX.has_value() ? double(*centerX) : extras.value(QLatin1StringView("centerX")).toDouble(fallback_); }
+    double centerYOr(double fallback_ = 0) const { return centerY.has_value() ? double(*centerY) : extras.value(QLatin1StringView("centerY")).toDouble(fallback_); }
+    double roundnessOr(double fallback_ = 0) const { return roundness.has_value() ? double(*roundness) : extras.value(QLatin1StringView("roundness")).toDouble(fallback_); }
 };
 
 struct TrackChromaKeyEffect {
@@ -1652,6 +1771,16 @@ struct TrackChromaKeyEffect {
 
     static TrackChromaKeyEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString keyColorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(keyColor) : extras.value(QLatin1StringView("keyColor")).toString(fallback_); }
+    double toleranceOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(tolerance) : extras.value(QLatin1StringView("tolerance")).toDouble(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
+    double spillOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(spill) : extras.value(QLatin1StringView("spill")).toDouble(fallback_); }
 };
 
 using TrackEffect = std::variant<TrackGainEffect, TrackEq3Effect, TrackFilterEffect, TrackCompressorEffect, TrackFableEffect, TrackVstEffect, TrackColorCorrectionEffect, TrackVideoBlurEffect, TrackSharpenEffect, TrackVignetteEffect, TrackChromaKeyEffect, QJsonValue>;
@@ -1675,6 +1804,13 @@ struct JuceMidiInstrument {
 
     static JuceMidiInstrument fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString deviceOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(device)) : extras.value(QLatin1StringView("device")).toString(fallback_); }
+    QString stateOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString((state).get()) : extras.value(QLatin1StringView("state")).toString(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 struct SamplerZone {
@@ -1711,6 +1847,28 @@ struct SamplerZone {
 
     static SamplerZone fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString mediaPathOr(const QString& fallback_ = {}) const { return mediaPath.has_value() ? QString(*mediaPath) : extras.value(QLatin1StringView("mediaPath")).toString(fallback_); }
+    int64_t rootNoteOr(int64_t fallback_ = 0) const { return !omittedFields_.test(3) ? int64_t(rootNote) : static_cast<int64_t>(extras.value(QLatin1StringView("rootNote")).toInteger(fallback_)); }
+    int64_t lowNoteOr(int64_t fallback_ = 0) const { return !omittedFields_.test(4) ? int64_t(lowNote) : static_cast<int64_t>(extras.value(QLatin1StringView("lowNote")).toInteger(fallback_)); }
+    int64_t highNoteOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(highNote) : static_cast<int64_t>(extras.value(QLatin1StringView("highNote")).toInteger(fallback_)); }
+    int64_t lowVelocityOr(int64_t fallback_ = 0) const { return lowVelocity.has_value() ? int64_t(*lowVelocity) : static_cast<int64_t>(extras.value(QLatin1StringView("lowVelocity")).toInteger(fallback_)); }
+    int64_t highVelocityOr(int64_t fallback_ = 0) const { return highVelocity.has_value() ? int64_t(*highVelocity) : static_cast<int64_t>(extras.value(QLatin1StringView("highVelocity")).toInteger(fallback_)); }
+    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
+    double panOr(double fallback_ = 0) const { return pan.has_value() ? double(*pan) : extras.value(QLatin1StringView("pan")).toDouble(fallback_); }
+    double tuneCentsOr(double fallback_ = 0) const { return tuneCents.has_value() ? double(*tuneCents) : extras.value(QLatin1StringView("tuneCents")).toDouble(fallback_); }
+    QString loopModeOr(const QString& fallback_ = {}) const { return loopMode.has_value() ? QString(toJsonString(*loopMode)) : extras.value(QLatin1StringView("loopMode")).toString(fallback_); }
+    double loopStartOr(double fallback_ = 0) const { return loopStart.has_value() ? double(*loopStart) : extras.value(QLatin1StringView("loopStart")).toDouble(fallback_); }
+    double loopEndOr(double fallback_ = 0) const { return loopEnd.has_value() ? double(*loopEnd) : extras.value(QLatin1StringView("loopEnd")).toDouble(fallback_); }
+    double loopCrossfadeMsOr(double fallback_ = 0) const { return loopCrossfadeMs.has_value() ? double(*loopCrossfadeMs) : extras.value(QLatin1StringView("loopCrossfadeMs")).toDouble(fallback_); }
+    QString releaseAssetIdOr(const QString& fallback_ = {}) const { return releaseAssetId.has_value() ? QString(*releaseAssetId) : extras.value(QLatin1StringView("releaseAssetId")).toString(fallback_); }
+    QString releaseMediaPathOr(const QString& fallback_ = {}) const { return releaseMediaPath.has_value() ? QString(*releaseMediaPath) : extras.value(QLatin1StringView("releaseMediaPath")).toString(fallback_); }
+    double releaseGainDbOr(double fallback_ = 0) const { return releaseGainDb.has_value() ? double(*releaseGainDb) : extras.value(QLatin1StringView("releaseGainDb")).toDouble(fallback_); }
 };
 
 struct SamplerMidiInstrument {
@@ -1739,6 +1897,20 @@ struct SamplerMidiInstrument {
 
     static SamplerMidiInstrument fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool oneShotOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(oneShot) : extras.value(QLatin1StringView("oneShot")).toBool(fallback_); }
+    double attackMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
+    double decayMsOr(double fallback_ = 0) const { return decayMs.has_value() ? double(*decayMs) : extras.value(QLatin1StringView("decayMs")).toDouble(fallback_); }
+    double sustainOr(double fallback_ = 0) const { return sustain.has_value() ? double(*sustain) : extras.value(QLatin1StringView("sustain")).toDouble(fallback_); }
+    double releaseMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(releaseMs) : extras.value(QLatin1StringView("releaseMs")).toDouble(fallback_); }
+    double velocityCurveOr(double fallback_ = 0) const { return velocityCurve.has_value() ? double(*velocityCurve) : extras.value(QLatin1StringView("velocityCurve")).toDouble(fallback_); }
+    double glideMsOr(double fallback_ = 0) const { return glideMs.has_value() ? double(*glideMs) : extras.value(QLatin1StringView("glideMs")).toDouble(fallback_); }
+    int64_t voiceLimitOr(int64_t fallback_ = 0) const { return voiceLimit.has_value() ? int64_t(*voiceLimit) : static_cast<int64_t>(extras.value(QLatin1StringView("voiceLimit")).toInteger(fallback_)); }
+    double pitchBendRangeOr(double fallback_ = 0) const { return pitchBendRange.has_value() ? double(*pitchBendRange) : extras.value(QLatin1StringView("pitchBendRange")).toDouble(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 struct ModalMidiInstrument {
@@ -1826,6 +1998,85 @@ struct ModalMidiInstrument {
 
     static ModalMidiInstrument fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString presetOr(const QString& fallback_ = {}) const { return preset.has_value() ? QString(toJsonString(*preset)) : extras.value(QLatin1StringView("preset")).toString(fallback_); }
+    double malletMixOr(double fallback_ = 0) const { return malletMix.has_value() ? double(*malletMix) : extras.value(QLatin1StringView("malletMix")).toDouble(fallback_); }
+    double malletResOr(double fallback_ = 0) const { return malletRes.has_value() ? double(*malletRes) : extras.value(QLatin1StringView("malletRes")).toDouble(fallback_); }
+    double malletStiffOr(double fallback_ = 0) const { return malletStiff.has_value() ? double(*malletStiff) : extras.value(QLatin1StringView("malletStiff")).toDouble(fallback_); }
+    double velMalletMixOr(double fallback_ = 0) const { return velMalletMix.has_value() ? double(*velMalletMix) : extras.value(QLatin1StringView("velMalletMix")).toDouble(fallback_); }
+    double velMalletResOr(double fallback_ = 0) const { return velMalletRes.has_value() ? double(*velMalletRes) : extras.value(QLatin1StringView("velMalletRes")).toDouble(fallback_); }
+    double velMalletStiffOr(double fallback_ = 0) const { return velMalletStiff.has_value() ? double(*velMalletStiff) : extras.value(QLatin1StringView("velMalletStiff")).toDouble(fallback_); }
+    double noiseOscOr(double fallback_ = 0) const { return noiseOsc.has_value() ? double(*noiseOsc) : extras.value(QLatin1StringView("noiseOsc")).toDouble(fallback_); }
+    double noiseMixOr(double fallback_ = 0) const { return noiseMix.has_value() ? double(*noiseMix) : extras.value(QLatin1StringView("noiseMix")).toDouble(fallback_); }
+    double noiseResOr(double fallback_ = 0) const { return noiseRes.has_value() ? double(*noiseRes) : extras.value(QLatin1StringView("noiseRes")).toDouble(fallback_); }
+    QString noiseFilterModeOr(const QString& fallback_ = {}) const { return noiseFilterMode.has_value() ? QString(toJsonString(*noiseFilterMode)) : extras.value(QLatin1StringView("noiseFilterMode")).toString(fallback_); }
+    double noiseFilterFreqOr(double fallback_ = 0) const { return noiseFilterFreq.has_value() ? double(*noiseFilterFreq) : extras.value(QLatin1StringView("noiseFilterFreq")).toDouble(fallback_); }
+    double noiseFilterQOr(double fallback_ = 0) const { return noiseFilterQ.has_value() ? double(*noiseFilterQ) : extras.value(QLatin1StringView("noiseFilterQ")).toDouble(fallback_); }
+    double noiseAttackMsOr(double fallback_ = 0) const { return noiseAttackMs.has_value() ? double(*noiseAttackMs) : extras.value(QLatin1StringView("noiseAttackMs")).toDouble(fallback_); }
+    double noiseDecayMsOr(double fallback_ = 0) const { return noiseDecayMs.has_value() ? double(*noiseDecayMs) : extras.value(QLatin1StringView("noiseDecayMs")).toDouble(fallback_); }
+    double noiseSustainOr(double fallback_ = 0) const { return noiseSustain.has_value() ? double(*noiseSustain) : extras.value(QLatin1StringView("noiseSustain")).toDouble(fallback_); }
+    double noiseReleaseMsOr(double fallback_ = 0) const { return noiseReleaseMs.has_value() ? double(*noiseReleaseMs) : extras.value(QLatin1StringView("noiseReleaseMs")).toDouble(fallback_); }
+    double noiseAttackTensionOr(double fallback_ = 0) const { return noiseAttackTension.has_value() ? double(*noiseAttackTension) : extras.value(QLatin1StringView("noiseAttackTension")).toDouble(fallback_); }
+    double noiseDecayTensionOr(double fallback_ = 0) const { return noiseDecayTension.has_value() ? double(*noiseDecayTension) : extras.value(QLatin1StringView("noiseDecayTension")).toDouble(fallback_); }
+    double noiseReleaseTensionOr(double fallback_ = 0) const { return noiseReleaseTension.has_value() ? double(*noiseReleaseTension) : extras.value(QLatin1StringView("noiseReleaseTension")).toDouble(fallback_); }
+    double velNoiseMixOr(double fallback_ = 0) const { return velNoiseMix.has_value() ? double(*velNoiseMix) : extras.value(QLatin1StringView("velNoiseMix")).toDouble(fallback_); }
+    double velNoiseResOr(double fallback_ = 0) const { return velNoiseRes.has_value() ? double(*velNoiseRes) : extras.value(QLatin1StringView("velNoiseRes")).toDouble(fallback_); }
+    double velNoiseFreqOr(double fallback_ = 0) const { return velNoiseFreq.has_value() ? double(*velNoiseFreq) : extras.value(QLatin1StringView("velNoiseFreq")).toDouble(fallback_); }
+    double velNoiseQOr(double fallback_ = 0) const { return velNoiseQ.has_value() ? double(*velNoiseQ) : extras.value(QLatin1StringView("velNoiseQ")).toDouble(fallback_); }
+    double velNoiseAttackOr(double fallback_ = 0) const { return velNoiseAttack.has_value() ? double(*velNoiseAttack) : extras.value(QLatin1StringView("velNoiseAttack")).toDouble(fallback_); }
+    double velNoiseDecayOr(double fallback_ = 0) const { return velNoiseDecay.has_value() ? double(*velNoiseDecay) : extras.value(QLatin1StringView("velNoiseDecay")).toDouble(fallback_); }
+    double velNoiseSustainOr(double fallback_ = 0) const { return velNoiseSustain.has_value() ? double(*velNoiseSustain) : extras.value(QLatin1StringView("velNoiseSustain")).toDouble(fallback_); }
+    double velNoiseReleaseOr(double fallback_ = 0) const { return velNoiseRelease.has_value() ? double(*velNoiseRelease) : extras.value(QLatin1StringView("velNoiseRelease")).toDouble(fallback_); }
+    bool aOnOr(bool fallback_ = false) const { return aOn.has_value() ? bool(*aOn) : extras.value(QLatin1StringView("aOn")).toBool(fallback_); }
+    QString aModelOr(const QString& fallback_ = {}) const { return aModel.has_value() ? QString(toJsonString(*aModel)) : extras.value(QLatin1StringView("aModel")).toString(fallback_); }
+    int64_t aPartialsOr(int64_t fallback_ = 0) const { return aPartials.has_value() ? int64_t(*aPartials) : static_cast<int64_t>(extras.value(QLatin1StringView("aPartials")).toInteger(fallback_)); }
+    double aDecayOr(double fallback_ = 0) const { return aDecay.has_value() ? double(*aDecay) : extras.value(QLatin1StringView("aDecay")).toDouble(fallback_); }
+    double aDampOr(double fallback_ = 0) const { return aDamp.has_value() ? double(*aDamp) : extras.value(QLatin1StringView("aDamp")).toDouble(fallback_); }
+    double aToneOr(double fallback_ = 0) const { return aTone.has_value() ? double(*aTone) : extras.value(QLatin1StringView("aTone")).toDouble(fallback_); }
+    double aHitOr(double fallback_ = 0) const { return aHit.has_value() ? double(*aHit) : extras.value(QLatin1StringView("aHit")).toDouble(fallback_); }
+    double aReleaseOr(double fallback_ = 0) const { return aRelease.has_value() ? double(*aRelease) : extras.value(QLatin1StringView("aRelease")).toDouble(fallback_); }
+    double aInharmOr(double fallback_ = 0) const { return aInharm.has_value() ? double(*aInharm) : extras.value(QLatin1StringView("aInharm")).toDouble(fallback_); }
+    double aRatioOr(double fallback_ = 0) const { return aRatio.has_value() ? double(*aRatio) : extras.value(QLatin1StringView("aRatio")).toDouble(fallback_); }
+    double aCutOr(double fallback_ = 0) const { return aCut.has_value() ? double(*aCut) : extras.value(QLatin1StringView("aCut")).toDouble(fallback_); }
+    double aRadiusOr(double fallback_ = 0) const { return aRadius.has_value() ? double(*aRadius) : extras.value(QLatin1StringView("aRadius")).toDouble(fallback_); }
+    double aCoarseOr(double fallback_ = 0) const { return aCoarse.has_value() ? double(*aCoarse) : extras.value(QLatin1StringView("aCoarse")).toDouble(fallback_); }
+    double aFineOr(double fallback_ = 0) const { return aFine.has_value() ? double(*aFine) : extras.value(QLatin1StringView("aFine")).toDouble(fallback_); }
+    double velADecayOr(double fallback_ = 0) const { return velADecay.has_value() ? double(*velADecay) : extras.value(QLatin1StringView("velADecay")).toDouble(fallback_); }
+    double velAHitOr(double fallback_ = 0) const { return velAHit.has_value() ? double(*velAHit) : extras.value(QLatin1StringView("velAHit")).toDouble(fallback_); }
+    double velAInharmOr(double fallback_ = 0) const { return velAInharm.has_value() ? double(*velAInharm) : extras.value(QLatin1StringView("velAInharm")).toDouble(fallback_); }
+    double velADampOr(double fallback_ = 0) const { return velADamp.has_value() ? double(*velADamp) : extras.value(QLatin1StringView("velADamp")).toDouble(fallback_); }
+    double velAToneOr(double fallback_ = 0) const { return velATone.has_value() ? double(*velATone) : extras.value(QLatin1StringView("velATone")).toDouble(fallback_); }
+    bool bOnOr(bool fallback_ = false) const { return bOn.has_value() ? bool(*bOn) : extras.value(QLatin1StringView("bOn")).toBool(fallback_); }
+    QString bModelOr(const QString& fallback_ = {}) const { return bModel.has_value() ? QString(toJsonString(*bModel)) : extras.value(QLatin1StringView("bModel")).toString(fallback_); }
+    int64_t bPartialsOr(int64_t fallback_ = 0) const { return bPartials.has_value() ? int64_t(*bPartials) : static_cast<int64_t>(extras.value(QLatin1StringView("bPartials")).toInteger(fallback_)); }
+    double bDecayOr(double fallback_ = 0) const { return bDecay.has_value() ? double(*bDecay) : extras.value(QLatin1StringView("bDecay")).toDouble(fallback_); }
+    double bDampOr(double fallback_ = 0) const { return bDamp.has_value() ? double(*bDamp) : extras.value(QLatin1StringView("bDamp")).toDouble(fallback_); }
+    double bToneOr(double fallback_ = 0) const { return bTone.has_value() ? double(*bTone) : extras.value(QLatin1StringView("bTone")).toDouble(fallback_); }
+    double bHitOr(double fallback_ = 0) const { return bHit.has_value() ? double(*bHit) : extras.value(QLatin1StringView("bHit")).toDouble(fallback_); }
+    double bReleaseOr(double fallback_ = 0) const { return bRelease.has_value() ? double(*bRelease) : extras.value(QLatin1StringView("bRelease")).toDouble(fallback_); }
+    double bInharmOr(double fallback_ = 0) const { return bInharm.has_value() ? double(*bInharm) : extras.value(QLatin1StringView("bInharm")).toDouble(fallback_); }
+    double bRatioOr(double fallback_ = 0) const { return bRatio.has_value() ? double(*bRatio) : extras.value(QLatin1StringView("bRatio")).toDouble(fallback_); }
+    double bCutOr(double fallback_ = 0) const { return bCut.has_value() ? double(*bCut) : extras.value(QLatin1StringView("bCut")).toDouble(fallback_); }
+    double bRadiusOr(double fallback_ = 0) const { return bRadius.has_value() ? double(*bRadius) : extras.value(QLatin1StringView("bRadius")).toDouble(fallback_); }
+    double bCoarseOr(double fallback_ = 0) const { return bCoarse.has_value() ? double(*bCoarse) : extras.value(QLatin1StringView("bCoarse")).toDouble(fallback_); }
+    double bFineOr(double fallback_ = 0) const { return bFine.has_value() ? double(*bFine) : extras.value(QLatin1StringView("bFine")).toDouble(fallback_); }
+    double velBDecayOr(double fallback_ = 0) const { return velBDecay.has_value() ? double(*velBDecay) : extras.value(QLatin1StringView("velBDecay")).toDouble(fallback_); }
+    double velBHitOr(double fallback_ = 0) const { return velBHit.has_value() ? double(*velBHit) : extras.value(QLatin1StringView("velBHit")).toDouble(fallback_); }
+    double velBInharmOr(double fallback_ = 0) const { return velBInharm.has_value() ? double(*velBInharm) : extras.value(QLatin1StringView("velBInharm")).toDouble(fallback_); }
+    double velBDampOr(double fallback_ = 0) const { return velBDamp.has_value() ? double(*velBDamp) : extras.value(QLatin1StringView("velBDamp")).toDouble(fallback_); }
+    double velBToneOr(double fallback_ = 0) const { return velBTone.has_value() ? double(*velBTone) : extras.value(QLatin1StringView("velBTone")).toDouble(fallback_); }
+    QString couplingOr(const QString& fallback_ = {}) const { return coupling.has_value() ? QString(toJsonString(*coupling)) : extras.value(QLatin1StringView("coupling")).toString(fallback_); }
+    double abMixOr(double fallback_ = 0) const { return abMix.has_value() ? double(*abMix) : extras.value(QLatin1StringView("abMix")).toDouble(fallback_); }
+    double abSplitOr(double fallback_ = 0) const { return abSplit.has_value() ? double(*abSplit) : extras.value(QLatin1StringView("abSplit")).toDouble(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return gainDb.has_value() ? double(*gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
+    int64_t pitchBendRangeOr(int64_t fallback_ = 0) const { return pitchBendRange.has_value() ? int64_t(*pitchBendRange) : static_cast<int64_t>(extras.value(QLatin1StringView("pitchBendRange")).toInteger(fallback_)); }
+    bool stereoizerOr(bool fallback_ = false) const { return stereoizer.has_value() ? bool(*stereoizer) : extras.value(QLatin1StringView("stereoizer")).toBool(fallback_); }
+    int64_t polyphonyOr(int64_t fallback_ = 0) const { return polyphony.has_value() ? int64_t(*polyphony) : static_cast<int64_t>(extras.value(QLatin1StringView("polyphony")).toInteger(fallback_)); }
+    bool reuseVoicesOr(bool fallback_ = false) const { return reuseVoices.has_value() ? bool(*reuseVoices) : extras.value(QLatin1StringView("reuseVoices")).toBool(fallback_); }
+    bool fadeoutRepeatsOr(bool fallback_ = false) const { return fadeoutRepeats.has_value() ? bool(*fadeoutRepeats) : extras.value(QLatin1StringView("fadeoutRepeats")).toBool(fallback_); }
 };
 
 struct VstMidiInstrument {
@@ -1845,6 +2096,12 @@ struct VstMidiInstrument {
 
     static VstMidiInstrument fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString stateOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) && state.has_value() ? QString((*state).get()) : extras.value(QLatin1StringView("state")).toString(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 struct MidiInstrumentSubtractive {
@@ -1873,6 +2130,18 @@ struct MidiInstrumentSubtractive {
 
     static MidiInstrumentSubtractive fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString waveformOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(waveform)) : extras.value(QLatin1StringView("waveform")).toString(fallback_); }
+    double attackMsOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
+    double decayMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(decayMs) : extras.value(QLatin1StringView("decayMs")).toDouble(fallback_); }
+    double sustainOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(sustain) : extras.value(QLatin1StringView("sustain")).toDouble(fallback_); }
+    double releaseMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(releaseMs) : extras.value(QLatin1StringView("releaseMs")).toDouble(fallback_); }
+    double cutoffHzOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(cutoffHz) : extras.value(QLatin1StringView("cutoffHz")).toDouble(fallback_); }
+    double resonanceOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(resonance) : extras.value(QLatin1StringView("resonance")).toDouble(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(8) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 struct MidiInstrumentWavetableLfo {
@@ -1892,6 +2161,19 @@ struct MidiInstrumentWavetableLfo {
 
     static MidiInstrumentWavetableLfo fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString shapeOr(const QString& fallback_ = {}) const { return shape.has_value() ? QString(toJsonString(*shape)) : extras.value(QLatin1StringView("shape")).toString(fallback_); }
+    double rateHzOr(double fallback_ = 0) const { return rateHz.has_value() ? double(*rateHz) : extras.value(QLatin1StringView("rateHz")).toDouble(fallback_); }
+    bool tempoSyncOr(bool fallback_ = false) const { return tempoSync.has_value() ? bool(*tempoSync) : extras.value(QLatin1StringView("tempoSync")).toBool(fallback_); }
+    int64_t syncDivOr(int64_t fallback_ = 0) const { return syncDiv.has_value() ? int64_t(*syncDiv) : static_cast<int64_t>(extras.value(QLatin1StringView("syncDiv")).toInteger(fallback_)); }
+    double riseSecOr(double fallback_ = 0) const { return riseSec.has_value() ? double(*riseSec) : extras.value(QLatin1StringView("riseSec")).toDouble(fallback_); }
+    double phaseOr(double fallback_ = 0) const { return phase.has_value() ? double(*phase) : extras.value(QLatin1StringView("phase")).toDouble(fallback_); }
+    bool retrigOr(bool fallback_ = false) const { return retrig.has_value() ? bool(*retrig) : extras.value(QLatin1StringView("retrig")).toBool(fallback_); }
+    double toPitchOr(double fallback_ = 0) const { return toPitch.has_value() ? double(*toPitch) : extras.value(QLatin1StringView("toPitch")).toDouble(fallback_); }
+    double toPosOr(double fallback_ = 0) const { return toPos.has_value() ? double(*toPos) : extras.value(QLatin1StringView("toPos")).toDouble(fallback_); }
+    double toCutoffOr(double fallback_ = 0) const { return toCutoff.has_value() ? double(*toCutoff) : extras.value(QLatin1StringView("toCutoff")).toDouble(fallback_); }
 };
 
 struct WavetableOscillator {
@@ -1921,6 +2203,21 @@ struct WavetableOscillator {
 
     static WavetableOscillator fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    bool onOr(bool fallback_ = false) const { return on.has_value() ? bool(*on) : extras.value(QLatin1StringView("on")).toBool(fallback_); }
+    int64_t octaveOr(int64_t fallback_ = 0) const { return octave.has_value() ? int64_t(*octave) : static_cast<int64_t>(extras.value(QLatin1StringView("octave")).toInteger(fallback_)); }
+    double spreadOr(double fallback_ = 0) const { return spread.has_value() ? double(*spread) : extras.value(QLatin1StringView("spread")).toDouble(fallback_); }
+    double blendOr(double fallback_ = 0) const { return blend.has_value() ? double(*blend) : extras.value(QLatin1StringView("blend")).toDouble(fallback_); }
+    double panOr(double fallback_ = 0) const { return pan.has_value() ? double(*pan) : extras.value(QLatin1StringView("pan")).toDouble(fallback_); }
+    QString tableOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(table)) : extras.value(QLatin1StringView("table")).toString(fallback_); }
+    double positionOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(position) : extras.value(QLatin1StringView("position")).toDouble(fallback_); }
+    double semitonesOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(semitones) : extras.value(QLatin1StringView("semitones")).toDouble(fallback_); }
+    double fineOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(fine) : extras.value(QLatin1StringView("fine")).toDouble(fallback_); }
+    double levelOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(level) : extras.value(QLatin1StringView("level")).toDouble(fallback_); }
+    int64_t unisonOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(unison) : static_cast<int64_t>(extras.value(QLatin1StringView("unison")).toInteger(fallback_)); }
+    double detuneOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(detune) : extras.value(QLatin1StringView("detune")).toDouble(fallback_); }
 };
 
 struct MidiEnvelope {
@@ -1939,6 +2236,13 @@ struct MidiEnvelope {
 
     static MidiEnvelope fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double attackMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
+    double decayMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(decayMs) : extras.value(QLatin1StringView("decayMs")).toDouble(fallback_); }
+    double sustainOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(sustain) : extras.value(QLatin1StringView("sustain")).toDouble(fallback_); }
+    double releaseMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(releaseMs) : extras.value(QLatin1StringView("releaseMs")).toDouble(fallback_); }
 };
 
 struct MidiInstrumentWavetable {
@@ -1995,6 +2299,34 @@ struct MidiInstrumentWavetable {
 
     static MidiInstrumentWavetable fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString presetOr(const QString& fallback_ = {}) const { return preset.has_value() ? QString(*preset) : extras.value(QLatin1StringView("preset")).toString(fallback_); }
+    bool subOnOr(bool fallback_ = false) const { return subOn.has_value() ? bool(*subOn) : extras.value(QLatin1StringView("subOn")).toBool(fallback_); }
+    QString subShapeOr(const QString& fallback_ = {}) const { return subShape.has_value() ? QString(toJsonString(*subShape)) : extras.value(QLatin1StringView("subShape")).toString(fallback_); }
+    bool noiseOnOr(bool fallback_ = false) const { return noiseOn.has_value() ? bool(*noiseOn) : extras.value(QLatin1StringView("noiseOn")).toBool(fallback_); }
+    QString noiseTypeOr(const QString& fallback_ = {}) const { return noiseType.has_value() ? QString(toJsonString(*noiseType)) : extras.value(QLatin1StringView("noiseType")).toString(fallback_); }
+    bool filterOnOr(bool fallback_ = false) const { return filterOn.has_value() ? bool(*filterOn) : extras.value(QLatin1StringView("filterOn")).toBool(fallback_); }
+    double velToAmpOr(double fallback_ = 0) const { return velToAmp.has_value() ? double(*velToAmp) : extras.value(QLatin1StringView("velToAmp")).toDouble(fallback_); }
+    double velToCutoffOr(double fallback_ = 0) const { return velToCutoff.has_value() ? double(*velToCutoff) : extras.value(QLatin1StringView("velToCutoff")).toDouble(fallback_); }
+    bool monoOr(bool fallback_ = false) const { return mono.has_value() ? bool(*mono) : extras.value(QLatin1StringView("mono")).toBool(fallback_); }
+    bool legatoOr(bool fallback_ = false) const { return legato.has_value() ? bool(*legato) : extras.value(QLatin1StringView("legato")).toBool(fallback_); }
+    double glideMsOr(double fallback_ = 0) const { return glideMs.has_value() ? double(*glideMs) : extras.value(QLatin1StringView("glideMs")).toDouble(fallback_); }
+    double pitchBendRangeOr(double fallback_ = 0) const { return pitchBendRange.has_value() ? double(*pitchBendRange) : extras.value(QLatin1StringView("pitchBendRange")).toDouble(fallback_); }
+    double modWheelOr(double fallback_ = 0) const { return modWheel.has_value() ? double(*modWheel) : extras.value(QLatin1StringView("modWheel")).toDouble(fallback_); }
+    double masterVolumeOr(double fallback_ = 0) const { return masterVolume.has_value() ? double(*masterVolume) : extras.value(QLatin1StringView("masterVolume")).toDouble(fallback_); }
+    double subLevelOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(subLevel) : extras.value(QLatin1StringView("subLevel")).toDouble(fallback_); }
+    int64_t subOctaveOr(int64_t fallback_ = 0) const { return !omittedFields_.test(4) ? int64_t(subOctave) : static_cast<int64_t>(extras.value(QLatin1StringView("subOctave")).toInteger(fallback_)); }
+    double noiseLevelOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(noiseLevel) : extras.value(QLatin1StringView("noiseLevel")).toDouble(fallback_); }
+    QString filterTypeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(6) ? QString(toJsonString(filterType)) : extras.value(QLatin1StringView("filterType")).toString(fallback_); }
+    double cutoffHzOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(cutoffHz) : extras.value(QLatin1StringView("cutoffHz")).toDouble(fallback_); }
+    double resonanceOr(double fallback_ = 0) const { return !omittedFields_.test(8) ? double(resonance) : extras.value(QLatin1StringView("resonance")).toDouble(fallback_); }
+    double driveOr(double fallback_ = 0) const { return !omittedFields_.test(9) ? double(drive) : extras.value(QLatin1StringView("drive")).toDouble(fallback_); }
+    double filterEnvAmountOr(double fallback_ = 0) const { return !omittedFields_.test(10) ? double(filterEnvAmount) : extras.value(QLatin1StringView("filterEnvAmount")).toDouble(fallback_); }
+    double keyTrackOr(double fallback_ = 0) const { return !omittedFields_.test(11) ? double(keyTrack) : extras.value(QLatin1StringView("keyTrack")).toDouble(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(14) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 struct MidiInstrumentBass {
@@ -2058,6 +2390,40 @@ struct MidiInstrumentBass {
 
     static MidiInstrumentBass fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString presetOr(const QString& fallback_ = {}) const { return preset.has_value() ? QString(*preset) : extras.value(QLatin1StringView("preset")).toString(fallback_); }
+    QString waveformOr(const QString& fallback_ = {}) const { return waveform.has_value() ? QString(toJsonString(*waveform)) : extras.value(QLatin1StringView("waveform")).toString(fallback_); }
+    double pulseWidthOr(double fallback_ = 0) const { return pulseWidth.has_value() ? double(*pulseWidth) : extras.value(QLatin1StringView("pulseWidth")).toDouble(fallback_); }
+    double fineOr(double fallback_ = 0) const { return fine.has_value() ? double(*fine) : extras.value(QLatin1StringView("fine")).toDouble(fallback_); }
+    double oscLevelOr(double fallback_ = 0) const { return oscLevel.has_value() ? double(*oscLevel) : extras.value(QLatin1StringView("oscLevel")).toDouble(fallback_); }
+    bool hardSyncOr(bool fallback_ = false) const { return hardSync.has_value() ? bool(*hardSync) : extras.value(QLatin1StringView("hardSync")).toBool(fallback_); }
+    double syncSemitonesOr(double fallback_ = 0) const { return syncSemitones.has_value() ? double(*syncSemitones) : extras.value(QLatin1StringView("syncSemitones")).toDouble(fallback_); }
+    double analogDriftOr(double fallback_ = 0) const { return analogDrift.has_value() ? double(*analogDrift) : extras.value(QLatin1StringView("analogDrift")).toDouble(fallback_); }
+    double filterSustainOr(double fallback_ = 0) const { return filterSustain.has_value() ? double(*filterSustain) : extras.value(QLatin1StringView("filterSustain")).toDouble(fallback_); }
+    double filterReleaseMsOr(double fallback_ = 0) const { return filterReleaseMs.has_value() ? double(*filterReleaseMs) : extras.value(QLatin1StringView("filterReleaseMs")).toDouble(fallback_); }
+    bool retriggerOr(bool fallback_ = false) const { return retrigger.has_value() ? bool(*retrigger) : extras.value(QLatin1StringView("retrigger")).toBool(fallback_); }
+    double saturationOr(double fallback_ = 0) const { return saturation.has_value() ? double(*saturation) : extras.value(QLatin1StringView("saturation")).toDouble(fallback_); }
+    QString tableOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(table)) : extras.value(QLatin1StringView("table")).toString(fallback_); }
+    double positionOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(position) : extras.value(QLatin1StringView("position")).toDouble(fallback_); }
+    double semitonesOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(semitones) : extras.value(QLatin1StringView("semitones")).toDouble(fallback_); }
+    QString subShapeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(toJsonString(subShape)) : extras.value(QLatin1StringView("subShape")).toString(fallback_); }
+    int64_t subOctaveOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(subOctave) : static_cast<int64_t>(extras.value(QLatin1StringView("subOctave")).toInteger(fallback_)); }
+    double subLevelOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(subLevel) : extras.value(QLatin1StringView("subLevel")).toDouble(fallback_); }
+    QString filterTypeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(7) ? QString(toJsonString(filterType)) : extras.value(QLatin1StringView("filterType")).toString(fallback_); }
+    double cutoffHzOr(double fallback_ = 0) const { return !omittedFields_.test(8) ? double(cutoffHz) : extras.value(QLatin1StringView("cutoffHz")).toDouble(fallback_); }
+    double resonanceOr(double fallback_ = 0) const { return !omittedFields_.test(9) ? double(resonance) : extras.value(QLatin1StringView("resonance")).toDouble(fallback_); }
+    double driveOr(double fallback_ = 0) const { return !omittedFields_.test(10) ? double(drive) : extras.value(QLatin1StringView("drive")).toDouble(fallback_); }
+    double filterEnvAmountOr(double fallback_ = 0) const { return !omittedFields_.test(11) ? double(filterEnvAmount) : extras.value(QLatin1StringView("filterEnvAmount")).toDouble(fallback_); }
+    double keyTrackOr(double fallback_ = 0) const { return !omittedFields_.test(12) ? double(keyTrack) : extras.value(QLatin1StringView("keyTrack")).toDouble(fallback_); }
+    double filterAttackMsOr(double fallback_ = 0) const { return !omittedFields_.test(13) ? double(filterAttackMs) : extras.value(QLatin1StringView("filterAttackMs")).toDouble(fallback_); }
+    double filterDecayMsOr(double fallback_ = 0) const { return !omittedFields_.test(14) ? double(filterDecayMs) : extras.value(QLatin1StringView("filterDecayMs")).toDouble(fallback_); }
+    double accentAmountOr(double fallback_ = 0) const { return !omittedFields_.test(16) ? double(accentAmount) : extras.value(QLatin1StringView("accentAmount")).toDouble(fallback_); }
+    int64_t accentVelocityOr(int64_t fallback_ = 0) const { return !omittedFields_.test(17) ? int64_t(accentVelocity) : static_cast<int64_t>(extras.value(QLatin1StringView("accentVelocity")).toInteger(fallback_)); }
+    double slideMsOr(double fallback_ = 0) const { return !omittedFields_.test(18) ? double(slideMs) : extras.value(QLatin1StringView("slideMs")).toDouble(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(19) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 using DrumPadTable = std::variant<MidiWavetableName, MidiDrumTableName, QJsonValue>;
@@ -2078,6 +2444,12 @@ struct DrumPadFilter {
 
     static DrumPadFilter fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(type)) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double cutoffHzOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(cutoffHz) : extras.value(QLatin1StringView("cutoffHz")).toDouble(fallback_); }
+    double resonanceOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(resonance) : extras.value(QLatin1StringView("resonance")).toDouble(fallback_); }
 };
 
 struct DrumPad {
@@ -2126,6 +2498,28 @@ struct DrumPad {
 
     static DrumPad fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double panOr(double fallback_ = 0) const { return pan.has_value() ? double(*pan) : extras.value(QLatin1StringView("pan")).toDouble(fallback_); }
+    double tuneOr(double fallback_ = 0) const { return tune.has_value() ? double(*tune) : extras.value(QLatin1StringView("tune")).toDouble(fallback_); }
+    int64_t chokeGroupOr(int64_t fallback_ = 0) const { return chokeGroup.has_value() ? int64_t(*chokeGroup) : static_cast<int64_t>(extras.value(QLatin1StringView("chokeGroup")).toInteger(fallback_)); }
+    int64_t chokeOr(int64_t fallback_ = 0) const { return choke.has_value() ? int64_t(*choke) : static_cast<int64_t>(extras.value(QLatin1StringView("choke")).toInteger(fallback_)); }
+    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    double positionOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(position) : extras.value(QLatin1StringView("position")).toDouble(fallback_); }
+    double semitonesOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(semitones) : extras.value(QLatin1StringView("semitones")).toDouble(fallback_); }
+    double pitchEnvAmountOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(pitchEnvAmount) : extras.value(QLatin1StringView("pitchEnvAmount")).toDouble(fallback_); }
+    double pitchEnvDecayMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(pitchEnvDecayMs) : extras.value(QLatin1StringView("pitchEnvDecayMs")).toDouble(fallback_); }
+    double noiseLevelOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(noiseLevel) : extras.value(QLatin1StringView("noiseLevel")).toDouble(fallback_); }
+    double noiseColorOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(noiseColor) : extras.value(QLatin1StringView("noiseColor")).toDouble(fallback_); }
+    double ringHzOr(double fallback_ = 0) const { return !omittedFields_.test(8) ? double(ringHz) : extras.value(QLatin1StringView("ringHz")).toDouble(fallback_); }
+    double ringMixOr(double fallback_ = 0) const { return !omittedFields_.test(9) ? double(ringMix) : extras.value(QLatin1StringView("ringMix")).toDouble(fallback_); }
+    double attackMsOr(double fallback_ = 0) const { return !omittedFields_.test(10) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
+    double holdMsOr(double fallback_ = 0) const { return !omittedFields_.test(11) ? double(holdMs) : extras.value(QLatin1StringView("holdMs")).toDouble(fallback_); }
+    double decayMsOr(double fallback_ = 0) const { return !omittedFields_.test(12) ? double(decayMs) : extras.value(QLatin1StringView("decayMs")).toDouble(fallback_); }
+    double curveOr(double fallback_ = 0) const { return !omittedFields_.test(13) ? double(curve) : extras.value(QLatin1StringView("curve")).toDouble(fallback_); }
+    double levelOr(double fallback_ = 0) const { return !omittedFields_.test(15) ? double(level) : extras.value(QLatin1StringView("level")).toDouble(fallback_); }
+    double velocityToLevelOr(double fallback_ = 0) const { return !omittedFields_.test(16) ? double(velocityToLevel) : extras.value(QLatin1StringView("velocityToLevel")).toDouble(fallback_); }
 };
 
 struct MidiInstrumentDrum {
@@ -2149,6 +2543,16 @@ struct MidiInstrumentDrum {
 
     static MidiInstrumentDrum fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString kitOr(const QString& fallback_ = {}) const { return kit.has_value() ? QString(toJsonString(*kit)) : extras.value(QLatin1StringView("kit")).toString(fallback_); }
+    QString presetOr(const QString& fallback_ = {}) const { return preset.has_value() ? QString(*preset) : extras.value(QLatin1StringView("preset")).toString(fallback_); }
+    QString noteMapOr(const QString& fallback_ = {}) const { return noteMap.has_value() ? QString(toJsonString(*noteMap)) : extras.value(QLatin1StringView("noteMap")).toString(fallback_); }
+    int64_t voiceLimitOr(int64_t fallback_ = 0) const { return voiceLimit.has_value() ? int64_t(*voiceLimit) : static_cast<int64_t>(extras.value(QLatin1StringView("voiceLimit")).toInteger(fallback_)); }
+    int64_t baseNoteOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(baseNote) : static_cast<int64_t>(extras.value(QLatin1StringView("baseNote")).toInteger(fallback_)); }
+    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 using MidiInstrument = std::variant<JuceMidiInstrument, SamplerMidiInstrument, ModalMidiInstrument, VstMidiInstrument, MidiInstrumentSubtractive, MidiInstrumentWavetable, MidiInstrumentBass, MidiInstrumentDrum, QJsonValue>;
@@ -2175,6 +2579,15 @@ struct TimelineChord {
 
     static TimelineChord fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    int64_t startTickOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(startTick) : static_cast<int64_t>(extras.value(QLatin1StringView("startTick")).toInteger(fallback_)); }
+    int64_t durationTickOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(durationTick) : static_cast<int64_t>(extras.value(QLatin1StringView("durationTick")).toInteger(fallback_)); }
+    int64_t rootOr(int64_t fallback_ = 0) const { return !omittedFields_.test(3) ? int64_t(root) : static_cast<int64_t>(extras.value(QLatin1StringView("root")).toInteger(fallback_)); }
+    QString qualityOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(toJsonString(quality)) : extras.value(QLatin1StringView("quality")).toString(fallback_); }
+    int64_t inversionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(inversion) : static_cast<int64_t>(extras.value(QLatin1StringView("inversion")).toInteger(fallback_)); }
 };
 
 struct AutomationTargetMixer {
@@ -2189,6 +2602,11 @@ struct AutomationTargetMixer {
 
     static AutomationTargetMixer fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString paramOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(param)) : extras.value(QLatin1StringView("param")).toString(fallback_); }
 };
 
 struct AutomationTargetDevice {
@@ -2205,6 +2623,12 @@ struct AutomationTargetDevice {
 
     static AutomationTargetDevice fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString deviceIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(deviceId) : extras.value(QLatin1StringView("deviceId")).toString(fallback_); }
+    QString paramOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(param) : extras.value(QLatin1StringView("param")).toString(fallback_); }
 };
 
 struct AutomationTargetClip {
@@ -2219,6 +2643,11 @@ struct AutomationTargetClip {
 
     static AutomationTargetClip fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString propertyOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(property) : extras.value(QLatin1StringView("property")).toString(fallback_); }
 };
 
 using AutomationTarget = std::variant<AutomationTargetMixer, AutomationTargetDevice, AutomationTargetClip, QJsonValue>;
@@ -2238,6 +2667,12 @@ struct AutomationLanePointsItem {
 
     static AutomationLanePointsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double timeMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
+    double valueOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(value) : extras.value(QLatin1StringView("value")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct AutomationLane {
@@ -2255,6 +2690,11 @@ struct AutomationLane {
 
     static AutomationLane fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return enabled.has_value() ? bool(*enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
 };
 
 struct StepKey {
@@ -2269,6 +2709,11 @@ struct StepKey {
 
     static StepKey fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t tonicOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(tonic) : static_cast<int64_t>(extras.value(QLatin1StringView("tonic")).toInteger(fallback_)); }
+    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
 };
 
 struct StepRowAssignmentNote {
@@ -2283,6 +2728,11 @@ struct StepRowAssignmentNote {
 
     static StepRowAssignmentNote fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    int64_t pitchOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(pitch) : static_cast<int64_t>(extras.value(QLatin1StringView("pitch")).toInteger(fallback_)); }
 };
 
 struct StepRowAssignmentMelodic {
@@ -2297,6 +2747,11 @@ struct StepRowAssignmentMelodic {
 
     static StepRowAssignmentMelodic fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    int64_t pitchOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(pitch) : static_cast<int64_t>(extras.value(QLatin1StringView("pitch")).toInteger(fallback_)); }
 };
 
 struct StepRowAssignmentKit {
@@ -2311,6 +2766,11 @@ struct StepRowAssignmentKit {
 
     static StepRowAssignmentKit fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    int64_t padOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(pad) : static_cast<int64_t>(extras.value(QLatin1StringView("pad")).toInteger(fallback_)); }
 };
 
 struct StepRowAssignmentDegree {
@@ -2327,6 +2787,12 @@ struct StepRowAssignmentDegree {
 
     static StepRowAssignmentDegree fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString degreeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(degree)) : extras.value(QLatin1StringView("degree")).toString(fallback_); }
+    int64_t octaveOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(octave) : static_cast<int64_t>(extras.value(QLatin1StringView("octave")).toInteger(fallback_)); }
 };
 
 struct StepAutomationTargetCc {
@@ -2341,6 +2807,11 @@ struct StepAutomationTargetCc {
 
     static StepAutomationTargetCc fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    int64_t ccOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(cc) : static_cast<int64_t>(extras.value(QLatin1StringView("cc")).toInteger(fallback_)); }
 };
 
 struct StepAutomationTargetPitchBend {
@@ -2353,6 +2824,10 @@ struct StepAutomationTargetPitchBend {
 
     static StepAutomationTargetPitchBend fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
 };
 
 struct StepAutomationTargetChannelPressure {
@@ -2365,6 +2840,10 @@ struct StepAutomationTargetChannelPressure {
 
     static StepAutomationTargetChannelPressure fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
 };
 
 struct StepAutomationTargetDevice {
@@ -2381,6 +2860,12 @@ struct StepAutomationTargetDevice {
 
     static StepAutomationTargetDevice fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString deviceIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(deviceId) : extras.value(QLatin1StringView("deviceId")).toString(fallback_); }
+    QString paramOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(param) : extras.value(QLatin1StringView("param")).toString(fallback_); }
 };
 
 using StepAutomationTarget = std::variant<StepAutomationTargetCc, StepAutomationTargetPitchBend, StepAutomationTargetChannelPressure, StepAutomationTargetDevice, QJsonValue>;
@@ -2399,6 +2884,10 @@ struct StepRowAssignmentAutomation {
 
     static StepRowAssignmentAutomation fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
 };
 
 using StepRowAssignment = std::variant<StepRowAssignmentNote, StepRowAssignmentMelodic, StepRowAssignmentKit, StepRowAssignmentDegree, StepRowAssignmentAutomation, QJsonValue>;
@@ -2415,6 +2904,10 @@ struct StepConditionAlways {
 
     static StepConditionAlways fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
 };
 
 struct StepConditionRecurrence {
@@ -2431,6 +2924,12 @@ struct StepConditionRecurrence {
 
     static StepConditionRecurrence fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    int64_t iterationOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(iteration) : static_cast<int64_t>(extras.value(QLatin1StringView("iteration")).toInteger(fallback_)); }
+    int64_t cyclesOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(cycles) : static_cast<int64_t>(extras.value(QLatin1StringView("cycles")).toInteger(fallback_)); }
 };
 
 struct StepConditionFirst {
@@ -2443,6 +2942,10 @@ struct StepConditionFirst {
 
     static StepConditionFirst fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
 };
 
 struct StepConditionLast {
@@ -2455,6 +2958,10 @@ struct StepConditionLast {
 
     static StepConditionLast fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
 };
 
 using StepCondition = std::variant<StepConditionAlways, StepConditionRecurrence, StepConditionFirst, StepConditionLast, QJsonValue>;
@@ -2486,6 +2993,26 @@ struct StepCell {
 
     static StepCell fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    bool onOr(bool fallback_ = false) const { return on.has_value() ? bool(*on) : extras.value(QLatin1StringView("on")).toBool(fallback_); }
+    int64_t velocityOr(int64_t fallback_ = 0) const { return velocity.has_value() ? int64_t(*velocity) : static_cast<int64_t>(extras.value(QLatin1StringView("velocity")).toInteger(fallback_)); }
+    int64_t gateOr(int64_t fallback_ = 0) const { return gate.has_value() ? int64_t(*gate) : static_cast<int64_t>(extras.value(QLatin1StringView("gate")).toInteger(fallback_)); }
+    bool tieOr(bool fallback_ = false) const { return tie.has_value() ? bool(*tie) : extras.value(QLatin1StringView("tie")).toBool(fallback_); }
+    int64_t noteOr(int64_t fallback_ = 0) const { return note.has_value() ? int64_t(*note) : static_cast<int64_t>(extras.value(QLatin1StringView("note")).toInteger(fallback_)); }
+    int64_t octaveOr(int64_t fallback_ = 0) const { return octave.has_value() ? int64_t(*octave) : static_cast<int64_t>(extras.value(QLatin1StringView("octave")).toInteger(fallback_)); }
+    int64_t repeatOr(int64_t fallback_ = 0) const { return repeat.has_value() ? int64_t(*repeat) : static_cast<int64_t>(extras.value(QLatin1StringView("repeat")).toInteger(fallback_)); }
+    int64_t chanceOr(int64_t fallback_ = 0) const { return chance.has_value() ? int64_t(*chance) : static_cast<int64_t>(extras.value(QLatin1StringView("chance")).toInteger(fallback_)); }
+    int64_t offsetOr(int64_t fallback_ = 0) const { return offset.has_value() ? int64_t(*offset) : static_cast<int64_t>(extras.value(QLatin1StringView("offset")).toInteger(fallback_)); }
+    QString stepRateOr(const QString& fallback_ = {}) const { return stepRate.has_value() ? QString(toJsonString(*stepRate)) : extras.value(QLatin1StringView("stepRate")).toString(fallback_); }
+    bool skipOr(bool fallback_ = false) const { return skip.has_value() ? bool(*skip) : extras.value(QLatin1StringView("skip")).toBool(fallback_); }
+    double valueOr(double fallback_ = 0) const { return value.has_value() ? double(*value) : extras.value(QLatin1StringView("value")).toDouble(fallback_); }
+    int64_t midiChannelOr(int64_t fallback_ = 0) const { return midiChannel.has_value() ? int64_t(*midiChannel) : static_cast<int64_t>(extras.value(QLatin1StringView("midiChannel")).toInteger(fallback_)); }
+    int64_t articulationOr(int64_t fallback_ = 0) const { return articulation.has_value() ? int64_t(*articulation) : static_cast<int64_t>(extras.value(QLatin1StringView("articulation")).toInteger(fallback_)); }
+    int64_t velocityRampOr(int64_t fallback_ = 0) const { return velocityRamp.has_value() ? int64_t(*velocityRamp) : static_cast<int64_t>(extras.value(QLatin1StringView("velocityRamp")).toInteger(fallback_)); }
+    int64_t velocityCurveOr(int64_t fallback_ = 0) const { return velocityCurve.has_value() ? int64_t(*velocityCurve) : static_cast<int64_t>(extras.value(QLatin1StringView("velocityCurve")).toInteger(fallback_)); }
+    int64_t distributionOr(int64_t fallback_ = 0) const { return distribution.has_value() ? int64_t(*distribution) : static_cast<int64_t>(extras.value(QLatin1StringView("distribution")).toInteger(fallback_)); }
 };
 
 struct StepRow {
@@ -2525,6 +3052,22 @@ struct StepRow {
 
     static StepRow fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return name.has_value() ? QString(*name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return color.has_value() ? QString(*color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    bool muteOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(mute) : extras.value(QLatin1StringView("mute")).toBool(fallback_); }
+    bool soloOr(bool fallback_ = false) const { return !omittedFields_.test(3) ? bool(solo) : extras.value(QLatin1StringView("solo")).toBool(fallback_); }
+    int64_t lengthStepsOr(int64_t fallback_ = 0) const { return !omittedFields_.test(4) ? int64_t(lengthSteps) : static_cast<int64_t>(extras.value(QLatin1StringView("lengthSteps")).toInteger(fallback_)); }
+    int64_t loopStartOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(loopStart) : static_cast<int64_t>(extras.value(QLatin1StringView("loopStart")).toInteger(fallback_)); }
+    int64_t loopEndOr(int64_t fallback_ = 0) const { return !omittedFields_.test(6) ? int64_t(loopEnd) : static_cast<int64_t>(extras.value(QLatin1StringView("loopEnd")).toInteger(fallback_)); }
+    QString stepRateOr(const QString& fallback_ = {}) const { return !omittedFields_.test(7) ? QString(toJsonString(stepRate)) : extras.value(QLatin1StringView("stepRate")).toString(fallback_); }
+    QString playbackOr(const QString& fallback_ = {}) const { return !omittedFields_.test(8) ? QString(toJsonString(playback)) : extras.value(QLatin1StringView("playback")).toString(fallback_); }
+    int64_t midiChannelOr(int64_t fallback_ = 0) const { return !omittedFields_.test(9) ? int64_t(midiChannel) : static_cast<int64_t>(extras.value(QLatin1StringView("midiChannel")).toInteger(fallback_)); }
+    QString automationModeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(10) ? QString(toJsonString(automationMode)) : extras.value(QLatin1StringView("automationMode")).toString(fallback_); }
+    bool subrowsExpandedOr(bool fallback_ = false) const { return subrowsExpanded.has_value() ? bool(*subrowsExpanded) : extras.value(QLatin1StringView("subrowsExpanded")).toBool(fallback_); }
 };
 
 struct StepPattern {
@@ -2571,6 +3114,26 @@ struct StepPattern {
 
     static StepPattern fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t versionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(version) : static_cast<int64_t>(extras.value(QLatin1StringView("version")).toInteger(fallback_)); }
+    int64_t seedOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(seed) : static_cast<int64_t>(extras.value(QLatin1StringView("seed")).toInteger(fallback_)); }
+    int64_t lengthStepsOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(lengthSteps) : static_cast<int64_t>(extras.value(QLatin1StringView("lengthSteps")).toInteger(fallback_)); }
+    QString stepRateOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(toJsonString(stepRate)) : extras.value(QLatin1StringView("stepRate")).toString(fallback_); }
+    QString playbackOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(toJsonString(playback)) : extras.value(QLatin1StringView("playback")).toString(fallback_); }
+    bool legatoOr(bool fallback_ = false) const { return !omittedFields_.test(5) ? bool(legato) : extras.value(QLatin1StringView("legato")).toBool(fallback_); }
+    int64_t swingOr(int64_t fallback_ = 0) const { return !omittedFields_.test(6) ? int64_t(swing) : static_cast<int64_t>(extras.value(QLatin1StringView("swing")).toInteger(fallback_)); }
+    QString swingDivisionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(7) ? QString(toJsonString(swingDivision)) : extras.value(QLatin1StringView("swingDivision")).toString(fallback_); }
+    QString pitchSourceOr(const QString& fallback_ = {}) const { return !omittedFields_.test(8) ? QString(toJsonString(pitchSource)) : extras.value(QLatin1StringView("pitchSource")).toString(fallback_); }
+    QString scaleOr(const QString& fallback_ = {}) const { return !omittedFields_.test(9) ? QString(toJsonString(scale)) : extras.value(QLatin1StringView("scale")).toString(fallback_); }
+    bool noTransposeOr(bool fallback_ = false) const { return !omittedFields_.test(10) ? bool(noTranspose) : extras.value(QLatin1StringView("noTranspose")).toBool(fallback_); }
+    bool scaleQuantizeOr(bool fallback_ = false) const { return !omittedFields_.test(11) ? bool(scaleQuantize) : extras.value(QLatin1StringView("scaleQuantize")).toBool(fallback_); }
+    int64_t midiChannelOr(int64_t fallback_ = 0) const { return !omittedFields_.test(12) ? int64_t(midiChannel) : static_cast<int64_t>(extras.value(QLatin1StringView("midiChannel")).toInteger(fallback_)); }
+    QString automationModeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(13) ? QString(toJsonString(automationMode)) : extras.value(QLatin1StringView("automationMode")).toString(fallback_); }
+    bool monoOr(bool fallback_ = false) const { return !omittedFields_.test(14) ? bool(mono) : extras.value(QLatin1StringView("mono")).toBool(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(15) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    QString rowSortOr(const QString& fallback_ = {}) const { return rowSort.has_value() ? QString(toJsonString(*rowSort)) : extras.value(QLatin1StringView("rowSort")).toString(fallback_); }
 };
 
 struct TimelineTrack {
@@ -2606,6 +3169,23 @@ struct TimelineTrack {
 
     static TimelineTrack fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(type)) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    int64_t indexOr(int64_t fallback_ = 0) const { return !omittedFields_.test(3) ? int64_t(index) : static_cast<int64_t>(extras.value(QLatin1StringView("index")).toInteger(fallback_)); }
+    QString folderIdOr(const QString& fallback_ = {}) const { return folderId.has_value() ? QString(*folderId) : extras.value(QLatin1StringView("folderId")).toString(fallback_); }
+    bool visibleOr(bool fallback_ = false) const { return !omittedFields_.test(4) ? bool(visible) : extras.value(QLatin1StringView("visible")).toBool(fallback_); }
+    bool lockedOr(bool fallback_ = false) const { return !omittedFields_.test(5) ? bool(locked) : extras.value(QLatin1StringView("locked")).toBool(fallback_); }
+    bool mutedOr(bool fallback_ = false) const { return muted.has_value() ? bool(*muted) : extras.value(QLatin1StringView("muted")).toBool(fallback_); }
+    bool soloOr(bool fallback_ = false) const { return solo.has_value() ? bool(*solo) : extras.value(QLatin1StringView("solo")).toBool(fallback_); }
+    double heightPxOr(double fallback_ = 0) const { return heightPx.has_value() ? double(*heightPx) : extras.value(QLatin1StringView("heightPx")).toDouble(fallback_); }
+    double volumeDbOr(double fallback_ = 0) const { return volumeDb.has_value() ? double(*volumeDb) : extras.value(QLatin1StringView("volumeDb")).toDouble(fallback_); }
+    double panOr(double fallback_ = 0) const { return pan.has_value() ? double(*pan) : extras.value(QLatin1StringView("pan")).toDouble(fallback_); }
+    QString automationModeOr(const QString& fallback_ = {}) const { return automationMode.has_value() ? QString(toJsonString(*automationMode)) : extras.value(QLatin1StringView("automationMode")).toString(fallback_); }
+    QString musicRoleOr(const QString& fallback_ = {}) const { return musicRole.has_value() ? QString(toJsonString(*musicRole)) : extras.value(QLatin1StringView("musicRole")).toString(fallback_); }
 };
 
 struct TimelineTrackFolder {
@@ -2620,6 +3200,11 @@ struct TimelineTrackFolder {
 
     static TimelineTrackFolder fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
 };
 
 struct TimelineClipQuantize {
@@ -2634,6 +3219,11 @@ struct TimelineClipQuantize {
 
     static TimelineClipQuantize fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString gridOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(grid)) : extras.value(QLatin1StringView("grid")).toString(fallback_); }
+    double strengthOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
 };
 
 struct ProductionGenerationSnapshotReferencesItem {
@@ -2652,6 +3242,14 @@ struct ProductionGenerationSnapshotReferencesItem {
 
     static ProductionGenerationSnapshotReferencesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString entityIdOr(const QString& fallback_ = {}) const { return entityId.has_value() ? QString(*entityId) : extras.value(QLatin1StringView("entityId")).toString(fallback_); }
+    QString descriptorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(descriptor) : extras.value(QLatin1StringView("descriptor")).toString(fallback_); }
+    QString revisionOr(const QString& fallback_ = {}) const { return revision.has_value() ? QString(*revision) : extras.value(QLatin1StringView("revision")).toString(fallback_); }
 };
 
 struct ProductionGenerationSnapshotSpeech {
@@ -2670,6 +3268,17 @@ struct ProductionGenerationSnapshotSpeech {
 
     static ProductionGenerationSnapshotSpeech fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString textOr(const QString& fallback_ = {}) const { return text.has_value() ? QString(*text) : extras.value(QLatin1StringView("text")).toString(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return direction.has_value() ? QString(*direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    QString audioAssetIdOr(const QString& fallback_ = {}) const { return audioAssetId.has_value() ? QString(*audioAssetId) : extras.value(QLatin1StringView("audioAssetId")).toString(fallback_); }
+    QString scriptIdOr(const QString& fallback_ = {}) const { return scriptId.has_value() ? QString(*scriptId) : extras.value(QLatin1StringView("scriptId")).toString(fallback_); }
+    QString scriptLineIdOr(const QString& fallback_ = {}) const { return scriptLineId.has_value() ? QString(*scriptLineId) : extras.value(QLatin1StringView("scriptLineId")).toString(fallback_); }
+    QString speakerIdOr(const QString& fallback_ = {}) const { return speakerId.has_value() ? QString(*speakerId) : extras.value(QLatin1StringView("speakerId")).toString(fallback_); }
+    QString takeIdOr(const QString& fallback_ = {}) const { return takeId.has_value() ? QString(*takeId) : extras.value(QLatin1StringView("takeId")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return durationMs.has_value() ? double(*durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
 };
 
 struct ProductionPlayableWindow {
@@ -2684,6 +3293,11 @@ struct ProductionPlayableWindow {
 
     static ProductionPlayableWindow fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double startMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(startMs) : extras.value(QLatin1StringView("startMs")).toDouble(fallback_); }
+    double endMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(endMs) : extras.value(QLatin1StringView("endMs")).toDouble(fallback_); }
 };
 
 struct ProductionGenerationSnapshotSourceContext {
@@ -2711,6 +3325,18 @@ struct ProductionGenerationSnapshotSourceContext {
 
     static ProductionGenerationSnapshotSourceContext fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString sequenceIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(sequenceId) : extras.value(QLatin1StringView("sequenceId")).toString(fallback_); }
+    QString clipIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(clipId) : extras.value(QLatin1StringView("clipId")).toString(fallback_); }
+    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
+    QString sourceTakeIdOr(const QString& fallback_ = {}) const { return sourceTakeId.has_value() ? QString(*sourceTakeId) : extras.value(QLatin1StringView("sourceTakeId")).toString(fallback_); }
+    double sourceStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(sourceStartMs) : extras.value(QLatin1StringView("sourceStartMs")).toDouble(fallback_); }
+    double sourceEndMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(sourceEndMs) : extras.value(QLatin1StringView("sourceEndMs")).toDouble(fallback_); }
+    double timelineStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(timelineStartMs) : extras.value(QLatin1StringView("timelineStartMs")).toDouble(fallback_); }
+    double timelineDurationMsOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(timelineDurationMs) : extras.value(QLatin1StringView("timelineDurationMs")).toDouble(fallback_); }
+    double speedMultiplierOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(speedMultiplier) : extras.value(QLatin1StringView("speedMultiplier")).toDouble(fallback_); }
 };
 
 struct ProductionGenerationSnapshot {
@@ -2761,6 +3387,32 @@ struct ProductionGenerationSnapshot {
 
     static ProductionGenerationSnapshot fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t schemaVersionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(schemaVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("schemaVersion")).toInteger(fallback_)); }
+    QString batchIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(batchId) : extras.value(QLatin1StringView("batchId")).toString(fallback_); }
+    QString requestIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(requestId) : extras.value(QLatin1StringView("requestId")).toString(fallback_); }
+    QString candidateIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(candidateId) : extras.value(QLatin1StringView("candidateId")).toString(fallback_); }
+    QString variationIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(variationId) : extras.value(QLatin1StringView("variationId")).toString(fallback_); }
+    int64_t variationIndexOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(variationIndex) : static_cast<int64_t>(extras.value(QLatin1StringView("variationIndex")).toInteger(fallback_)); }
+    QString destinationKindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(6) ? QString(toJsonString(destinationKind)) : extras.value(QLatin1StringView("destinationKind")).toString(fallback_); }
+    QString destinationIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(7) ? QString(destinationId) : extras.value(QLatin1StringView("destinationId")).toString(fallback_); }
+    QString ownerIdOr(const QString& fallback_ = {}) const { return ownerId.has_value() ? QString(*ownerId) : extras.value(QLatin1StringView("ownerId")).toString(fallback_); }
+    QString projectIdOr(const QString& fallback_ = {}) const { return projectId.has_value() ? QString(*projectId) : extras.value(QLatin1StringView("projectId")).toString(fallback_); }
+    QString documentIdOr(const QString& fallback_ = {}) const { return documentId.has_value() ? QString(*documentId) : extras.value(QLatin1StringView("documentId")).toString(fallback_); }
+    int64_t targetVersionOr(int64_t fallback_ = 0) const { return targetVersion.has_value() ? int64_t(*targetVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("targetVersion")).toInteger(fallback_)); }
+    QString originatingBeatIdOr(const QString& fallback_ = {}) const { return originatingBeatId.has_value() ? QString(*originatingBeatId) : extras.value(QLatin1StringView("originatingBeatId")).toString(fallback_); }
+    QString originatingShotIdOr(const QString& fallback_ = {}) const { return originatingShotId.has_value() ? QString(*originatingShotId) : extras.value(QLatin1StringView("originatingShotId")).toString(fallback_); }
+    QString operationOr(const QString& fallback_ = {}) const { return !omittedFields_.test(8) ? QString(toJsonString(operation)) : extras.value(QLatin1StringView("operation")).toString(fallback_); }
+    QString authoringFingerprintOr(const QString& fallback_ = {}) const { return authoringFingerprint.has_value() ? QString(*authoringFingerprint) : extras.value(QLatin1StringView("authoringFingerprint")).toString(fallback_); }
+    QString executionRouteOr(const QString& fallback_ = {}) const { return executionRoute.has_value() ? QString(*executionRoute) : extras.value(QLatin1StringView("executionRoute")).toString(fallback_); }
+    QString promptOr(const QString& fallback_ = {}) const { return prompt.has_value() ? QString(*prompt) : extras.value(QLatin1StringView("prompt")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return provider.has_value() ? QString(*provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return model.has_value() ? QString(*model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    QString outputFormatOr(const QString& fallback_ = {}) const { return outputFormat.has_value() ? QString(*outputFormat) : extras.value(QLatin1StringView("outputFormat")).toString(fallback_); }
+    int64_t requestedDurationMsOr(int64_t fallback_ = 0) const { return requestedDurationMs.has_value() ? int64_t(*requestedDurationMs) : static_cast<int64_t>(extras.value(QLatin1StringView("requestedDurationMs")).toInteger(fallback_)); }
+    QString parentTakeIdOr(const QString& fallback_ = {}) const { return parentTakeId.has_value() ? QString(*parentTakeId) : extras.value(QLatin1StringView("parentTakeId")).toString(fallback_); }
 };
 
 struct CaptionWord {
@@ -2780,6 +3432,15 @@ struct CaptionWord {
 
     static CaptionWord fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString wordOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(word) : extras.value(QLatin1StringView("word")).toString(fallback_); }
+    double startMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(startMs) : extras.value(QLatin1StringView("startMs")).toDouble(fallback_); }
+    double endMsOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(endMs) : extras.value(QLatin1StringView("endMs")).toDouble(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return kind.has_value() ? QString(toJsonString(*kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    double confidenceOr(double fallback_ = 0) const { return confidence.has_value() ? double(*confidence) : extras.value(QLatin1StringView("confidence")).toDouble(fallback_); }
+    QString cueOr(const QString& fallback_ = {}) const { return cue.has_value() ? QString(toJsonString(*cue)) : extras.value(QLatin1StringView("cue")).toString(fallback_); }
 };
 
 struct ProductionCandidateResultAudio {
@@ -2798,6 +3459,12 @@ struct ProductionCandidateResultAudio {
 
     static ProductionCandidateResultAudio fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString playbackOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(playback)) : extras.value(QLatin1StringView("playback")).toString(fallback_); }
 };
 
 struct ProductionCandidateResult {
@@ -2813,6 +3480,10 @@ struct ProductionCandidateResult {
 
     static ProductionCandidateResult fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double sourceDurationMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(sourceDurationMs) : extras.value(QLatin1StringView("sourceDurationMs")).toDouble(fallback_); }
 };
 
 struct ClipVersionGenerationRecipe {
@@ -2844,6 +3515,23 @@ struct ClipVersionGenerationRecipe {
 
     static ClipVersionGenerationRecipe fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t schemaVersionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(schemaVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("schemaVersion")).toInteger(fallback_)); }
+    QString taskOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(task) : extras.value(QLatin1StringView("task")).toString(fallback_); }
+    QString promptOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(prompt) : extras.value(QLatin1StringView("prompt")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString negativePromptOr(const QString& fallback_ = {}) const { return negativePrompt.has_value() ? QString(*negativePrompt) : extras.value(QLatin1StringView("negativePrompt")).toString(fallback_); }
+    QString aspectRatioOr(const QString& fallback_ = {}) const { return aspectRatio.has_value() ? QString(*aspectRatio) : extras.value(QLatin1StringView("aspectRatio")).toString(fallback_); }
+    QString resolutionOr(const QString& fallback_ = {}) const { return resolution.has_value() ? QString(*resolution) : extras.value(QLatin1StringView("resolution")).toString(fallback_); }
+    double widthOr(double fallback_ = 0) const { return width.has_value() ? double(*width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
+    double heightOr(double fallback_ = 0) const { return height.has_value() ? double(*height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
+    double strengthOr(double fallback_ = 0) const { return strength.has_value() ? double(*strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
+    int64_t numInferenceStepsOr(int64_t fallback_ = 0) const { return numInferenceSteps.has_value() ? int64_t(*numInferenceSteps) : static_cast<int64_t>(extras.value(QLatin1StringView("numInferenceSteps")).toInteger(fallback_)); }
+    int64_t seedOr(int64_t fallback_ = 0) const { return seed.has_value() ? int64_t(*seed) : static_cast<int64_t>(extras.value(QLatin1StringView("seed")).toInteger(fallback_)); }
 };
 
 struct ClipVersionLineDeliverySourceContextVoice {
@@ -2860,6 +3548,12 @@ struct ClipVersionLineDeliverySourceContextVoice {
 
     static ClipVersionLineDeliverySourceContextVoice fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    QString voiceOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(voice) : extras.value(QLatin1StringView("voice")).toString(fallback_); }
 };
 
 struct ClipVersionLineDeliverySourceContext {
@@ -2883,6 +3577,17 @@ struct ClipVersionLineDeliverySourceContext {
 
     static ClipVersionLineDeliverySourceContext fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString scriptIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(scriptId) : extras.value(QLatin1StringView("scriptId")).toString(fallback_); }
+    QString lineIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(lineId) : extras.value(QLatin1StringView("lineId")).toString(fallback_); }
+    QString speakerIdOr(const QString& fallback_ = {}) const { return speakerId.has_value() ? QString(*speakerId) : extras.value(QLatin1StringView("speakerId")).toString(fallback_); }
+    QString textOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(text) : extras.value(QLatin1StringView("text")).toString(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return direction.has_value() ? QString(*direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    QString languageOr(const QString& fallback_ = {}) const { return language.has_value() ? QString(*language) : extras.value(QLatin1StringView("language")).toString(fallback_); }
+    QString paceOr(const QString& fallback_ = {}) const { return pace.has_value() ? QString(toJsonString(*pace)) : extras.value(QLatin1StringView("pace")).toString(fallback_); }
+    double targetDurationMsOr(double fallback_ = 0) const { return targetDurationMs.has_value() ? double(*targetDurationMs) : extras.value(QLatin1StringView("targetDurationMs")).toDouble(fallback_); }
 };
 
 struct ClipVersionLineDelivery {
@@ -2903,6 +3608,14 @@ struct ClipVersionLineDelivery {
 
     static ClipVersionLineDelivery fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString actionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(action) : extras.value(QLatin1StringView("action")).toString(fallback_); }
+    QString modelTaskOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(modelTask) : extras.value(QLatin1StringView("modelTask")).toString(fallback_); }
+    QString requestIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(requestId) : extras.value(QLatin1StringView("requestId")).toString(fallback_); }
+    QString instructionsOr(const QString& fallback_ = {}) const { return instructions.has_value() ? QString(*instructions) : extras.value(QLatin1StringView("instructions")).toString(fallback_); }
+    double speedOr(double fallback_ = 0) const { return speed.has_value() ? double(*speed) : extras.value(QLatin1StringView("speed")).toDouble(fallback_); }
 };
 
 struct ClipVersionSourceMapping {
@@ -2916,6 +3629,13 @@ struct ClipVersionSourceMapping {
 
     static ClipVersionSourceMapping fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double inPointMsOr(double fallback_ = 0) const { return inPointMs.has_value() ? double(*inPointMs) : extras.value(QLatin1StringView("inPointMs")).toDouble(fallback_); }
+    double outPointMsOr(double fallback_ = 0) const { return outPointMs.has_value() ? double(*outPointMs) : extras.value(QLatin1StringView("outPointMs")).toDouble(fallback_); }
+    double speedMultiplierOr(double fallback_ = 0) const { return speedMultiplier.has_value() ? double(*speedMultiplier) : extras.value(QLatin1StringView("speedMultiplier")).toDouble(fallback_); }
+    bool speedBakedOr(bool fallback_ = false) const { return speedBaked.has_value() ? bool(*speedBaked) : extras.value(QLatin1StringView("speedBaked")).toBool(fallback_); }
 };
 
 struct ClipVersionMediaEditSourceContext {
@@ -2943,6 +3663,18 @@ struct ClipVersionMediaEditSourceContext {
 
     static ClipVersionMediaEditSourceContext fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString sequenceIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(sequenceId) : extras.value(QLatin1StringView("sequenceId")).toString(fallback_); }
+    QString clipIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(clipId) : extras.value(QLatin1StringView("clipId")).toString(fallback_); }
+    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
+    QString sourceTakeIdOr(const QString& fallback_ = {}) const { return sourceTakeId.has_value() ? QString(*sourceTakeId) : extras.value(QLatin1StringView("sourceTakeId")).toString(fallback_); }
+    double sourceStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(sourceStartMs) : extras.value(QLatin1StringView("sourceStartMs")).toDouble(fallback_); }
+    double sourceEndMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(sourceEndMs) : extras.value(QLatin1StringView("sourceEndMs")).toDouble(fallback_); }
+    double timelineStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(timelineStartMs) : extras.value(QLatin1StringView("timelineStartMs")).toDouble(fallback_); }
+    double timelineDurationMsOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(timelineDurationMs) : extras.value(QLatin1StringView("timelineDurationMs")).toDouble(fallback_); }
+    double speedMultiplierOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(speedMultiplier) : extras.value(QLatin1StringView("speedMultiplier")).toDouble(fallback_); }
 };
 
 struct ClipVersionMediaEdit {
@@ -2971,6 +3703,17 @@ struct ClipVersionMediaEdit {
 
     static ClipVersionMediaEdit fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString actionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(action) : extras.value(QLatin1StringView("action")).toString(fallback_); }
+    QString modelTaskOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(modelTask) : extras.value(QLatin1StringView("modelTask")).toString(fallback_); }
+    QString requestIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(requestId) : extras.value(QLatin1StringView("requestId")).toString(fallback_); }
+    QString instructionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(instruction) : extras.value(QLatin1StringView("instruction")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(5) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    double strengthOr(double fallback_ = 0) const { return strength.has_value() ? double(*strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
+    QString resolutionOr(const QString& fallback_ = {}) const { return resolution.has_value() ? QString(*resolution) : extras.value(QLatin1StringView("resolution")).toString(fallback_); }
 };
 
 struct MusicKey {
@@ -2985,6 +3728,11 @@ struct MusicKey {
 
     static MusicKey fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString tonicOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(tonic)) : extras.value(QLatin1StringView("tonic")).toString(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
 };
 
 struct MusicGenerationRecordSplice {
@@ -3004,6 +3752,14 @@ struct MusicGenerationRecordSplice {
 
     static MusicGenerationRecordSplice fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString parentAssetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(parentAssetId) : extras.value(QLatin1StringView("parentAssetId")).toString(fallback_); }
+    int64_t startFrameOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(startFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("startFrame")).toInteger(fallback_)); }
+    int64_t endFrameOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(endFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("endFrame")).toInteger(fallback_)); }
+    int64_t crossfadeFramesOr(int64_t fallback_ = 0) const { return !omittedFields_.test(3) ? int64_t(crossfadeFrames) : static_cast<int64_t>(extras.value(QLatin1StringView("crossfadeFrames")).toInteger(fallback_)); }
+    bool parentResampledOr(bool fallback_ = false) const { return parentResampled.has_value() ? bool(*parentResampled) : extras.value(QLatin1StringView("parentResampled")).toBool(fallback_); }
 };
 
 struct MusicGenerationRecordAlignment {
@@ -3025,6 +3781,15 @@ struct MusicGenerationRecordAlignment {
 
     static MusicGenerationRecordAlignment fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t offsetFramesOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(offsetFrames) : static_cast<int64_t>(extras.value(QLatin1StringView("offsetFrames")).toInteger(fallback_)); }
+    bool correctedOr(bool fallback_ = false) const { return !omittedFields_.test(1) ? bool(corrected) : extras.value(QLatin1StringView("corrected")).toBool(fallback_); }
+    double confidenceOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(confidence) : extras.value(QLatin1StringView("confidence")).toDouble(fallback_); }
+    double tempoRatioOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(tempoRatio) : extras.value(QLatin1StringView("tempoRatio")).toDouble(fallback_); }
+    double lastBeatErrorMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(lastBeatErrorMs) : extras.value(QLatin1StringView("lastBeatErrorMs")).toDouble(fallback_); }
+    bool driftingOr(bool fallback_ = false) const { return drifting.has_value() ? bool(*drifting) : extras.value(QLatin1StringView("drifting")).toBool(fallback_); }
 };
 
 struct MusicGenerationRecord {
@@ -3070,6 +3835,29 @@ struct MusicGenerationRecord {
 
     static MusicGenerationRecord fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString taskOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(task)) : extras.value(QLatin1StringView("task")).toString(fallback_); }
+    QString backendOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(backend) : extras.value(QLatin1StringView("backend")).toString(fallback_); }
+    QString lmModelOr(const QString& fallback_ = {}) const { return lmModel.has_value() ? QString(*lmModel) : extras.value(QLatin1StringView("lmModel")).toString(fallback_); }
+    int64_t stepsOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(steps) : static_cast<int64_t>(extras.value(QLatin1StringView("steps")).toInteger(fallback_)); }
+    QString instructionOr(const QString& fallback_ = {}) const { return instruction.has_value() ? QString(*instruction) : extras.value(QLatin1StringView("instruction")).toString(fallback_); }
+    QString trackRoleOr(const QString& fallback_ = {}) const { return trackRole.has_value() ? QString(toJsonString(*trackRole)) : extras.value(QLatin1StringView("trackRole")).toString(fallback_); }
+    double bpmOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(bpm) : extras.value(QLatin1StringView("bpm")).toDouble(fallback_); }
+    int64_t beatsPerBarOr(int64_t fallback_ = 0) const { return !omittedFields_.test(4) ? int64_t(beatsPerBar) : static_cast<int64_t>(extras.value(QLatin1StringView("beatsPerBar")).toInteger(fallback_)); }
+    int64_t beatUnitOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(beatUnit) : static_cast<int64_t>(extras.value(QLatin1StringView("beatUnit")).toInteger(fallback_)); }
+    int64_t seedOr(int64_t fallback_ = 0) const { return !omittedFields_.test(6) ? int64_t(seed) : static_cast<int64_t>(extras.value(QLatin1StringView("seed")).toInteger(fallback_)); }
+    QString audioCodesOr(const QString& fallback_ = {}) const { return audioCodes.has_value() ? QString(*audioCodes) : extras.value(QLatin1StringView("audioCodes")).toString(fallback_); }
+    int64_t candidateIndexOr(int64_t fallback_ = 0) const { return !omittedFields_.test(7) ? int64_t(candidateIndex) : static_cast<int64_t>(extras.value(QLatin1StringView("candidateIndex")).toInteger(fallback_)); }
+    int64_t segmentIndexOr(int64_t fallback_ = 0) const { return !omittedFields_.test(8) ? int64_t(segmentIndex) : static_cast<int64_t>(extras.value(QLatin1StringView("segmentIndex")).toInteger(fallback_)); }
+    int64_t targetStartFrameOr(int64_t fallback_ = 0) const { return !omittedFields_.test(9) ? int64_t(targetStartFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("targetStartFrame")).toInteger(fallback_)); }
+    int64_t targetEndFrameOr(int64_t fallback_ = 0) const { return !omittedFields_.test(10) ? int64_t(targetEndFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("targetEndFrame")).toInteger(fallback_)); }
+    QString contextAssetIdOr(const QString& fallback_ = {}) const { return contextAssetId.has_value() ? QString(*contextAssetId) : extras.value(QLatin1StringView("contextAssetId")).toString(fallback_); }
+    int64_t contextStartFrameOr(int64_t fallback_ = 0) const { return contextStartFrame.has_value() ? int64_t(*contextStartFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("contextStartFrame")).toInteger(fallback_)); }
+    int64_t contextEndFrameOr(int64_t fallback_ = 0) const { return contextEndFrame.has_value() ? int64_t(*contextEndFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("contextEndFrame")).toInteger(fallback_)); }
+    int64_t requestFramesOr(int64_t fallback_ = 0) const { return !omittedFields_.test(11) ? int64_t(requestFrames) : static_cast<int64_t>(extras.value(QLatin1StringView("requestFrames")).toInteger(fallback_)); }
+    double gainDbOr(double fallback_ = 0) const { return gainDb.has_value() ? double(*gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 struct ClipVersion {
@@ -3118,6 +3906,31 @@ struct ClipVersion {
 
     static ClipVersion fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString createdAtOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(createdAt) : extras.value(QLatin1StringView("createdAt")).toString(fallback_); }
+    QString jobIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(jobId) : extras.value(QLatin1StringView("jobId")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString workflowUpdatedAtOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(workflowUpdatedAt) : extras.value(QLatin1StringView("workflowUpdatedAt")).toString(fallback_); }
+    QString dependencyHashOr(const QString& fallback_ = {}) const { return !omittedFields_.test(5) ? QString(dependencyHash) : extras.value(QLatin1StringView("dependencyHash")).toString(fallback_); }
+    double costCreditsOr(double fallback_ = 0) const { return costCredits.has_value() ? double(*costCredits) : extras.value(QLatin1StringView("costCredits")).toDouble(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return durationMs.has_value() ? double(*durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString statusOr(const QString& fallback_ = {}) const { return !omittedFields_.test(7) ? QString(toJsonString(status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
+    bool favoriteOr(bool fallback_ = false) const { return favorite.has_value() ? bool(*favorite) : extras.value(QLatin1StringView("favorite")).toBool(fallback_); }
+    QString labelOr(const QString& fallback_ = {}) const { return label.has_value() ? QString(*label) : extras.value(QLatin1StringView("label")).toString(fallback_); }
+    QString sourceOr(const QString& fallback_ = {}) const { return source.has_value() ? QString(toJsonString(*source)) : extras.value(QLatin1StringView("source")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return provider.has_value() ? QString(*provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return model.has_value() ? QString(*model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    QString promptOr(const QString& fallback_ = {}) const { return prompt.has_value() ? QString(*prompt) : extras.value(QLatin1StringView("prompt")).toString(fallback_); }
+    QString negativePromptOr(const QString& fallback_ = {}) const { return negativePrompt.has_value() ? QString(*negativePrompt) : extras.value(QLatin1StringView("negativePrompt")).toString(fallback_); }
+    QString parentTakeIdOr(const QString& fallback_ = {}) const { return parentTakeId.has_value() ? QString(*parentTakeId) : extras.value(QLatin1StringView("parentTakeId")).toString(fallback_); }
+    QString candidateIdOr(const QString& fallback_ = {}) const { return candidateId.has_value() ? QString(*candidateId) : extras.value(QLatin1StringView("candidateId")).toString(fallback_); }
+    QString batchIdOr(const QString& fallback_ = {}) const { return batchId.has_value() ? QString(*batchId) : extras.value(QLatin1StringView("batchId")).toString(fallback_); }
+    QString requestIdOr(const QString& fallback_ = {}) const { return requestId.has_value() ? QString(*requestId) : extras.value(QLatin1StringView("requestId")).toString(fallback_); }
+    QString variationIdOr(const QString& fallback_ = {}) const { return variationId.has_value() ? QString(*variationId) : extras.value(QLatin1StringView("variationId")).toString(fallback_); }
+    int64_t variationIndexOr(int64_t fallback_ = 0) const { return variationIndex.has_value() ? int64_t(*variationIndex) : static_cast<int64_t>(extras.value(QLatin1StringView("variationIndex")).toInteger(fallback_)); }
 };
 
 struct ClipEchoEffect {
@@ -3140,6 +3953,15 @@ struct ClipEchoEffect {
 
     static ClipEchoEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double delayMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(delayMs) : extras.value(QLatin1StringView("delayMs")).toDouble(fallback_); }
+    double feedbackOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(feedback) : extras.value(QLatin1StringView("feedback")).toDouble(fallback_); }
+    double mixOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(mix) : extras.value(QLatin1StringView("mix")).toDouble(fallback_); }
 };
 
 struct ClipReverbEffect {
@@ -3160,6 +3982,14 @@ struct ClipReverbEffect {
 
     static ClipReverbEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double decaySecOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(decaySec) : extras.value(QLatin1StringView("decaySec")).toDouble(fallback_); }
+    double mixOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(mix) : extras.value(QLatin1StringView("mix")).toDouble(fallback_); }
 };
 
 struct ClipDistortionEffect {
@@ -3180,6 +4010,14 @@ struct ClipDistortionEffect {
 
     static ClipDistortionEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double driveDbOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(driveDb) : extras.value(QLatin1StringView("driveDb")).toDouble(fallback_); }
+    double outputDbOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(outputDb) : extras.value(QLatin1StringView("outputDb")).toDouble(fallback_); }
 };
 
 using ClipAudioEffect = std::variant<TrackGainEffect, TrackEq3Effect, TrackFilterEffect, TrackCompressorEffect, ClipEchoEffect, ClipReverbEffect, ClipDistortionEffect, QJsonValue>;
@@ -3198,6 +4036,11 @@ struct ClipTransformPosition {
 
     static ClipTransformPosition fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipTransformScale {
@@ -3212,6 +4055,11 @@ struct ClipTransformScale {
 
     static ClipTransformScale fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipTransformAnchor {
@@ -3226,6 +4074,11 @@ struct ClipTransformAnchor {
 
     static ClipTransformAnchor fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipTransform {
@@ -3248,6 +4101,14 @@ struct ClipTransform {
 
     static ClipTransform fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double rotationOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(rotation) : extras.value(QLatin1StringView("rotation")).toDouble(fallback_); }
+    double rotationXOr(double fallback_ = 0) const { return rotationX.has_value() ? double(*rotationX) : extras.value(QLatin1StringView("rotationX")).toDouble(fallback_); }
+    double rotationYOr(double fallback_ = 0) const { return rotationY.has_value() ? double(*rotationY) : extras.value(QLatin1StringView("rotationY")).toDouble(fallback_); }
+    double perspectiveOr(double fallback_ = 0) const { return perspective.has_value() ? double(*perspective) : extras.value(QLatin1StringView("perspective")).toDouble(fallback_); }
+    double depthPxOr(double fallback_ = 0) const { return depthPx.has_value() ? double(*depthPx) : extras.value(QLatin1StringView("depthPx")).toDouble(fallback_); }
 };
 
 struct AnimationKeyframe {
@@ -3264,6 +4125,13 @@ struct AnimationKeyframe {
 
     static AnimationKeyframe fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double tOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(t) : extras.value(QLatin1StringView("t")).toDouble(fallback_); }
+    double valueOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(value) : extras.value(QLatin1StringView("value")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
+    double sourceMsOr(double fallback_ = 0) const { return sourceMs.has_value() ? double(*sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
 };
 
 struct AnimationPropertyCurve {
@@ -3278,6 +4146,10 @@ struct AnimationPropertyCurve {
 
     static AnimationPropertyCurve fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString propertyOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(property) : extras.value(QLatin1StringView("property")).toString(fallback_); }
 };
 
 struct ClipBypassedFixedEffectsMotion {
@@ -3289,6 +4161,8 @@ struct ClipBypassedFixedEffectsMotion {
 
     static ClipBypassedFixedEffectsMotion fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
 };
 
 struct ClipBypassedFixedEffectsOpacity {
@@ -3300,6 +4174,10 @@ struct ClipBypassedFixedEffectsOpacity {
 
     static ClipBypassedFixedEffectsOpacity fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double opacityOr(double fallback_ = 0) const { return opacity.has_value() ? double(*opacity) : extras.value(QLatin1StringView("opacity")).toDouble(fallback_); }
 };
 
 struct ClipBypassedFixedEffectsVolume {
@@ -3311,6 +4189,10 @@ struct ClipBypassedFixedEffectsVolume {
 
     static ClipBypassedFixedEffectsVolume fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double volumeDbOr(double fallback_ = 0) const { return volumeDb.has_value() ? double(*volumeDb) : extras.value(QLatin1StringView("volumeDb")).toDouble(fallback_); }
 };
 
 struct ClipBypassedFixedEffects {
@@ -3323,6 +4205,8 @@ struct ClipBypassedFixedEffects {
 
     static ClipBypassedFixedEffects fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
 };
 
 struct ClipLayoutPaddingOption1 {
@@ -3336,6 +4220,13 @@ struct ClipLayoutPaddingOption1 {
 
     static ClipLayoutPaddingOption1 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double topOr(double fallback_ = 0) const { return top.has_value() ? double(*top) : extras.value(QLatin1StringView("top")).toDouble(fallback_); }
+    double rightOr(double fallback_ = 0) const { return right.has_value() ? double(*right) : extras.value(QLatin1StringView("right")).toDouble(fallback_); }
+    double bottomOr(double fallback_ = 0) const { return bottom.has_value() ? double(*bottom) : extras.value(QLatin1StringView("bottom")).toDouble(fallback_); }
+    double leftOr(double fallback_ = 0) const { return left.has_value() ? double(*left) : extras.value(QLatin1StringView("left")).toDouble(fallback_); }
 };
 
 using ClipLayoutPadding = std::variant<double, ClipLayoutPaddingOption1, QJsonValue>;
@@ -3371,6 +4262,18 @@ struct ClipLayout {
 
     static ClipLayout fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString displayOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(display) : extras.value(QLatin1StringView("display")).toString(fallback_); }
+    QString flexDirectionOr(const QString& fallback_ = {}) const { return flexDirection.has_value() ? QString(toJsonString(*flexDirection)) : extras.value(QLatin1StringView("flexDirection")).toString(fallback_); }
+    QString justifyContentOr(const QString& fallback_ = {}) const { return justifyContent.has_value() ? QString(toJsonString(*justifyContent)) : extras.value(QLatin1StringView("justifyContent")).toString(fallback_); }
+    QString alignItemsOr(const QString& fallback_ = {}) const { return alignItems.has_value() ? QString(toJsonString(*alignItems)) : extras.value(QLatin1StringView("alignItems")).toString(fallback_); }
+    QString alignContentOr(const QString& fallback_ = {}) const { return alignContent.has_value() ? QString(toJsonString(*alignContent)) : extras.value(QLatin1StringView("alignContent")).toString(fallback_); }
+    QString flexWrapOr(const QString& fallback_ = {}) const { return flexWrap.has_value() ? QString(toJsonString(*flexWrap)) : extras.value(QLatin1StringView("flexWrap")).toString(fallback_); }
+    double gapOr(double fallback_ = 0) const { return gap.has_value() ? double(*gap) : extras.value(QLatin1StringView("gap")).toDouble(fallback_); }
+    double rowGapOr(double fallback_ = 0) const { return rowGap.has_value() ? double(*rowGap) : extras.value(QLatin1StringView("rowGap")).toDouble(fallback_); }
+    double columnGapOr(double fallback_ = 0) const { return columnGap.has_value() ? double(*columnGap) : extras.value(QLatin1StringView("columnGap")).toDouble(fallback_); }
 };
 
 using ClipFlexItemMargin = std::variant<double, ClipLayoutPaddingOption1, QJsonValue>;
@@ -3397,6 +4300,13 @@ struct ClipFlexItem {
 
     static ClipFlexItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double growOr(double fallback_ = 0) const { return grow.has_value() ? double(*grow) : extras.value(QLatin1StringView("grow")).toDouble(fallback_); }
+    double shrinkOr(double fallback_ = 0) const { return shrink.has_value() ? double(*shrink) : extras.value(QLatin1StringView("shrink")).toDouble(fallback_); }
+    QString alignSelfOr(const QString& fallback_ = {}) const { return alignSelf.has_value() ? QString(toJsonString(*alignSelf)) : extras.value(QLatin1StringView("alignSelf")).toString(fallback_); }
+    QString positionOr(const QString& fallback_ = {}) const { return position.has_value() ? QString(toJsonString(*position)) : extras.value(QLatin1StringView("position")).toString(fallback_); }
 };
 
 struct ClipRepeaterPositionStep {
@@ -3411,6 +4321,11 @@ struct ClipRepeaterPositionStep {
 
     static ClipRepeaterPositionStep fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipRepeaterRowStep {
@@ -3425,6 +4340,11 @@ struct ClipRepeaterRowStep {
 
     static ClipRepeaterRowStep fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipRepeaterColorStep {
@@ -3438,6 +4358,11 @@ struct ClipRepeaterColorStep {
 
     static ClipRepeaterColorStep fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double hueDegreesOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(hueDegrees) : extras.value(QLatin1StringView("hueDegrees")).toDouble(fallback_); }
+    double brightnessOr(double fallback_ = 0) const { return brightness.has_value() ? double(*brightness) : extras.value(QLatin1StringView("brightness")).toDouble(fallback_); }
 };
 
 struct ClipRepeater {
@@ -3457,6 +4382,12 @@ struct ClipRepeater {
 
     static ClipRepeater fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t countOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(count) : static_cast<int64_t>(extras.value(QLatin1StringView("count")).toInteger(fallback_)); }
+    int64_t columnsOr(int64_t fallback_ = 0) const { return columns.has_value() ? int64_t(*columns) : static_cast<int64_t>(extras.value(QLatin1StringView("columns")).toInteger(fallback_)); }
+    double timeStepMsOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(timeStepMs) : extras.value(QLatin1StringView("timeStepMs")).toDouble(fallback_); }
 };
 
 struct TimelineClipMotionBlur {
@@ -3471,6 +4402,11 @@ struct TimelineClipMotionBlur {
 
     static TimelineClipMotionBlur fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t samplesPerFrameOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(samplesPerFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("samplesPerFrame")).toInteger(fallback_)); }
+    double shutterAngleOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(shutterAngle) : extras.value(QLatin1StringView("shutterAngle")).toDouble(fallback_); }
 };
 
 struct TimelineClipSteppedTime {
@@ -3483,6 +4419,10 @@ struct TimelineClipSteppedTime {
 
     static TimelineClipSteppedTime fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double fpsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(fps) : extras.value(QLatin1StringView("fps")).toDouble(fallback_); }
 };
 
 struct TimelineClipTemporalEcho {
@@ -3499,6 +4439,12 @@ struct TimelineClipTemporalEcho {
 
     static TimelineClipTemporalEcho fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t copiesOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(copies) : static_cast<int64_t>(extras.value(QLatin1StringView("copies")).toInteger(fallback_)); }
+    double intervalMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(intervalMs) : extras.value(QLatin1StringView("intervalMs")).toDouble(fallback_); }
+    double opacityDecayOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(opacityDecay) : extras.value(QLatin1StringView("opacityDecay")).toDouble(fallback_); }
 };
 
 struct ClipCrop {
@@ -3517,6 +4463,13 @@ struct ClipCrop {
 
     static ClipCrop fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double leftOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(left) : extras.value(QLatin1StringView("left")).toDouble(fallback_); }
+    double rightOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(right) : extras.value(QLatin1StringView("right")).toDouble(fallback_); }
+    double topOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(top) : extras.value(QLatin1StringView("top")).toDouble(fallback_); }
+    double bottomOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(bottom) : extras.value(QLatin1StringView("bottom")).toDouble(fallback_); }
 };
 
 struct ClipDenoiseEffect {
@@ -3537,6 +4490,16 @@ struct ClipDenoiseEffect {
 
     static ClipDenoiseEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double lumaStrengthOr(double fallback_ = 0) const { return lumaStrength.has_value() ? double(*lumaStrength) : extras.value(QLatin1StringView("lumaStrength")).toDouble(fallback_); }
+    double chromaStrengthOr(double fallback_ = 0) const { return chromaStrength.has_value() ? double(*chromaStrength) : extras.value(QLatin1StringView("chromaStrength")).toDouble(fallback_); }
+    double temporalStrengthOr(double fallback_ = 0) const { return temporalStrength.has_value() ? double(*temporalStrength) : extras.value(QLatin1StringView("temporalStrength")).toDouble(fallback_); }
+    int64_t radiusOr(int64_t fallback_ = 0) const { return radius.has_value() ? int64_t(*radius) : static_cast<int64_t>(extras.value(QLatin1StringView("radius")).toInteger(fallback_)); }
 };
 
 struct ClipStabilizeAnalysisSource {
@@ -3551,6 +4514,11 @@ struct ClipStabilizeAnalysisSource {
 
     static ClipStabilizeAnalysisSource fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString mediaPathOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(mediaPath) : extras.value(QLatin1StringView("mediaPath")).toString(fallback_); }
 };
 
 struct ClipStabilizeAnalysisSamplesItem {
@@ -3571,6 +4539,14 @@ struct ClipStabilizeAnalysisSamplesItem {
 
     static ClipStabilizeAnalysisSamplesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double timeMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double angleOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(angle) : extras.value(QLatin1StringView("angle")).toDouble(fallback_); }
+    double scaleOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
 };
 
 struct ClipStabilizeAnalysis {
@@ -3605,6 +4581,19 @@ struct ClipStabilizeAnalysis {
 
     static ClipStabilizeAnalysis fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t versionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(version) : static_cast<int64_t>(extras.value(QLatin1StringView("version")).toInteger(fallback_)); }
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    double rangeStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(rangeStartMs) : extras.value(QLatin1StringView("rangeStartMs")).toDouble(fallback_); }
+    double rangeEndMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(rangeEndMs) : extras.value(QLatin1StringView("rangeEndMs")).toDouble(fallback_); }
+    double windowMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(windowMs) : extras.value(QLatin1StringView("windowMs")).toDouble(fallback_); }
+    double frameRateOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(frameRate) : extras.value(QLatin1StringView("frameRate")).toDouble(fallback_); }
+    int64_t widthOr(int64_t fallback_ = 0) const { return !omittedFields_.test(7) ? int64_t(width) : static_cast<int64_t>(extras.value(QLatin1StringView("width")).toInteger(fallback_)); }
+    int64_t heightOr(int64_t fallback_ = 0) const { return !omittedFields_.test(8) ? int64_t(height) : static_cast<int64_t>(extras.value(QLatin1StringView("height")).toInteger(fallback_)); }
+    double requiredZoomOr(double fallback_ = 0) const { return !omittedFields_.test(9) ? double(requiredZoom) : extras.value(QLatin1StringView("requiredZoom")).toDouble(fallback_); }
+    int64_t trackedFramesOr(int64_t fallback_ = 0) const { return !omittedFields_.test(10) ? int64_t(trackedFrames) : static_cast<int64_t>(extras.value(QLatin1StringView("trackedFrames")).toInteger(fallback_)); }
 };
 
 struct ClipStabilizeEffect {
@@ -3625,6 +4614,15 @@ struct ClipStabilizeEffect {
 
     static ClipStabilizeEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double strengthOr(double fallback_ = 0) const { return strength.has_value() ? double(*strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
+    double windowMsOr(double fallback_ = 0) const { return windowMs.has_value() ? double(*windowMs) : extras.value(QLatin1StringView("windowMs")).toDouble(fallback_); }
+    double maxZoomOr(double fallback_ = 0) const { return maxZoom.has_value() ? double(*maxZoom) : extras.value(QLatin1StringView("maxZoom")).toDouble(fallback_); }
 };
 
 struct ClipDeflickerAnalysisSource {
@@ -3639,6 +4637,11 @@ struct ClipDeflickerAnalysisSource {
 
     static ClipDeflickerAnalysisSource fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString mediaPathOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(mediaPath) : extras.value(QLatin1StringView("mediaPath")).toString(fallback_); }
 };
 
 struct ClipDeflickerAnalysisSamplesItem {
@@ -3653,6 +4656,11 @@ struct ClipDeflickerAnalysisSamplesItem {
 
     static ClipDeflickerAnalysisSamplesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double timeMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
+    double stopsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(stops) : extras.value(QLatin1StringView("stops")).toDouble(fallback_); }
 };
 
 struct ClipDeflickerAnalysis {
@@ -3679,6 +4687,15 @@ struct ClipDeflickerAnalysis {
 
     static ClipDeflickerAnalysis fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t versionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(version) : static_cast<int64_t>(extras.value(QLatin1StringView("version")).toInteger(fallback_)); }
+    double rangeStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(rangeStartMs) : extras.value(QLatin1StringView("rangeStartMs")).toDouble(fallback_); }
+    double rangeEndMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(rangeEndMs) : extras.value(QLatin1StringView("rangeEndMs")).toDouble(fallback_); }
+    double windowMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(windowMs) : extras.value(QLatin1StringView("windowMs")).toDouble(fallback_); }
+    double maxCorrectionOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(maxCorrection) : extras.value(QLatin1StringView("maxCorrection")).toDouble(fallback_); }
+    double frameRateOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(frameRate) : extras.value(QLatin1StringView("frameRate")).toDouble(fallback_); }
 };
 
 struct ClipDeflickerEffect {
@@ -3699,6 +4716,15 @@ struct ClipDeflickerEffect {
 
     static ClipDeflickerEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double strengthOr(double fallback_ = 0) const { return strength.has_value() ? double(*strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
+    double windowMsOr(double fallback_ = 0) const { return windowMs.has_value() ? double(*windowMs) : extras.value(QLatin1StringView("windowMs")).toDouble(fallback_); }
+    double maxCorrectionOr(double fallback_ = 0) const { return maxCorrection.has_value() ? double(*maxCorrection) : extras.value(QLatin1StringView("maxCorrection")).toDouble(fallback_); }
 };
 
 struct ClipDebandEffect {
@@ -3719,6 +4745,16 @@ struct ClipDebandEffect {
 
     static ClipDebandEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double strengthOr(double fallback_ = 0) const { return strength.has_value() ? double(*strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
+    int64_t rangeOr(int64_t fallback_ = 0) const { return range.has_value() ? int64_t(*range) : static_cast<int64_t>(extras.value(QLatin1StringView("range")).toInteger(fallback_)); }
+    double thresholdOr(double fallback_ = 0) const { return threshold.has_value() ? double(*threshold) : extras.value(QLatin1StringView("threshold")).toDouble(fallback_); }
+    double ditherOr(double fallback_ = 0) const { return dither.has_value() ? double(*dither) : extras.value(QLatin1StringView("dither")).toDouble(fallback_); }
 };
 
 struct EffectMaskVertex {
@@ -3737,6 +4773,15 @@ struct EffectMaskVertex {
 
     static EffectMaskVertex fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double inXOr(double fallback_ = 0) const { return inX.has_value() ? double(*inX) : extras.value(QLatin1StringView("inX")).toDouble(fallback_); }
+    double inYOr(double fallback_ = 0) const { return inY.has_value() ? double(*inY) : extras.value(QLatin1StringView("inY")).toDouble(fallback_); }
+    double outXOr(double fallback_ = 0) const { return outX.has_value() ? double(*outX) : extras.value(QLatin1StringView("outX")).toDouble(fallback_); }
+    double outYOr(double fallback_ = 0) const { return outY.has_value() ? double(*outY) : extras.value(QLatin1StringView("outY")).toDouble(fallback_); }
 };
 
 struct EffectMask {
@@ -3760,6 +4805,18 @@ struct EffectMask {
 
     static EffectMask fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString shapeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(shape) : extras.value(QLatin1StringView("shape")).toString(fallback_); }
+    double featherOr(double fallback_ = 0) const { return feather.has_value() ? double(*feather) : extras.value(QLatin1StringView("feather")).toDouble(fallback_); }
+    double opacityOr(double fallback_ = 0) const { return opacity.has_value() ? double(*opacity) : extras.value(QLatin1StringView("opacity")).toDouble(fallback_); }
+    double expansionOr(double fallback_ = 0) const { return expansion.has_value() ? double(*expansion) : extras.value(QLatin1StringView("expansion")).toDouble(fallback_); }
+    bool invertedOr(bool fallback_ = false) const { return inverted.has_value() ? bool(*inverted) : extras.value(QLatin1StringView("inverted")).toBool(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return mode.has_value() ? QString(toJsonString(*mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return enabled.has_value() ? bool(*enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return name.has_value() ? QString(*name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
 };
 
 struct ClipSecondaryColorEffectHueCurveItem {
@@ -3774,6 +4831,11 @@ struct ClipSecondaryColorEffectHueCurveItem {
 
     static ClipSecondaryColorEffectHueCurveItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipSecondaryColorEffect {
@@ -3804,6 +4866,23 @@ struct ClipSecondaryColorEffect {
 
     static ClipSecondaryColorEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double hueCenterOr(double fallback_ = 0) const { return hueCenter.has_value() ? double(*hueCenter) : extras.value(QLatin1StringView("hueCenter")).toDouble(fallback_); }
+    double hueWidthOr(double fallback_ = 0) const { return hueWidth.has_value() ? double(*hueWidth) : extras.value(QLatin1StringView("hueWidth")).toDouble(fallback_); }
+    double hueSoftnessOr(double fallback_ = 0) const { return hueSoftness.has_value() ? double(*hueSoftness) : extras.value(QLatin1StringView("hueSoftness")).toDouble(fallback_); }
+    double rangeSoftnessOr(double fallback_ = 0) const { return rangeSoftness.has_value() ? double(*rangeSoftness) : extras.value(QLatin1StringView("rangeSoftness")).toDouble(fallback_); }
+    double saturationMinOr(double fallback_ = 0) const { return saturationMin.has_value() ? double(*saturationMin) : extras.value(QLatin1StringView("saturationMin")).toDouble(fallback_); }
+    double saturationMaxOr(double fallback_ = 0) const { return saturationMax.has_value() ? double(*saturationMax) : extras.value(QLatin1StringView("saturationMax")).toDouble(fallback_); }
+    double lightnessMinOr(double fallback_ = 0) const { return lightnessMin.has_value() ? double(*lightnessMin) : extras.value(QLatin1StringView("lightnessMin")).toDouble(fallback_); }
+    double lightnessMaxOr(double fallback_ = 0) const { return lightnessMax.has_value() ? double(*lightnessMax) : extras.value(QLatin1StringView("lightnessMax")).toDouble(fallback_); }
+    double hueShiftOr(double fallback_ = 0) const { return hueShift.has_value() ? double(*hueShift) : extras.value(QLatin1StringView("hueShift")).toDouble(fallback_); }
+    double saturationOr(double fallback_ = 0) const { return saturation.has_value() ? double(*saturation) : extras.value(QLatin1StringView("saturation")).toDouble(fallback_); }
+    double lightnessOr(double fallback_ = 0) const { return lightness.has_value() ? double(*lightness) : extras.value(QLatin1StringView("lightness")).toDouble(fallback_); }
 };
 
 struct ClipExposureEffect {
@@ -3825,6 +4904,16 @@ struct ClipExposureEffect {
 
     static ClipExposureEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double exposureOr(double fallback_ = 0) const { return exposure.has_value() ? double(*exposure) : extras.value(QLatin1StringView("exposure")).toDouble(fallback_); }
+    double rolloffOr(double fallback_ = 0) const { return rolloff.has_value() ? double(*rolloff) : extras.value(QLatin1StringView("rolloff")).toDouble(fallback_); }
+    double whitesOr(double fallback_ = 0) const { return whites.has_value() ? double(*whites) : extras.value(QLatin1StringView("whites")).toDouble(fallback_); }
+    double blacksOr(double fallback_ = 0) const { return blacks.has_value() ? double(*blacks) : extras.value(QLatin1StringView("blacks")).toDouble(fallback_); }
 };
 
 struct ClipHueSatCurvesEffect {
@@ -3847,6 +4936,12 @@ struct ClipHueSatCurvesEffect {
 
     static ClipHueSatCurvesEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
 };
 
 struct ClipColorEffect {
@@ -3872,6 +4967,20 @@ struct ClipColorEffect {
 
     static ClipColorEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double brightnessOr(double fallback_ = 0) const { return brightness.has_value() ? double(*brightness) : extras.value(QLatin1StringView("brightness")).toDouble(fallback_); }
+    double contrastOr(double fallback_ = 0) const { return contrast.has_value() ? double(*contrast) : extras.value(QLatin1StringView("contrast")).toDouble(fallback_); }
+    double saturationOr(double fallback_ = 0) const { return saturation.has_value() ? double(*saturation) : extras.value(QLatin1StringView("saturation")).toDouble(fallback_); }
+    double hueOr(double fallback_ = 0) const { return hue.has_value() ? double(*hue) : extras.value(QLatin1StringView("hue")).toDouble(fallback_); }
+    double temperatureOr(double fallback_ = 0) const { return temperature.has_value() ? double(*temperature) : extras.value(QLatin1StringView("temperature")).toDouble(fallback_); }
+    double tintOr(double fallback_ = 0) const { return tint.has_value() ? double(*tint) : extras.value(QLatin1StringView("tint")).toDouble(fallback_); }
+    double shadowsOr(double fallback_ = 0) const { return shadows.has_value() ? double(*shadows) : extras.value(QLatin1StringView("shadows")).toDouble(fallback_); }
+    double highlightsOr(double fallback_ = 0) const { return highlights.has_value() ? double(*highlights) : extras.value(QLatin1StringView("highlights")).toDouble(fallback_); }
 };
 
 struct ClipBlurEffect {
@@ -3892,6 +5001,14 @@ struct ClipBlurEffect {
 
     static ClipBlurEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double radiusOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
+    double sigmaOr(double fallback_ = 0) const { return sigma.has_value() ? double(*sigma) : extras.value(QLatin1StringView("sigma")).toDouble(fallback_); }
 };
 
 struct ClipPixelateEffect {
@@ -3910,6 +5027,13 @@ struct ClipPixelateEffect {
 
     static ClipPixelateEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double cellSizeOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(cellSize) : extras.value(QLatin1StringView("cellSize")).toDouble(fallback_); }
 };
 
 struct ClipPosterizeEffect {
@@ -3928,6 +5052,13 @@ struct ClipPosterizeEffect {
 
     static ClipPosterizeEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double levelsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(levels) : extras.value(QLatin1StringView("levels")).toDouble(fallback_); }
 };
 
 struct ClipDirectionalBlurEffect {
@@ -3948,6 +5079,14 @@ struct ClipDirectionalBlurEffect {
 
     static ClipDirectionalBlurEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double radiusOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
+    double angleOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(angle) : extras.value(QLatin1StringView("angle")).toDouble(fallback_); }
 };
 
 struct ClipLensDistortionEffect {
@@ -3966,6 +5105,13 @@ struct ClipLensDistortionEffect {
 
     static ClipLensDistortionEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double amountOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
 };
 
 struct ClipStylizeEffect {
@@ -3993,6 +5139,21 @@ struct ClipStylizeEffect {
 
     static ClipStylizeEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    double amountOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
+    double scaleOr(double fallback_ = 0) const { return scale.has_value() ? double(*scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
+    double angleOr(double fallback_ = 0) const { return angle.has_value() ? double(*angle) : extras.value(QLatin1StringView("angle")).toDouble(fallback_); }
+    double timeOr(double fallback_ = 0) const { return time.has_value() ? double(*time) : extras.value(QLatin1StringView("time")).toDouble(fallback_); }
+    bool animateOr(bool fallback_ = false) const { return animate.has_value() ? bool(*animate) : extras.value(QLatin1StringView("animate")).toBool(fallback_); }
+    double seedOr(double fallback_ = 0) const { return seed.has_value() ? double(*seed) : extras.value(QLatin1StringView("seed")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return color.has_value() ? QString(*color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return softness.has_value() ? double(*softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
 };
 
 struct ClipGeneratorEffect {
@@ -4019,6 +5180,21 @@ struct ClipGeneratorEffect {
 
     static ClipGeneratorEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    double amountOr(double fallback_ = 0) const { return amount.has_value() ? double(*amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
+    double scaleOr(double fallback_ = 0) const { return scale.has_value() ? double(*scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
+    double angleOr(double fallback_ = 0) const { return angle.has_value() ? double(*angle) : extras.value(QLatin1StringView("angle")).toDouble(fallback_); }
+    double timeOr(double fallback_ = 0) const { return time.has_value() ? double(*time) : extras.value(QLatin1StringView("time")).toDouble(fallback_); }
+    bool animateOr(bool fallback_ = false) const { return animate.has_value() ? bool(*animate) : extras.value(QLatin1StringView("animate")).toBool(fallback_); }
+    double seedOr(double fallback_ = 0) const { return seed.has_value() ? double(*seed) : extras.value(QLatin1StringView("seed")).toDouble(fallback_); }
+    QString colorAOr(const QString& fallback_ = {}) const { return colorA.has_value() ? QString(*colorA) : extras.value(QLatin1StringView("colorA")).toString(fallback_); }
+    QString colorBOr(const QString& fallback_ = {}) const { return colorB.has_value() ? QString(*colorB) : extras.value(QLatin1StringView("colorB")).toString(fallback_); }
 };
 
 struct ClipLutEffect {
@@ -4038,6 +5214,14 @@ struct ClipLutEffect {
 
     static ClipLutEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString cubeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(cube) : extras.value(QLatin1StringView("cube")).toString(fallback_); }
+    double intensityOr(double fallback_ = 0) const { return intensity.has_value() ? double(*intensity) : extras.value(QLatin1StringView("intensity")).toDouble(fallback_); }
 };
 
 struct ClipGlowEffect {
@@ -4059,6 +5243,15 @@ struct ClipGlowEffect {
 
     static ClipGlowEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double radiusOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
+    double intensityOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(intensity) : extras.value(QLatin1StringView("intensity")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return color.has_value() ? QString(*color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
 };
 
 struct ClipDropShadowEffect {
@@ -4084,6 +5277,17 @@ struct ClipDropShadowEffect {
 
     static ClipDropShadowEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double offsetXOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(offsetX) : extras.value(QLatin1StringView("offsetX")).toDouble(fallback_); }
+    double offsetYOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(offsetY) : extras.value(QLatin1StringView("offsetY")).toDouble(fallback_); }
+    double blurOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(blur) : extras.value(QLatin1StringView("blur")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(6) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double opacityOr(double fallback_ = 0) const { return opacity.has_value() ? double(*opacity) : extras.value(QLatin1StringView("opacity")).toDouble(fallback_); }
 };
 
 struct ClipVignetteEffect {
@@ -4109,6 +5313,18 @@ struct ClipVignetteEffect {
 
     static ClipVignetteEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double amountOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
+    double radiusOr(double fallback_ = 0) const { return radius.has_value() ? double(*radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
+    double centerXOr(double fallback_ = 0) const { return centerX.has_value() ? double(*centerX) : extras.value(QLatin1StringView("centerX")).toDouble(fallback_); }
+    double centerYOr(double fallback_ = 0) const { return centerY.has_value() ? double(*centerY) : extras.value(QLatin1StringView("centerY")).toDouble(fallback_); }
+    double roundnessOr(double fallback_ = 0) const { return roundness.has_value() ? double(*roundness) : extras.value(QLatin1StringView("roundness")).toDouble(fallback_); }
 };
 
 struct ClipSharpenEffect {
@@ -4130,6 +5346,15 @@ struct ClipSharpenEffect {
 
     static ClipSharpenEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double amountOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
+    double radiusOr(double fallback_ = 0) const { return radius.has_value() ? double(*radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
+    double thresholdOr(double fallback_ = 0) const { return threshold.has_value() ? double(*threshold) : extras.value(QLatin1StringView("threshold")).toDouble(fallback_); }
 };
 
 struct ClipChromaKeyEffect {
@@ -4153,6 +5378,16 @@ struct ClipChromaKeyEffect {
 
     static ClipChromaKeyEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double toleranceOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(tolerance) : extras.value(QLatin1StringView("tolerance")).toDouble(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
+    double spillOr(double fallback_ = 0) const { return spill.has_value() ? double(*spill) : extras.value(QLatin1StringView("spill")).toDouble(fallback_); }
 };
 
 struct CurvePoint {
@@ -4167,6 +5402,11 @@ struct CurvePoint {
 
     static CurvePoint fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipCurvesEffect {
@@ -4189,6 +5429,12 @@ struct ClipCurvesEffect {
 
     static ClipCurvesEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
 };
 
 struct ClipLevelsEffect {
@@ -4215,6 +5461,17 @@ struct ClipLevelsEffect {
 
     static ClipLevelsEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double inBlackOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(inBlack) : extras.value(QLatin1StringView("inBlack")).toDouble(fallback_); }
+    double inWhiteOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(inWhite) : extras.value(QLatin1StringView("inWhite")).toDouble(fallback_); }
+    double gammaOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(gamma) : extras.value(QLatin1StringView("gamma")).toDouble(fallback_); }
+    double outBlackOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(outBlack) : extras.value(QLatin1StringView("outBlack")).toDouble(fallback_); }
+    double outWhiteOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(outWhite) : extras.value(QLatin1StringView("outWhite")).toDouble(fallback_); }
 };
 
 struct ClipLiftGammaGainEffect {
@@ -4238,6 +5495,12 @@ struct ClipLiftGammaGainEffect {
 
     static ClipLiftGammaGainEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
 };
 
 struct ClipGrainEffect {
@@ -4262,6 +5525,19 @@ struct ClipGrainEffect {
 
     static ClipGrainEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double amountOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
+    double sizeOr(double fallback_ = 0) const { return size.has_value() ? double(*size) : extras.value(QLatin1StringView("size")).toDouble(fallback_); }
+    double colorAmountOr(double fallback_ = 0) const { return colorAmount.has_value() ? double(*colorAmount) : extras.value(QLatin1StringView("colorAmount")).toDouble(fallback_); }
+    double roughnessOr(double fallback_ = 0) const { return roughness.has_value() ? double(*roughness) : extras.value(QLatin1StringView("roughness")).toDouble(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return softness.has_value() ? double(*softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
+    bool animateOr(bool fallback_ = false) const { return animate.has_value() ? bool(*animate) : extras.value(QLatin1StringView("animate")).toBool(fallback_); }
+    double seedOr(double fallback_ = 0) const { return seed.has_value() ? double(*seed) : extras.value(QLatin1StringView("seed")).toDouble(fallback_); }
 };
 
 using ClipEffectOption0 = std::variant<ClipDenoiseEffect, ClipStabilizeEffect, ClipDeflickerEffect, ClipDebandEffect, ClipSecondaryColorEffect, ClipExposureEffect, ClipHueSatCurvesEffect, ClipColorEffect, ClipBlurEffect, ClipPixelateEffect, ClipPosterizeEffect, ClipDirectionalBlurEffect, ClipLensDistortionEffect, ClipStylizeEffect, ClipGeneratorEffect, ClipLutEffect, ClipGlowEffect, ClipDropShadowEffect, ClipVignetteEffect, ClipSharpenEffect, ClipChromaKeyEffect, ClipCurvesEffect, ClipLevelsEffect, ClipLiftGammaGainEffect, ClipGrainEffect, QJsonValue>;
@@ -4282,6 +5558,12 @@ struct ClipEffectOption1 {
 
     static ClipEffectOption1 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
 };
 
 using ClipEffect = std::variant<ClipEffectOption0, ClipEffectOption1, QJsonValue>;
@@ -4301,6 +5583,12 @@ struct ClipTransitionOption0Crossfade {
 
     static ClipTransitionOption0Crossfade fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct ClipTransitionOption0DipToColor {
@@ -4318,6 +5606,13 @@ struct ClipTransitionOption0DipToColor {
 
     static ClipTransitionOption0DipToColor fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct ClipTransitionOption0Wipe {
@@ -4336,6 +5631,14 @@ struct ClipTransitionOption0Wipe {
 
     static ClipTransitionOption0Wipe fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return softness.has_value() ? double(*softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct ClipTransitionOption0Push {
@@ -4353,6 +5656,13 @@ struct ClipTransitionOption0Push {
 
     static ClipTransitionOption0Push fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct ClipTransitionOption0Slide {
@@ -4370,6 +5680,13 @@ struct ClipTransitionOption0Slide {
 
     static ClipTransitionOption0Slide fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct ClipTransitionOption0Zoom {
@@ -4385,6 +5702,12 @@ struct ClipTransitionOption0Zoom {
 
     static ClipTransitionOption0Zoom fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct ClipTransitionOption0Whip {
@@ -4403,6 +5726,14 @@ struct ClipTransitionOption0Whip {
 
     static ClipTransitionOption0Whip fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    double blurOr(double fallback_ = 0) const { return blur.has_value() ? double(*blur) : extras.value(QLatin1StringView("blur")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct ClipTransitionOption0ZoomBlur {
@@ -4419,6 +5750,13 @@ struct ClipTransitionOption0ZoomBlur {
 
     static ClipTransitionOption0ZoomBlur fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    double blurOr(double fallback_ = 0) const { return blur.has_value() ? double(*blur) : extras.value(QLatin1StringView("blur")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct ClipTransitionOption0Glitch {
@@ -4435,6 +5773,13 @@ struct ClipTransitionOption0Glitch {
 
     static ClipTransitionOption0Glitch fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    double amountOr(double fallback_ = 0) const { return amount.has_value() ? double(*amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct ClipTransitionOption0GradientWipe {
@@ -4456,6 +5801,17 @@ struct ClipTransitionOption0GradientWipe {
 
     static ClipTransitionOption0GradientWipe fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return softness.has_value() ? double(*softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
+    QString mapOr(const QString& fallback_ = {}) const { return map.has_value() ? QString(toJsonString(*map)) : extras.value(QLatin1StringView("map")).toString(fallback_); }
+    double scaleOr(double fallback_ = 0) const { return scale.has_value() ? double(*scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
+    double seedOr(double fallback_ = 0) const { return seed.has_value() ? double(*seed) : extras.value(QLatin1StringView("seed")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct ClipTransitionOption0Iris {
@@ -4472,6 +5828,13 @@ struct ClipTransitionOption0Iris {
 
     static ClipTransitionOption0Iris fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return softness.has_value() ? double(*softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct ClipTransitionOption0LightLeak {
@@ -4490,6 +5853,15 @@ struct ClipTransitionOption0LightLeak {
 
     static ClipTransitionOption0LightLeak fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return color.has_value() ? QString(*color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double scaleOr(double fallback_ = 0) const { return scale.has_value() ? double(*scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
+    double seedOr(double fallback_ = 0) const { return seed.has_value() ? double(*seed) : extras.value(QLatin1StringView("seed")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 using ClipTransitionOption0 = std::variant<ClipTransitionOption0Crossfade, ClipTransitionOption0DipToColor, ClipTransitionOption0Wipe, ClipTransitionOption0Push, ClipTransitionOption0Slide, ClipTransitionOption0Zoom, ClipTransitionOption0Whip, ClipTransitionOption0ZoomBlur, ClipTransitionOption0Glitch, ClipTransitionOption0GradientWipe, ClipTransitionOption0Iris, ClipTransitionOption0LightLeak, QJsonValue>;
@@ -4509,6 +5881,12 @@ struct ClipTransitionOption1 {
 
     static ClipTransitionOption1 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 using ClipTransition = std::variant<ClipTransitionOption0, ClipTransitionOption1, QJsonValue>;
@@ -4527,6 +5905,11 @@ struct ClipTextStyleStroke {
 
     static ClipTextStyleStroke fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double widthPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(widthPx) : extras.value(QLatin1StringView("widthPx")).toDouble(fallback_); }
 };
 
 struct ClipTextStyleShadow {
@@ -4545,6 +5928,13 @@ struct ClipTextStyleShadow {
 
     static ClipTextStyleShadow fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double blurPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(blurPx) : extras.value(QLatin1StringView("blurPx")).toDouble(fallback_); }
+    double offsetXOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(offsetX) : extras.value(QLatin1StringView("offsetX")).toDouble(fallback_); }
+    double offsetYOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(offsetY) : extras.value(QLatin1StringView("offsetY")).toDouble(fallback_); }
 };
 
 struct ClipTextStyleBackground {
@@ -4560,6 +5950,12 @@ struct ClipTextStyleBackground {
 
     static ClipTextStyleBackground fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double paddingPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(paddingPx) : extras.value(QLatin1StringView("paddingPx")).toDouble(fallback_); }
+    double radiusPxOr(double fallback_ = 0) const { return radiusPx.has_value() ? double(*radiusPx) : extras.value(QLatin1StringView("radiusPx")).toDouble(fallback_); }
 };
 
 struct ShapeFillSolid {
@@ -4574,6 +5970,11 @@ struct ShapeFillSolid {
 
     static ShapeFillSolid fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
 };
 
 struct ShapeFillLinearStopsItem {
@@ -4588,6 +5989,11 @@ struct ShapeFillLinearStopsItem {
 
     static ShapeFillLinearStopsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double offsetOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(offset) : extras.value(QLatin1StringView("offset")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
 };
 
 struct ShapeFillLinear {
@@ -4604,6 +6010,11 @@ struct ShapeFillLinear {
 
     static ShapeFillLinear fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double angleOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(angle) : extras.value(QLatin1StringView("angle")).toDouble(fallback_); }
 };
 
 struct ShapeFillRadialStopsItem {
@@ -4618,6 +6029,11 @@ struct ShapeFillRadialStopsItem {
 
     static ShapeFillRadialStopsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double offsetOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(offset) : extras.value(QLatin1StringView("offset")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
 };
 
 struct ShapeFillRadial {
@@ -4632,6 +6048,10 @@ struct ShapeFillRadial {
 
     static ShapeFillRadial fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
 };
 
 using ShapeFill = std::variant<ShapeFillSolid, ShapeFillLinear, ShapeFillRadial, QJsonValue>;
@@ -4666,6 +6086,22 @@ struct ClipTextStyle {
 
     static ClipTextStyle fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString textOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(text) : extras.value(QLatin1StringView("text")).toString(fallback_); }
+    QString pathOr(const QString& fallback_ = {}) const { return path.has_value() ? QString(*path) : extras.value(QLatin1StringView("path")).toString(fallback_); }
+    QString fontFamilyOr(const QString& fallback_ = {}) const { return fontFamily.has_value() ? QString(*fontFamily) : extras.value(QLatin1StringView("fontFamily")).toString(fallback_); }
+    double fontSizePxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(fontSizePx) : extras.value(QLatin1StringView("fontSizePx")).toDouble(fallback_); }
+    double fontWeightOr(double fallback_ = 0) const { return fontWeight.has_value() ? double(*fontWeight) : extras.value(QLatin1StringView("fontWeight")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    QString alignOr(const QString& fallback_ = {}) const { return align.has_value() ? QString(toJsonString(*align)) : extras.value(QLatin1StringView("align")).toString(fallback_); }
+    double maxWidthFracOr(double fallback_ = 0) const { return maxWidthFrac.has_value() ? double(*maxWidthFrac) : extras.value(QLatin1StringView("maxWidthFrac")).toDouble(fallback_); }
+    QString fontStyleOr(const QString& fallback_ = {}) const { return fontStyle.has_value() ? QString(*fontStyle) : extras.value(QLatin1StringView("fontStyle")).toString(fallback_); }
+    double letterSpacingPxOr(double fallback_ = 0) const { return letterSpacingPx.has_value() ? double(*letterSpacingPx) : extras.value(QLatin1StringView("letterSpacingPx")).toDouble(fallback_); }
+    double lineHeightOr(double fallback_ = 0) const { return lineHeight.has_value() ? double(*lineHeight) : extras.value(QLatin1StringView("lineHeight")).toDouble(fallback_); }
+    QString verticalAlignOr(const QString& fallback_ = {}) const { return verticalAlign.has_value() ? QString(*verticalAlign) : extras.value(QLatin1StringView("verticalAlign")).toString(fallback_); }
+    bool strikethroughOr(bool fallback_ = false) const { return strikethrough.has_value() ? bool(*strikethrough) : extras.value(QLatin1StringView("strikethrough")).toBool(fallback_); }
 };
 
 using ClipShapeStyleFill = std::variant<QString, ShapeFill, QJsonValue>;
@@ -4701,6 +6137,26 @@ struct ClipShapeStyle {
 
     static ClipShapeStyle fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString strokeOr(const QString& fallback_ = {}) const { return stroke.has_value() ? QString(*stroke) : extras.value(QLatin1StringView("stroke")).toString(fallback_); }
+    double strokeWidthPxOr(double fallback_ = 0) const { return strokeWidthPx.has_value() ? double(*strokeWidthPx) : extras.value(QLatin1StringView("strokeWidthPx")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return x.has_value() ? double(*x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return y.has_value() ? double(*y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double widthOr(double fallback_ = 0) const { return width.has_value() ? double(*width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
+    double heightOr(double fallback_ = 0) const { return height.has_value() ? double(*height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
+    double x2Or(double fallback_ = 0) const { return x2.has_value() ? double(*x2) : extras.value(QLatin1StringView("x2")).toDouble(fallback_); }
+    double y2Or(double fallback_ = 0) const { return y2.has_value() ? double(*y2) : extras.value(QLatin1StringView("y2")).toDouble(fallback_); }
+    QString dOr(const QString& fallback_ = {}) const { return d.has_value() ? QString(*d) : extras.value(QLatin1StringView("d")).toString(fallback_); }
+    double sidesOr(double fallback_ = 0) const { return sides.has_value() ? double(*sides) : extras.value(QLatin1StringView("sides")).toDouble(fallback_); }
+    double innerRadiusOr(double fallback_ = 0) const { return innerRadius.has_value() ? double(*innerRadius) : extras.value(QLatin1StringView("innerRadius")).toDouble(fallback_); }
+    double cornerRadiusOr(double fallback_ = 0) const { return cornerRadius.has_value() ? double(*cornerRadius) : extras.value(QLatin1StringView("cornerRadius")).toDouble(fallback_); }
+    QString lineCapOr(const QString& fallback_ = {}) const { return lineCap.has_value() ? QString(*lineCap) : extras.value(QLatin1StringView("lineCap")).toString(fallback_); }
+    QString lineJoinOr(const QString& fallback_ = {}) const { return lineJoin.has_value() ? QString(*lineJoin) : extras.value(QLatin1StringView("lineJoin")).toString(fallback_); }
+    double trimStartOr(double fallback_ = 0) const { return trimStart.has_value() ? double(*trimStart) : extras.value(QLatin1StringView("trimStart")).toDouble(fallback_); }
+    double trimEndOr(double fallback_ = 0) const { return trimEnd.has_value() ? double(*trimEnd) : extras.value(QLatin1StringView("trimEnd")).toDouble(fallback_); }
 };
 
 struct ClipModel3DCamera {
@@ -4726,6 +6182,16 @@ struct ClipModel3DCamera {
 
     static ClipModel3DCamera fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    double azimuthDegOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(azimuthDeg) : extras.value(QLatin1StringView("azimuthDeg")).toDouble(fallback_); }
+    double elevationDegOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(elevationDeg) : extras.value(QLatin1StringView("elevationDeg")).toDouble(fallback_); }
+    double fovDegOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(fovDeg) : extras.value(QLatin1StringView("fovDeg")).toDouble(fallback_); }
+    double zoomOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(zoom) : extras.value(QLatin1StringView("zoom")).toDouble(fallback_); }
+    QString sceneCameraNameOr(const QString& fallback_ = {}) const { return sceneCameraName.has_value() ? QString(*sceneCameraName) : extras.value(QLatin1StringView("sceneCameraName")).toString(fallback_); }
+    double rollDegOr(double fallback_ = 0) const { return rollDeg.has_value() ? double(*rollDeg) : extras.value(QLatin1StringView("rollDeg")).toDouble(fallback_); }
 };
 
 struct ClipModel3DAnimation {
@@ -4741,6 +6207,12 @@ struct ClipModel3DAnimation {
 
     static ClipModel3DAnimation fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString clipNameOr(const QString& fallback_ = {}) const { return clipName.has_value() ? QString(*clipName) : extras.value(QLatin1StringView("clipName")).toString(fallback_); }
+    bool loopOr(bool fallback_ = false) const { return !omittedFields_.test(0) ? bool(loop) : extras.value(QLatin1StringView("loop")).toBool(fallback_); }
+    double speedOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(speed) : extras.value(QLatin1StringView("speed")).toDouble(fallback_); }
 };
 
 struct ClipModel3DStyleBackgroundTrue {
@@ -4753,6 +6225,10 @@ struct ClipModel3DStyleBackgroundTrue {
 
     static ClipModel3DStyleBackgroundTrue fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    bool transparentOr(bool fallback_ = false) const { return !omittedFields_.test(0) ? bool(transparent) : extras.value(QLatin1StringView("transparent")).toBool(fallback_); }
 };
 
 struct ClipModel3DStyleBackgroundFalse {
@@ -4767,6 +6243,11 @@ struct ClipModel3DStyleBackgroundFalse {
 
     static ClipModel3DStyleBackgroundFalse fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    bool transparentOr(bool fallback_ = false) const { return !omittedFields_.test(0) ? bool(transparent) : extras.value(QLatin1StringView("transparent")).toBool(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
 };
 
 using ClipModel3DStyleBackground = std::variant<ClipModel3DStyleBackgroundTrue, ClipModel3DStyleBackgroundFalse, QJsonValue>;
@@ -4785,6 +6266,11 @@ struct ClipModel3DStyleBake {
 
     static ClipModel3DStyleBake fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString dependencyHashOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(dependencyHash) : extras.value(QLatin1StringView("dependencyHash")).toString(fallback_); }
 };
 
 struct ClipModel3DStyleReference {
@@ -4802,6 +6288,13 @@ struct ClipModel3DStyleReference {
 
     static ClipModel3DStyleReference fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString dependencyHashOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(dependencyHash) : extras.value(QLatin1StringView("dependencyHash")).toString(fallback_); }
+    QString passOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(pass)) : extras.value(QLatin1StringView("pass")).toString(fallback_); }
+    QString assetRevisionOr(const QString& fallback_ = {}) const { return assetRevision.has_value() ? QString(*assetRevision) : extras.value(QLatin1StringView("assetRevision")).toString(fallback_); }
 };
 
 struct ClipModel3DStyle {
@@ -4824,6 +6317,11 @@ struct ClipModel3DStyle {
 
     static ClipModel3DStyle fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString lightingOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(lighting)) : extras.value(QLatin1StringView("lighting")).toString(fallback_); }
+    double lightIntensityOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(lightIntensity) : extras.value(QLatin1StringView("lightIntensity")).toDouble(fallback_); }
 };
 
 struct CaptionStyleOutline {
@@ -4838,6 +6336,11 @@ struct CaptionStyleOutline {
 
     static CaptionStyleOutline fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double widthPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(widthPx) : extras.value(QLatin1StringView("widthPx")).toDouble(fallback_); }
 };
 
 struct CaptionStyleBackground {
@@ -4853,6 +6356,12 @@ struct CaptionStyleBackground {
 
     static CaptionStyleBackground fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double paddingPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(paddingPx) : extras.value(QLatin1StringView("paddingPx")).toDouble(fallback_); }
+    double radiusPxOr(double fallback_ = 0) const { return radiusPx.has_value() ? double(*radiusPx) : extras.value(QLatin1StringView("radiusPx")).toDouble(fallback_); }
 };
 
 struct CaptionStyle {
@@ -4869,6 +6378,14 @@ struct CaptionStyle {
 
     static CaptionStyle fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString fontFamilyOr(const QString& fallback_ = {}) const { return fontFamily.has_value() ? QString(*fontFamily) : extras.value(QLatin1StringView("fontFamily")).toString(fallback_); }
+    double fontSizeFracOr(double fallback_ = 0) const { return fontSizeFrac.has_value() ? double(*fontSizeFrac) : extras.value(QLatin1StringView("fontSizeFrac")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return color.has_value() ? QString(*color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    QString activeColorOr(const QString& fallback_ = {}) const { return activeColor.has_value() ? QString(*activeColor) : extras.value(QLatin1StringView("activeColor")).toString(fallback_); }
+    double bottomMarginFracOr(double fallback_ = 0) const { return bottomMarginFrac.has_value() ? double(*bottomMarginFrac) : extras.value(QLatin1StringView("bottomMarginFrac")).toDouble(fallback_); }
 };
 
 struct ClipCaption {
@@ -4882,6 +6399,8 @@ struct ClipCaption {
 
     static ClipCaption fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
 };
 
 struct ClipAnimationBeat {
@@ -4897,6 +6416,12 @@ struct ClipAnimationBeat {
 
     static ClipAnimationBeat fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t indexOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(index) : static_cast<int64_t>(extras.value(QLatin1StringView("index")).toInteger(fallback_)); }
+    QString scopeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(scope)) : extras.value(QLatin1StringView("scope")).toString(fallback_); }
+    double offsetMsOr(double fallback_ = 0) const { return offsetMs.has_value() ? double(*offsetMs) : extras.value(QLatin1StringView("offsetMs")).toDouble(fallback_); }
 };
 
 using ClipAnimationParamsValue = std::variant<double, QString, bool, QJsonValue>;
@@ -4915,6 +6440,11 @@ struct CustomClipAnimationMask {
 
     static CustomClipAnimationMask fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString directionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
 };
 
 using CustomClipAnimationBakedFromSettingsValue = std::variant<double, QString, bool, QJsonValue>;
@@ -4934,6 +6464,12 @@ struct CustomClipAnimationBakedFrom {
 
     static CustomClipAnimationBakedFrom fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString clipIdOr(const QString& fallback_ = {}) const { return clipId.has_value() ? QString(*clipId) : extras.value(QLatin1StringView("clipId")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return assetId.has_value() ? QString(*assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
 };
 
 struct CustomClipAnimation {
@@ -4952,6 +6488,13 @@ struct CustomClipAnimation {
 
     static CustomClipAnimation fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString scriptIdOr(const QString& fallback_ = {}) const { return scriptId.has_value() ? QString(*scriptId) : extras.value(QLatin1StringView("scriptId")).toString(fallback_); }
+    QString codeOr(const QString& fallback_ = {}) const { return code.has_value() ? QString(*code) : extras.value(QLatin1StringView("code")).toString(fallback_); }
+    QString bakedAtOr(const QString& fallback_ = {}) const { return bakedAt.has_value() ? QString(*bakedAt) : extras.value(QLatin1StringView("bakedAt")).toString(fallback_); }
+    QString timeBaseOr(const QString& fallback_ = {}) const { return timeBase.has_value() ? QString(toJsonString(*timeBase)) : extras.value(QLatin1StringView("timeBase")).toString(fallback_); }
 };
 
 using ClipAnimationStyleTracksItemKeyframesItemValue = std::variant<double, QString, QJsonValue>;
@@ -4971,6 +6514,11 @@ struct ClipAnimationStyleTracksItemKeyframesItem {
 
     static ClipAnimationStyleTracksItemKeyframesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double tOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(t) : extras.value(QLatin1StringView("t")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct ClipAnimationStyleTracksItem {
@@ -4985,6 +6533,10 @@ struct ClipAnimationStyleTracksItem {
 
     static ClipAnimationStyleTracksItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString targetOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(target) : extras.value(QLatin1StringView("target")).toString(fallback_); }
 };
 
 struct ClipAnimationTextAnimatorOption0 {
@@ -5006,6 +6558,17 @@ struct ClipAnimationTextAnimatorOption0 {
 
     static ClipAnimationTextAnimatorOption0 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    double fromOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(from) : extras.value(QLatin1StringView("from")).toDouble(fallback_); }
+    double toOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(to) : extras.value(QLatin1StringView("to")).toDouble(fallback_); }
+    int64_t decimalsOr(int64_t fallback_ = 0) const { return decimals.has_value() ? int64_t(*decimals) : static_cast<int64_t>(extras.value(QLatin1StringView("decimals")).toInteger(fallback_)); }
+    int64_t padToOr(int64_t fallback_ = 0) const { return padTo.has_value() ? int64_t(*padTo) : static_cast<int64_t>(extras.value(QLatin1StringView("padTo")).toInteger(fallback_)); }
+    QString groupSeparatorOr(const QString& fallback_ = {}) const { return groupSeparator.has_value() ? QString(*groupSeparator) : extras.value(QLatin1StringView("groupSeparator")).toString(fallback_); }
+    QString prefixOr(const QString& fallback_ = {}) const { return prefix.has_value() ? QString(*prefix) : extras.value(QLatin1StringView("prefix")).toString(fallback_); }
+    QString suffixOr(const QString& fallback_ = {}) const { return suffix.has_value() ? QString(*suffix) : extras.value(QLatin1StringView("suffix")).toString(fallback_); }
 };
 
 struct ClipAnimationTextAnimatorOption1 {
@@ -5020,6 +6583,12 @@ struct ClipAnimationTextAnimatorOption1 {
 
     static ClipAnimationTextAnimatorOption1 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString charsetOr(const QString& fallback_ = {}) const { return charset.has_value() ? QString(*charset) : extras.value(QLatin1StringView("charset")).toString(fallback_); }
+    double seedOr(double fallback_ = 0) const { return seed.has_value() ? double(*seed) : extras.value(QLatin1StringView("seed")).toDouble(fallback_); }
 };
 
 using ClipAnimationTextAnimator = std::variant<ClipAnimationTextAnimatorOption0, ClipAnimationTextAnimatorOption1, QJsonValue>;
@@ -5039,6 +6608,12 @@ struct ClipAnimationStagger {
 
     static ClipAnimationStagger fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString unitOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(unit) : extras.value(QLatin1StringView("unit")).toString(fallback_); }
+    double offsetMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(offsetMs) : extras.value(QLatin1StringView("offsetMs")).toDouble(fallback_); }
+    QString fromOr(const QString& fallback_ = {}) const { return from.has_value() ? QString(toJsonString(*from)) : extras.value(QLatin1StringView("from")).toString(fallback_); }
 };
 
 struct ClipAnimationCaret {
@@ -5055,6 +6630,12 @@ struct ClipAnimationCaret {
 
     static ClipAnimationCaret fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double widthPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(widthPx) : extras.value(QLatin1StringView("widthPx")).toDouble(fallback_); }
+    double blinkPeriodMsOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(blinkPeriodMs) : extras.value(QLatin1StringView("blinkPeriodMs")).toDouble(fallback_); }
 };
 
 struct ClipAnimation {
@@ -5083,6 +6664,16 @@ struct ClipAnimation {
 
     static ClipAnimation fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString roleOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(role)) : extras.value(QLatin1StringView("role")).toString(fallback_); }
+    QString presetOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(preset) : extras.value(QLatin1StringView("preset")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    double delayMsOr(double fallback_ = 0) const { return delayMs.has_value() ? double(*delayMs) : extras.value(QLatin1StringView("delayMs")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return enabled.has_value() ? bool(*enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
 };
 
 struct TimelineClipAnimationLinksItemOption0 {
@@ -5103,6 +6694,16 @@ struct TimelineClipAnimationLinksItemOption0 {
 
     static TimelineClipAnimationLinksItemOption0 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString targetOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(target)) : extras.value(QLatin1StringView("target")).toString(fallback_); }
+    QString sourceClipIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(sourceClipId) : extras.value(QLatin1StringView("sourceClipId")).toString(fallback_); }
+    QString sourceOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(source)) : extras.value(QLatin1StringView("source")).toString(fallback_); }
+    double timeOffsetMsOr(double fallback_ = 0) const { return timeOffsetMs.has_value() ? double(*timeOffsetMs) : extras.value(QLatin1StringView("timeOffsetMs")).toDouble(fallback_); }
+    bool loopOr(bool fallback_ = false) const { return loop.has_value() ? bool(*loop) : extras.value(QLatin1StringView("loop")).toBool(fallback_); }
+    double scaleOr(double fallback_ = 0) const { return scale.has_value() ? double(*scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
+    double offsetOr(double fallback_ = 0) const { return offset.has_value() ? double(*offset) : extras.value(QLatin1StringView("offset")).toDouble(fallback_); }
 };
 
 struct TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem {
@@ -5117,6 +6718,11 @@ struct TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem {
 
     static TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double timeMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
+    double valueOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(value) : extras.value(QLatin1StringView("value")).toDouble(fallback_); }
 };
 
 struct TimelineClipAnimationLinksItemOption1 {
@@ -5137,6 +6743,14 @@ struct TimelineClipAnimationLinksItemOption1 {
 
     static TimelineClipAnimationLinksItemOption1 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString targetOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(target)) : extras.value(QLatin1StringView("target")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    double amplitudeOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(amplitude) : extras.value(QLatin1StringView("amplitude")).toDouble(fallback_); }
+    double frequencyHzOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(frequencyHz) : extras.value(QLatin1StringView("frequencyHz")).toDouble(fallback_); }
+    double seedOr(double fallback_ = 0) const { return seed.has_value() ? double(*seed) : extras.value(QLatin1StringView("seed")).toDouble(fallback_); }
 };
 
 using TimelineClipAnimationLinksItem = std::variant<TimelineClipAnimationLinksItemOption0, TimelineClipAnimationLinksItemOption1, QJsonValue>;
@@ -5161,6 +6775,18 @@ struct ClipMask {
 
     static ClipMask fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    double xOr(double fallback_ = 0) const { return x.has_value() ? double(*x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return y.has_value() ? double(*y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double widthOr(double fallback_ = 0) const { return width.has_value() ? double(*width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
+    double heightOr(double fallback_ = 0) const { return height.has_value() ? double(*height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
+    double radiusPxOr(double fallback_ = 0) const { return radiusPx.has_value() ? double(*radiusPx) : extras.value(QLatin1StringView("radiusPx")).toDouble(fallback_); }
+    QString dOr(const QString& fallback_ = {}) const { return d.has_value() ? QString(*d) : extras.value(QLatin1StringView("d")).toString(fallback_); }
+    double featherPxOr(double fallback_ = 0) const { return featherPx.has_value() ? double(*featherPx) : extras.value(QLatin1StringView("featherPx")).toDouble(fallback_); }
+    bool invertOr(bool fallback_ = false) const { return invert.has_value() ? bool(*invert) : extras.value(QLatin1StringView("invert")).toBool(fallback_); }
 };
 
 struct ClipMatte {
@@ -5176,6 +6802,12 @@ struct ClipMatte {
 
     static ClipMatte fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString sourceClipIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(sourceClipId) : extras.value(QLatin1StringView("sourceClipId")).toString(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(mode) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    bool invertOr(bool fallback_ = false) const { return invert.has_value() ? bool(*invert) : extras.value(QLatin1StringView("invert")).toBool(fallback_); }
 };
 
 struct ClipGeneratedMatteSourceRange {
@@ -5190,6 +6822,11 @@ struct ClipGeneratedMatteSourceRange {
 
     static ClipGeneratedMatteSourceRange fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double fromMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(fromMs) : extras.value(QLatin1StringView("fromMs")).toDouble(fallback_); }
+    double toMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(toMs) : extras.value(QLatin1StringView("toMs")).toDouble(fallback_); }
 };
 
 using ClipGeneratedMatteSettingsValue = std::variant<double, QString, bool, QJsonValue>;
@@ -5213,6 +6850,13 @@ struct ClipGeneratedMatteVersionsItem {
 
     static ClipGeneratedMatteVersionsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
+    QString createdAtOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(createdAt) : extras.value(QLatin1StringView("createdAt")).toString(fallback_); }
+    QString jobIdOr(const QString& fallback_ = {}) const { return jobId.has_value() ? QString(*jobId) : extras.value(QLatin1StringView("jobId")).toString(fallback_); }
 };
 
 struct ClipGeneratedMatte {
@@ -5237,6 +6881,16 @@ struct ClipGeneratedMatte {
 
     static ClipGeneratedMatte fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
+    bool invertOr(bool fallback_ = false) const { return invert.has_value() ? bool(*invert) : extras.value(QLatin1StringView("invert")).toBool(fallback_); }
+    double strengthOr(double fallback_ = 0) const { return strength.has_value() ? double(*strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
+    double featherPxOr(double fallback_ = 0) const { return featherPx.has_value() ? double(*featherPx) : extras.value(QLatin1StringView("featherPx")).toDouble(fallback_); }
+    QString statusOr(const QString& fallback_ = {}) const { return status.has_value() ? QString(toJsonString(*status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
+    QString errorOr(const QString& fallback_ = {}) const { return error.has_value() ? QString(*error) : extras.value(QLatin1StringView("error")).toString(fallback_); }
 };
 
 struct TrackBindingOffset {
@@ -5251,6 +6905,11 @@ struct TrackBindingOffset {
 
     static TrackBindingOffset fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct TrackBinding {
@@ -5269,6 +6928,14 @@ struct TrackBinding {
 
     static TrackBinding fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString trackIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(trackId) : extras.value(QLatin1StringView("trackId")).toString(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    double scaleOr(double fallback_ = 0) const { return scale.has_value() ? double(*scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
+    double rotationOffsetOr(double fallback_ = 0) const { return rotationOffset.has_value() ? double(*rotationOffset) : extras.value(QLatin1StringView("rotationOffset")).toDouble(fallback_); }
+    double smoothingOr(double fallback_ = 0) const { return smoothing.has_value() ? double(*smoothing) : extras.value(QLatin1StringView("smoothing")).toDouble(fallback_); }
 };
 
 struct ReframeSample {
@@ -5288,6 +6955,15 @@ struct ReframeSample {
 
     static ReframeSample fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double sourceMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double widthOr(double fallback_ = 0) const { return width.has_value() ? double(*width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
+    double heightOr(double fallback_ = 0) const { return height.has_value() ? double(*height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
+    double confidenceOr(double fallback_ = 0) const { return confidence.has_value() ? double(*confidence) : extras.value(QLatin1StringView("confidence")).toDouble(fallback_); }
 };
 
 struct ReframeKeyframe {
@@ -5305,6 +6981,13 @@ struct ReframeKeyframe {
 
     static ReframeKeyframe fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double sourceMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double zoomOr(double fallback_ = 0) const { return zoom.has_value() ? double(*zoom) : extras.value(QLatin1StringView("zoom")).toDouble(fallback_); }
 };
 
 struct ClipReframe {
@@ -5325,6 +7008,16 @@ struct ClipReframe {
 
     static ClipReframe fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    QString trackIdOr(const QString& fallback_ = {}) const { return trackId.has_value() ? QString(*trackId) : extras.value(QLatin1StringView("trackId")).toString(fallback_); }
+    double safeMarginOr(double fallback_ = 0) const { return safeMargin.has_value() ? double(*safeMargin) : extras.value(QLatin1StringView("safeMargin")).toDouble(fallback_); }
+    double smoothingOr(double fallback_ = 0) const { return smoothing.has_value() ? double(*smoothing) : extras.value(QLatin1StringView("smoothing")).toDouble(fallback_); }
+    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return sourceAssetId.has_value() ? QString(*sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
+    double sourceWidthOr(double fallback_ = 0) const { return sourceWidth.has_value() ? double(*sourceWidth) : extras.value(QLatin1StringView("sourceWidth")).toDouble(fallback_); }
+    double sourceHeightOr(double fallback_ = 0) const { return sourceHeight.has_value() ? double(*sourceHeight) : extras.value(QLatin1StringView("sourceHeight")).toDouble(fallback_); }
 };
 
 struct ClipTimeRemapKeyframesItem {
@@ -5340,6 +7033,12 @@ struct ClipTimeRemapKeyframesItem {
 
     static ClipTimeRemapKeyframesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double tOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(t) : extras.value(QLatin1StringView("t")).toDouble(fallback_); }
+    double sourceMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
+    QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
 struct ClipTimeRemap {
@@ -5352,6 +7051,8 @@ struct ClipTimeRemap {
 
     static ClipTimeRemap fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
 };
 
 using TimelineClipCompositionParamsValue = std::variant<double, QString, bool, QJsonValue>;
@@ -5370,6 +7071,11 @@ struct MidiExpressionPoint {
 
     static MidiExpressionPoint fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t tickOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(tick) : static_cast<int64_t>(extras.value(QLatin1StringView("tick")).toInteger(fallback_)); }
+    double valueOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(value) : extras.value(QLatin1StringView("value")).toDouble(fallback_); }
 };
 
 struct MidiNoteExpression {
@@ -5383,6 +7089,8 @@ struct MidiNoteExpression {
 
     static MidiNoteExpression fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
 };
 
 struct MidiNote {
@@ -5407,6 +7115,17 @@ struct MidiNote {
 
     static MidiNote fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    int64_t pitchOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(pitch) : static_cast<int64_t>(extras.value(QLatin1StringView("pitch")).toInteger(fallback_)); }
+    int64_t velocityOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(velocity) : static_cast<int64_t>(extras.value(QLatin1StringView("velocity")).toInteger(fallback_)); }
+    int64_t startTickOr(int64_t fallback_ = 0) const { return !omittedFields_.test(3) ? int64_t(startTick) : static_cast<int64_t>(extras.value(QLatin1StringView("startTick")).toInteger(fallback_)); }
+    int64_t durationTickOr(int64_t fallback_ = 0) const { return !omittedFields_.test(4) ? int64_t(durationTick) : static_cast<int64_t>(extras.value(QLatin1StringView("durationTick")).toInteger(fallback_)); }
+    bool mutedOr(bool fallback_ = false) const { return muted.has_value() ? bool(*muted) : extras.value(QLatin1StringView("muted")).toBool(fallback_); }
+    int64_t channelOr(int64_t fallback_ = 0) const { return channel.has_value() ? int64_t(*channel) : static_cast<int64_t>(extras.value(QLatin1StringView("channel")).toInteger(fallback_)); }
+    int64_t releaseVelocityOr(int64_t fallback_ = 0) const { return releaseVelocity.has_value() ? int64_t(*releaseVelocity) : static_cast<int64_t>(extras.value(QLatin1StringView("releaseVelocity")).toInteger(fallback_)); }
 };
 
 struct MidiControllerPoint {
@@ -5423,6 +7142,12 @@ struct MidiControllerPoint {
 
     static MidiControllerPoint fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    int64_t tickOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(tick) : static_cast<int64_t>(extras.value(QLatin1StringView("tick")).toInteger(fallback_)); }
+    int64_t valueOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(value) : static_cast<int64_t>(extras.value(QLatin1StringView("value")).toInteger(fallback_)); }
 };
 
 struct MidiControllerLane {
@@ -5443,6 +7168,15 @@ struct MidiControllerLane {
 
     static MidiControllerLane fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    int64_t ccOr(int64_t fallback_ = 0) const { return cc.has_value() ? int64_t(*cc) : static_cast<int64_t>(extras.value(QLatin1StringView("cc")).toInteger(fallback_)); }
+    int64_t pitchOr(int64_t fallback_ = 0) const { return pitch.has_value() ? int64_t(*pitch) : static_cast<int64_t>(extras.value(QLatin1StringView("pitch")).toInteger(fallback_)); }
+    int64_t channelOr(int64_t fallback_ = 0) const { return channel.has_value() ? int64_t(*channel) : static_cast<int64_t>(extras.value(QLatin1StringView("channel")).toInteger(fallback_)); }
+    QString interpolationOr(const QString& fallback_ = {}) const { return interpolation.has_value() ? QString(toJsonString(*interpolation)) : extras.value(QLatin1StringView("interpolation")).toString(fallback_); }
 };
 
 struct ClipHarmony {
@@ -5474,6 +7208,24 @@ struct ClipHarmony {
 
     static ClipHarmony fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString styleOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(style)) : extras.value(QLatin1StringView("style")).toString(fallback_); }
+    QString inputOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(input)) : extras.value(QLatin1StringView("input")).toString(fallback_); }
+    QString chordTrackIdOr(const QString& fallback_ = {}) const { return chordTrackId.has_value() ? QString(*chordTrackId) : extras.value(QLatin1StringView("chordTrackId")).toString(fallback_); }
+    int64_t octaveOr(int64_t fallback_ = 0) const { return octave.has_value() ? int64_t(*octave) : static_cast<int64_t>(extras.value(QLatin1StringView("octave")).toInteger(fallback_)); }
+    QString orderOr(const QString& fallback_ = {}) const { return order.has_value() ? QString(toJsonString(*order)) : extras.value(QLatin1StringView("order")).toString(fallback_); }
+    double rateOr(double fallback_ = 0) const { return rate.has_value() ? double(*rate) : extras.value(QLatin1StringView("rate")).toDouble(fallback_); }
+    int64_t octavesOr(int64_t fallback_ = 0) const { return octaves.has_value() ? int64_t(*octaves) : static_cast<int64_t>(extras.value(QLatin1StringView("octaves")).toInteger(fallback_)); }
+    double gateOr(double fallback_ = 0) const { return gate.has_value() ? double(*gate) : extras.value(QLatin1StringView("gate")).toDouble(fallback_); }
+    int64_t seedOr(int64_t fallback_ = 0) const { return seed.has_value() ? int64_t(*seed) : static_cast<int64_t>(extras.value(QLatin1StringView("seed")).toInteger(fallback_)); }
+    double strumMsOr(double fallback_ = 0) const { return strumMs.has_value() ? double(*strumMs) : extras.value(QLatin1StringView("strumMs")).toDouble(fallback_); }
+    QString strumDirectionOr(const QString& fallback_ = {}) const { return strumDirection.has_value() ? QString(toJsonString(*strumDirection)) : extras.value(QLatin1StringView("strumDirection")).toString(fallback_); }
+    QString voicingOr(const QString& fallback_ = {}) const { return voicing.has_value() ? QString(toJsonString(*voicing)) : extras.value(QLatin1StringView("voicing")).toString(fallback_); }
+    QString scaleOr(const QString& fallback_ = {}) const { return scale.has_value() ? QString(toJsonString(*scale)) : extras.value(QLatin1StringView("scale")).toString(fallback_); }
+    QString scaleTypeOr(const QString& fallback_ = {}) const { return scaleType.has_value() ? QString(toJsonString(*scaleType)) : extras.value(QLatin1StringView("scaleType")).toString(fallback_); }
+    int64_t scaleKeyOr(int64_t fallback_ = 0) const { return scaleKey.has_value() ? int64_t(*scaleKey) : static_cast<int64_t>(extras.value(QLatin1StringView("scaleKey")).toInteger(fallback_)); }
 };
 
 struct TimelineClipPatternRowCyclesValue {
@@ -5488,6 +7240,12 @@ struct TimelineClipPatternRowCyclesValue {
 
     static TimelineClipPatternRowCyclesValue fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t cycleOffsetOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(cycleOffset) : static_cast<int64_t>(extras.value(QLatin1StringView("cycleOffset")).toInteger(fallback_)); }
+    int64_t lastCycleOr(int64_t fallback_ = 0) const { return lastCycle.has_value() ? int64_t(*lastCycle) : static_cast<int64_t>(extras.value(QLatin1StringView("lastCycle")).toInteger(fallback_)); }
+    int64_t wanderPosOr(int64_t fallback_ = 0) const { return wanderPos.has_value() ? int64_t(*wanderPos) : static_cast<int64_t>(extras.value(QLatin1StringView("wanderPos")).toInteger(fallback_)); }
 };
 
 struct TimelineClip {
@@ -5609,6 +7367,74 @@ struct TimelineClip {
 
     static TimelineClip fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString trackIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(trackId) : extras.value(QLatin1StringView("trackId")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    double startMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(startMs) : extras.value(QLatin1StringView("startMs")).toDouble(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    double inPointMsOr(double fallback_ = 0) const { return inPointMs.has_value() ? double(*inPointMs) : extras.value(QLatin1StringView("inPointMs")).toDouble(fallback_); }
+    double outPointMsOr(double fallback_ = 0) const { return outPointMs.has_value() ? double(*outPointMs) : extras.value(QLatin1StringView("outPointMs")).toDouble(fallback_); }
+    double loopLengthMsOr(double fallback_ = 0) const { return loopLengthMs.has_value() ? double(*loopLengthMs) : extras.value(QLatin1StringView("loopLengthMs")).toDouble(fallback_); }
+    int64_t transposeOr(int64_t fallback_ = 0) const { return transpose.has_value() ? int64_t(*transpose) : static_cast<int64_t>(extras.value(QLatin1StringView("transpose")).toInteger(fallback_)); }
+    int64_t velocityOffsetOr(int64_t fallback_ = 0) const { return velocityOffset.has_value() ? int64_t(*velocityOffset) : static_cast<int64_t>(extras.value(QLatin1StringView("velocityOffset")).toInteger(fallback_)); }
+    QString mediaTypeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(5) ? QString(toJsonString(mediaType)) : extras.value(QLatin1StringView("mediaType")).toString(fallback_); }
+    QString sourceTypeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(6) ? QString(toJsonString(sourceType)) : extras.value(QLatin1StringView("sourceType")).toString(fallback_); }
+    QString bindingKindOr(const QString& fallback_ = {}) const { return bindingKind.has_value() ? QString(toJsonString(*bindingKind)) : extras.value(QLatin1StringView("bindingKind")).toString(fallback_); }
+    QString workflowIdOr(const QString& fallback_ = {}) const { return workflowId.has_value() ? QString(*workflowId) : extras.value(QLatin1StringView("workflowId")).toString(fallback_); }
+    QString selectedOutputNodeIdOr(const QString& fallback_ = {}) const { return selectedOutputNodeId.has_value() ? QString(*selectedOutputNodeId) : extras.value(QLatin1StringView("selectedOutputNodeId")).toString(fallback_); }
+    QString promptOr(const QString& fallback_ = {}) const { return prompt.has_value() ? QString(*prompt) : extras.value(QLatin1StringView("prompt")).toString(fallback_); }
+    QString negativePromptOr(const QString& fallback_ = {}) const { return negativePrompt.has_value() ? QString(*negativePrompt) : extras.value(QLatin1StringView("negativePrompt")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return provider.has_value() ? QString(*provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return model.has_value() ? QString(*model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    QString voiceOr(const QString& fallback_ = {}) const { return voice.has_value() ? QString(*voice) : extras.value(QLatin1StringView("voice")).toString(fallback_); }
+    QString sourceClipIdOr(const QString& fallback_ = {}) const { return sourceClipId.has_value() && sourceClipId->value.has_value() ? QString(*sourceClipId->value) : extras.value(QLatin1StringView("sourceClipId")).toString(fallback_); }
+    QString linkIdOr(const QString& fallback_ = {}) const { return linkId.has_value() ? QString(*linkId) : extras.value(QLatin1StringView("linkId")).toString(fallback_); }
+    double widthOr(double fallback_ = 0) const { return width.has_value() ? double(*width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
+    double heightOr(double fallback_ = 0) const { return height.has_value() ? double(*height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
+    QString aspectRatioOr(const QString& fallback_ = {}) const { return aspectRatio.has_value() ? QString(*aspectRatio) : extras.value(QLatin1StringView("aspectRatio")).toString(fallback_); }
+    QString resolutionOr(const QString& fallback_ = {}) const { return resolution.has_value() ? QString(*resolution) : extras.value(QLatin1StringView("resolution")).toString(fallback_); }
+    double strengthOr(double fallback_ = 0) const { return strength.has_value() ? double(*strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
+    double numInferenceStepsOr(double fallback_ = 0) const { return numInferenceSteps.has_value() ? double(*numInferenceSteps) : extras.value(QLatin1StringView("numInferenceSteps")).toDouble(fallback_); }
+    double seedOr(double fallback_ = 0) const { return seed.has_value() ? double(*seed) : extras.value(QLatin1StringView("seed")).toDouble(fallback_); }
+    QString dependencyHashOr(const QString& fallback_ = {}) const { return dependencyHash.has_value() ? QString(*dependencyHash) : extras.value(QLatin1StringView("dependencyHash")).toString(fallback_); }
+    QString lastGeneratedHashOr(const QString& fallback_ = {}) const { return lastGeneratedHash.has_value() ? QString(*lastGeneratedHash) : extras.value(QLatin1StringView("lastGeneratedHash")).toString(fallback_); }
+    QString currentAssetIdOr(const QString& fallback_ = {}) const { return currentAssetId.has_value() ? QString(*currentAssetId) : extras.value(QLatin1StringView("currentAssetId")).toString(fallback_); }
+    QString activeTakeIdOr(const QString& fallback_ = {}) const { return activeTakeId.has_value() ? QString(*activeTakeId) : extras.value(QLatin1StringView("activeTakeId")).toString(fallback_); }
+    QString thumbnailAssetIdOr(const QString& fallback_ = {}) const { return thumbnailAssetId.has_value() ? QString(*thumbnailAssetId) : extras.value(QLatin1StringView("thumbnailAssetId")).toString(fallback_); }
+    QString waveformAssetIdOr(const QString& fallback_ = {}) const { return waveformAssetId.has_value() ? QString(*waveformAssetId) : extras.value(QLatin1StringView("waveformAssetId")).toString(fallback_); }
+    QString storyboardBoardIdOr(const QString& fallback_ = {}) const { return storyboardBoardId.has_value() ? QString(*storyboardBoardId) : extras.value(QLatin1StringView("storyboardBoardId")).toString(fallback_); }
+    QString storyboardShotIdOr(const QString& fallback_ = {}) const { return storyboardShotId.has_value() ? QString(*storyboardShotId) : extras.value(QLatin1StringView("storyboardShotId")).toString(fallback_); }
+    QString storyboardElementIdOr(const QString& fallback_ = {}) const { return storyboardElementId.has_value() ? QString(*storyboardElementId) : extras.value(QLatin1StringView("storyboardElementId")).toString(fallback_); }
+    QString storyboardElementRoleOr(const QString& fallback_ = {}) const { return storyboardElementRole.has_value() ? QString(*storyboardElementRole) : extras.value(QLatin1StringView("storyboardElementRole")).toString(fallback_); }
+    QString storyboardMaterializationBaselineOr(const QString& fallback_ = {}) const { return storyboardMaterializationBaseline.has_value() ? QString(*storyboardMaterializationBaseline) : extras.value(QLatin1StringView("storyboardMaterializationBaseline")).toString(fallback_); }
+    QString scriptIdOr(const QString& fallback_ = {}) const { return scriptId.has_value() ? QString(*scriptId) : extras.value(QLatin1StringView("scriptId")).toString(fallback_); }
+    QString scriptLineIdOr(const QString& fallback_ = {}) const { return scriptLineId.has_value() ? QString(*scriptLineId) : extras.value(QLatin1StringView("scriptLineId")).toString(fallback_); }
+    QString beatIdOr(const QString& fallback_ = {}) const { return beatId.has_value() ? QString(*beatId) : extras.value(QLatin1StringView("beatId")).toString(fallback_); }
+    QString statusOr(const QString& fallback_ = {}) const { return !omittedFields_.test(7) ? QString(toJsonString(status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
+    bool lockedOr(bool fallback_ = false) const { return !omittedFields_.test(8) ? bool(locked) : extras.value(QLatin1StringView("locked")).toBool(fallback_); }
+    bool mutedOr(bool fallback_ = false) const { return muted.has_value() ? bool(*muted) : extras.value(QLatin1StringView("muted")).toBool(fallback_); }
+    bool hiddenOr(bool fallback_ = false) const { return hidden.has_value() ? bool(*hidden) : extras.value(QLatin1StringView("hidden")).toBool(fallback_); }
+    double opacityOr(double fallback_ = 0) const { return opacity.has_value() ? double(*opacity) : extras.value(QLatin1StringView("opacity")).toDouble(fallback_); }
+    QString blendModeOr(const QString& fallback_ = {}) const { return blendMode.has_value() ? QString(toJsonString(*blendMode)) : extras.value(QLatin1StringView("blendMode")).toString(fallback_); }
+    double speedMultiplierOr(double fallback_ = 0) const { return speedMultiplier.has_value() ? double(*speedMultiplier) : extras.value(QLatin1StringView("speedMultiplier")).toDouble(fallback_); }
+    bool speedBakedOr(bool fallback_ = false) const { return speedBaked.has_value() ? bool(*speedBaked) : extras.value(QLatin1StringView("speedBaked")).toBool(fallback_); }
+    double volumeDbOr(double fallback_ = 0) const { return volumeDb.has_value() ? double(*volumeDb) : extras.value(QLatin1StringView("volumeDb")).toDouble(fallback_); }
+    double fadeInMsOr(double fallback_ = 0) const { return fadeInMs.has_value() ? double(*fadeInMs) : extras.value(QLatin1StringView("fadeInMs")).toDouble(fallback_); }
+    double fadeOutMsOr(double fallback_ = 0) const { return fadeOutMs.has_value() ? double(*fadeOutMs) : extras.value(QLatin1StringView("fadeOutMs")).toDouble(fallback_); }
+    QString fadeInShapeOr(const QString& fallback_ = {}) const { return fadeInShape.has_value() ? QString(toJsonString(*fadeInShape)) : extras.value(QLatin1StringView("fadeInShape")).toString(fallback_); }
+    QString fadeOutShapeOr(const QString& fallback_ = {}) const { return fadeOutShape.has_value() ? QString(toJsonString(*fadeOutShape)) : extras.value(QLatin1StringView("fadeOutShape")).toString(fallback_); }
+    QString audioRoleOr(const QString& fallback_ = {}) const { return audioRole.has_value() ? QString(toJsonString(*audioRole)) : extras.value(QLatin1StringView("audioRole")).toString(fallback_); }
+    double borderRadiusOr(double fallback_ = 0) const { return borderRadius.has_value() ? double(*borderRadius) : extras.value(QLatin1StringView("borderRadius")).toDouble(fallback_); }
+    QString speakerOr(const QString& fallback_ = {}) const { return speaker.has_value() ? QString(*speaker) : extras.value(QLatin1StringView("speaker")).toString(fallback_); }
+    QString paragraphIdOr(const QString& fallback_ = {}) const { return paragraphId.has_value() ? QString(*paragraphId) : extras.value(QLatin1StringView("paragraphId")).toString(fallback_); }
+    QString labelColorOr(const QString& fallback_ = {}) const { return labelColor.has_value() ? QString(*labelColor) : extras.value(QLatin1StringView("labelColor")).toString(fallback_); }
+    QString parentIdOr(const QString& fallback_ = {}) const { return parentId.has_value() ? QString(*parentId) : extras.value(QLatin1StringView("parentId")).toString(fallback_); }
+    QString sourceSceneOr(const QString& fallback_ = {}) const { return sourceScene.has_value() ? QString(*sourceScene) : extras.value(QLatin1StringView("sourceScene")).toString(fallback_); }
+    QString compositionIdOr(const QString& fallback_ = {}) const { return compositionId.has_value() ? QString(*compositionId) : extras.value(QLatin1StringView("compositionId")).toString(fallback_); }
+    int64_t patternPhaseTicksOr(int64_t fallback_ = 0) const { return patternPhaseTicks.has_value() ? int64_t(*patternPhaseTicks) : static_cast<int64_t>(extras.value(QLatin1StringView("patternPhaseTicks")).toInteger(fallback_)); }
 };
 
 struct TimelineMarker {
@@ -5629,6 +7455,16 @@ struct TimelineMarker {
 
     static TimelineMarker fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    double timeMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
+    QString labelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(label) : extras.value(QLatin1StringView("label")).toString(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return color.has_value() ? QString(*color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    QString noteOr(const QString& fallback_ = {}) const { return note.has_value() ? QString(*note) : extras.value(QLatin1StringView("note")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return durationMs.has_value() ? double(*durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString authorOr(const QString& fallback_ = {}) const { return author.has_value() ? QString(*author) : extras.value(QLatin1StringView("author")).toString(fallback_); }
 };
 
 struct TimelineDocumentStoryboardMaterializationsItem {
@@ -5644,6 +7480,11 @@ struct TimelineDocumentStoryboardMaterializationsItem {
 
     static TimelineDocumentStoryboardMaterializationsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString boardIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(boardId) : extras.value(QLatin1StringView("boardId")).toString(fallback_); }
+    QString stageOr(const QString& fallback_ = {}) const { return stage.has_value() ? QString(toJsonString(*stage)) : extras.value(QLatin1StringView("stage")).toString(fallback_); }
 };
 
 struct TranscriptLine {
@@ -5662,6 +7503,12 @@ struct TranscriptLine {
 
     static TranscriptLine fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString textOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(text) : extras.value(QLatin1StringView("text")).toString(fallback_); }
+    double beatStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(beatStartMs) : extras.value(QLatin1StringView("beatStartMs")).toDouble(fallback_); }
 };
 
 struct TimelineTempoTimeSignature {
@@ -5676,6 +7523,11 @@ struct TimelineTempoTimeSignature {
 
     static TimelineTempoTimeSignature fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t beatsPerBarOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(beatsPerBar) : static_cast<int64_t>(extras.value(QLatin1StringView("beatsPerBar")).toInteger(fallback_)); }
+    int64_t beatUnitOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(beatUnit) : static_cast<int64_t>(extras.value(QLatin1StringView("beatUnit")).toInteger(fallback_)); }
 };
 
 struct TimelineTempo {
@@ -5693,6 +7545,11 @@ struct TimelineTempo {
 
     static TimelineTempo fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double bpmOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(bpm) : extras.value(QLatin1StringView("bpm")).toDouble(fallback_); }
+    double offsetMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(offsetMs) : extras.value(QLatin1StringView("offsetMs")).toDouble(fallback_); }
 };
 
 struct TimelineMasterChannel {
@@ -5708,6 +7565,12 @@ struct TimelineMasterChannel {
 
     static TimelineMasterChannel fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double volumeDbOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(volumeDb) : extras.value(QLatin1StringView("volumeDb")).toDouble(fallback_); }
+    double panOr(double fallback_ = 0) const { return pan.has_value() ? double(*pan) : extras.value(QLatin1StringView("pan")).toDouble(fallback_); }
+    bool limiterOr(bool fallback_ = false) const { return limiter.has_value() ? bool(*limiter) : extras.value(QLatin1StringView("limiter")).toBool(fallback_); }
 };
 
 struct TimelineMusic {
@@ -5719,6 +7582,10 @@ struct TimelineMusic {
 
     static TimelineMusic fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double autoCrossfadeMsOr(double fallback_ = 0) const { return autoCrossfadeMs.has_value() ? double(*autoCrossfadeMs) : extras.value(QLatin1StringView("autoCrossfadeMs")).toDouble(fallback_); }
 };
 
 struct ProductionReferenceBinding {
@@ -5735,6 +7602,13 @@ struct ProductionReferenceBinding {
 
     static ProductionReferenceBinding fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString asset_idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(asset_id) : extras.value(QLatin1StringView("asset_id")).toString(fallback_); }
+    QString entity_idOr(const QString& fallback_ = {}) const { return entity_id.has_value() ? QString(*entity_id) : extras.value(QLatin1StringView("entity_id")).toString(fallback_); }
+    QString labelOr(const QString& fallback_ = {}) const { return label.has_value() ? QString(*label) : extras.value(QLatin1StringView("label")).toString(fallback_); }
 };
 
 struct CreativeContextOrigin {
@@ -5750,6 +7624,12 @@ struct CreativeContextOrigin {
 
     static CreativeContextOrigin fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString document_idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(document_id) : extras.value(QLatin1StringView("document_id")).toString(fallback_); }
+    QString document_kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(document_kind)) : extras.value(QLatin1StringView("document_kind")).toString(fallback_); }
+    QString authoring_fingerprintOr(const QString& fallback_ = {}) const { return authoring_fingerprint.has_value() ? QString(*authoring_fingerprint) : extras.value(QLatin1StringView("authoring_fingerprint")).toString(fallback_); }
 };
 
 struct CreativeContext {
@@ -5771,6 +7651,15 @@ struct CreativeContext {
 
     static CreativeContext fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t schema_versionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(schema_version) : static_cast<int64_t>(extras.value(QLatin1StringView("schema_version")).toInteger(fallback_)); }
+    QString product_nameOr(const QString& fallback_ = {}) const { return product_name.has_value() ? QString(*product_name) : extras.value(QLatin1StringView("product_name")).toString(fallback_); }
+    QString product_descriptionOr(const QString& fallback_ = {}) const { return product_description.has_value() ? QString(*product_description) : extras.value(QLatin1StringView("product_description")).toString(fallback_); }
+    QString audienceOr(const QString& fallback_ = {}) const { return audience.has_value() ? QString(*audience) : extras.value(QLatin1StringView("audience")).toString(fallback_); }
+    QString objectiveOr(const QString& fallback_ = {}) const { return objective.has_value() ? QString(*objective) : extras.value(QLatin1StringView("objective")).toString(fallback_); }
+    QString toneOr(const QString& fallback_ = {}) const { return tone.has_value() ? QString(*tone) : extras.value(QLatin1StringView("tone")).toString(fallback_); }
 };
 
 struct TimelineSetupGenerationSettingsVideo {
@@ -5785,6 +7674,11 @@ struct TimelineSetupGenerationSettingsVideo {
 
     static TimelineSetupGenerationSettingsVideo fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
 };
 
 struct TimelineSetupGenerationSettingsVoice {
@@ -5801,6 +7695,12 @@ struct TimelineSetupGenerationSettingsVoice {
 
     static TimelineSetupGenerationSettingsVoice fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    QString voiceOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(voice) : extras.value(QLatin1StringView("voice")).toString(fallback_); }
 };
 
 struct TimelineSetupGenerationSettings {
@@ -5812,6 +7712,8 @@ struct TimelineSetupGenerationSettings {
 
     static TimelineSetupGenerationSettings fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
 };
 
 struct TimelineSetupPreparedGenerationRequestsItem {
@@ -5830,6 +7732,14 @@ struct TimelineSetupPreparedGenerationRequestsItem {
 
     static TimelineSetupPreparedGenerationRequestsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString clip_idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(clip_id) : extras.value(QLatin1StringView("clip_id")).toString(fallback_); }
+    QString request_idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(request_id) : extras.value(QLatin1StringView("request_id")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString beat_idOr(const QString& fallback_ = {}) const { return beat_id.has_value() ? QString(*beat_id) : extras.value(QLatin1StringView("beat_id")).toString(fallback_); }
+    int64_t variation_indexOr(int64_t fallback_ = 0) const { return variation_index.has_value() ? int64_t(*variation_index) : static_cast<int64_t>(extras.value(QLatin1StringView("variation_index")).toInteger(fallback_)); }
 };
 
 struct TimelineSetupPreparedGeneration {
@@ -5848,6 +7758,12 @@ struct TimelineSetupPreparedGeneration {
 
     static TimelineSetupPreparedGeneration fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString batch_idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(batch_id) : extras.value(QLatin1StringView("batch_id")).toString(fallback_); }
+    QString fingerprintOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(fingerprint) : extras.value(QLatin1StringView("fingerprint")).toString(fallback_); }
+    QString statusOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
 };
 
 struct ProductionSpeechBindingVoice {
@@ -5865,6 +7781,12 @@ struct ProductionSpeechBindingVoice {
 
     static ProductionSpeechBindingVoice fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    QString voiceOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(voice) : extras.value(QLatin1StringView("voice")).toString(fallback_); }
 };
 
 struct ProductionSpeechBinding {
@@ -5881,6 +7803,15 @@ struct ProductionSpeechBinding {
 
     static ProductionSpeechBinding fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString script_line_idOr(const QString& fallback_ = {}) const { return script_line_id.has_value() ? QString(*script_line_id) : extras.value(QLatin1StringView("script_line_id")).toString(fallback_); }
+    QString speaker_idOr(const QString& fallback_ = {}) const { return speaker_id.has_value() ? QString(*speaker_id) : extras.value(QLatin1StringView("speaker_id")).toString(fallback_); }
+    QString textOr(const QString& fallback_ = {}) const { return text.has_value() ? QString(*text) : extras.value(QLatin1StringView("text")).toString(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return direction.has_value() ? QString(*direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    QString audio_asset_idOr(const QString& fallback_ = {}) const { return audio_asset_id.has_value() ? QString(*audio_asset_id) : extras.value(QLatin1StringView("audio_asset_id")).toString(fallback_); }
+    QString voice_idOr(const QString& fallback_ = {}) const { return voice_id.has_value() ? QString(*voice_id) : extras.value(QLatin1StringView("voice_id")).toString(fallback_); }
 };
 
 struct ProductionReference {
@@ -5895,6 +7826,12 @@ struct ProductionReference {
 
     static ProductionReference fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString uriOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(uri) : extras.value(QLatin1StringView("uri")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return name.has_value() ? QString(*name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    QString revisionOr(const QString& fallback_ = {}) const { return revision.has_value() ? QString(*revision) : extras.value(QLatin1StringView("revision")).toString(fallback_); }
 };
 
 struct ProductionProtectedInput {
@@ -5914,6 +7851,14 @@ struct ProductionProtectedInput {
 
     static ProductionProtectedInput fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString asset_idOr(const QString& fallback_ = {}) const { return asset_id.has_value() ? QString(*asset_id) : extras.value(QLatin1StringView("asset_id")).toString(fallback_); }
+    QString entity_idOr(const QString& fallback_ = {}) const { return entity_id.has_value() ? QString(*entity_id) : extras.value(QLatin1StringView("entity_id")).toString(fallback_); }
+    QString valueOr(const QString& fallback_ = {}) const { return value.has_value() ? QString(*value) : extras.value(QLatin1StringView("value")).toString(fallback_); }
 };
 
 struct Production {
@@ -5940,6 +7885,18 @@ struct Production {
 
     static Production fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t schema_versionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(schema_version) : static_cast<int64_t>(extras.value(QLatin1StringView("schema_version")).toInteger(fallback_)); }
+    QString editorial_purposeOr(const QString& fallback_ = {}) const { return editorial_purpose.has_value() ? QString(toJsonString(*editorial_purpose)) : extras.value(QLatin1StringView("editorial_purpose")).toString(fallback_); }
+    QString visual_treatmentOr(const QString& fallback_ = {}) const { return visual_treatment.has_value() ? QString(toJsonString(*visual_treatment)) : extras.value(QLatin1StringView("visual_treatment")).toString(fallback_); }
+    QString speech_modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(speech_mode)) : extras.value(QLatin1StringView("speech_mode")).toString(fallback_); }
+    QString media_strategyOr(const QString& fallback_ = {}) const { return media_strategy.has_value() ? QString(toJsonString(*media_strategy)) : extras.value(QLatin1StringView("media_strategy")).toString(fallback_); }
+    int64_t duration_msOr(int64_t fallback_ = 0) const { return duration_ms.has_value() ? int64_t(*duration_ms) : static_cast<int64_t>(extras.value(QLatin1StringView("duration_ms")).toInteger(fallback_)); }
+    int64_t speech_duration_msOr(int64_t fallback_ = 0) const { return speech_duration_ms.has_value() ? int64_t(*speech_duration_ms) : static_cast<int64_t>(extras.value(QLatin1StringView("speech_duration_ms")).toInteger(fallback_)); }
+    QString local_directionOr(const QString& fallback_ = {}) const { return local_direction.has_value() ? QString(*local_direction) : extras.value(QLatin1StringView("local_direction")).toString(fallback_); }
+    int64_t requested_take_countOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(requested_take_count) : static_cast<int64_t>(extras.value(QLatin1StringView("requested_take_count")).toInteger(fallback_)); }
 };
 
 struct TimelineBeat {
@@ -5962,6 +7919,17 @@ struct TimelineBeat {
 
     static TimelineBeat fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString promptOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(prompt) : extras.value(QLatin1StringView("prompt")).toString(fallback_); }
+    double duration_msOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(duration_ms) : extras.value(QLatin1StringView("duration_ms")).toDouble(fallback_); }
+    QString transitionOr(const QString& fallback_ = {}) const { return transition.has_value() ? QString(*transition) : extras.value(QLatin1StringView("transition")).toString(fallback_); }
+    QString voiceoverOr(const QString& fallback_ = {}) const { return voiceover.has_value() ? QString(*voiceover) : extras.value(QLatin1StringView("voiceover")).toString(fallback_); }
+    bool musicOr(bool fallback_ = false) const { return music.has_value() ? bool(*music) : extras.value(QLatin1StringView("music")).toBool(fallback_); }
+    QString clip_idOr(const QString& fallback_ = {}) const { return clip_id.has_value() ? QString(*clip_id) : extras.value(QLatin1StringView("clip_id")).toString(fallback_); }
+    QString source_clip_idOr(const QString& fallback_ = {}) const { return source_clip_id.has_value() ? QString(*source_clip_id) : extras.value(QLatin1StringView("source_clip_id")).toString(fallback_); }
 };
 
 struct TimelineSetupDirectorModel {
@@ -5977,6 +7945,12 @@ struct TimelineSetupDirectorModel {
 
     static TimelineSetupDirectorModel fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return name.has_value() ? QString(*name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
 };
 
 struct TimelineSetup {
@@ -5999,6 +7973,14 @@ struct TimelineSetup {
 
     static TimelineSetup fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString stageOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(stage)) : extras.value(QLatin1StringView("stage")).toString(fallback_); }
+    QString briefOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(brief) : extras.value(QLatin1StringView("brief")).toString(fallback_); }
+    QString formatOr(const QString& fallback_ = {}) const { return format.has_value() ? QString(*format) : extras.value(QLatin1StringView("format")).toString(fallback_); }
+    bool voiceoverOr(bool fallback_ = false) const { return voiceover.has_value() ? bool(*voiceover) : extras.value(QLatin1StringView("voiceover")).toBool(fallback_); }
+    QString production_review_fingerprintOr(const QString& fallback_ = {}) const { return production_review_fingerprint.has_value() ? QString(*production_review_fingerprint) : extras.value(QLatin1StringView("production_review_fingerprint")).toString(fallback_); }
 };
 
 struct TimelineSourceScenesValue {
@@ -6013,6 +7995,11 @@ struct TimelineSourceScenesValue {
 
     static TimelineSourceScenesValue fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString groupIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(groupId) : extras.value(QLatin1StringView("groupId")).toString(fallback_); }
+    QString hashOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(hash) : extras.value(QLatin1StringView("hash")).toString(fallback_); }
 };
 
 struct TimelineSource {
@@ -6031,6 +8018,12 @@ struct TimelineSource {
 
     static TimelineSource fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString langOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(lang) : extras.value(QLatin1StringView("lang")).toString(fallback_); }
+    QString codeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(code) : extras.value(QLatin1StringView("code")).toString(fallback_); }
+    QString bakedAtOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(bakedAt) : extras.value(QLatin1StringView("bakedAt")).toString(fallback_); }
 };
 
 struct MediaTrackSample {
@@ -6051,6 +8044,17 @@ struct MediaTrackSample {
 
     static MediaTrackSample fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double sourceMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return x.has_value() ? double(*x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return y.has_value() ? double(*y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double widthOr(double fallback_ = 0) const { return width.has_value() ? double(*width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
+    double heightOr(double fallback_ = 0) const { return height.has_value() ? double(*height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
+    double rotationOr(double fallback_ = 0) const { return rotation.has_value() ? double(*rotation) : extras.value(QLatin1StringView("rotation")).toDouble(fallback_); }
+    QString maskAssetIdOr(const QString& fallback_ = {}) const { return maskAssetId.has_value() ? QString(*maskAssetId) : extras.value(QLatin1StringView("maskAssetId")).toString(fallback_); }
+    double confidenceOr(double fallback_ = 0) const { return confidence.has_value() ? double(*confidence) : extras.value(QLatin1StringView("confidence")).toDouble(fallback_); }
 };
 
 struct MediaTrackProvenance {
@@ -6063,6 +8067,11 @@ struct MediaTrackProvenance {
 
     static MediaTrackProvenance fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString providerOr(const QString& fallback_ = {}) const { return provider.has_value() ? QString(*provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return model.has_value() ? QString(*model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
 };
 
 struct MediaTrack {
@@ -6093,6 +8102,18 @@ struct MediaTrack {
 
     static MediaTrack fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString clipIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(clipId) : extras.value(QLatin1StringView("clipId")).toString(fallback_); }
+    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    double sourceStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(sourceStartMs) : extras.value(QLatin1StringView("sourceStartMs")).toDouble(fallback_); }
+    double sourceEndMsOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(sourceEndMs) : extras.value(QLatin1StringView("sourceEndMs")).toDouble(fallback_); }
+    double confidenceOr(double fallback_ = 0) const { return confidence.has_value() ? double(*confidence) : extras.value(QLatin1StringView("confidence")).toDouble(fallback_); }
+    QString statusOr(const QString& fallback_ = {}) const { return !omittedFields_.test(8) ? QString(toJsonString(status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
 };
 
 struct TimelineCamera2dPosition {
@@ -6107,6 +8128,11 @@ struct TimelineCamera2dPosition {
 
     static TimelineCamera2dPosition fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct TimelineCamera2dKeyframesItemPosition {
@@ -6121,6 +8147,11 @@ struct TimelineCamera2dKeyframesItemPosition {
 
     static TimelineCamera2dKeyframesItemPosition fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct TimelineCamera2dKeyframesItem {
@@ -6139,6 +8170,13 @@ struct TimelineCamera2dKeyframesItem {
 
     static TimelineCamera2dKeyframesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double timeMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
+    double depthPxOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(depthPx) : extras.value(QLatin1StringView("depthPx")).toDouble(fallback_); }
+    double focusDepthPxOr(double fallback_ = 0) const { return focusDepthPx.has_value() ? double(*focusDepthPx) : extras.value(QLatin1StringView("focusDepthPx")).toDouble(fallback_); }
+    double aperturePxOr(double fallback_ = 0) const { return aperturePx.has_value() ? double(*aperturePx) : extras.value(QLatin1StringView("aperturePx")).toDouble(fallback_); }
 };
 
 struct TimelineCamera2d {
@@ -6158,6 +8196,13 @@ struct TimelineCamera2d {
 
     static TimelineCamera2d fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    double depthPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(depthPx) : extras.value(QLatin1StringView("depthPx")).toDouble(fallback_); }
+    double focalLengthPxOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(focalLengthPx) : extras.value(QLatin1StringView("focalLengthPx")).toDouble(fallback_); }
+    double focusDepthPxOr(double fallback_ = 0) const { return focusDepthPx.has_value() ? double(*focusDepthPx) : extras.value(QLatin1StringView("focusDepthPx")).toDouble(fallback_); }
+    double aperturePxOr(double fallback_ = 0) const { return aperturePx.has_value() ? double(*aperturePx) : extras.value(QLatin1StringView("aperturePx")).toDouble(fallback_); }
 };
 
 struct TimelineDocument {
@@ -6188,6 +8233,13 @@ struct TimelineDocument {
 
     static TimelineDocument fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t workingColorSpaceVersionOr(int64_t fallback_ = 0) const { return workingColorSpaceVersion.has_value() ? int64_t(*workingColorSpaceVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("workingColorSpaceVersion")).toInteger(fallback_)); }
+    bool dropFrameOr(bool fallback_ = false) const { return dropFrame.has_value() ? bool(*dropFrame) : extras.value(QLatin1StringView("dropFrame")).toBool(fallback_); }
+    bool scriptEnabledOr(bool fallback_ = false) const { return scriptEnabled.has_value() ? bool(*scriptEnabled) : extras.value(QLatin1StringView("scriptEnabled")).toBool(fallback_); }
+    QString templateIdOr(const QString& fallback_ = {}) const { return templateId.has_value() && templateId->value.has_value() ? QString(*templateId->value) : extras.value(QLatin1StringView("templateId")).toString(fallback_); }
 };
 
 struct TimelineSequenceResponseStoryboardMaterializationsItem {
@@ -6203,6 +8255,11 @@ struct TimelineSequenceResponseStoryboardMaterializationsItem {
 
     static TimelineSequenceResponseStoryboardMaterializationsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    QString boardIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(boardId) : extras.value(QLatin1StringView("boardId")).toString(fallback_); }
+    QString stageOr(const QString& fallback_ = {}) const { return stage.has_value() ? QString(toJsonString(*stage)) : extras.value(QLatin1StringView("stage")).toString(fallback_); }
 };
 
 struct TimelineSequenceResponse {
@@ -6253,6 +8310,24 @@ struct TimelineSequenceResponse {
 
     static TimelineSequenceResponse fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
+    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
+    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
+    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
+    int64_t workingColorSpaceVersionOr(int64_t fallback_ = 0) const { return workingColorSpaceVersion.has_value() ? int64_t(*workingColorSpaceVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("workingColorSpaceVersion")).toInteger(fallback_)); }
+    bool dropFrameOr(bool fallback_ = false) const { return dropFrame.has_value() ? bool(*dropFrame) : extras.value(QLatin1StringView("dropFrame")).toBool(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString projectIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(projectId) : extras.value(QLatin1StringView("projectId")).toString(fallback_); }
+    QString workflowIdOr(const QString& fallback_ = {}) const { return workflowId.has_value() ? QString(*workflowId) : extras.value(QLatin1StringView("workflowId")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    double fpsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(fps) : extras.value(QLatin1StringView("fps")).toDouble(fallback_); }
+    double widthOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
+    double heightOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    bool scriptEnabledOr(bool fallback_ = false) const { return scriptEnabled.has_value() ? bool(*scriptEnabled) : extras.value(QLatin1StringView("scriptEnabled")).toBool(fallback_); }
+    QString templateIdOr(const QString& fallback_ = {}) const { return templateId.has_value() && templateId->value.has_value() ? QString(*templateId->value) : extras.value(QLatin1StringView("templateId")).toString(fallback_); }
+    QString createdAtOr(const QString& fallback_ = {}) const { return !omittedFields_.test(10) ? QString(createdAt) : extras.value(QLatin1StringView("createdAt")).toString(fallback_); }
+    QString updatedAtOr(const QString& fallback_ = {}) const { return !omittedFields_.test(11) ? QString(updatedAt) : extras.value(QLatin1StringView("updatedAt")).toString(fallback_); }
+    int64_t schemaVersionOr(int64_t fallback_ = 0) const { return schemaVersion.has_value() ? int64_t(*schemaVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("schemaVersion")).toInteger(fallback_)); }
 };
 
 using Document = TimelineSequenceResponse;

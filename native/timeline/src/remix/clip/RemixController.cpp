@@ -1,4 +1,5 @@
 #include "server/ServerSource.h"
+#include "model/DocumentFields.h"
 #include "remix/clip/RemixController.h"
 
 #include "model/TimelineJson.h"
@@ -463,7 +464,7 @@ void RemixController::loadListening(const QString& wavPath) {
     m_previewClock->pause();
     m_previewModel->setTimeline(*parsed.timeline);
     nt::Clip media;
-    media.raw = clip;
+    media.node = nt::doc::clipNode(clip);
     media.mediaType = nt::MediaType::Audio;
     media.audioPath = wavPath.toStdString();
     m_previewModel->registerMedia(media);

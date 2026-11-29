@@ -637,32 +637,21 @@ QString mediaKey(const schema::TimelineClip& clip) {
 }
 
 schema::Document parseAndNormalizeDocument(const QJsonObject& raw) {
-    // R1: run legacy track instrument normalization before schema decode when present.
-    QJsonObject normalized = raw;
-    if (raw.value(u"tracks").isArray()) {
-        const QJsonArray rawTracks = raw.value(u"tracks").toArray();
-        bool anyInstrument = false;
-        for (const QJsonValue& tv : rawTracks) {
-            if (tv.toObject().value(u"instrument").isObject()) {
-                anyInstrument = true;
-                break;
-            }
-        }
-        if (anyInstrument) {
-            QJsonArray normTracks;
-            for (const QJsonValue& tv : rawTracks) {
-                QJsonObject t = tv.toObject();
-                if (t.value(u"instrument").isObject()) {
-                    t.insert(QStringLiteral("instrument"),
-                             nt::normalizeMidiInstrument(t.value(u"instrument").toObject()));
-                }
-                normTracks.append(t);
-            }
-            normalized.insert(QStringLiteral("tracks"), normTracks);
-        }
-    }
+    return normalizeDocument(schema::Document::fromJson(raw));
+}
 
-    schema::Document doc = schema::Document::fromJson(normalized);
+schema::Document normalizeDocument(schema::Document doc) {
+    // R1: legacy track instrument normalization. A track with an instrument
+    // object round-trips through JSON, because the normalization works on
+    // the JSON form. The decode keeps every value (D2), so the result equals a
+    // normalization before the decode.
+    for (std::size_t i = 0; i < doc.tracks.size(); ++i) {
+        const auto& track = doc.tracks[i].get();
+        if (!track.instrument && !track.extras.value(u"instrument").isObject()) { continue; }
+        QJsonObject json = track.toJson();
+        json.insert(QStringLiteral("instrument"), nt::normalizeMidiInstrument(json.value(u"instrument").toObject()));
+        doc.tracks = doc.tracks.set(i, schema::Box<schema::TimelineTrack>(schema::TimelineTrack::fromJson(json)));
+    }
 
     // R1: normalize clip sourceType, status, and versions if missing/invalid (matching TimelineJson.cpp).
     bool clipsChanged = false;

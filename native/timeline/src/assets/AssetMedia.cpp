@@ -1,4 +1,5 @@
 #include "assets/AssetMedia.h"
+#include "model/DocumentFields.h"
 #include "server/AssetCache.h"
 #include "server/ServerTimeline.h"
 #include <QDir>
@@ -87,7 +88,7 @@ nt::Clip resolveDroppedMedia(nt::server::ServerClient& client,
                              const QJsonObject& asset, const QJsonObject& raw, MediaProtection& protection,
                              quint64 generation) {
     nt::Clip media;
-    media.raw = raw;
+    media.node = nt::doc::clipNode(raw);
     const auto type = raw.value("mediaType").toString();
     media.mediaType = type == "image" ? nt::MediaType::Image
         : type == "audio" ? nt::MediaType::Audio : nt::MediaType::Video;

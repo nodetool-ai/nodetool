@@ -88,6 +88,7 @@ add_library(nodetool_timeline_scene STATIC
     src/model/TimelineTypes.h
     src/model/generated/TimelineSchema.h
     src/model/generated/TimelineSchema.cpp
+    src/model/DocumentFields.h
     src/model/TimelineJson.h
     src/model/TimelineJson.cpp
     src/scene/Animation.h

@@ -4,6 +4,7 @@
 #include "model/ChangeSet.h"
 #include "model/DocumentEdit.h"
 #include "model/DocumentIndex.h"
+#include "model/DocumentJsonView.h"
 #include "model/SnapshotJsonCache.h"
 #include "model/TimelineSource.h"
 #include "model/TimelineTypes.h"
@@ -194,6 +195,11 @@ public:
     // The document as the server holds it (D9 boundary): derived from `m_root`.
     QJsonArray clipsJson() const;
     QByteArray documentJson() const;
+    // The JSON form of the typed root for the JSON edits and the gesture code
+    // that still takes JSON (typed-document.md step 3.3). Cached per node.
+    QJsonObject documentObject() const;
+    QJsonObject clipObject(const nt::Clip& clip) const;
+    QJsonObject trackObject(const nt::Track& track) const;
     // UI-thread handoff to persistence (D8): the typed root. Unlike snapshot(),
     // this builds no player projection. A worker reads it with no lock.
     nt::schema::Root documentSnapshot() const { return m_root; }
@@ -325,6 +331,7 @@ private:
     mutable quint64 m_effectClipReads = 0;
     quint64 m_clipValidationParses = 0;
     mutable SnapshotJsonCache m_jsonCache;
+    mutable DocumentJsonView m_jsonView;
     bool m_pushingCommand = false;
     // UI-only map. The model and published plans share each atomic handoff.
     mutable QHash<QString, std::shared_ptr<std::atomic<std::uint64_t>>> m_deviceRevisions;

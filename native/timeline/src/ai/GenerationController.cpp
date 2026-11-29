@@ -1,4 +1,5 @@
 #include "ai/GenerationController.h"
+#include "model/DocumentFields.h"
 #include "ai/Take.h"
 #include "ai/WorkflowInputs.h"
 #include "ai/WorkflowCost.h"
@@ -1284,7 +1285,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                     controller->m_previewClock->pause(); controller->m_previewClock->seek(0);
                     controller->m_previewTimeline->setTimeline(*parsed.timeline);
                     auto previewMedia = media;
-                    previewMedia.raw = neutralClip;
+                    previewMedia.node = nt::doc::clipNode(neutralClip);
                     controller->m_previewTimeline->registerMedia(previewMedia);
                     controller->m_previewClock->setDurationMs(previewClip.value("durationMs").toDouble());
                     controller->m_loadedPreviewKey = key;

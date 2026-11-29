@@ -1,4 +1,5 @@
 #include "edit/ClipGestureController.h"
+#include "model/DocumentFields.h"
 #include "edit/clipboard/RawDocument.h"
 
 #include "app/EditRegistry.h"
@@ -393,8 +394,8 @@ EditDoc ClipGestureController::editDoc() const {
     for (const QJsonValue& v : m_timeline->clipsJson()) doc.clips.push_back(v.toObject());
     // The snapshot's id index, converted once while the ids stay the same.
     const auto& typed = m_timeline->timeline();
-    doc.bpm = typed.raw.value("tempo").toObject().value("bpm").toDouble(120);
-    doc.gridOffsetMs = typed.raw.value("tempo").toObject().value("offsetMs").toDouble();
+    doc.bpm = nt::doc::tempoBpm(typed.document());
+    doc.gridOffsetMs = nt::doc::tempoOffsetMs(typed.document());
     if (m_editIndexSource != typed.clipIndex || !m_editIndex) {
         auto index = std::make_shared<QHash<QString, int>>();
         index->reserve(static_cast<int>(typed.clips.size()));
@@ -403,13 +404,15 @@ EditDoc ClipGestureController::editDoc() const {
         m_editIndexSource = typed.clipIndex;
     }
     doc.idIndex = m_editIndex;
-    for (const QJsonValue& v : m_timeline->timeline().raw.value(u"tracks").toArray()) {
-        const QJsonObject t = v.toObject();
-        doc.tracks.push_back({t.value(u"id").toString(), t.value(u"type").toString(), t.value(u"locked").toBool()});
+    for (const auto& box : typed.document().tracks) {
+        const auto& t = box.get();
+        doc.tracks.push_back({t.idOr(), t.typeOr(), t.lockedOr()});
     }
-    for (const QJsonValue& v : m_timeline->timeline().raw.value(u"mediaTracks").toArray()) {
-        const QString owner = v.toObject().value(u"clipId").toString();
-        if (!owner.isEmpty()) doc.clipsWithMediaTracks.insert(owner);
+    if (const auto& mediaTracks = typed.document().mediaTracks) {
+        for (const auto& mediaTrack : *mediaTracks) {
+            const QString owner = mediaTrack.clipIdOr();
+            if (!owner.isEmpty()) doc.clipsWithMediaTracks.insert(owner);
+        }
     }
     return doc;
 }
@@ -426,7 +429,7 @@ ClipList ClipGestureController::resolveEdit(const QString& name, QJsonObject pay
     }
     // Gestures own preview and undo. Registered edits see the live clips,
     // including previews that have not been committed to the raw document.
-    QJsonObject raw = m_timeline->timeline().raw;
+    QJsonObject raw = m_timeline->documentObject();
     raw.insert("clips", m_timeline->clipsJson());
     payload.insert("linked", m_linked);
     const auto targeting = targetingPayload();
@@ -448,7 +451,7 @@ void ClipGestureController::setDoc(const ClipList& clips) {
     bool patch = clips.size() == live.size();
     QJsonArray changed;
     for (size_t i = 0; patch && i < clips.size(); ++i) {
-        if (live[i].raw == clips[i]) continue;
+        if (m_timeline->clipObject(live[i]) == clips[i]) continue;
         patch = clipId(clips[i]).toStdString() == live[i].id;
         changed.append(clips[i]);
     }
@@ -477,11 +480,11 @@ void ClipGestureController::setLiveDoc(const ClipList& clips) {
     QJsonArray preview;
     for (size_t i = 0; !full && i < clips.size(); ++i) {
         const QJsonObject& c = clips[i];
-        if (doc[i].raw != c) {
+        if (m_timeline->clipObject(doc[i]) != c) {
             preview.append(c);
             if (!covers(doc[i].startMs, doc[i].durationMs) && !covers(clipStartMs(c), clipDurationMs(c))) preview.pop_back();
         }
-        if (base[i].raw == c) continue;
+        if (m_timeline->clipObject(base[i]) == c) continue;
         full = clipId(c).toStdString() != base[i].id || clipTrackId(c).toStdString() != base[i].trackId;
         live.insert(clipId(c), {clipStartMs(c), clipDurationMs(c)});
     }
@@ -556,7 +559,7 @@ ClipGestureController::SnapCandidates ClipGestureController::collectSnapCandidat
     source.maxTimeMs = (m_timeline ? m_timeline->durationMs() : 0.0) + TICK_INTERVAL_MS;
     auto candidates = buildSnapPoints(source);
     nt::wiring::SnapRequest request;
-    if (m_timeline) { request.document = m_timeline->timeline().raw; }
+    if (m_timeline) { request.document = m_timeline->documentObject(); }
     request.msPerPx = m_view ? m_view->msPerPx() : 10;
     request.fromMs = m_view ? m_view->scrollLeftPx() * request.msPerPx : 0;
     const double widthPx = m_view && m_view->viewportWidthPx() > 0
@@ -885,7 +888,7 @@ void ClipGestureController::applyLoop() {
     const double dx = g.lastX - g.startX + m_view->scrollLeftPx() - g.scrollLeftAtStart;
     if (!g.dragging && std::abs(dx) < nt::ui::DRAG_THRESHOLD_PX) { return; }
     g.dragging = true;
-    auto raw = m_timeline->timeline().raw;
+    auto raw = m_timeline->documentObject();
     raw.insert("clips", g.before);
     double end = g.edgeMsAtStart + dx * m_view->msPerPx();
     if (!g.alt && m_snapEnabled) {
@@ -1105,10 +1108,10 @@ bool ClipGestureController::beginRange(const QString& trackId, const QString& cl
     clearToolHover();
     if (parentItem()) { parentItem()->forceActiveFocus(Qt::MouseFocusReason); }
     bool hasTrack = false;
-    for (const auto& value : m_timeline->timeline().raw.value("tracks").toArray()) {
+    for (const auto& value : m_timeline->documentObject().value("tracks").toArray()) {
         if (value.toObject().value("id").toString() == trackId) { hasTrack = true; break; }
     }
-    const auto tempo = nt::music::sequenceTempo(m_timeline->timeline().raw);
+    const auto tempo = nt::music::sequenceTempo(m_timeline->documentObject());
     if (!hasTrack || !tempo) {
         m_musicSelection->clear();
         return true;
@@ -1151,7 +1154,7 @@ void ClipGestureController::updateRange() {
     const double travelPx = std::hypot(g.lastX - g.startX + m_view->scrollLeftPx() - g.scrollLeftAtStart, g.lastY - g.startY);
     if (!g.dragging && travelPx <= nt::ui::DRAG_THRESHOLD_PX) { return; }
     g.dragging = true;
-    const auto tempo = nt::music::sequenceTempo(m_timeline->timeline().raw);
+    const auto tempo = nt::music::sequenceTempo(m_timeline->documentObject());
     if (!tempo) { return; }
     const auto range = nt::music::rangeBetween(g.rangeAnchor, nt::music::laneFrame(laneMsAt(g.lastX)), *tempo,
                                                nt::music::rangeDivision(m_view->gridDivision().toStdString()), g.alt);
@@ -1207,7 +1210,7 @@ bool ClipGestureController::editMusicSection(const QString& action) {
     if (action != u"paste" && (selectedRange.isEmpty() || to <= from)) { return false; }
     try {
         if (action == u"copy" || action == u"cut") {
-            const auto content = readSectionContent(m_timeline->timeline().raw, range);
+            const auto content = readSectionContent(m_timeline->documentObject(), range);
             auto mime = std::make_unique<QMimeData>();
             mime->setData(QLatin1String(SECTION_MIME), QJsonDocument(content).toJson(QJsonDocument::Compact));
             // QClipboard takes ownership on the GUI thread and destroys it when replaced or at shutdown.
@@ -1238,7 +1241,7 @@ bool ClipGestureController::editMusicSection(const QString& action) {
         if (action == u"delete" || action == u"cut") { setSectionRange({}); }
         else {
             auto track = selectedRange.value("trackId").toString();
-            const auto tracks = m_timeline->timeline().raw.value("tracks").toArray();
+            const auto tracks = m_timeline->documentObject().value("tracks").toArray();
             if (track.isEmpty() && !tracks.isEmpty()) { track = tracks.first().toObject().value("id").toString(); }
             setSectionRange({{"trackId", track}, {"fromMs", nextFrom}, {"toMs", nextTo}});
         }
@@ -1267,7 +1270,7 @@ double ClipGestureController::resizedTrackHeight(const Gesture& g) const {
 bool ClipGestureController::pressTrack(const QString& id, const QString& kind, double sceneX, double sceneY) {
     if (!m_timeline || !m_rows || !m_view || (kind != u"resize" && kind != u"reorder")) { return false; }
     cancelGesture();
-    for (const auto& value : m_timeline->timeline().raw.value("tracks").toArray()) {
+    for (const auto& value : m_timeline->documentObject().value("tracks").toArray()) {
         const auto track = value.toObject();
         if (track.value("id") != id) { continue; }
         Gesture g;
@@ -1306,7 +1309,7 @@ void ClipGestureController::updateTrackDrag() {
         if (type != g.trackType || id == g.clipId) { break; }
         const bool after = y >= tops[i] + heights[i] / 2;
         QStringList original;
-        for (const auto& t : m_timeline->timeline().raw.value("tracks").toArray()) {
+        for (const auto& t : m_timeline->documentObject().value("tracks").toArray()) {
             const auto trackId = t.toObject().value("id").toString();
             original.append(trackId);
             if (trackId != g.clipId) { m_trackOrder.append(trackId); }
@@ -1552,7 +1555,7 @@ void ClipGestureController::finishGesture(bool completed, Qt::KeyboardModifiers 
             const auto* primary = findClip(current.clips, g.clipId);
             const auto edit = nt::app::findEdit("altDragCopy");
             if (primary && edit) {
-                auto raw = m_timeline->timeline().raw;
+                auto raw = m_timeline->documentObject();
                 raw.insert("clips", g.before);
                 auto payload = targetingPayload();
                 payload.insert("clipId", g.clipId);
@@ -1969,7 +1972,7 @@ bool ClipGestureController::runBuiltinAction(const QString& action, bool autoRep
         if (m_selection.isEmpty()) return false;
         const double direction = action.startsWith(u"nudgeLeft") ? -1 : 1;
         if (m_keymapContext == u"music") {
-            const double step = musicGridStepMs(m_timeline->timeline().raw, m_view->gridDivision(), action.endsWith(u"Large"));
+            const double step = musicGridStepMs(m_timeline->documentObject(), m_view->gridDivision(), action.endsWith(u"Large"));
             if (step > 0) { nudge(direction * step, autoRepeat); }
             return true;
         }
@@ -2018,7 +2021,7 @@ bool ClipGestureController::runBuiltinAction(const QString& action, bool autoRep
         }
         if (marked.empty()) {
             QHash<QString, int> order;
-            for (const QJsonValue& t : m_timeline->timeline().raw.value(u"tracks").toArray()) {
+            for (const QJsonValue& t : m_timeline->documentObject().value(u"tracks").toArray()) {
                 order.insert(t.toObject().value(u"id").toString(), t.toObject().value(u"index").toInt());
             }
             const IdSet locked = lockedTrackIds(doc);
@@ -2352,17 +2355,18 @@ bool ClipGestureController::hasClip(const QString& id) const {
 
 QVariantMap ClipGestureController::clipData(const QString& id) const {
     const nt::Clip* clip = m_timeline ? m_timeline->findClip(id) : nullptr;
-    if (clip) { m_timeline->crossing("ClipGesture.clipData", [clip] { return clip->raw; }); }
-    return clip ? clip->raw.toVariantMap() : QVariantMap{};
+    const QJsonObject json = clip ? m_timeline->clipObject(*clip) : QJsonObject{};
+    if (clip) { m_timeline->crossing("ClipGesture.clipData", [json] { return json; }); }
+    return clip ? json.toVariantMap() : QVariantMap{};
 }
 
 QString ClipGestureController::joinClipsReason(const QStringList& ids) const {
     if (!m_timeline || m_timeline->readOnly()) { return tr("The timeline is read-only."); }
-    const auto doc = nt::edit::structure::editDocument(m_timeline->timeline().raw);
+    const auto doc = nt::edit::structure::editDocument(m_timeline->documentObject());
     const auto editable = editableUserTargets(doc, IdSet(ids.begin(), ids.end()), m_linked, false);
     for (const auto& id : ids) { if (!editable.contains(id)) { return tr("Unlock the clip or its linked partner first."); } }
     try {
-        applyMusicClipEdit(m_timeline->timeline().raw, QStringLiteral("join_clips"), {{"clips", QJsonArray::fromStringList(ids)}});
+        applyMusicClipEdit(m_timeline->documentObject(), QStringLiteral("join_clips"), {{"clips", QJsonArray::fromStringList(ids)}});
     } catch (const OpError& error) { return QString::fromUtf8(error.what()); }
     return {};
 }

@@ -1,4 +1,5 @@
 #include "music/MusicJobs.h"
+#include "model/DocumentFields.h"
 
 #include "app/Preferences/PreferencesSettings.h"
 #include "assets/AssetMedia.h"
@@ -1133,7 +1134,7 @@ void MusicJobs::place(Job& job, bool reinsert) {
                 error = QStringLiteral("Take ") + assetId + QStringLiteral(" could not be downloaded.");
                 break;
             }
-            resolved.raw = raw;
+            resolved.node = nt::doc::clipNode(raw);
             media.append(std::move(resolved));
         }
         // `self` outlives this thread: ~MusicJobs joins it first.

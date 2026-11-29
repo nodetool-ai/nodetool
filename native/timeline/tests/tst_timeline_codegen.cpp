@@ -1,4 +1,5 @@
 #include "model/generated/TimelineSchema.h"
+#include "model/generated/TimelineGetterCheck.h"
 
 #include <QDir>
 #include <QFile>
@@ -103,6 +104,48 @@ private slots:
             ++checked;
         }
         QVERIFY2(checked >= 30, qPrintable(QStringLiteral("Only checked %1 fixtures").arg(checked)));
+    }
+
+    // Every typed `<name>Or` getter equals the old `raw.value(key).toX(fallback)`
+    // for two fallbacks, over the document, its tracks and its clips. `json(key)`
+    // reads only a key that the schema does not name.
+    void typedGettersMatchTheOldRead() {
+        const QDir dir(QStringLiteral(NT_FIXTURES_DIR));
+        int checked = 0;
+        const auto check = [&checked](const auto& node, const QJsonObject& source, const QString& where) {
+            const QString failed = nt::schema::checkGetters(node, source);
+            if (!failed.isEmpty()) {
+                QTest::qFail(qPrintable(where + QStringLiteral(" ") + failed), __FILE__, __LINE__);
+                return false;
+            }
+            for (const QString& key : source.keys()) {
+                const QJsonValue extra = node.json(key);
+                if (!extra.isUndefined() && extra != source.value(key)) {
+                    QTest::qFail(qPrintable(where + QStringLiteral(" json ") + key), __FILE__, __LINE__);
+                    return false;
+                }
+            }
+            ++checked;
+            return true;
+        };
+        for (const QString& name : dir.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name)) {
+            QString err;
+            const QJsonObject input = loadJsonObject(dir.filePath(name), &err);
+            QVERIFY2(err.isEmpty(), qPrintable(err));
+            const auto doc = nt::schema::Document::fromJson(input);
+            if (!check(doc, input, name)) { return; }
+            const QJsonArray tracks = input.value(QStringLiteral("tracks")).toArray();
+            const QJsonArray clips = input.value(QStringLiteral("clips")).toArray();
+            QCOMPARE(int(doc.tracks.size()), int(tracks.size()));
+            QCOMPARE(int(doc.clips.size()), int(clips.size()));
+            for (qsizetype i = 0; i < tracks.size(); ++i) {
+                if (!check(doc.tracks[std::size_t(i)].get(), tracks[i].toObject(), name)) { return; }
+            }
+            for (qsizetype i = 0; i < clips.size(); ++i) {
+                if (!check(doc.clips[std::size_t(i)].get(), clips[i].toObject(), name)) { return; }
+            }
+        }
+        QVERIFY2(checked > 100, qPrintable(QString::number(checked)));
     }
 
     void roundTripsEffectsFixtures() {

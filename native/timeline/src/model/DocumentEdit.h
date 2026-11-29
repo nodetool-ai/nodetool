@@ -60,6 +60,8 @@ QString mediaKey(const schema::TimelineClip& clip);
 // R1: load-time legacy normalization (instrument defaults, clip sourceType/status/versions).
 // Preserves unknown keys and omits unnecessary work when fields are already canonical.
 schema::Document parseAndNormalizeDocument(const QJsonObject& raw);
+// The same normalization on a decoded document.
+schema::Document normalizeDocument(schema::Document doc);
 
 // Incremental JSON->Root reconciliation from a known previous (prevRoot, prevRaw).
 // Reuses unchanged clips, tracks, markers and sub-objects without re-parsing them.

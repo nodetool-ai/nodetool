@@ -992,6 +992,7 @@ export interface GeneratedCppFiles {
   header: string;
   source: string;
   skippedRefinementsJson: string;
+  getterCheck: string;
 }
 
 export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): GeneratedCppFiles {
@@ -1022,6 +1023,7 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     "#include <QJsonArray>",
     "#include <QJsonObject>",
     "#include <QJsonValue>",
+    "#include <QAnyStringView>",
     "#include <QString>",
     "",
     "#include <immer/box.hpp>",
@@ -1066,6 +1068,17 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     "// apply `normalizeTrimmed()` only when a value is edited.",
     "inline QString normalizeTrimmed(const QString& value) {",
     "    return value.trimmed();",
+    "}",
+    "",
+    "// `object.value(key)` for any string view, as `json` reads `extras`.",
+    "inline QJsonValue jsonValueOf(const QJsonObject& object, QAnyStringView key) {",
+    "    return key.visit([&object](auto view) -> QJsonValue {",
+    "        if constexpr (std::is_same_v<decltype(view), QUtf8StringView>) {",
+    "            return object.value(QString::fromUtf8(view.data(), view.size()));",
+    "        } else {",
+    "            return object.value(view);",
+    "        }",
+    "    });",
     "}",
     ""
   );
@@ -1142,7 +1155,8 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
   return {
     header: h.join("\n"),
     source: cpp.join("\n"),
-    skippedRefinementsJson
+    skippedRefinementsJson,
+    getterCheck: emitGetterCheck(walk.structs)
   };
 }
 
@@ -1151,6 +1165,145 @@ function typeHasTrim(t: TypeIR): boolean {
   if (t.kind === "array") return typeHasTrim(t.element);
   if (t.kind === "nullable") return typeHasTrim(t.inner);
   return false;
+}
+
+// ── Typed getters: the old `raw.value(key).toX(fallback)` read ─────────────────
+// A field that failed its decode (or is absent) is in `extras` or missing, so an
+// omitted field reads `extras` with the conversion of the field's own type.
+
+interface ScalarGetter {
+  name: string;
+  key: string;
+  cppType: string;
+  decl: string;
+  fallbackA: string;
+  fallbackB: string;
+  expected: (fb: string) => string;
+}
+
+function scalarGetterOf(f: FieldDecl): ScalarGetter | undefined {
+  const t = f.typeNode;
+  const key = `QLatin1StringView(${cppStringLiteral(f.jsonKey)})`;
+  let retType: string;
+  let present: (x: string) => string;
+  let convert: (fb: string) => string;
+  let fbA: string;
+  let fbB: string;
+  let paramDefault: string;
+  let expected: (fb: string) => string;
+  switch (t.kind) {
+    case "string":
+      retType = "QString";
+      present = (x) => (t.boxed ? `(${x}).get()` : x);
+      convert = (fb) => `extras.value(${key}).toString(${fb})`;
+      expected = (fb) => `src.value(${key}).toString(${fb})`;
+      fbA = 'QStringLiteral("fb-a")';
+      fbB = 'QStringLiteral("fb-b")';
+      paramDefault = "{}";
+      break;
+    case "enum":
+      retType = "QString";
+      present = (x) => `toJsonString(${x})`;
+      convert = (fb) => `extras.value(${key}).toString(${fb})`;
+      expected = (fb) => `src.value(${key}).toString(${fb})`;
+      fbA = 'QStringLiteral("fb-a")';
+      fbB = 'QStringLiteral("fb-b")';
+      paramDefault = "{}";
+      break;
+    case "boolean":
+      retType = "bool";
+      present = (x) => x;
+      convert = (fb) => `extras.value(${key}).toBool(${fb})`;
+      expected = (fb) => `src.value(${key}).toBool(${fb})`;
+      fbA = "true";
+      fbB = "false";
+      paramDefault = "false";
+      break;
+    case "number": {
+      const base = cppTypeOf(t);
+      retType = base;
+      present = (x) => x;
+      if (t.isInt) {
+        convert = (fb) => `static_cast<${base}>(extras.value(${key}).toInteger(${fb}))`;
+        expected = (fb) => `static_cast<${base}>(src.value(${key}).toInteger(${fb}))`;
+        fbA = `static_cast<${base}>(31337)`;
+        fbB = `static_cast<${base}>(-9)`;
+      } else {
+        convert = (fb) => `extras.value(${key}).toDouble(${fb})`;
+        expected = (fb) => `src.value(${key}).toDouble(${fb})`;
+        fbA = "1234.5";
+        fbB = "-7.25";
+      }
+      paramDefault = "0";
+      break;
+    }
+    default:
+      return undefined;
+  }
+  const fb = "fallback_";
+  let body: string;
+  if (f.optional && f.nullable) {
+    body = `${f.cppName}.has_value() && ${f.cppName}->value.has_value() ? ${retType}(${present(`*${f.cppName}->value`)}) : ${convert(fb)}`;
+  } else if (f.optional) {
+    body = `${f.cppName}.has_value() ? ${retType}(${present(`*${f.cppName}`)}) : ${convert(fb)}`;
+  } else if (f.nullable) {
+    body = `!omittedFields_.test(${f.nonOptionalBitIndex}) && ${f.cppName}.has_value() ? ${retType}(${present(`*${f.cppName}`)}) : ${convert(fb)}`;
+  } else {
+    body = `!omittedFields_.test(${f.nonOptionalBitIndex}) ? ${retType}(${present(f.cppName)}) : ${convert(fb)}`;
+  }
+  const param = retType === "QString" ? `const QString& ${fb} = ${paramDefault}` : `${retType} ${fb} = ${paramDefault}`;
+  return {
+    name: `${f.cppName}Or`,
+    key,
+    cppType: retType,
+    decl: `    ${retType} ${f.cppName}Or(${param}) const { return ${body}; }`,
+    fallbackA: fbA,
+    fallbackB: fbB,
+    expected
+  };
+}
+
+function emitScalarGetters(s: StructDecl): string[] {
+  const lines: string[] = [];
+  const getters = s.fields.map(scalarGetterOf).filter((g): g is ScalarGetter => g !== undefined);
+  if (getters.length > 0) {
+    lines.push(
+      "    // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string)."
+    );
+  }
+  for (const g of getters) {
+    lines.push(g.decl);
+  }
+  return lines;
+}
+
+// A header for the tests: each getter equals the old read of the source object.
+function emitGetterCheck(structs: StructDecl[]): string {
+  const out: string[] = [
+    "// GENERATED FILE — DO NOT EDIT. Tests only: every typed getter equals the old JSON read.",
+    "#pragma once",
+    "",
+    '#include "TimelineSchema.h"',
+    "",
+    "namespace nt::schema {",
+    ""
+  ];
+  for (const s of structs) {
+    const getters = s.fields.map(scalarGetterOf).filter((g): g is ScalarGetter => g !== undefined);
+    if (getters.length === 0) {
+      continue;
+    }
+    out.push(`// Returns the name of the first getter of ${s.name} that differs from the read of \`src\`, or an empty string.`);
+    out.push(`inline QString checkGetters(const ${s.name}& node, const QJsonObject& src) {`);
+    for (const g of getters) {
+      for (const fb of [g.fallbackA, g.fallbackB]) {
+        out.push(`    if (!(node.${g.name}(${fb}) == ${g.expected(fb)})) { return QStringLiteral("${s.name}::${g.name}"); }`);
+      }
+    }
+    out.push("    return {};", "}", "");
+  }
+  out.push("}  // namespace nt::schema", "");
+  return out.join("\n");
 }
 
 function emitStructHeader(out: string[], s: StructDecl): void {
@@ -1205,6 +1358,11 @@ function emitStructHeader(out: string[], s: StructDecl): void {
   out.push("");
   out.push(`    static ${s.name} fromJson(const QJsonObject& obj);`);
   out.push("    QJsonObject toJson() const;");
+  out.push("    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.");
+  out.push("    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }");
+  for (const line of emitScalarGetters(s)) {
+    out.push(line);
+  }
   out.push("};", "");
 }
 
@@ -1620,6 +1778,7 @@ function emitStructSource(out: string[], s: StructDecl): void {
   }
   out.push("    return obj;");
   out.push("}", "");
+
 }
 
 // ── Top-Level Generator + CLI ────────────────────────────────────────────────
@@ -1649,7 +1808,7 @@ export function generateFromSchemas(
     );
   }
   const files = emitCpp(walk);
-  if (!files.header.trim() || !files.source.trim() || !files.skippedRefinementsJson.trim()) {
+  if (!files.header.trim() || !files.source.trim() || !files.skippedRefinementsJson.trim() || !files.getterCheck.trim()) {
     throw new Error("Generator produced empty output.");
   }
   return files;
@@ -1677,6 +1836,7 @@ export function syncGeneratedArtifacts(
   const artifacts: Array<[string, string]> = [
     ["TimelineSchema.h", files.header],
     ["TimelineSchema.cpp", files.source],
+    ["TimelineGetterCheck.h", files.getterCheck],
     ["skipped-refinements.json", files.skippedRefinementsJson]
   ];
 
