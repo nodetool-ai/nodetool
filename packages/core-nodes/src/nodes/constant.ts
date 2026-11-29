@@ -1,4 +1,5 @@
 import { BaseNode, prop } from "@nodetool-ai/node-sdk";
+import type { LiveControlDescriptor } from "@nodetool-ai/node-sdk";
 import type {
   ApplicationRef,
   ASRModel,
@@ -73,6 +74,12 @@ export class ConstantBoolNode extends BaseNode {
   static readonly nodeType = "nodetool.constant.Bool";
   static readonly retrySafe = true;
   static readonly title = "Bool";
+  static readonly liveDescriptor: LiveControlDescriptor = {
+    kind: "control",
+    op: "constant",
+    output: "output",
+    value: { property: "value", default: false }
+  };
   static readonly description =
     "Represents a boolean constant in the workflow.\n    boolean, logic, flag\n\n    Use cases:\n    - Control flow decisions in conditional nodes\n    - Toggle features or behaviors in the workflow\n    - Set default boolean values for configuration";
   static readonly metadataOutputTypes = {
@@ -98,6 +105,12 @@ export class ConstantIntegerNode extends BaseNode {
   static readonly nodeType = "nodetool.constant.Integer";
   static readonly retrySafe = true;
   static readonly title = "Integer";
+  static readonly liveDescriptor: LiveControlDescriptor = {
+    kind: "control",
+    op: "constant",
+    output: "output",
+    value: { property: "value", default: 0 }
+  };
   static readonly description =
     "Represents an integer constant in the workflow.\n    number, integer, whole\n\n    Use cases:\n    - Set numerical parameters for calculations\n    - Define counts, indices, or sizes\n    - Provide fixed numerical inputs for processing";
   static readonly metadataOutputTypes = {
@@ -123,6 +136,12 @@ export class ConstantFloatNode extends BaseNode {
   static readonly nodeType = "nodetool.constant.Float";
   static readonly retrySafe = true;
   static readonly title = "Float";
+  static readonly liveDescriptor: LiveControlDescriptor = {
+    kind: "control",
+    op: "constant",
+    output: "output",
+    value: { property: "value", default: 0 }
+  };
   static readonly description =
     "Represents a floating-point number constant in the workflow.\n    number, decimal, float\n\n    Use cases:\n    - Set numerical parameters for calculations\n    - Define thresholds or limits\n    - Provide fixed numerical inputs for processing";
   static readonly metadataOutputTypes = {

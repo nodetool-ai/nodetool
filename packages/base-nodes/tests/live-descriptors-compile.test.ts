@@ -1,0 +1,413 @@
+import { describe, expect, it } from "vitest";
+import { compileRealtimeGraph, type CompileInput, type LiveDescriptor, type Session } from "@nodetool-ai/realtime-compiler";
+import {
+  collectLiveDescriptors,
+  type LiveControlDescriptor,
+  type LiveDspDescriptor,
+  type LiveShaderDescriptor
+} from "@nodetool-ai/node-sdk";
+import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
+import {
+  ALL_BASE_NODES,
+  ALL_LIVE_NODES,
+  LIVE_SHADER_CATALOG_NODES,
+  VideoOutNode
+} from "../src/index.js";
+
+const SESSION: Session = {
+  sampleRate: 48000,
+  quantum: 128,
+  channels: "stereo",
+  width: 640,
+  height: 360,
+  seed: 42
+};
+
+const ALL_DESCRIPTORS = collectLiveDescriptors([...ALL_BASE_NODES, ...ALL_LIVE_NODES]);
+
+function edge(
+  id: string,
+  source: string,
+  sourceHandle: string,
+  target: string,
+  targetHandle: string
+): Edge {
+  return { id, source, sourceHandle, target, targetHandle };
+}
+
+function node(id: string, type: string, data: Record<string, unknown> = {}): NodeDescriptor {
+  return {
+    id,
+    type,
+    data,
+    ui_properties: { position: { x: 0, y: 0 }, selectable: true }
+  };
+}
+
+function compile(input: Omit<CompileInput, "descriptors" | "session" | "revision">) {
+  return compileRealtimeGraph({
+    ...input,
+    descriptors: ALL_DESCRIPTORS as ReadonlyMap<string, LiveDescriptor>,
+    session: SESSION,
+    revision: 1
+  });
+}
+
+describe("WP17 live descriptors compile in fixture graphs", () => {
+  it("covers all 15 WP07 DSP kernels, all 27 WP06 control ops, all published shaders, and both live outputs", () => {
+    const dspKernels = new Set<string>();
+    const controlOps = new Set<string>();
+    const shaderModules = new Set<string>();
+    const audioSinks = new Set<string>();
+    let renderOutputs = 0;
+
+    for (const descriptor of ALL_DESCRIPTORS.values()) {
+      if (descriptor.kind === "dsp") {
+        dspKernels.add(descriptor.kernel);
+      } else if (descriptor.kind === "control") {
+        controlOps.add(descriptor.op);
+      } else if (descriptor.kind === "shader") {
+        shaderModules.add(descriptor.module);
+      } else if (descriptor.kind === "audio-output") {
+        audioSinks.add(descriptor.sink);
+      } else if (descriptor.kind === "render-output") {
+        renderOutputs += 1;
+      }
+    }
+
+    expect([...dspKernels].sort()).toEqual([
+      "biquad.allpass",
+      "biquad.bandpass",
+      "biquad.highpass",
+      "biquad.highshelf",
+      "biquad.lowpass",
+      "biquad.lowshelf",
+      "biquad.notch",
+      "biquad.peaking",
+      "delay",
+      "gain",
+      "level-meter",
+      "mix",
+      "noise",
+      "oscillator",
+      "sample-player"
+    ]);
+    expect([...controlOps].sort()).toEqual([
+      "add",
+      "constant",
+      "counter",
+      "damp",
+      "divide",
+      "envelope",
+      "equal",
+      "integrator",
+      "less",
+      "max",
+      "min",
+      "multiply",
+      "oscillator",
+      "output.height",
+      "output.width",
+      "pow",
+      "remap",
+      "sample_hold",
+      "subtract",
+      "tanh",
+      "time.beats",
+      "time.dt",
+      "time.frame",
+      "time.seconds",
+      "vec2",
+      "vec3",
+      "vec4"
+    ]);
+    expect(shaderModules.size).toBeGreaterThanOrEqual(LIVE_SHADER_CATALOG_NODES.length);
+    expect([...audioSinks].sort()).toEqual(["device", "record"]);
+    expect(renderOutputs).toBeGreaterThanOrEqual(1);
+  });
+
+  it("compiles every shader descriptor (generated catalog and single-pass filter nodes)", () => {
+    const shaderEntries = [...ALL_DESCRIPTORS.entries()].filter(
+      (entry): entry is [string, LiveShaderDescriptor] => entry[1].kind === "shader"
+    );
+    expect(shaderEntries.length).toBeGreaterThanOrEqual(LIVE_SHADER_CATALOG_NODES.length + 8);
+
+    for (const [nodeType, descriptor] of shaderEntries) {
+      const nodes: NodeDescriptor[] = [
+        node("src", "test.BatchImage"),
+        node("fx", nodeType),
+        node("out", VideoOutNode.nodeType)
+      ];
+      const edges: Edge[] = [edge("e_out", "fx", descriptor.output, "out", "image")];
+      const batchTextures: NonNullable<CompileInput["batchTextures"]> = [];
+
+      let batchIndex = 0;
+      for (const [port, contract] of Object.entries(descriptor.textureInputs)) {
+        const batchId = batchIndex === 0 ? "src" : `src_${batchIndex}`;
+        if (batchIndex > 0) {
+          nodes.push(node(batchId, "test.BatchImage"));
+        }
+        edges.push(edge(`e_in_${batchIndex}`, batchId, "image", "fx", port));
+        batchTextures.push({
+          node: batchId,
+          output: "image",
+          texture: {
+            format: contract.format ?? "rgba8unorm",
+            colorSpace: contract.colorSpace,
+            alpha: contract.alpha,
+            size: { kind: "session" }
+          }
+        });
+        batchIndex += 1;
+      }
+
+      const result = compile({
+        graph: { nodes, edges },
+        outputs: ["out"],
+        batchTextures
+      });
+      expect(result.status, `${nodeType} failed to compile: ${JSON.stringify(result)}`).toBe("ok");
+      if (result.status === "ok") {
+        expect(result.plan.render.passes.some((pass) => pass.module === descriptor.module)).toBe(true);
+      }
+    }
+  });
+
+  it("folds Posterize uniform expression on constants and lowers it to control ops when driven", () => {
+    const batchTexture = {
+      node: "src",
+      output: "image",
+      texture: {
+        format: "rgba8unorm" as const,
+        colorSpace: "encoded-sdr" as const,
+        alpha: "premultiplied" as const,
+        size: { kind: "session" as const }
+      }
+    };
+
+    // Constant bits=5 -> levels folds to pow(2, clamp(5, 1, 8)) = pow(2, 5)
+    const staticResult = compile({
+      graph: {
+        nodes: [
+          node("src", "test.BatchImage"),
+          node("post", "lib.image.filter.Posterize", { bits: 5 }),
+          node("out", VideoOutNode.nodeType)
+        ],
+        edges: [
+          edge("e1", "src", "image", "post", "image"),
+          edge("e2", "post", "output", "out", "image")
+        ]
+      },
+      outputs: ["out"],
+      batchTextures: [batchTexture]
+    });
+    expect(staticResult.status).toBe("ok");
+    if (staticResult.status === "ok") {
+      expect(staticResult.plan.render.passes[0]?.module).toBe("color.posterize@1");
+      expect(staticResult.plan.control.ops.some((op) => op.op === "pow")).toBe(true);
+    }
+
+    // Driven by time.seconds -> control op feeds the expression without JS process()
+    const drivenResult = compile({
+      graph: {
+        nodes: [
+          node("src", "test.BatchImage"),
+          node("t", "nodetool.live.control.TimeSeconds"),
+          node("post", "lib.image.filter.Posterize"),
+          node("out", VideoOutNode.nodeType)
+        ],
+        edges: [
+          edge("e1", "src", "image", "post", "image"),
+          edge("e2", "t", "output", "post", "bits"),
+          edge("e3", "post", "output", "out", "image")
+        ]
+      },
+      outputs: ["out"],
+      batchTextures: [batchTexture]
+    });
+    expect(drivenResult.status).toBe("ok");
+    if (drivenResult.status === "ok") {
+      expect(drivenResult.plan.control.ops.some((op) => op.op === "time.seconds")).toBe(true);
+      expect(drivenResult.plan.control.ops.some((op) => op.op === "pow")).toBe(true);
+    }
+  });
+
+  it("compiles every DSP audio descriptor and both audio output sinks", () => {
+    const dspEntries = [...ALL_DESCRIPTORS.entries()].filter(
+      (entry): entry is [string, LiveDspDescriptor] => entry[1].kind === "dsp"
+    );
+    const sha256 = "a".repeat(64);
+
+    for (const [nodeType, descriptor] of dspEntries) {
+      const nodes: NodeDescriptor[] = [
+        node("dsp", nodeType),
+        node("out", "nodetool.audio.realtime.AudioOutput")
+      ];
+      const edges: Edge[] = [edge("e_out", "dsp", descriptor.output, "out", "chunk")];
+      const batchPcm: NonNullable<CompileInput["batchPcm"]> = [];
+
+      descriptor.inputs.forEach((port, index) => {
+        const oscId = `osc_${index}`;
+        nodes.push(node(oscId, "nodetool.audio.synth.Oscillator"));
+        edges.push(edge(`e_in_${index}`, oscId, "chunk", "dsp", port));
+      });
+
+      if (descriptor.bufferInput) {
+        nodes.push(node("clip", "test.BatchAudio"));
+        edges.push(edge("e_buf", "clip", "audio", "dsp", descriptor.bufferInput));
+        batchPcm.push({
+          node: "clip",
+          output: "audio",
+          sampleRate: SESSION.sampleRate,
+          channels: SESSION.channels,
+          frames: 4800,
+          contentHash: sha256
+        });
+      }
+
+      const result = compile({
+        graph: { nodes, edges },
+        outputs: ["out"],
+        batchPcm
+      });
+      expect(result.status, `${nodeType} failed to compile: ${JSON.stringify(result)}`).toBe("ok");
+      if (result.status === "ok") {
+        expect(result.plan.audio.nodes.some((n) => n.kernel === descriptor.kernel)).toBe(true);
+      }
+    }
+
+    // Verify ChunksToAudio compiles as a record audio sink
+    const recordResult = compile({
+      graph: {
+        nodes: [
+          node("osc", "nodetool.audio.synth.Oscillator"),
+          node("rec", "nodetool.audio.realtime.ChunksToAudio")
+        ],
+        edges: [edge("e_rec", "osc", "chunk", "rec", "chunk")]
+      },
+      outputs: ["rec"]
+    });
+    expect(recordResult.status).toBe("ok");
+    if (recordResult.status === "ok") {
+      expect(recordResult.plan.audio.sinks[0]?.kind).toBe("record");
+    }
+  });
+
+  it("compiles every control descriptor (constant, analytic, vector, and stateful)", () => {
+    const controlEntries = [...ALL_DESCRIPTORS.entries()].filter(
+      (entry): entry is [string, LiveControlDescriptor] => entry[1].kind === "control"
+    );
+    const batchTexture = {
+      node: "src",
+      output: "image",
+      texture: {
+        format: "rgba8unorm" as const,
+        colorSpace: "encoded-sdr" as const,
+        alpha: "premultiplied" as const,
+        size: { kind: "session" as const }
+      }
+    };
+
+    for (const [nodeType, descriptor] of controlEntries) {
+      // Pick a shader target whose uniform width matches the control op's output width.
+      const isVec2 = descriptor.op === "vec2";
+      const isVec3 = descriptor.op === "vec3";
+      const isVec4 = descriptor.op === "vec4";
+      if (isVec4) {
+        // Test vec4 feeding a custom inline shader descriptor with a vec4 uniform
+        // plus verify its descriptor compiles in a render region.
+        const extended = new Map<string, LiveDescriptor>(
+          ALL_DESCRIPTORS as ReadonlyMap<string, LiveDescriptor>
+        );
+        extended.set("test.Vec4Shader", {
+          kind: "shader",
+          module: "filters.convolve3x3@1",
+          output: "output",
+          textureInputs: { source: { colorSpace: "encoded-sdr", alpha: "premultiplied" } },
+          uniforms: [{ property: "row0", default: [0, 0, 0, 1] }],
+          texture: {
+            format: "rgba8unorm",
+            colorSpace: "encoded-sdr",
+            alpha: "premultiplied",
+            size: { kind: "input", input: "source", scale: 1 }
+          },
+          retention: "retained"
+        });
+        const res = compileRealtimeGraph({
+          graph: {
+            nodes: [
+              node("src", "test.BatchImage"),
+              node("ctrl", nodeType),
+              node("fx", "test.Vec4Shader"),
+              node("out", VideoOutNode.nodeType)
+            ],
+            edges: [
+              edge("e1", "src", "image", "fx", "source"),
+              edge("e2", "ctrl", descriptor.output, "fx", "row0"),
+              edge("e3", "fx", "output", "out", "image")
+            ]
+          },
+          descriptors: extended,
+          outputs: ["out"],
+          session: SESSION,
+          revision: 1,
+          batchTextures: [batchTexture]
+        });
+        expect(res.status, `${nodeType} failed: ${JSON.stringify(res)}`).toBe("ok");
+        continue;
+      }
+
+      const shaderType = isVec2
+        ? "nodetool.shader.filters.blur.gaussian"
+        : isVec3
+          ? "nodetool.shader.keyer.chromaKey"
+          : "nodetool.shader.color.invert";
+      const targetUniform = isVec2 ? "direction" : isVec3 ? "keyColor" : "amount";
+      const inputAlpha = isVec3 ? ("straight" as const) : ("premultiplied" as const);
+
+      const result = compile({
+        graph: {
+          nodes: [
+            node("src", "test.BatchImage"),
+            node("ctrl", nodeType),
+            node("fx", shaderType),
+            node("out", VideoOutNode.nodeType)
+          ],
+          edges: [
+            edge("e1", "src", "image", "fx", "source"),
+            edge("e2", "ctrl", descriptor.output, "fx", targetUniform),
+            edge("e3", "fx", "output", "out", "image")
+          ]
+        },
+        outputs: ["out"],
+        batchTextures: [{ ...batchTexture, texture: { ...batchTexture.texture, alpha: inputAlpha } }]
+      });
+      expect(result.status, `${nodeType} (${descriptor.op}) failed: ${JSON.stringify(result)}`).toBe("ok");
+      if (result.status === "ok") {
+        const allOps = [
+          ...result.plan.control.ops.map((o) => o.op),
+          ...result.plan.control.stateful.map((o) => o.op)
+        ];
+        expect(allOps).toContain(descriptor.op);
+      }
+    }
+  });
+
+  it("rejects an invalid port wiring in a live fixture graph (negative control)", () => {
+    const result = compile({
+      graph: {
+        nodes: [
+          node("src", "test.BatchImage"),
+          node("fx", "nodetool.shader.color.invert"),
+          node("out", VideoOutNode.nodeType)
+        ],
+        edges: [
+          edge("e1", "src", "image", "fx", "nonexistent_port"),
+          edge("e2", "fx", "output", "out", "image")
+        ]
+      },
+      outputs: ["out"]
+    });
+    expect(result.status).toBe("error");
+  });
+});

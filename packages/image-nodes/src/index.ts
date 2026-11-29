@@ -15,6 +15,8 @@ import { LIB_IMAGE_WARP_NODES } from "./nodes/lib-image-warp.js";
 import { LIB_IMAGE_GENERATORS_NODES } from "./nodes/lib-image-generators.js";
 import { LIB_IMAGE_FILTER_EXTRAS_NODES } from "./nodes/lib-image-filter-extras.js";
 import { LIB_IMAGE_COLOR_NODES } from "./nodes/lib-image-color.js";
+import { LIVE_SHADER_CATALOG_NODES } from "./nodes/live-shader-catalog.js";
+import { LIVE_VIDEO_OUTPUT_NODES } from "./nodes/live-output.js";
 
 export * from "./nodes/image.js";
 export * from "./nodes/sketch.js";
@@ -34,6 +36,8 @@ export * from "./nodes/lib-image-warp.js";
 export * from "./nodes/lib-shader-utils.js";
 export * from "./nodes/lib-grid.js";
 export * from "./nodes/game.js";
+export * from "./nodes/live-shader-catalog.js";
+export * from "./nodes/live-output.js";
 
 export const ALL_IMAGE_NODES: readonly NodeClass[] = [
   ...IMAGE_NODES,
@@ -53,6 +57,17 @@ export const ALL_IMAGE_NODES: readonly NodeClass[] = [
   ...LIB_IMAGE_FILTER_EXTRAS_NODES,
   ...LIB_IMAGE_COLOR_NODES,
 ];
+
+export const ALL_LIVE_IMAGE_NODES: readonly NodeClass[] = [
+  ...LIVE_SHADER_CATALOG_NODES,
+  ...LIVE_VIDEO_OUTPUT_NODES
+];
+
+export function registerLiveImageNodes(registry: NodeRegistry): void {
+  for (const nodeClass of ALL_LIVE_IMAGE_NODES) {
+    registry.register(nodeClass);
+  }
+}
 
 export function registerImageNodes(registry: NodeRegistry): void {
   for (const nodeClass of ALL_IMAGE_NODES) {

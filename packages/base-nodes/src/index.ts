@@ -1,11 +1,11 @@
-import { registerCoreNodes } from "@nodetool-ai/core-nodes";
+import { registerCoreNodes, LIVE_CONTROL_NODES, registerLiveCoreNodes } from "@nodetool-ai/core-nodes";
 import { registerTextNodes } from "@nodetool-ai/text-nodes";
 import { registerLlmNodes } from "@nodetool-ai/llm-nodes";
 import { registerCodeNodes } from "@nodetool-ai/code-nodes";
 import { registerDataNodes } from "@nodetool-ai/data-nodes";
 import { registerDocumentNodes } from "@nodetool-ai/document-nodes";
-import { registerImageNodes } from "@nodetool-ai/image-nodes";
-import { registerAudioNodes } from "@nodetool-ai/audio-nodes";
+import { registerImageNodes, ALL_LIVE_IMAGE_NODES, registerLiveImageNodes } from "@nodetool-ai/image-nodes";
+import { registerAudioNodes, LIVE_AUDIO_DSP_NODES, registerLiveAudioNodes } from "@nodetool-ai/audio-nodes";
 import { registerVideoNodes } from "@nodetool-ai/video-nodes";
 import { registerIntegrationNodes } from "@nodetool-ai/integration-nodes";
 import { registerAutomationNodes } from "@nodetool-ai/automation-nodes";
@@ -634,6 +634,28 @@ export { LIB_IMAGE_WARP_NODES } from "@nodetool-ai/image-nodes/nodes/lib-image-w
 export { LIB_IMAGE_GENERATORS_NODES } from "@nodetool-ai/image-nodes/nodes/lib-image-generators";
 export { LIB_IMAGE_FILTER_EXTRAS_NODES } from "@nodetool-ai/image-nodes/nodes/lib-image-filter-extras";
 export { LIB_IMAGE_COLOR_NODES } from "@nodetool-ai/image-nodes/nodes/lib-image-color";
+
+export { LIVE_CONTROL_NODES, registerLiveCoreNodes } from "@nodetool-ai/core-nodes";
+export {
+  LIVE_SHADER_CATALOG_NODES,
+  LIVE_VIDEO_OUTPUT_NODES,
+  ALL_LIVE_IMAGE_NODES,
+  VideoOutNode,
+  registerLiveImageNodes
+} from "@nodetool-ai/image-nodes";
+export { LIVE_AUDIO_DSP_NODES, registerLiveAudioNodes } from "@nodetool-ai/audio-nodes";
+
+export const ALL_LIVE_NODES: readonly NodeClass[] = [
+  ...LIVE_CONTROL_NODES,
+  ...ALL_LIVE_IMAGE_NODES,
+  ...LIVE_AUDIO_DSP_NODES
+];
+
+export function registerLiveNodes(registry: NodeRegistry): void {
+  registerLiveCoreNodes(registry);
+  registerLiveImageNodes(registry);
+  registerLiveAudioNodes(registry);
+}
 
 export function registerBaseNodes(registry: NodeRegistry): void {
   const domainRegistry = new NodeRegistry();
