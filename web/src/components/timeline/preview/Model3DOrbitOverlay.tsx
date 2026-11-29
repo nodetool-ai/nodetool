@@ -147,7 +147,7 @@ export interface Model3DOrbitOverlayProps {
   onPreviewCamera?: (camera: ClipModel3DCamera | null) => void;
 }
 
-export const Model3DOrbitOverlay: React.FC<Model3DOrbitOverlayProps> = memo(
+const Model3DOrbitGestures: React.FC<Model3DOrbitOverlayProps> = memo(
   ({ clip, frameHeight, onPreviewCamera }) => {
     const theme = useTheme();
     const patchClip = useTimelineStore((s) => s.patchClip);
@@ -477,6 +477,18 @@ export const Model3DOrbitOverlay: React.FC<Model3DOrbitOverlayProps> = memo(
       </div>
     );
   }
+);
+
+Model3DOrbitGestures.displayName = "Model3DOrbitGestures";
+
+/**
+ * The orbit gestures of the selected clip. Each clip gets its own instance:
+ * a gesture still in flight when the selection changes (a wheel burst waits
+ * on an idle timer) is committed to the clip it began on as that instance
+ * unmounts, never to the newly selected clip.
+ */
+export const Model3DOrbitOverlay: React.FC<Model3DOrbitOverlayProps> = memo(
+  (props) => <Model3DOrbitGestures key={props.clip.id} {...props} />
 );
 
 Model3DOrbitOverlay.displayName = "Model3DOrbitOverlay";

@@ -165,6 +165,42 @@ describe("Model3DOrbitOverlay", () => {
     }
   });
 
+  it("commits a pending zoom to the clip it began on when the selection changes", () => {
+    jest.useFakeTimers();
+    try {
+      const first = model3dClip();
+      const second = {
+        ...model3dClip(),
+        model3dStyle: {
+          ...DEFAULT_MODEL3D_STYLE,
+          camera: { ...DEFAULT_MODEL3D_STYLE.camera, azimuthDeg: 123 }
+        }
+      };
+      const tree = (clip: TimelineClip) => (
+        <ThemeProvider theme={mockTheme}>
+          <div data-testid="frame">
+            <Model3DOrbitOverlay clip={clip} frameHeight={FRAME_HEIGHT} />
+          </div>
+        </ThemeProvider>
+      );
+      const view = render(tree(first));
+      fireEvent.wheel(screen.getByTestId("frame"), { deltaY: -100, altKey: true });
+      // Another 3D clip is selected inside the wheel's idle window.
+      view.rerender(tree(second));
+      act(() => {
+        jest.advanceTimersByTime(WHEEL_COMMIT_IDLE_MS);
+      });
+
+      expect(patchClip).toHaveBeenCalledTimes(1);
+      expect(patchClip.mock.calls[0][0]).toBe(first.id);
+      // The zoom lands on the first clip's own camera, not the second's.
+      expect(committedCamera().zoom).toBeCloseTo(1 / ZOOM_WHEEL_BASE, 6);
+      expect(committedCamera().azimuthDeg).toBe(DEFAULT_MODEL3D_STYLE.camera.azimuthDeg);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("lands a pending zoom when a drag takes the gesture over", async () => {
     jest.useFakeTimers();
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
