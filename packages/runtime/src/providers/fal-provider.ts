@@ -39,6 +39,11 @@ import type {
   VideoModel,
   TTSModel,
   MusicModel,
+  MusicCoverParams,
+  MusicExtendParams,
+  MusicInpaintParams,
+  MusicSourceParams,
+  MusicTask,
   EncodedAudioResult,
   Message,
   ProviderStreamItem,
@@ -89,6 +94,7 @@ import {
   getModelReferenceInputs
 } from "./manifest-models.js";
 import { sniffAudioMime } from "./audio-mime.js";
+import { probeDurationSec } from "../media/probe.js";
 import { snapToGptImage2Size } from "./gpt-image-size.js";
 import { detectImageMime } from "./image-mime.js";
 import { sniffMediaMime } from "./media-mime.js";
@@ -122,6 +128,49 @@ function combineSignals(
 }
 
 const FAL_MANIFEST_PKG = "@nodetool-ai/fal-nodes";
+
+interface FalMusicEditEndpoint {
+  name: string;
+  task: Exclude<MusicTask, "text_to_music" | "stem_separation">;
+  /**
+   * Which request schema the endpoint takes: ACE-Step's `tags`/`lyrics`, or
+   * Stable Audio's `prompt` with `mask_start`/`mask_end` (2.5, integers) or
+   * `mask_start_seconds`/`mask_end_seconds` (3).
+   */
+  schema: "ace_step" | "stable_audio_25" | "stable_audio_3";
+}
+
+/**
+ * Song-editing endpoints and the music task each performs. Field names were
+ * read from each endpoint's fal.ai API page on 2026-11-29.
+ */
+const FAL_MUSIC_EDIT_ENDPOINTS: Record<string, FalMusicEditEndpoint> = {
+  "fal-ai/ace-step/audio-to-audio": {
+    name: "ACE-Step Remix",
+    task: "music_cover",
+    schema: "ace_step"
+  },
+  "fal-ai/ace-step/audio-outpaint": {
+    name: "ACE-Step Extend",
+    task: "music_extend",
+    schema: "ace_step"
+  },
+  "fal-ai/ace-step/audio-inpaint": {
+    name: "ACE-Step Inpaint",
+    task: "music_inpaint",
+    schema: "ace_step"
+  },
+  "fal-ai/stable-audio-25/inpaint": {
+    name: "Stable Audio 2.5 Inpaint",
+    task: "music_inpaint",
+    schema: "stable_audio_25"
+  },
+  "fal-ai/stable-audio-3/medium/audio-inpainting": {
+    name: "Stable Audio 3 Medium Inpaint",
+    task: "music_inpaint",
+    schema: "stable_audio_3"
+  }
+};
 const FAL_MANIFEST_PATH = "fal-manifest.json";
 
 /** fal's OpenAI-compatible chat route (`openrouter/router`). */
@@ -871,6 +920,9 @@ export class FalProvider extends BaseProvider {
       "lip_sync",
       "text_to_speech",
       "text_to_music",
+      "music_cover",
+      "music_extend",
+      "music_inpaint",
       "audio_to_audio",
       "list_generations",
       "get_generation"
@@ -1140,8 +1192,145 @@ export class FalProvider extends BaseProvider {
     return loadTTSModels(FAL_MANIFEST_PKG, FAL_MANIFEST_PATH, "fal_ai");
   }
 
+  /**
+   * The manifest's music endpoints, plus the song-editing endpoints listed in
+   * {@link FAL_MUSIC_EDIT_ENDPOINTS} under the task each one performs.
+   */
   override async getAvailableMusicModels(): Promise<MusicModel[]> {
-    return loadMusicModels(FAL_MANIFEST_PKG, FAL_MANIFEST_PATH, "fal_ai");
+    const generators = loadMusicModels(
+      FAL_MANIFEST_PKG,
+      FAL_MANIFEST_PATH,
+      "fal_ai"
+    ).filter((m) => !(m.id in FAL_MUSIC_EDIT_ENDPOINTS));
+    const editors: MusicModel[] = Object.entries(FAL_MUSIC_EDIT_ENDPOINTS).map(
+      ([id, endpoint]) => ({
+        id,
+        name: endpoint.name,
+        provider: "fal_ai",
+        supportedTasks: [endpoint.task]
+      })
+    );
+    return [...generators, ...editors];
+  }
+
+  /** The edit endpoint for `modelId`, or an error naming the ones that fit. */
+  private musicEditEndpoint(modelId: string, task: MusicTask): FalMusicEditEndpoint {
+    const endpoint = FAL_MUSIC_EDIT_ENDPOINTS[modelId];
+    if (!endpoint || endpoint.task !== task) {
+      const fits = Object.entries(FAL_MUSIC_EDIT_ENDPOINTS)
+        .filter(([, e]) => e.task === task)
+        .map(([id]) => id);
+      throw new Error(
+        `fal model ${modelId} does not support ${task}. Use one of: ${fits.join(", ")}`
+      );
+    }
+    return endpoint;
+  }
+
+  /** Upload the source, run one edit endpoint and download its audio. */
+  private async runMusicEdit(
+    modelId: string,
+    source: Uint8Array,
+    params: MusicSourceParams,
+    fields: Record<string, unknown>
+  ): Promise<EncodedAudioResult> {
+    if (source.byteLength === 0) throw new Error("source audio is empty");
+    const url = await this.upload(
+      source,
+      params.sourceMimeType || sniffAudioMime(source)
+    );
+    // The edit endpoints' schemas are known (FAL_MUSIC_EDIT_ENDPOINTS), so
+    // the body is written directly: unset fields are left out.
+    const input: Record<string, unknown> = { audio_url: url };
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== undefined && value !== null && value !== "") input[key] = value;
+    }
+    if (params.seed != null && params.seed >= 0) input.seed = Math.trunc(params.seed);
+    this.recordRequestPayload(input);
+    log.debug("FAL music edit", { model: modelId });
+    const client = await this.getClient();
+    const result = await client.subscribe(modelId, {
+      input,
+      logs: true,
+      onQueueUpdate: this.makeQueueUpdateHandler()
+    });
+    const data = (result.data ?? result) as Record<string, unknown>;
+    const bytes = await downloadBytes(extractAudioUrl(data));
+    return { data: bytes, mimeType: sniffAudioMime(bytes) };
+  }
+
+  /**
+   * ACE-Step remix (`fal-ai/ace-step/audio-to-audio`). The endpoint edits from
+   * the source's tags and lyrics to the target ones; without source tags the
+   * target style stands in for them.
+   */
+  override async musicCover(
+    source: Uint8Array,
+    params: MusicCoverParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    this.musicEditEndpoint(modelId, "music_cover");
+    const tags = params.prompt?.trim();
+    if (!tags) throw new Error("A cover needs a target style prompt");
+    return this.runMusicEdit(modelId, source, params, {
+      edit_mode: "remix",
+      tags,
+      original_tags: params.sourcePrompt?.trim() || tags,
+      lyrics: params.lyrics,
+      original_lyrics: params.sourceLyrics
+    });
+  }
+
+  /** ACE-Step outpaint (`fal-ai/ace-step/audio-outpaint`). */
+  override async musicExtend(
+    source: Uint8Array,
+    params: MusicExtendParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    this.musicEditEndpoint(modelId, "music_extend");
+    if (params.continueAtSeconds != null) {
+      throw new Error(`fal ${modelId} extends from the ends only; continueAtSeconds is not supported`);
+    }
+    const tags = params.prompt?.trim();
+    if (!tags) throw new Error("Extending needs a style prompt");
+    return this.runMusicEdit(modelId, source, params, {
+      tags,
+      lyrics: params.lyrics,
+      extend_before_duration: params.extendBeforeSeconds,
+      extend_after_duration: params.extendAfterSeconds
+    });
+  }
+
+  /**
+   * Regenerate a window: ACE-Step (`start_time`/`end_time`) or Stable Audio
+   * (`mask_start`/`mask_end` on 2.5, `mask_*_seconds` on 3). Only `replace`.
+   */
+  override async musicInpaint(
+    source: Uint8Array,
+    params: MusicInpaintParams
+  ): Promise<EncodedAudioResult> {
+    const modelId = params.model.id;
+    const endpoint = this.musicEditEndpoint(modelId, "music_inpaint");
+    const mode = params.mode ?? "replace";
+    if (mode !== "replace") {
+      throw new Error(`fal ${modelId} supports inpaint mode "replace" only, not "${mode}"`);
+    }
+    const prompt = params.prompt?.trim();
+    if (!prompt) throw new Error("Inpainting needs a style prompt");
+    const start = params.startSeconds ?? 0;
+    const end =
+      params.endSeconds ??
+      (await probeDurationSec(source, { signal: params.signal }));
+    if (end == null || !(end > start)) {
+      throw new Error("Inpainting needs an end time after the start time");
+    }
+    const fields: Record<string, unknown> =
+      endpoint.schema === "ace_step"
+        ? { tags: prompt, lyrics: params.lyrics, start_time: start, end_time: end }
+        : endpoint.schema === "stable_audio_25"
+          ? { prompt, mask_start: Math.floor(start), mask_end: Math.ceil(end) }
+          : { prompt, mask_start_seconds: start, mask_end_seconds: end };
+    return this.runMusicEdit(modelId, source, params, fields);
   }
 
   override async getAvailableAudioToAudioModels(): Promise<

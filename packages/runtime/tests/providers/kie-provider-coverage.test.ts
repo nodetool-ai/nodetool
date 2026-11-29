@@ -815,3 +815,110 @@ describe("KieProvider — upload error branches", () => {
     ).rejects.toThrow("No downloadUrl in Kie upload response");
   });
 });
+
+describe("KieProvider — music editing (Suno upload endpoints)", () => {
+  function provider() {
+    const p = new KieProvider({ KIE_API_KEY: "k" });
+    const upload = vi
+      .spyOn(p, "uploadMedia")
+      .mockResolvedValue("https://kie.files/src.mp3");
+    return { p, upload };
+  }
+  const mp3 = new Uint8Array([0xff, 0xfb, 0x90, 0x00]);
+
+  it("lists the upload endpoints under their music task", async () => {
+    const models = await new KieProvider({ KIE_API_KEY: "k" }).getAvailableMusicModels();
+    const tasks = new Map(models.map((m) => [m.id, m.supportedTasks]));
+    expect(tasks.get("upload-and-cover-audio")).toEqual(["music_cover"]);
+    expect(tasks.get("upload-and-extend-audio")).toEqual(["music_extend"]);
+    expect(tasks.get("add-vocals")).toEqual(["music_inpaint"]);
+    expect(tasks.get("generate-music")).not.toEqual(["music_cover"]);
+  });
+
+  it("covers an uploaded song with style, lyrics and audio weight", async () => {
+    const { submitted, submitUrls } = mockSunoFlow();
+    const { p, upload } = provider();
+    const out = await p.musicCover(mp3, {
+      model: { id: "upload-and-cover-audio", name: "c", provider: "kie" },
+      prompt: "bossa nova",
+      lyrics: "new words",
+      strength: 0.654
+    });
+    expect(out.mimeType).toBe("audio/mpeg");
+    expect(upload).toHaveBeenCalledWith(
+      expect.objectContaining({ bytes: mp3, mimeType: "audio/mpeg" })
+    );
+    expect(submitUrls[0]).toContain("/api/v1/generate/upload-cover");
+    expect(submitted[0]).toMatchObject({
+      uploadUrl: "https://kie.files/src.mp3",
+      style: "bossa nova",
+      lyrics: "new words",
+      instrumental: false,
+      audioWeight: 0.65,
+      model: "V6"
+    });
+    expect(submitted[0].prompt).toBeUndefined();
+  });
+
+  it("extends from continueAt", async () => {
+    const { submitted, submitUrls } = mockSunoFlow();
+    const { p } = provider();
+    await p.musicExtend(mp3, {
+      model: { id: "upload-and-extend-audio", name: "e", provider: "kie" },
+      prompt: "big finish",
+      continueAtSeconds: 42
+    });
+    expect(submitUrls[0]).toContain("/api/v1/generate/upload-extend");
+    expect(submitted[0]).toMatchObject({ continueAt: 42, style: "big finish", instrumental: true });
+  });
+
+  it("adds vocals with the required title and negative tags", async () => {
+    const { submitted, submitUrls } = mockSunoFlow();
+    const { p } = provider();
+    await p.musicInpaint(mp3, {
+      model: { id: "add-vocals", name: "v", provider: "kie" },
+      mode: "layer",
+      track: "vocals",
+      prompt: "soul",
+      lyrics: "oh yeah"
+    });
+    expect(submitUrls[0]).toContain("/api/v1/generate/add-vocals");
+    expect(submitted[0]).toMatchObject({
+      style: "soul",
+      lyrics: "oh yeah",
+      title: "NodeTool",
+      negativeTags: "low quality, distorted"
+    });
+  });
+
+  it("uses tags for add-instrumental and refuses replace or a window", async () => {
+    const { submitted } = mockSunoFlow();
+    const { p } = provider();
+    const model = { id: "add-instrumental", name: "i", provider: "kie" as const };
+    await p.musicInpaint(mp3, { model, mode: "layer", prompt: "lofi" });
+    expect(submitted[0]).toMatchObject({ tags: "lofi" });
+    expect(submitted[0].style).toBeUndefined();
+    await expect(p.musicInpaint(mp3, { model, mode: "replace" })).rejects.toThrow(
+      'mode "layer"'
+    );
+    await expect(
+      p.musicInpaint(mp3, { model, mode: "layer", startSeconds: 1 })
+    ).rejects.toThrow("time window");
+  });
+
+  it("refuses an edit endpoint for text-to-music and the wrong task", async () => {
+    const { p } = provider();
+    await expect(
+      p.textToMusic({
+        prompt: "x",
+        model: { id: "upload-and-cover-audio", name: "c", provider: "kie" }
+      })
+    ).rejects.toThrow("cannot generate from a prompt");
+    await expect(
+      p.musicCover(mp3, {
+        model: { id: "add-vocals", name: "v", provider: "kie" },
+        prompt: "x"
+      })
+    ).rejects.toThrow("does not support music_cover");
+  });
+});

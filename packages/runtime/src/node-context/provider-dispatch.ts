@@ -28,6 +28,8 @@ import type {
   ImageBox,
   Message,
   Model3D,
+  MusicInpaintMode,
+  MusicSourceParams,
   OutpaintPadding,
   SegmentPoint
 } from "../providers/types.js";
@@ -165,6 +167,49 @@ async function coerceEntityList(
     out.push({ name, descriptor, image });
   }
   return out.length > 0 ? out : undefined;
+}
+
+function optionalNumber(value: unknown): number | undefined {
+  return isNumber(value) ? value : undefined;
+}
+
+function optionalString(value: unknown): string | undefined {
+  return isNonEmptyString(value) ? value : undefined;
+}
+
+const MUSIC_INPAINT_MODES: ReadonlySet<string> = new Set([
+  "replace",
+  "layer",
+  "extract"
+]);
+
+/** Read `mode` for `music_inpaint`, rejecting a value no provider handles. */
+function coerceMusicInpaintMode(value: unknown): MusicInpaintMode | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (isString(value) && MUSIC_INPAINT_MODES.has(value)) {
+    return value as MusicInpaintMode;
+  }
+  throw new Error(
+    `music_inpaint mode must be "replace", "layer" or "extract", got ${JSON.stringify(value)}`
+  );
+}
+
+/** The fields every music task that edits a source song shares. */
+function musicSourceParams(
+  params: Record<string, unknown>,
+  req: ProviderPredictionRequest,
+  signal: AbortSignal | undefined
+): MusicSourceParams {
+  return {
+    signal,
+    model: { id: req.model, name: req.model, provider: req.provider },
+    prompt: optionalString(params.prompt),
+    lyrics: optionalString(params.lyrics),
+    sourceMimeType: optionalString(params.audio_mime_type),
+    seed: optionalNumber(params.seed),
+    audioFormat: optionalString(params.audioFormat),
+    timeoutSeconds: optionalNumber(params.timeout_seconds)
+  };
 }
 
 export async function dispatchCapability(
@@ -534,6 +579,43 @@ export async function dispatchCapability(
         seed: params.seed as number | undefined,
         audioFormat: params.audioFormat as string | undefined,
         timeoutSeconds: params.timeout_seconds as number | undefined
+      });
+    case "music_cover":
+      return provider.musicCover(params.audio as Uint8Array, {
+        ...musicSourceParams(params, req, signal),
+        styleReference:
+          params.style_reference instanceof Uint8Array
+            ? params.style_reference
+            : undefined,
+        strength: optionalNumber(params.strength),
+        sourcePrompt: optionalString(params.source_prompt),
+        sourceLyrics: optionalString(params.source_lyrics),
+        instrumental: isBoolean(params.instrumental)
+          ? params.instrumental
+          : undefined
+      });
+    case "music_extend":
+      return provider.musicExtend(params.audio as Uint8Array, {
+        ...musicSourceParams(params, req, signal),
+        extendAfterSeconds: optionalNumber(params.extend_after_seconds),
+        extendBeforeSeconds: optionalNumber(params.extend_before_seconds),
+        continueAtSeconds: optionalNumber(params.continue_at_seconds)
+      });
+    case "music_inpaint":
+      return provider.musicInpaint(params.audio as Uint8Array, {
+        ...musicSourceParams(params, req, signal),
+        startSeconds: optionalNumber(params.start_seconds),
+        endSeconds: optionalNumber(params.end_seconds),
+        mode: coerceMusicInpaintMode(params.mode),
+        track: optionalString(params.track)
+      });
+    case "stem_separation":
+      return provider.separateStems(params.audio as Uint8Array, {
+        signal,
+        model: { id: req.model, name: req.model, provider: req.provider },
+        sourceMimeType: optionalString(params.audio_mime_type),
+        audioFormat: optionalString(params.audioFormat),
+        timeoutSeconds: optionalNumber(params.timeout_seconds)
       });
     case "audio_to_audio":
       return provider.audioToAudio(params.audio as Uint8Array, {

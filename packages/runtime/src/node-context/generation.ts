@@ -934,6 +934,9 @@ const VIDEO_CAPABILITIES: ReadonlySet<ProviderCapability> = new Set([
 const AUDIO_CAPABILITIES: ReadonlySet<ProviderCapability> = new Set([
   "text_to_speech",
   "text_to_music",
+  "music_cover",
+  "music_extend",
+  "music_inpaint",
   "audio_to_audio",
   "video_to_audio"
 ]);

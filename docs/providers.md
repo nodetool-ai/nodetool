@@ -183,7 +183,7 @@ Sarvam AI covers chat, text-to-speech (Bulbul models), and speech-to-text (Saara
 
 ### MiniMax
 
-MiniMax covers chat, image (Image-01), video (Hailuo 2.3), text-to-speech, and music generation. Speech recognition and embeddings are not available through NodeTool, so use another provider for those. Cloud only, keyed by `MINIMAX_API_KEY`. Set `MINIMAX_REGION` to `china` for a key from the mainland platform. See the [MiniMax provider guide](developer/providers/minimax.md).
+MiniMax covers chat, image (Image-01), video (Hailuo 2.3), text-to-speech, and music generation with Music 3.0 and covers of a reference song. Speech recognition and embeddings are not available through NodeTool, so use another provider for those. Cloud only, keyed by `MINIMAX_API_KEY`. Set `MINIMAX_REGION` to `china` for a key from the mainland platform. See the [MiniMax provider guide](developer/providers/minimax.md).
 
 ### Z.ai
 
@@ -298,7 +298,7 @@ Replicate runs chat, image, video, and music, plus curated speech, transcription
 
 ### ElevenLabs
 
-ElevenLabs covers text-to-speech with a large voice and model catalog, and speech-to-text, plus realtime versions of both. Cloud only, keyed by `ELEVENLABS_API_KEY`. See the [ElevenLabs provider guide](developer/providers/elevenlabs.md).
+ElevenLabs covers text-to-speech with a large voice and model catalog, and speech-to-text, plus realtime versions of both. Eleven Music composes, extends, and inpaints songs and separates stems (see [Music editing](#music-editing)). Cloud only, keyed by `ELEVENLABS_API_KEY`. See the [ElevenLabs provider guide](developer/providers/elevenlabs.md).
 
 ### Topaz
 
@@ -428,6 +428,17 @@ Generic nodes take a `model` property and route to whichever provider owns that 
 A generic node drops parameters the selected provider does not support instead of erroring. Negative prompt, guidance scale, and seed apply mostly to diffusion-style models, and GPT Image and similar API-only models ignore them.
 
 Use a provider-specific node only for controls the generic interface lacks, such as MiniMax text to speech with `emotion` and `pitch`.
+
+## Music editing
+
+Beside text-to-music, providers can implement four operations on an existing song. A music model lists the ones it performs in its supported tasks, and a text-to-music picker shows only models that list `text_to_music`.
+
+| Task | What it does | Providers and models |
+|---|---|---|
+| `music_cover` | Re-render a song in a new style, keeping its melody and structure | MiniMax `music-cover`, FAL ACE-Step Remix, kie.ai Suno Cover |
+| `music_extend` | Continue a song, add an intro, or branch off at a point | ElevenLabs `music_v2` and `music_v2_5`, FAL ACE-Step Extend, kie.ai Suno Extend |
+| `music_inpaint` | Regenerate a time window (`replace`), add a part (`layer`), or isolate a part (`extract`) | ElevenLabs v2 models and FAL ACE-Step and Stable Audio inpaint (`replace`), kie.ai Suno Add Vocals and Add Instrumental (`layer`) |
+| `stem_separation` | Split a mix into stems | ElevenLabs `music_stem_separation` |
 
 ## Getting keys in
 
