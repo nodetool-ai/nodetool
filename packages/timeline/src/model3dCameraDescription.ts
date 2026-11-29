@@ -16,7 +16,10 @@ import {
   type Model3DCameraChannels,
   type Model3DFreeCameraPose
 } from "./model3d.js";
-import { resolveAnimatedLayerProps } from "./render/sceneModel.js";
+import { compileClipAnimations, sampleAnimations } from "./animation/index.js";
+import { resolveBeatAnimations } from "./animation/beat.js";
+import { clipSteppedTime } from "./render/temporal.js";
+import { clipSourceMsAt } from "./timeRemap.js";
 import type { TimelineClip } from "./types.js";
 
 /** What {@link describeModel3DCameraMove} says when nothing moves. */
@@ -46,17 +49,31 @@ export const MODEL3D_RETURNING_CAMERA_DESCRIPTION =
  * on the clip's end, which no frame shows.
  */
 function sampleChannels(clip: TimelineClip): Model3DCameraChannels[] {
+  // The renderer's camera path (`resolveAnimatedLayerProps`), without the
+  // render module: that one loads Yoga, whose top-level await would make
+  // every importer of this package asynchronous.
+  const compiled = compileClipAnimations(
+    resolveBeatAnimations(clip),
+    clip.durationMs,
+    SAMPLE_CANVAS,
+    { staggerCount: 0, staggerUnit: "word" }
+  );
   const samples: Model3DCameraChannels[] = [];
   const lastMs = Math.max(clip.durationMs - 1, 0);
   for (let step = 0; step <= SAMPLE_STEPS; step++) {
-    const props = resolveAnimatedLayerProps(
-      { clip, opacity: 1 },
-      clip.startMs + Math.min((clip.durationMs * step) / SAMPLE_STEPS, lastMs),
-      SAMPLE_CANVAS
+    const timeMs = clipSteppedTime(
+      clip,
+      clip.startMs + Math.min((clip.durationMs * step) / SAMPLE_STEPS, lastMs)
+    );
+    const sample = sampleAnimations(
+      compiled,
+      timeMs - clip.startMs,
+      undefined,
+      clipSourceMsAt(clip, timeMs)
     );
     const channels = {} as Model3DCameraChannels;
     for (const property of MODEL3D_CAMERA_PROPERTIES) {
-      channels[property] = props[property];
+      channels[property] = sample[property];
     }
     samples.push(channels);
   }
