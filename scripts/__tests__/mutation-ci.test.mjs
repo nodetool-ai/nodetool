@@ -462,7 +462,9 @@ it("pins every CI checkout and preserves complete target, budget, and aggregate 
     }
   }
   expect(jobs.plan.steps.find((step) => step.id === "plan").env.BASE).toBe("${{ steps.base.outputs.base }}");
-  expect(jobs.plan.steps.find((step) => step.id === "base").run).toBe('node scripts/mutation-ci.mjs base "$PREVIOUS"');
+  const baseStep = jobs.plan.steps.find((step) => step.id === "base");
+  expect(baseStep.run).toBe('node scripts/mutation-ci.mjs base $REQUIRED "$PREVIOUS"');
+  expect(baseStep.env.REQUIRED).toBe("${{ steps.previous.outputs.required }}");
   expect(jobs.plan.permissions).toEqual({ contents: "read", actions: "read", packages: "read" });
   // A successful dispatched run moves the base too, so a dispatch with a
   // recent `base` clears a backlog left by failed days.
