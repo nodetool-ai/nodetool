@@ -115,8 +115,12 @@ namespace strata
             return;
 
         // Merge GUI audition notes & on-screen keyboard state bi-directionally with host MIDI
+#if !NT_JUCE_IN_PROCESS
         midiCollector.removeNextBlockOfMessages(midiMessages, numSamples);
+#endif
+#if !NT_JUCE_IN_PROCESS
         keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
 
         // Refresh active sample if source changed or new user audio loaded
         const int srcIdx = static_cast<int>(getParam(ParamID::sourceIndex));
@@ -356,3 +360,8 @@ juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
     return new strata::StrataAudioProcessor();
 }
 #endif
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_grainy(juce::AudioProcessor& processor) {
+    return static_cast<strata::StrataAudioProcessor&>(processor).getAPVTS();
+}

@@ -207,7 +207,9 @@ void MoogXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     buffer.clear();
 
     // Merge interactive UI keyboard events into incoming MIDI buffer
+#if !NT_JUCE_IN_PROCESS
     uiMidiCollector_.removeNextBlockOfMessages(midiMessages, numSamples);
+#endif
 
     synth_.setParams(readParamsFromApvts());
     synth_.setPitchBend(static_cast<double>(pitchBendNorm_.load(std::memory_order_relaxed)), 2.0);
@@ -420,4 +422,9 @@ juce::AudioProcessorEditor* MoogXAudioProcessor::createEditor()
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new moogx::MoogXAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_moogx(juce::AudioProcessor& processor) {
+    return static_cast<moogx::MoogXAudioProcessor&>(processor).getApvts();
 }

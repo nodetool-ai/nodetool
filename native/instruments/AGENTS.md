@@ -6,8 +6,10 @@ Each named folder contains imported processor, editor, DSP and resource files.
 `CMakeLists.original.cmake` preserves the source build recipe. The active
 `CMakeLists.txt` builds `nt_instrument_<name>` without a plugin wrapper.
 [Factories.h](Factories.h) exposes the JUCE processor factories. Adopt the
-returned processor in `std::unique_ptr` immediately. Physix uses Piano for its
-library and retains the other processors for optional plugin builds.
+returned processor in `std::unique_ptr` immediately. Physix provides Piano plus Strings, Brass, Percussion and Plucked static
+libraries. Static libraries define `NT_JUCE_IN_PROCESS` to omit editor keyboard
+merging and telemetry locks. The [JUCE bridge](../juce-bridge/README.md) owns
+their in-process timeline integration.
 
 [Shared JUCE setup](../cmake/Juce.cmake) pins `8.0.17-security` for instruments
 and the VST host. Offline builds use `FETCHCONTENT_SOURCE_DIR_JUCE` pointing

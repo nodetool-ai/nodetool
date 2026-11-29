@@ -32,7 +32,7 @@ inline float midiToFreq(float midiNote) noexcept {
 
 // Fast deterministic hash for per-key analog character in [-1, 1]
 inline float keyHash(int key, int salt) noexcept {
-    uint32_t x = static_cast<uint32_t>(key * 73856093 ^ salt * 19349663 ^ 0x9e3779b9u);
+    uint32_t x = static_cast<uint32_t>(key) * 73856093U ^ static_cast<uint32_t>(salt) * 19349663U ^ 0x9e3779b9U;
     x ^= x >> 16;
     x *= 0x85ebca6bu;
     x ^= x >> 13;

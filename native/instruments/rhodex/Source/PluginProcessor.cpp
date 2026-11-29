@@ -185,7 +185,9 @@ void RhodexAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     buffer.clear();
 
     // Merge on-screen / computer keyboard events with incoming MIDI
+#if !NT_JUCE_IN_PROCESS
     keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
 
     const auto params = readParamsFromAPVTS();
     engine.beginBlock(params);
@@ -373,4 +375,9 @@ juce::AudioProcessorEditor* RhodexAudioProcessor::createEditor() {
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
     return new RhodexAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_rhodex(juce::AudioProcessor& processor) {
+    return static_cast<RhodexAudioProcessor&>(processor).getAPVTS();
 }

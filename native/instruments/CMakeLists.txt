@@ -41,6 +41,10 @@ add_subdirectory(impactx)
 add_subdirectory(physix)
 add_subdirectory(worldx)
 
+foreach(device IN ITEMS prophetx rhodex hammondx grainy dxxx dreadx junox guitarx choirx moogx bassx drumx impactx physix worldx)
+    target_compile_definitions(nt_instrument_${device} PRIVATE NT_JUCE_IN_PROCESS=1)
+endforeach()
+
 juce_add_console_app(tst_instruments PRODUCT_NAME "tst_instruments")
 target_sources(tst_instruments PRIVATE tests/tst_instruments.cpp)
 target_link_libraries(tst_instruments PRIVATE

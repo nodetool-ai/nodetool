@@ -130,8 +130,12 @@ void PhysixStringsAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     const int numChannels = buffer.getNumChannels();
     buffer.clear();
 
+#if !NT_JUCE_IN_PROCESS
     midiPlayer_.processBlock(midiMessages, numSamples, getSampleRate());
+#endif
+#if !NT_JUCE_IN_PROCESS
     keyboardState_.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
 
     synth_.setParameters(readCurrentParams());
 
@@ -162,11 +166,13 @@ void PhysixStringsAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             right[sample] = r;
     }
 
+#if !NT_JUCE_IN_PROCESS
     if (telemetryMutex_.try_lock())
     {
         latestTelemetry_ = synth_.captureTelemetry();
         telemetryMutex_.unlock();
     }
+#endif
 }
 
 physix_strings::BowedTelemetry PhysixStringsAudioProcessor::getTelemetrySnapshot() const
@@ -236,4 +242,9 @@ void PhysixStringsAudioProcessor::setStateInformation(const void* data, int size
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new PhysixStringsAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_physix_strings(juce::AudioProcessor& processor) {
+    return static_cast<PhysixStringsAudioProcessor&>(processor).getAPVTS();
 }

@@ -349,7 +349,9 @@ void HammondXProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mid
     buffer.clear();
 
     // Merge on-screen GUI keyboard events with external MIDI
+#if !NT_JUCE_IN_PROCESS
     keyboardState_.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
 
     syncParamsFromAPVTS();
 
@@ -415,4 +417,9 @@ juce::AudioProcessorEditor* HammondXProcessor::createEditor() {
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
     return new HammondXProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_hammondx(juce::AudioProcessor& processor) {
+    return static_cast<HammondXProcessor&>(processor).getAPVTS();
 }

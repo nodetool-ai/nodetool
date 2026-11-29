@@ -414,8 +414,12 @@ describe("build directories and helpers", () => {
     write(join(root, "native", "timeline", "CMakeLists.txt"), "include(CTest)\n");
     write(join(root, "native", "timeline-player", "CMakeLists.txt"), "add_test(NAME t COMMAND t)\n");
     write(join(root, "native", "media", "CMakeLists.txt"), "add_test(NAME m COMMAND m)\n");
+    write(join(root, "native", "juce-bridge", "CMakeLists.txt"), "add_test(NAME j COMMAND j)\n");
     expect(discoverProjects(root)).toEqual(["media", "timeline"]);
     expect(projectHasOwnChanges("timeline", ["native/timeline-player/src/scene/Animation.cpp"])).toBe(true);
+    expect(projectHasOwnChanges("timeline", ["native/juce-bridge/JuceInstrument.cpp"])).toBe(true);
+    expect(projectHasOwnChanges("timeline", ["native/instruments/Factories.h"])).toBe(true);
+    expect(projectHasOwnChanges("timeline", ["native/cmake/Juce.cmake"])).toBe(true);
   });
 
   it("defaults the editor to build-windows on Windows, as its launcher does", () => {

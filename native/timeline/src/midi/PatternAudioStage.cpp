@@ -1,4 +1,5 @@
 #include "midi/PatternAudioStage.h"
+#include "JuceInstrument.h"
 
 #include "audio/ParameterSmoother.h"
 #include "audio/automation/AutomationCurves.h"
@@ -302,6 +303,18 @@ void runSubtractiveInstrumentsStage(const Timeline& timeline, audio::MixPlan& pl
             processor = std::make_shared<WavetableSynthProcessor>(timeline, track);
         } else if (type == u"sampler" && !instrument.value(u"zones").toArray().isEmpty()) {
             processor = std::make_shared<MultisampleSamplerProcessor>(timeline, track);
+        } else if (type == u"juce") {
+            std::vector<jucebridge::Note> notes;
+            const double bpm = timeline.raw.value("tempo").toObject().value("bpm").toDouble(120);
+            for (const auto& clip : timeline.clips) {
+                if (clip.trackId != track.id || clip.mediaType != MediaType::Midi || clip.muted || clip.hidden || clip.durationMs <= 0) { continue; }
+                for (const auto& note : audio::vst::extractMidiNoteEvents(clip.raw, bpm, 48000, clip.inPointMs, clip.durationMs, timeline.raw)) {
+                    notes.push_back({clip.startMs + static_cast<double>(note.startFrame) / 48.0,
+                                     clip.startMs + static_cast<double>(note.gateOffFrame) / 48.0, note.pitch, note.velocity});
+                }
+            }
+            // Shared because MixPlan renderer leases retain processors during retirement.
+            processor = std::make_shared<jucebridge::JuceInstrument>(instrument, std::move(notes));
         } else if (type == u"modal") {
             processor = std::make_shared<ModalSynthProcessor>(timeline, track);
         } else {

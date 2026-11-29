@@ -337,7 +337,9 @@ void ProphetXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     buffer.clear();
 
     // Merge on-screen keyboard events
+#if !NT_JUCE_IN_PROCESS
     keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
 
     // Sync UI wheel drags into synth
     if (pitchBendDirty.exchange(false, std::memory_order_relaxed))
@@ -537,4 +539,9 @@ juce::AudioProcessorEditor* ProphetXAudioProcessor::createEditor()
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new prophetx::ProphetXAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_prophetx(juce::AudioProcessor& processor) {
+    return static_cast<prophetx::ProphetXAudioProcessor&>(processor).apvts;
 }

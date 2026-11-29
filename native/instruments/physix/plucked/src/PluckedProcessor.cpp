@@ -161,8 +161,12 @@ void PhysixPluckedAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     const int numChannels = buffer.getNumChannels();
     buffer.clear();
 
+#if !NT_JUCE_IN_PROCESS
     midiPlayer_.processBlock(midiMessages, numSamples, getSampleRate());
+#endif
+#if !NT_JUCE_IN_PROCESS
     keyboardState_.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
 
     synth_.setParameters(readCurrentParams());
 
@@ -196,11 +200,13 @@ void PhysixPluckedAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
             right[sample] = r;
     }
 
+#if !NT_JUCE_IN_PROCESS
     if (telemetryMutex_.try_lock())
     {
         latestTelemetry_ = synth_.captureTelemetry();
         telemetryMutex_.unlock();
     }
+#endif
 }
 
 physix_plucked::PluckedTelemetry PhysixPluckedAudioProcessor::getTelemetrySnapshot() const
@@ -270,4 +276,9 @@ void PhysixPluckedAudioProcessor::setStateInformation(const void* data, int size
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new PhysixPluckedAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_physix_plucked(juce::AudioProcessor& processor) {
+    return static_cast<PhysixPluckedAudioProcessor&>(processor).getAPVTS();
 }

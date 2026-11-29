@@ -29,6 +29,7 @@ public:
 
     void prepare(double sampleRate) noexcept
     {
+        heldNotes_.reserve(16);
         sampleRate_ = std::max(1.0, sampleRate);
         invSampleRate_ = 1.0 / sampleRate_;
         for (int i = 0; i < kMaxPolyVoices; ++i)

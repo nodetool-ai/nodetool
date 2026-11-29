@@ -143,7 +143,9 @@ void WorldXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
     const int numChannels = buffer.getNumChannels();
     buffer.clear();
 
+#if !NT_JUCE_IN_PROCESS
     keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
     engine.setParams(readCurrentParams());
 
     auto* outL = buffer.getWritePointer(0);
@@ -187,10 +189,12 @@ void WorldXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
             outR[sample] = r;
     }
 
+#if !NT_JUCE_IN_PROCESS
     const auto snap = engine.captureSnapshot();
     const juce::SpinLock::ScopedTryLockType lock(snapshotLock);
     if (lock.isLocked())
         latestSnapshot = snap;
+#endif
 }
 
 void WorldXAudioProcessor::setCurrentProgram(int index)
@@ -288,4 +292,9 @@ juce::AudioProcessorEditor* WorldXAudioProcessor::createEditor()
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new worldx::WorldXAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_worldx(juce::AudioProcessor& processor) {
+    return static_cast<worldx::WorldXAudioProcessor&>(processor).getAPVTS();
 }

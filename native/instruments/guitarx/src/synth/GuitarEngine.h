@@ -27,6 +27,7 @@ public:
 
     void prepare(double sr)
     {
+        pendingNotes.reserve(128);
         sampleRate = sr;
         for (int i = 0; i < kNumStrings; ++i)
             strings[i].prepare(sr, i, kOpenMidi[i]);
@@ -119,7 +120,10 @@ public:
             pn.midiNote = midiNote;
             pn.velocity = velocity;
             pn.samplesRemaining = delaySamples;
-            pendingNotes.push_back(pn);
+            const auto pending = std::find_if(pendingNotes.begin(), pendingNotes.end(),
+                [midiNote](const PendingNote& note) { return note.midiNote == midiNote; });
+            if (pending != pendingNotes.end()) { *pending = pn; }
+            else if (pendingNotes.size() < 128) { pendingNotes.push_back(pn); }
         }
     }
 

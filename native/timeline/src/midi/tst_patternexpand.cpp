@@ -77,6 +77,33 @@ class TestPatternExpand : public QObject {
     Q_OBJECT
 
 private slots:
+    void juceInstrumentFromDocument() {
+        const auto parsed = nt::parseTimeline(QJsonObject{
+            {"tracks", QJsonArray{QJsonObject{{"id", "t"}, {"type", "midi"},
+                {"instrument", QJsonObject{{"type", "juce"}, {"device", "prophetx"}, {"gainDb", -6}}}}}},
+            {"clips", QJsonArray{QJsonObject{{"id", "c"}, {"trackId", "t"}, {"mediaType", "midi"},
+                {"startMs", 0}, {"durationMs", 1000},
+                {"notes", QJsonArray{QJsonObject{{"pitch", 60}, {"velocity", 100}, {"startTick", 0}, {"durationTick", 960}}}}}}}});
+        QVERIFY(parsed.timeline);
+        auto plan = nt::audio::buildMixPlan(requireValue(parsed.timeline));
+        nt::audio::prepareMixPlan(plan, 48000);
+        QVERIFY(!plan.tracks.empty());
+        QVERIFY(!plan.tracks.front().processors.empty());
+        QCOMPARE(plan.tracks.front().processors.front()->id, std::string("instrument"));
+        std::array<float, 256> samples{};
+        nt::audio::MixStats stats{};
+        double energy = 0;
+        nt::testing::allocations = 0;
+        nt::testing::countAllocations = true;
+        for (int block = 0; block < 32; ++block) {
+            samples.fill(0);
+            nt::audio::mixBlock(plan, nullptr, 48000, block * 128.0 / 48.0, 1000.0 / 48000, 128, samples.data(), stats);
+            for (float sample : samples) { energy += static_cast<double>(sample) * sample; }
+        }
+        nt::testing::countAllocations = false;
+        QCOMPARE(static_cast<std::size_t>(nt::testing::allocations), std::size_t{0});
+        QVERIFY(std::isfinite(energy) && energy > 1e-10);
+    }
     void reviewF3NativeInstrumentCallbackAllocations_data() {
         QTest::addColumn<int>("noteCount");
         QTest::newRow("one-note") << 1;

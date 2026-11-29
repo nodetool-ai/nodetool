@@ -173,6 +173,7 @@ void DreadXAudioProcessor::injectUiNoteOff(int midiNote) {
 void DreadXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midiMessages) {
     juce::ScopedNoDenormals noDenormals;
 
+#if !NT_JUCE_IN_PROCESS
     // Merge virtual UI keyboard events
     {
         const juce::SpinLock::ScopedTryLockType sl(uiMidiLock);
@@ -181,6 +182,8 @@ void DreadXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
             pendingUiMidi.clear();
         }
     }
+
+#endif
 
     buffer.clear();
     engine.setParams(readCurrentParams());
@@ -253,4 +256,9 @@ juce::AudioProcessorEditor* DreadXAudioProcessor::createEditor() {
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
     return new DreadXAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_dreadx(juce::AudioProcessor& processor) {
+    return static_cast<DreadXAudioProcessor&>(processor).getAPVTS();
 }

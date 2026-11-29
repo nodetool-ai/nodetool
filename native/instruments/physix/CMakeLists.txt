@@ -13,6 +13,21 @@ target_compile_definitions(nt_instrument_physix PRIVATE
 target_link_libraries(nt_instrument_physix PUBLIC nt_instruments_juce)
 juce_add_binary_data(PhysixAssets SOURCES ir/spruce_soundboard_fdtd.wav ir/piano_harp_sympathetic.wav)
 target_link_libraries(nt_instrument_physix PRIVATE PhysixAssets)
+foreach(variant IN ITEMS strings brass percussion plucked)
+    string(SUBSTRING "${variant}" 0 1 initial)
+    string(TOUPPER "${initial}" initial)
+    string(SUBSTRING "${variant}" 1 -1 rest)
+    set(prefix "${initial}${rest}")
+    add_library(nt_instrument_physix_${variant} STATIC
+        ${variant}/src/${prefix}Processor.cpp ${variant}/src/${prefix}Editor.cpp)
+    target_include_directories(nt_instrument_physix_${variant} PRIVATE src)
+    target_compile_definitions(nt_instrument_physix_${variant} PRIVATE
+        NT_JUCE_IN_PROCESS=1 createPluginFilter=nt_create_physix_${variant}
+        JucePlugin_Name="Physix ${prefix}"
+        JucePlugin_WantsMidiInput=1 JucePlugin_ProducesMidiOutput=0
+        JucePlugin_IsMidiEffect=0 JucePlugin_IsSynth=1)
+    target_link_libraries(nt_instrument_physix_${variant} PUBLIC nt_instruments_juce)
+endforeach()
 if(NT_INSTRUMENTS_PLUGIN_FORMATS)
     juce_add_plugin(PhysixPiano
         COMPANY_NAME                "PhysixAudio"

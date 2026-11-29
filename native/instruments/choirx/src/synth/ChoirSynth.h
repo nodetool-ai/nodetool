@@ -22,6 +22,8 @@ public:
 
     void prepare(double sampleRate) noexcept
     {
+        heldNotes.reserve(128);
+        sustainedNotes.reserve(128);
         sr = std::max(8000.0, sampleRate);
         invSr = 1.0 / sr;
         for (int i = 0; i < kMaxVoices; ++i)
@@ -214,10 +216,13 @@ public:
         if (sustainPedalDown && !down)
         {
             sustainPedalDown = false;
-            auto copy = sustainedNotes;
+            std::array<int, 128> copy{};
+            const auto count = sustainedNotes.size();
+            std::copy(sustainedNotes.begin(), sustainedNotes.end(), copy.begin());
             sustainedNotes.clear();
-            for (int n : copy)
+            for (std::size_t i = 0; i < count; ++i)
             {
+                const int n = copy[i];
                 if (std::find(heldNotes.begin(), heldNotes.end(), n) == heldNotes.end())
                 {
                     for (auto& v : voices)

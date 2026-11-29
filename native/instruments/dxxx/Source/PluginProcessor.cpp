@@ -122,12 +122,19 @@ void DXXXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
     buffer.clear();
 
     {
+#if NT_JUCE_IN_PROCESS
+        // No editor can mutate patches in the in-process build.
+        constexpr bool ownsPatch = true;
+#else
         const juce::SpinLock::ScopedTryLockType sl(patchLock_);
-        if (sl.isLocked()) {
+        const bool ownsPatch = sl.isLocked();
+#endif
+        if (ownsPatch) {
             if (patchDirty_) {
                 engine_.setPatch(activePatch_);
                 patchDirty_ = false;
-            } else {
+            }
+            {
                 pullAPVTSIntoPatch(engine_.getPatch());
                 activePatch_.dacMode      = engine_.getPatch().dacMode;
                 activePatch_.stereoSpread = engine_.getPatch().stereoSpread;
@@ -141,7 +148,9 @@ void DXXXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::Mi
         engine_.setSustainPedal(susReq > 0);
     }
 
+#if !NT_JUCE_IN_PROCESS
     keyboardState_.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
     demoPlayer_.process(engine_, numSamples);
 
     auto* outL = buffer.getWritePointer(0);
@@ -282,4 +291,9 @@ juce::AudioProcessorEditor* DXXXAudioProcessor::createEditor() {
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
     return new DXXXAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_dxxx(juce::AudioProcessor& processor) {
+    return static_cast<DXXXAudioProcessor&>(processor).getAPVTS();
 }

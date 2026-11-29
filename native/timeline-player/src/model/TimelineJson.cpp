@@ -84,6 +84,14 @@ Vec2 vec2From(const QJsonValue& v, Vec2 fallback) {
 
 QJsonObject normalizeMidiInstrument(QJsonObject instrument) {
     const QString type = instrument.value("type").toString();
+    if (type == u"juce") {
+        if (!instrument.value("device").isString()) { instrument.insert("device", "prophetx"); }
+        const auto state = QByteArray::fromBase64Encoding(instrument.value("state").toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+        instrument.insert("state", state ? QString::fromLatin1(state.decoded.toBase64()) : QString());
+        const double gain = instrument.value("gainDb").toDouble();
+        instrument.insert("gainDb", std::isfinite(gain) ? std::clamp(gain, -120.0, 24.0) : 0.0);
+        return instrument;
+    }
     const QJsonObject env{{"attackMs", 5}, {"decayMs", 100}, {"sustain", 0.7}, {"releaseMs", 100}};
     const QJsonObject osc{{"table", "prime"}, {"position", 0}, {"semitones", 0},
                           {"fine", 0}, {"level", 0.75}, {"unison", 1}, {"detune", 0.2}};

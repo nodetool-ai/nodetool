@@ -107,7 +107,9 @@ namespace strata::dsp
     {
         if (index == kUserSourceIndex)
         {
+#if !NT_JUCE_IN_PROCESS
             const juce::SpinLock::ScopedLockType lock(userLock);
+#endif
             if (userSample != nullptr)
                 return userSample;
             return factorySamples[0];

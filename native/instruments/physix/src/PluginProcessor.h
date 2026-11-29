@@ -7,6 +7,9 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_dsp/juce_dsp.h>
 #include <mutex>
+#if NT_JUCE_IN_PROCESS
+#include "nt/FrozenConvolution.h"
+#endif
 
 class PhysixPianoAudioProcessor final : public juce::AudioProcessor
 {
@@ -61,8 +64,11 @@ private:
     // Dual partitioned convolution:
     //  1. 2D FDTD Spruce Soundboard (or user-loaded .wav IR)
     //  2. 88-String Sympathetic Open-Harp IR (smoothly gated by sustain pedal & sympatheticLevel)
-    juce::dsp::Convolution             soundboardConv_;
-    juce::dsp::Convolution             sympatheticConv_;
+#if NT_JUCE_IN_PROCESS
+    nt::FrozenConvolution soundboardConv_, sympatheticConv_;
+#else
+    juce::dsp::Convolution soundboardConv_, sympatheticConv_;
+#endif
     juce::AudioBuffer<float>           convScratch_;
     juce::AudioBuffer<float>           sympScratch_;
     float                              sympPedalEnv_ = 0.0f;

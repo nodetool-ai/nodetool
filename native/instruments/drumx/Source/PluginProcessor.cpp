@@ -384,3 +384,8 @@ juce::AudioProcessorEditor* DrumXAudioProcessor::createEditor() {
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() {
     return new DrumXAudioProcessor();
 }
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_drumx(juce::AudioProcessor& processor) {
+    return static_cast<DrumXAudioProcessor&>(processor).apvts;
+}

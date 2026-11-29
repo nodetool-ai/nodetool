@@ -365,7 +365,9 @@ void BassXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
         return;
 
     // Merge interactive UI fretboard/keyboard MIDI events into the buffer
+#if !NT_JUCE_IN_PROCESS
     keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
 
     const BassParameters params = readParameters();
 
@@ -517,4 +519,9 @@ juce::AudioProcessorEditor* BassXAudioProcessor::createEditor()
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new BassXAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_bassx(juce::AudioProcessor& processor) {
+    return static_cast<BassXAudioProcessor&>(processor).getAPVTS();
 }

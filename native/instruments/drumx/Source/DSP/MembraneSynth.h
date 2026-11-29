@@ -44,10 +44,10 @@ public:
     void reset() noexcept {
         for (int i = 0; i < NumModes; ++i) {
             modes[i].reset();
-            coupledModes[i].reset();
             baseFreqs[i] = 100.0f;
             modeWeights[i] = 0.0f;
         }
+        for (auto& mode : coupledModes) { mode.reset(); }
         tensionEnv = 0.0f;
         tensionDecay = 0.999f;
         pitchModDepth = 0.0f;

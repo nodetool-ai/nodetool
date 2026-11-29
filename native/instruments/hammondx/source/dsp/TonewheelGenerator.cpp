@@ -517,7 +517,7 @@ TonewheelOutput TonewheelGenerator::processSample() noexcept {
 
             // Physical bin crosstalk: adjacent pickups in the generator bin (w+12, w+48, w-12) bleed into this busbar!
             if (leakAmt > 0.0001f) {
-                const int wBin1 = (w + 48 < kNumTonewheels) ? (w + 48) : (w - 48);
+                const int wBin1 = (w + 48) % kNumTonewheels;
                 const int wBin2 = (w + 12 < kNumTonewheels) ? (w + 12) : (w - 12);
                 const int wAdj  = (w + 1 < kNumTonewheels)  ? (w + 1)  : (w - 1);
                 upperSum += loaded * leakAmt * (
@@ -534,7 +534,7 @@ TonewheelOutput TonewheelGenerator::processSample() noexcept {
             lowerSum += loaded * wave;
 
             if (leakAmt > 0.0001f) {
-                const int wBin1 = (w + 48 < kNumTonewheels) ? (w + 48) : (w - 48);
+                const int wBin1 = (w + 48) % kNumTonewheels;
                 lowerSum += loaded * leakAmt * 0.65f * wheelRawSample_[wBin1];
             }
         }

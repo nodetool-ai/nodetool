@@ -218,6 +218,11 @@ void ImpactXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
+#if NT_JUCE_IN_PROCESS
+    if (patternDirty_.exchange(false, std::memory_order_acq_rel)) {
+        engine_.sequencer().setPattern(sharedPattern_);
+    }
+#else
     // Apply any pending sequencer pattern edits from UI thread
     if (patternDirty_.exchange(false, std::memory_order_acq_rel))
     {
@@ -228,6 +233,7 @@ void ImpactXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
             patternDirty_.store(true, std::memory_order_release);
     }
 
+#endif
     // Drain UI pad audition triggers
     while (triggerRead_.load(std::memory_order_acquire) != triggerWrite_.load(std::memory_order_acquire))
     {
@@ -269,12 +275,14 @@ void ImpactXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     if (samplePos < numSamples)
         engine_.processBlock(outL + samplePos, outR + samplePos, numSamples - samplePos);
 
+#if !NT_JUCE_IN_PROCESS
     // Publish telemetry snapshot for UI
     {
         const juce::SpinLock::ScopedTryLockType lock(telemetryLock_);
         if (lock.isLocked())
             telemetry_ = engine_.captureTelemetry();
     }
+#endif
 }
 
 juce::AudioProcessorEditor* ImpactXAudioProcessor::createEditor()
@@ -454,4 +462,9 @@ void ImpactXAudioProcessor::setStateInformation(const void* data, int sizeInByte
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new impactx::ImpactXAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_impactx(juce::AudioProcessor& processor) {
+    return static_cast<impactx::ImpactXAudioProcessor&>(processor).apvts;
 }

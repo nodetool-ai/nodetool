@@ -225,7 +225,9 @@ void GuitarXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce:
     const int numSamples = buffer.getNumSamples();
     buffer.clear();
 
+#if !NT_JUCE_IN_PROCESS
     keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
     engine.setParameters(readParameters());
 
     auto* outL = buffer.getWritePointer(0);
@@ -367,4 +369,9 @@ juce::AudioProcessorEditor* GuitarXAudioProcessor::createEditor()
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new guitarx::GuitarXAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_guitarx(juce::AudioProcessor& processor) {
+    return static_cast<guitarx::GuitarXAudioProcessor&>(processor).getAPVTS();
 }

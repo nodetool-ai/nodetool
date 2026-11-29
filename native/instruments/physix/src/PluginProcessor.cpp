@@ -266,10 +266,14 @@ void PhysixPianoAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
     buffer.clear();
 
     // Inject MIDI file player events before keyboardState_ so the on-screen keys light up!
+#if !NT_JUCE_IN_PROCESS
     midiPlayer_.processBlock(midiMessages, numSamples, getSampleRate());
+#endif
 
     // Merge on-screen keyboard events into midiMessages
+#if !NT_JUCE_IN_PROCESS
     keyboardState_.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
 
     // Sync parameters once per block
     auto params = readCurrentParams();
@@ -372,11 +376,13 @@ void PhysixPianoAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, j
     }
 
     // Non-blocking try_lock to publish telemetry to GUI thread
+#if !NT_JUCE_IN_PROCESS
     if (telemetryMutex_.try_lock())
     {
         latestTelemetry_ = synth_.captureTelemetry();
         telemetryMutex_.unlock();
     }
+#endif
 }
 
 physix::SynthTelemetry PhysixPianoAudioProcessor::getTelemetrySnapshot() const
@@ -448,4 +454,9 @@ void PhysixPianoAudioProcessor::setStateInformation(const void* data, int sizeIn
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new PhysixPianoAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_physix(juce::AudioProcessor& processor) {
+    return static_cast<PhysixPianoAudioProcessor&>(processor).getAPVTS();
 }

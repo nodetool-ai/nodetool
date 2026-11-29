@@ -244,7 +244,9 @@ void JunoXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::M
     }
 
     // Merge on-screen keyboard MIDI events
+#if !NT_JUCE_IN_PROCESS
     keyboardState.processNextMidiBuffer(midiMessages, 0, numSamples, true);
+#endif
 
     // Sync parameters
     synth.setParameters(readParametersFromApvts());
@@ -436,4 +438,9 @@ juce::AudioProcessorEditor* JunoXAudioProcessor::createEditor()
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new junox::JunoXAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_junox(juce::AudioProcessor& processor) {
+    return static_cast<junox::JunoXAudioProcessor&>(processor).getApvts();
 }

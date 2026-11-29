@@ -50,11 +50,13 @@ inline bool countsAnAllocation() {
 }  // namespace nt::testing
 
 #ifdef NT_SANITIZED
+#ifndef NT_TEST_MANUAL_ALLOCATION_HOOKS
 namespace {
 // The runtime refuses a pair with a null hook.
 const int ntAllocationHooksInstalled = __sanitizer_install_malloc_and_free_hooks(
     [](const volatile void*, std::size_t) { nt::testing::noteAllocation(); }, [](const volatile void*) {});
 }
+#endif
 #else
 void* operator new(std::size_t n) {
     nt::testing::noteAllocation();

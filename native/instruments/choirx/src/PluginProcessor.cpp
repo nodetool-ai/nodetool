@@ -191,6 +191,7 @@ void ChoirXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
 {
     juce::ScopedNoDenormals noDenormals;
 
+#if !NT_JUCE_IN_PROCESS
     // Merge pending UI keyboard events
     {
         std::lock_guard<std::mutex> lock(uiMidiMutex);
@@ -201,6 +202,7 @@ void ChoirXAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::
         }
     }
 
+#endif
     synth.setParams(readParamsFromApvts());
 
     const int numSamples = buffer.getNumSamples();
@@ -362,4 +364,9 @@ juce::AudioProcessorEditor* ChoirXAudioProcessor::createEditor()
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
     return new choirx::ChoirXAudioProcessor();
+}
+
+// Control thread only. The processor owns this parameter state.
+juce::AudioProcessorValueTreeState& nt_parameters_choirx(juce::AudioProcessor& processor) {
+    return static_cast<choirx::ChoirXAudioProcessor&>(processor).getApvts();
 }
