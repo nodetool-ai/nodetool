@@ -114,7 +114,7 @@ Tools that need no provider work without keys: node search, workflow validation,
 
 ## Run in Docker
 
-[`packages/cli-mcp/Dockerfile`](../packages/cli-mcp/Dockerfile) installs the published package and starts the server over stdio. MCP directories such as Glama build it to list the tools, and it starts without keys.
+[`packages/cli-mcp/Dockerfile`](https://github.com/nodetool-ai/nodetool/blob/main/packages/cli-mcp/Dockerfile) installs the published package and starts the server over stdio. MCP directories such as Glama build it to list the tools, and it starts without keys.
 
 ```bash
 docker build -t nodetool-mcp packages/cli-mcp
