@@ -3527,7 +3527,7 @@ its metrics — success rate, expectation score, tool calls, duration, and cost.
 `codeact`, `app-build`, `tool-loop`, `workflow-escalation`, `script-tools`,
 `jsscript-tools`, `sketch-tools`, `timeline-tools`, `storyboard-tools`,
 `model3d-tools`, `svg-tools`, `audio-tools`, `app-tools`, `memory-tools`,
-`text-document-tools`, `creative-pipeline`.
+`text-document-tools`, `creative-pipeline`, `game-tools`.
 
 **Options** (the same on every suite):
 
