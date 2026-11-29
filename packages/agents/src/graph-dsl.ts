@@ -30,8 +30,9 @@ import { GRAPH_DSL_PACKAGE } from "./codeact/graph-dsl-package.js";
 import { mountActionModules } from "./codeact/sandbox-packages.js";
 import {
   actionLineOffset,
-  annotateFailure
-} from "./codeact/action-diagnostics.js";
+  annotateActionStack,
+  reparseSyntaxError
+} from "./codeact/action-stack.js";
 import { isRecord, isString } from "./utils/type-guards.js";
 
 /** Wall-clock budget for a graph program. Pure graph building is fast. */
@@ -80,9 +81,7 @@ export interface GraphDslResult {
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
-  return isRecord(value)
-    ? (value as Record<string, unknown>)
-    : null;
+  return isRecord(value) ? (value as Record<string, unknown>) : null;
 }
 
 /**
@@ -274,7 +273,15 @@ export async function evaluateDslProgram(
   const lines = readNodeSourceLines(lineState);
 
   if (!run.success) {
-    const failure = annotateFailure(run.error, run.stack, prelude, code);
+    // No CodeAct prelude runs here, so its reserved-binding checks do not apply.
+    const failure: { error?: string; stack?: string } =
+      reparseSyntaxError(run.error, code) ??
+      (run.stack
+        ? {
+            error: run.error,
+            stack: annotateActionStack(run.stack, prelude, code).stack
+          }
+        : { error: run.error });
     const result: GraphDslResult = {
       error: evaluationHint(failure.error ?? "Program execution failed."),
       lines
@@ -301,7 +308,8 @@ export async function evaluateGraphProgram(
 ): Promise<GraphDslResult> {
   if (isDslPackProgram(code)) return evaluateDslProgram(code, options);
   const legacyOptions: EvaluateGraphDslOptions = {};
-  if (options.timeoutMs !== undefined) legacyOptions.timeoutMs = options.timeoutMs;
+  if (options.timeoutMs !== undefined)
+    legacyOptions.timeoutMs = options.timeoutMs;
   if (options.signal !== undefined) legacyOptions.signal = options.signal;
   return { ...(await evaluateGraphDsl(code, legacyOptions)), deprecated: true };
 }
