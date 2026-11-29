@@ -104,6 +104,7 @@ export class ElementNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: emptyImage(),
     title: "Frontal Image",
     description: "A front view of the element."
@@ -120,6 +121,7 @@ export class ElementNode extends BaseNode {
 
   @prop({
     type: "video",
+    required: false,
     default: emptyVideo(),
     title: "Video",
     description:

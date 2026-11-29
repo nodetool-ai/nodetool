@@ -204,6 +204,7 @@ export class SummarizerNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",
@@ -218,6 +219,7 @@ export class SummarizerNode extends BaseNode {
 
   @prop({
     type: "audio",
+    required: false,
     default: {
       type: "audio",
       uri: "",
@@ -587,6 +589,7 @@ export class ExtractorNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",
@@ -601,6 +604,7 @@ export class ExtractorNode extends BaseNode {
 
   @prop({
     type: "audio",
+    required: false,
     default: {
       type: "audio",
       uri: "",
@@ -724,6 +728,7 @@ export class ClassifierNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",
@@ -738,6 +743,7 @@ export class ClassifierNode extends BaseNode {
 
   @prop({
     type: "audio",
+    required: false,
     default: {
       type: "audio",
       uri: "",

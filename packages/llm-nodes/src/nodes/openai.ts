@@ -393,6 +393,7 @@ export class EditImageNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: {
       type: "image",
       uri: "",

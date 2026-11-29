@@ -10,8 +10,10 @@ export type SubgraphInputs = {
 };
 
 export interface SubgraphOutputs {
+  [name: string]: any;
 }
 
+/** Execute an inline sub-graph as an isolated workflow. Inputs/outputs are derived from inner Input/Output nodes. */
 export function subgraph(inputs: SubgraphInputs): Promise<SubgraphOutputs> {
   return callNode<SubgraphOutputs>("nodetool.workflows.subgraph.Subgraph", inputs);
 }

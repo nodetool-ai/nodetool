@@ -373,6 +373,7 @@ export class ConstantSketchNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: imageRefDefault,
     title: "Image",
     description: "Flattened composite (filled when you edit in the UI)."
@@ -381,6 +382,7 @@ export class ConstantSketchNode extends BaseNode {
 
   @prop({
     type: "image",
+    required: false,
     default: imageRefDefault,
     title: "Mask",
     description: "Mask output when configured in the editor."
