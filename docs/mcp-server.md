@@ -112,6 +112,15 @@ On a server without the desktop app or the `nodetool` CLI, put the keys in `~/.n
 
 Tools that need no provider work without keys: node search, workflow validation, assets, and the local file tools.
 
+## Run in Docker
+
+[`packages/cli-mcp/Dockerfile`](https://github.com/nodetool-ai/nodetool/blob/main/packages/cli-mcp/Dockerfile) installs the published package and starts the server over stdio. MCP directories such as Glama build it to list the tools, and it starts without keys.
+
+```bash
+docker build -t nodetool-mcp packages/cli-mcp
+docker run -i --rm -e FAL_API_KEY=... nodetool-mcp
+```
+
 ## With and without Studio
 
 `nodetool-mcp serve` checks for a running classic API server on `127.0.0.1` at port 7777 (or `PORT`), over HTTPS when `TLS_CERT` and `TLS_KEY` are set. When one answers its MCP handshake, the stdio process forwards every request to it. Actions then run in that process, and an open editor shows the agent's changes as they happen.
