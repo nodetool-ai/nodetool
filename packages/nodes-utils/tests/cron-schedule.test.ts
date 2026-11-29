@@ -123,6 +123,45 @@ describe("spring forward", () => {
     ]);
   });
 
+  // America/New_York skips 02:00-03:00 on 2026-03-08 (07:00Z is 03:00 EDT).
+  it.each([
+    ["0,30 2 * * *", ["2026-03-08T07:00:00.000Z", "2026-03-09T06:00:00.000Z", "2026-03-09T06:30:00.000Z"]],
+    ["15,45 2 * * *", ["2026-03-08T07:00:00.000Z", "2026-03-09T06:15:00.000Z", "2026-03-09T06:45:00.000Z"]],
+    ["*/15 2 * * *", ["2026-03-08T07:00:00.000Z", "2026-03-09T06:00:00.000Z", "2026-03-09T06:15:00.000Z"]],
+    ["0-59/20 2 * * *", ["2026-03-08T07:00:00.000Z", "2026-03-09T06:00:00.000Z", "2026-03-09T06:20:00.000Z"]],
+    ["0 2,14 * * *", ["2026-03-08T07:00:00.000Z", "2026-03-08T18:00:00.000Z", "2026-03-09T06:00:00.000Z"]],
+    ["30 2-3 * * *", ["2026-03-08T07:00:00.000Z", "2026-03-08T07:30:00.000Z", "2026-03-09T06:30:00.000Z"]],
+    ["*/30 1-3 * * *", [
+      "2026-03-08T06:00:00.000Z",
+      "2026-03-08T06:30:00.000Z",
+      "2026-03-08T07:00:00.000Z",
+      "2026-03-08T07:30:00.000Z",
+      "2026-03-09T05:00:00.000Z"
+    ]]
+  ])("fires %j once after the gap, on the day of the gap", (expr, expected) => {
+    expect(fires(expr, "America/New_York", "2026-03-08T04:00:00Z", expected.length)).toEqual(expected);
+  });
+
+  it("resolves a slot inside a half-hour gap", () => {
+    // Australia/Lord_Howe skips 02:00-02:30 on 2026-10-04 (15:30Z is 02:30 LHDT).
+    expect(fires("15 2 * * *", "Australia/Lord_Howe", "2026-10-03T00:00:00Z", 2)).toEqual([
+      "2026-10-03T15:30:00.000Z",
+      "2026-10-04T15:15:00.000Z"
+    ]);
+  });
+
+  it("skips a wildcard-hour time inside the gap instead of moving it", () => {
+    expect(fires("30 * * * *", "America/New_York", "2026-03-08T05:00:00Z", 3)).toEqual([
+      "2026-03-08T05:30:00.000Z",
+      "2026-03-08T06:30:00.000Z",
+      "2026-03-08T07:30:00.000Z"
+    ]);
+    expect(fires("0 */2 * * *", "America/New_York", "2026-03-08T04:30:00Z", 2)).toEqual([
+      "2026-03-08T05:00:00.000Z",
+      "2026-03-08T08:00:00.000Z"
+    ]);
+  });
+
   it("keeps an hourly schedule on the hour with no extra or missing fire", () => {
     expect(fires("0 * * * *", "Europe/Berlin", "2026-03-29T00:30:00Z", 4)).toEqual([
       "2026-03-29T01:00:00.000Z",
@@ -155,6 +194,46 @@ describe("fall back", () => {
     );
   });
 
+  // America/New_York repeats 01:00-02:00 on 2026-11-01 (01:30 EDT is 05:30Z,
+  // 01:30 EST is 06:30Z).
+  it.each([
+    ["30 1,2 * * *", ["2026-11-01T05:30:00.000Z", "2026-11-01T07:30:00.000Z", "2026-11-02T06:30:00.000Z"]],
+    ["30 1-2 * * *", ["2026-11-01T05:30:00.000Z", "2026-11-01T07:30:00.000Z", "2026-11-02T06:30:00.000Z"]],
+    ["30 0-3 * * *", [
+      "2026-11-01T04:30:00.000Z",
+      "2026-11-01T05:30:00.000Z",
+      "2026-11-01T07:30:00.000Z",
+      "2026-11-01T08:30:00.000Z"
+    ]],
+    ["0,30 1 * * *", ["2026-11-01T05:00:00.000Z", "2026-11-01T05:30:00.000Z", "2026-11-02T06:00:00.000Z"]],
+    ["*/20 1 * * *", [
+      "2026-11-01T05:00:00.000Z",
+      "2026-11-01T05:20:00.000Z",
+      "2026-11-01T05:40:00.000Z",
+      "2026-11-02T06:00:00.000Z"
+    ]],
+    ["0-59/30 1 * * *", ["2026-11-01T05:00:00.000Z", "2026-11-01T05:30:00.000Z", "2026-11-02T06:00:00.000Z"]]
+  ])("fires each repeated time of %j once", (expr, expected) => {
+    expect(fires(expr, "America/New_York", "2026-11-01T04:00:00Z", expected.length)).toEqual(expected);
+  });
+
+  it("does not fire a repeated time again when asked from inside its second occurrence", () => {
+    // 06:10Z is 01:10 EST, after 01:30 EDT fired and before 01:30 EST.
+    expect(nextCronFireMs("30 1,2 * * *", "America/New_York", Date.parse("2026-11-01T06:10:00Z"))).toBe(
+      Date.parse("2026-11-01T07:30:00Z")
+    );
+  });
+
+  it("keeps a wildcard-hour list firing on both passes of the repeated hour", () => {
+    expect(fires("0,30 * * * *", "America/New_York", "2026-11-01T04:45:00Z", 5)).toEqual([
+      "2026-11-01T05:00:00.000Z",
+      "2026-11-01T05:30:00.000Z",
+      "2026-11-01T06:00:00.000Z",
+      "2026-11-01T06:30:00.000Z",
+      "2026-11-01T07:00:00.000Z"
+    ]);
+  });
+
   it("keeps an hourly schedule firing every real hour through the repeat", () => {
     expect(fires("0 * * * *", "Europe/Berlin", "2026-10-24T23:30:00Z", 4)).toEqual([
       "2026-10-25T00:00:00.000Z",
@@ -162,6 +241,27 @@ describe("fall back", () => {
       "2026-10-25T02:00:00.000Z",
       "2026-10-25T03:00:00.000Z"
     ]);
+  });
+});
+
+describe("away from a transition", () => {
+  it("advances strictly and stays on the wall clock in zones with odd offsets", () => {
+    const zones = ["Asia/Kolkata", "Australia/Lord_Howe", "Pacific/Chatham", "America/St_Johns", "Asia/Tokyo"];
+    for (const zone of zones) {
+      const local = new Intl.DateTimeFormat("en-GB", {
+        timeZone: zone,
+        hourCycle: "h23",
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+      const got = fires("23 0-20/4 * * *", zone, "2026-06-10T00:00:00Z", 12);
+      expect(got).toHaveLength(12);
+      expect(new Set(got).size).toBe(12);
+      expect([...got].sort()).toEqual(got);
+      for (const iso of got) {
+        expect(["00:23", "04:23", "08:23", "12:23", "16:23", "20:23"]).toContain(local.format(new Date(iso)));
+      }
+    }
   });
 });
 
