@@ -248,10 +248,34 @@ node that fits a handle.
   value. It is the only way to close a cycle. The DSL cannot express the back
   edge, so build loops with the graph tools or workflow JSON.
 - `nodetool.agents.Decision` lets a model make the call: `prompt` is a yes/no
-  question, `value` is what it judges (images are shown to the model),
-  `decision` is the bool and `if_true`/`if_false` route `value` like `If`. Wire
-  `decision` into `Loop.condition` to loop until a model is satisfied, and phrase
-  the question so yes means "loop again".
+  question, `value` is what it judges (images are shown to the model, and a
+  video as four evenly spaced frames), `decision` is the bool and
+  `if_true`/`if_false` route `value` like `If`. Wire `decision` into
+  `Loop.condition` to loop until a model is satisfied, and phrase the question
+  so yes means "loop again".
+
+### Approval and brand review
+
+When the user wants generated media checked before it counts as done (brand
+guidelines, a brief, compliance rules), put one `nodetool.agents.Decision`
+between the generator and the outputs. Do not build a review out of `Agent`,
+`Classifier` and `If`.
+
+- Wire the image, video or list of images into `value`. Add the guidelines as
+  a dynamic input such as `brand_guidelines`, fed by a multi-line
+  `StringInput`.
+- Ask a question that fails closed: "Does this follow every rule in the brand
+  guidelines? Answer no if any rule is broken or you cannot tell."
+- Route `if_true` to the approved `Output`, `if_false` to a rejected `Output`,
+  and `reason` to a review-note `Output`.
+- For one verdict per image, put the `Decision` after a `ListGenerator` and a
+  `TextToImage`, and `Collect` each branch. A list wired straight into `value`
+  gets one verdict for the whole set.
+- Load a starting graph with `get_example_workflow` from `nodetool-base`:
+  "Brand Review for an Ad Image", "Brand Review for a Batch of Ad Images" or
+  "Brand Review for an Ad Video".
+- No node pauses a run for a person to approve. Say so if the user asks for
+  human sign-off.
 
 ## Debugging and validation
 
