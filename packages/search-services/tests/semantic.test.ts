@@ -14,6 +14,8 @@ import { SqliteVecProvider, isManagedCollection } from "@nodetool-ai/vectorstore
 import {
   acquireSearchLease,
   EMBED_BUDGET_LEASE,
+  EMBED_CHUNK_ATTEMPTS,
+  EMBED_TEXT_MAX_CHARS,
   fuseRankings,
   releaseSearchLease,
   libraryCollections,
@@ -384,6 +386,80 @@ describe.each(dialects)("library search by meaning on %s", (_name, init) => {
     expect(await unembeddedChunkCount(USER, space)).toBe(0);
     expect(await unembeddedChunkCount("owner-without-key", space)).toBeGreaterThan(0);
     // No claim is left behind on the failed owner's item.
+    const held = await getPortableDb().select().from(searchItems).where(isNotNull(searchItems.lease_owner));
+    expect(held).toEqual([]);
+  });
+
+  it("sends the model no more than the capped length of a long metadata chunk", async () => {
+    await init();
+    const calls: string[][] = [];
+    setLibraryEmbedder(fakeEmbedder(calls));
+    files.set("long.txt", "short body");
+    await Asset.create({
+      user_id: USER,
+      name: "long.txt",
+      content_type: "text/plain",
+      metadata: { description: "mountain ".repeat(5000) }
+    });
+    stopLibraryIndexWrites();
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+
+    await runEmbedPass();
+    const sent = calls.flat();
+    expect(sent.some((text) => text.length === EMBED_TEXT_MAX_CHARS)).toBe(true);
+    expect(Math.max(...sent.map((text) => text.length))).toBe(EMBED_TEXT_MAX_CHARS);
+    expect(await unembeddedChunkCount(USER, embeddingSpace("fake", "concepts-v1"))).toBe(0);
+  });
+
+  it("embeds the rest of a batch when the model refuses one chunk, then sets that chunk aside", async () => {
+    await init();
+    const working = fakeEmbedder([]);
+    setLibraryEmbedder(working);
+    await seed();
+    await runEmbedPass();
+
+    // A model change: every chunk needs a vector in the new space, and the
+    // new model refuses any call that holds the refused text.
+    process.env.NODETOOL_SEARCH_EMBEDDING_MODEL = "concepts-v2";
+    const calls: string[][] = [];
+    setLibraryEmbedder({
+      async embed(texts, space, userId) {
+        calls.push(texts);
+        if (texts.some((text) => text.includes("REFUSED"))) throw new Error("Input too long for the model.");
+        return working.embed(texts, space, userId);
+      }
+    });
+    // The refused item is the newest, so its chunks lead every batch.
+    files.set("refused.txt", "plain body");
+    await Asset.create({
+      user_id: USER,
+      name: "refused.txt",
+      content_type: "text/plain",
+      metadata: { description: "REFUSED text the model rejects" }
+    });
+    await reconcileLibraryIndex();
+    await runIndexerPass();
+
+    const space = embeddingSpace("fake", "concepts-v2");
+    const first = await runEmbedPass();
+    expect(first.embedded).toBeGreaterThan(0);
+    expect(first.failed).toBeUndefined();
+    expect(first.parked).toBeUndefined();
+    expect(await unembeddedChunkCount(USER, space)).toBe(1);
+    // The old space still answers while a chunk is outstanding.
+    expect((await libraryCollections(USER)).map((c) => c.space.id).sort()).toEqual([
+      "fake:concepts-v1",
+      "fake:concepts-v2"
+    ]);
+
+    let last = first;
+    for (let attempt = 1; attempt < EMBED_CHUNK_ATTEMPTS; attempt += 1) {
+      last = await runEmbedPass();
+    }
+    expect(last.parked).toBe(1);
+    expect(await unembeddedChunkCount(USER, space)).toBe(0);
+    expect((await libraryCollections(USER)).map((c) => c.space.id)).toEqual(["fake:concepts-v2"]);
     const held = await getPortableDb().select().from(searchItems).where(isNotNull(searchItems.lease_owner));
     expect(held).toEqual([]);
   });
