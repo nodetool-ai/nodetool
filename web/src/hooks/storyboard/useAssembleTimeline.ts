@@ -16,9 +16,7 @@
 import { useCallback, useState } from "react";
 import {
   applyMeasuredShotClipDurations,
-  frameSizeForAspect,
-  type TimelineClip,
-  type TimelineTrack
+  frameSizeForAspect
 } from "@nodetool-ai/timeline";
 import { trpcClient } from "../../trpc/client";
 import {
@@ -156,8 +154,8 @@ export const useAssembleTimeline = (): UseAssembleTimelineResult => {
           const merged = mergeIntoSequence(
             { tracks: doc.tracks, clips },
             {
-              tracks: sequence.tracks as TimelineTrack[],
-              clips: sequence.clips as TimelineClip[],
+              tracks: sequence.tracks,
+              clips: sequence.clips,
               storyboardMaterializations: sequence.storyboardMaterializations
             },
             { boardId, scriptId: doc.linked ? scriptId : null }

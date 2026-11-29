@@ -5,6 +5,7 @@
  *
  * Call it after `useStoryboardServerSync`, whose save status it reads.
  */
+import { z } from "zod";
 import { storyboardDocument } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 
 import type { DraftableEditor } from "../../lib/cloud/cloudWindowDrafts";
@@ -30,6 +31,13 @@ export function storyboardDraftDocument(store: BoardStore, boardId: string): str
   });
 }
 
+/** A stored draft: the title, the document to validate, and an optional linked timeline. */
+const storyboardDraftEnvelope = z.object({
+  name: z.string(),
+  document: z.unknown(),
+  timelineId: z.string().optional().catch(undefined)
+});
+
 /** Puts a stored draft into the store as unsaved edits. False when it is not a storyboard document. */
 export function resumeStoryboardDraft(store: BoardStore, boardId: string, draft: StoredDraft): boolean {
   let parsed: unknown;
@@ -38,19 +46,19 @@ export function resumeStoryboardDraft(store: BoardStore, boardId: string, draft:
   } catch {
     return false;
   }
-  if (!parsed || typeof parsed !== "object") {
+  const envelope = storyboardDraftEnvelope.safeParse(parsed);
+  if (!envelope.success) {
     return false;
   }
-  const { name, document, timelineId } = parsed as Record<string, unknown>;
-  const checked = storyboardDocument.safeParse(document);
+  const checked = storyboardDocument.safeParse(envelope.data.document);
   const board = store.getState().boards[boardId];
-  if (typeof name !== "string" || !checked.success || !board) {
+  if (!checked.success || !board) {
     return false;
   }
   const fields = responseToBoard({
-    name,
+    name: envelope.data.name,
     document: checked.data,
-    timelineId: typeof timelineId === "string" ? timelineId : undefined
+    timelineId: envelope.data.timelineId
   });
   // `applyMerged` records no undo step and stamps the board, so autosave sends
   // it. The open shot is the editor's own state, so it stays.
