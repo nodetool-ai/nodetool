@@ -188,7 +188,7 @@ export function compileAudioGraph(input: CompileInput): CompileSuccess {
   });
   const plan: RealtimePlan = { schemaVersion: 1, revision: input.revision,
     session: { sampleRate: session.sampleRate, quantum: session.quantum, channels: session.channels, width: session.width, height: session.height, seed: session.seed },
-    params: params.sort((a, b) => a.slot - b.slot), slots: slots.sort((a, b) => compareNames(a.id, b.id)), control: controls.program(), render: { passes: [] },
+    params: [...params, ...controls.params(allocator)].sort((a, b) => a.slot - b.slot), slots: slots.sort((a, b) => compareNames(a.id, b.id)), control: controls.program(), render: { passes: [] },
     audio: { buffers, nodes: audio, sinks: outputs } };
   return { status: "ok", plan, boundaries: boundaries.sort((a, b) => compareNames(a.slot, b.slot)), warnings: [], allocation: allocator.snapshot(), stateKeys: [...stateKeys, ...controls.stateKeys()] };
 }

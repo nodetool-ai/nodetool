@@ -1,6 +1,6 @@
 import type { Edge } from "@nodetool-ai/protocol";
 import { PLAN_SCHEMA } from "./generated/PlanSchema.js";
-import { compareNames, CompileFailure, fail, identity, integer, parameterAllocator, prepareGraph, values } from "./CompilerSupport.js";
+import { compareNames, CompileFailure, fail, identity, integer, parameterAllocator, prepareGraph } from "./CompilerSupport.js";
 import { createControlCompiler } from "./ControlCompiler.js";
 import { compileAudioGraph } from "./compileAudioGraph.js";
 import type { BatchBoundary, CompileInput, CompileResult, CompileSuccess, Diagnostic, LiveDescriptor, PlanParameter, RenderPass, RenderPlan, TextureContract } from "./Types.js";
@@ -58,7 +58,13 @@ function compileMixed(input: CompileInput, audioOutputs: readonly string[]): Com
     ops: [...render.plan.control.ops, ...audio.plan.control.ops],
     stateful: [...render.plan.control.stateful, ...audio.plan.control.stateful]
   };
-  const plan: RenderPlan = { ...audio.plan, params: [...audio.plan.params, ...render.plan.params].sort((a, b) => a.slot - b.slot), slots: [...slots.values()].sort((a, b) => compareNames(a.id, b.id)), control, render: render.plan.render };
+  // Section 11.1: a property read by both domains is one synced param that writes a register in each.
+  const params = new Map<string, PlanParameter>(audio.plan.params.map((param) => [identity(param.node, param.field), param]));
+  for (const param of render.plan.params) {
+    const key = identity(param.node, param.field); const shared = params.get(key);
+    params.set(key, shared ? { ...shared, sync: "synced", renderConstant: param.renderConstant } : param);
+  }
+  const plan: RenderPlan = { ...audio.plan, params: [...params.values()].sort((a, b) => a.slot - b.slot), slots: [...slots.values()].sort((a, b) => compareNames(a.id, b.id)), control, render: render.plan.render };
   return { status: "ok", plan, boundaries: [...render.boundaries, ...audio.boundaries].sort((a, b) => compareNames(a.slot, b.slot)),
     warnings: [...render.warnings, ...audio.warnings], allocation: render.allocation, stateKeys: [...render.stateKeys, ...audio.stateKeys] };
 }
@@ -111,7 +117,6 @@ function compile(input: CompileInput): CompileSuccess {
     }
   }
   if (ordered.length !== live.size) { fail([...indegree.keys()].find((id) => (indegree.get(id) ?? 0) > 0) ?? sink.id, "cycle", "Live graph contains a cycle; delay lowering is deferred"); }
-  const params: PlanParameter[] = [];
   const passes: RenderPass[] = []; const slots: Array<RenderPlan["slots"][number]> = [];
   const boundaries: BatchBoundary[] = []; const warnings: Diagnostic[] = [];
   const textures = new Map<string, { id: string; contract: TextureContract; retained: boolean }>();
@@ -180,23 +185,15 @@ function compile(input: CompileInput): CompileSuccess {
         inputs.set(port, source.id);
       }
       if (output.size.kind === "input" && !inputs.has(output.size.input)) { fail(id, "size", output.size.input); }
-      const uniforms = descriptor.uniforms.map((field) => {
-        const register = controls.uniform(node, field).index;
-        // An unconnected property uniform is a render param. Expression leaves fold at compile time instead.
-        if (!("expression" in field) && !incoming.get(id)?.has(field.property)) {
-          const literal = values(node, field);
-          params.push({ slot: allocation.slot(id, field.property), node: id, field: field.property, value: literal.length === 1 ? literal[0] : literal,
-            smooth: "none", sync: "immediate", renderControl: register });
-        }
-        return register;
-      });
+      const uniforms = descriptor.uniforms.map((field) =>
+        controls.uniform(node, field).index);
       passes.push({ node: id, module: descriptor.module, inputs: Object.fromEntries(inputs), uniforms, retention: descriptor.retention, output });
       textures.set(identity(id, descriptor.output), { id, contract: output, retained: descriptor.retention === "retained" });
     } else { fail(id, "unsupported", "Audio signals cannot feed the render region; analysis taps are WP22"); }
   }
   const presented = texture(sinkEdge);
   const plan: RenderPlan = { schemaVersion: PLAN_SCHEMA.properties.schemaVersion.const, revision: input.revision,
-    session: { sampleRate: session.sampleRate, quantum: session.quantum, channels: session.channels, width: session.width, height: session.height, seed: session.seed }, params: params.sort((a, b) => a.slot - b.slot),
+    session: { sampleRate: session.sampleRate, quantum: session.quantum, channels: session.channels, width: session.width, height: session.height, seed: session.seed }, params: controls.params(allocation).sort((a, b) => a.slot - b.slot),
     slots: slots.sort((a, b) => compareNames(a.id, b.id)), control: controls.program(),
     render: { passes, present: { source: presented.id, colorSpace: sinkDescriptor.colorSpace } }, audio: { buffers: [], nodes: [], sinks: [] } };
   const stateKeys = controls.stateKeys();
