@@ -7,11 +7,13 @@ import { SYNTHESIS_NODES } from "./nodes/synthesis.js";
 import { GAME_NODES as GAME_AUDIO_NODES } from "./nodes/game.js";
 import { LIB_AUDIO_DSP_NODES } from "./nodes/lib-audio-dsp.js";
 import { LIB_PEDALBOARD_EXTRA_NODES } from "./nodes/lib-audio-effects.js";
+import { LIVE_AUDIO_DSP_NODES } from "./nodes/live-dsp.js";
 
 export * from "./nodes/audio.js";
 export * from "./nodes/game.js";
 export * from "./nodes/lib-audio-dsp.js";
 export * from "./nodes/lib-audio-effects.js";
+export * from "./nodes/live-dsp.js";
 export * from "./nodes/output.js";
 export * from "./nodes/realtime-audio.js";
 export * from "./nodes/sampler.js";
@@ -57,6 +59,12 @@ export function registerAudioNodes(registry: NodeRegistry): void {
       });
       continue;
     }
+    registry.register(nodeClass);
+  }
+}
+
+export function registerLiveAudioNodes(registry: NodeRegistry): void {
+  for (const nodeClass of LIVE_AUDIO_DSP_NODES) {
     registry.register(nodeClass);
   }
 }

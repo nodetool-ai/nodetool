@@ -1724,9 +1724,7 @@ R6 serves both.
 
 - Q1. Does a run of a graph with a live output always open a session, or does
   the creator choose between a session and a finite render?
-- Q2. Are the live outputs new node types, or do the existing
-  `nodetool.audio.realtime.AudioOutput` and the `Output` node take that role
-  inside a session?
+- Q2. **Decided (WP17): reuse `nodetool.audio.realtime.AudioOutput` for live audio and add `nodetool.live.VideoOut` for live picture.** `AudioOutput` (`AudioOutputNode`, already titled "Audio Out" with `audioSink = "live"`) declares `{ kind: "audio-output", input: "chunk", sink: "device" }`, and `ChunksToAudio` declares `{ kind: "audio-output", input: "chunk", sink: "record" }`. `nodetool.output.Output` stays the generic batch workflow output that persists arbitrary artifacts, while `nodetool.live.VideoOut` (`VideoOutNode`) marks the live picture presentation target with `{ kind: "render-output", input: "image", colorSpace: "srgb" }`.
 - Q3. **Decided (WP02): 44.1 kHz default session rate with miniaudio linear
   conversion on 48 kHz devices.** On Apple M4 Pro, 44.1→48 kHz conversion costs
   0.95 µs mean / 1.33 µs max per 128-frame quantum (0.03% of the 2,900 µs
@@ -1735,8 +1733,7 @@ R6 serves both.
   callback time. Keeping 44.1 kHz as default preserves deterministic offline
   results across machines while still allowing explicit 48 kHz sessions.
 - Q4. Is the picture size a session setting or the size of the window?
-- Q5. Should existing image nodes get live descriptors, or should live work
-  use the generated catalog nodes only?
+- Q5. **Decided (WP17): generate canonical nodes from every published catalog module and also attach live descriptors to existing single-pass GPU image nodes.** `generateCatalogShaderNodes()` produces one `nodetool.shader.<id>` node per `surface: "published"` module in `@nodetool-ai/gpu/pool` with 1:1 uniform fields and I/O contracts. Existing single-pass GPU image filter nodes (`lib.image.filter.{Invert,ConvertToGrayscale,Solarize,Posterize,Emboss,FindEdges,Contour,Smooth}`) also declare static `liveDescriptor` expressions so existing image graphs join live regions without rewriting, while multi-pass recipes and CPU-only image nodes remain batch boundaries.
 - Q6. Which tap policy does a live-to-batch loop need first: on request or
   when idle?
 - Q7. Does the browser render loop run on the main thread or on a worker with
