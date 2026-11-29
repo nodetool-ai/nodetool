@@ -31,11 +31,36 @@ parameter arrays override the endpoints for nonlinear smoothing. Configurations 
 the same block after its header. `init` and executor `reset` run while stopped.
 `process` allocates nothing and performs no I/O or locking.
 
-Pointers stay within the executor's address space. The same source can later
-compile with wasm32 pointers into module memory. ABI 1 is a target-local calling
-interface, not a serialized native/Wasm wire layout. That build and byte parity
-are still unverified (WP24). Fast-math and FMA contraction remain disabled for
-all kernel targets (RT-N6).
+Pointers stay within the executor's address space. The same WP05, WP06 and WP07
+sources compile to a single `wasm32` module with one linear memory for the
+browser `AudioWorklet` through [audio_wasm.cpp](wasm/audio_wasm.cpp) and
+[build_audio_wasm.py](wasm/build_audio_wasm.py) (WP24, RT-N2, section 10.5).
+ABI 1 is a target-local calling interface, not a serialized native/Wasm wire
+layout. Fast-math and FMA contraction remain disabled for all native and Wasm
+kernel targets (RT-N6).
+
+## Browser AudioWorklet and parity
+
+[audio-parity-qualified.json](wasm/audio-parity-qualified.json) lists the
+level-3-qualified built-in kernels (section 15.1). Every built-in kernel uses
+IEEE 754 arithmetic, project math from [math.cpp](src/math.cpp), range-checked
+integer conversions and explicit subnormal clearing (RT-R13), with no relaxed
+SIMD.
+
+`@nodetool-ai/realtime-compiler/browser-audio` provides `BrowserAudioSession`,
+`RealtimeAudioWorkletCore`, `AudioQuantumFifo` and `SharedParamTable`:
+
+- `AudioQuantumFifo` accepts arbitrary Web Audio 1.1 callback block lengths and
+  advances the Wasm executor only in whole 128-frame quanta (section 10.1).
+- `SharedParamTable` passes parameters over a lock-free `SharedArrayBuffer`
+  seqlock when `crossOriginIsolated` is true, and `BrowserAudioSession` falls
+  back to `MessagePort` messages otherwise (section 14.5).
+- [verify_audio_parity.mjs](wasm/verify_audio_parity.mjs) compiles WP16 graphs
+  for every built-in kernel plus control-modulated filtering and compares the
+  headless Chromium `AudioWorklet` output against `nodetool-realtime` offline
+  renders (level 3 byte-identical for qualified kernels, `-90 dBFS` level 2 for
+  any non-qualified kernel), along with both parameter transports, variable
+  render quantum sizes and negative controls.
 
 ## Built-in kernels
 
