@@ -927,3 +927,21 @@ feedback pairs. The live session has no render thread yet (WP14), so neither
 has a running plan to follow. The audio control executor still starts each
 plan with fresh state.
 
+## WP15 live bench and stall test
+
+`live bench` (see the [README](README.md#live-bench-and-the-stall-test)) runs
+the idle, busy, stall and swap profiles and checks the section 13 audio budget
+in [budgets/live-null.json](budgets/live-null.json). The live session records
+the render time of each quantum on the audio render thread (a fixed 10 µs
+histogram, no allocation) and the minimum ring fill in the device callback.
+
+`realtime-live-stall`, `realtime-live-bench-swap` and
+`realtime-live-bench-budget-check` pass with GCC Release, ASan/UBSan and TSan on
+the null device. With a 4 ms sleep added to each quantum, the stall run misses
+the budget with 261 underruns and a minimum ring fill of 0 frames. A 2 s stall
+run misses because no stall ran.
+
+Not covered: the GPU profile and the frame statistics, which need the render
+thread and the surface presenter (WP14), and the 10 minute runs on the
+reference machine with a real device, whose results section 13 requires.
+

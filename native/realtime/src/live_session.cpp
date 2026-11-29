@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <deque>
@@ -332,6 +333,11 @@ struct AudioStats {
     std::uint64_t lateEvents = 0;
     std::uint64_t rejectedEvents = 0;
     std::uint64_t sinkRamps = 0;
+    std::uint64_t renderedQuanta = 0;
+    std::uint64_t renderNsTotal = 0;
+    std::uint64_t renderMaxNs = 0;
+    std::uint64_t quantaOverBudget = 0;
+    std::uint64_t longestOverBudgetRun = 0;
     bool realtimeRequested = false;
     bool realtimeGranted = false;
 };
@@ -343,7 +349,12 @@ struct CallbackStats {
     std::uint64_t flushedFrames = 0;
     std::uint64_t clockGeneration = 0;
     std::int64_t leadFrames = 0;
+    std::int64_t minRingFillFrames = -1;
+    std::uint64_t devicePeriodFrames = 0;
 };
+// Render time histogram: 10 µs bins, the last one holds every longer quantum.
+constexpr std::size_t kRenderBins = 2048;
+constexpr std::uint64_t kRenderBinNs = 10'000;
 } // namespace
 
 // Shared by the session, its prepare thread and its audio render thread. Each
@@ -385,7 +396,11 @@ struct LiveSession::Impl {
 
     playback::SeqLock<AudioStats> audioStats;
     playback::SeqLock<CallbackStats> callbackStats;
+    // Audio render thread increments, `stats` reads. Relaxed counters: a read
+    // may miss the newest quantum, which the percentile tolerates.
+    std::array<std::atomic<std::uint32_t>, kRenderBins> renderHistogram{};
     CallbackStats callback; // device callback only
+    bool primed = false;     // device callback only
 
     // Guards jobs, stopPrepare and rejection. The prepare thread waits on cv.
     mutable std::mutex mutex;
@@ -417,11 +432,22 @@ struct LiveSession::Impl {
             const auto end = ring->readableEnd();
             callback.flushedFrames += static_cast<std::uint64_t>(end - ring->readFloor());
             ring->release(end);
+            primed = false;
             ++callback.clockGeneration;
             clockGeneration.store(callback.clockGeneration, std::memory_order_release);
         }
         const auto begin = ring->readFloor();
-        const auto count = std::min(frames, ring->readableEnd() - begin);
+        const auto fill = ring->readableEnd() - begin;
+        const auto count = std::min(frames, fill);
+        // Section 13: the minimum ring fill, counted once the ring first held
+        // a full period so the start of a session and a flush do not count.
+        if (primed) {
+            callback.minRingFillFrames = callback.minRingFillFrames < 0 ? fill : std::min(callback.minRingFillFrames, fill);
+        } else if (fill >= frames) {
+            primed = true;
+            callback.minRingFillFrames = fill;
+        }
+        callback.devicePeriodFrames = static_cast<std::uint64_t>(frames);
         for (std::int64_t frame = 0; frame < count; ++frame) {
             const auto at = static_cast<std::size_t>(frame) * 2;
             ring->get(begin + frame, out[at], out[at + 1]);
@@ -458,6 +484,7 @@ struct LiveSession::Impl {
         stats.realtimeGranted = realtime.granted();
         std::array<float, kQuantum * 2> block{};
         AudioParamReader reader(params, applied);
+        const std::chrono::nanoseconds quantumBudget(static_cast<std::int64_t>(kQuantum) * 1'000'000'000 / config.sampleRate);
         audioStats.store(stats);
         if (hooks.loopEnter) { hooks.loopEnter(hooks.user); }
         while (wait.ready() && !stop.stop_requested()) {
@@ -476,6 +503,7 @@ struct LiveSession::Impl {
                 applied.storePlan({audio.plan()->revision, stats.streamFrame, generation});
             }
             if (auto* plan = audio.plan()) {
+                const auto started = std::chrono::steady_clock::now();
                 reader.beginQuantum(plan->reads, stats.streamFrame, generation);
                 const auto result = plan->process(stats.streamFrame, block, reader, events, continuity);
                 if (!result.controlAccepted) { ++stats.controlRejections; }
@@ -483,6 +511,7 @@ struct LiveSession::Impl {
                 stats.lateEvents += result.lateEvents;
                 stats.rejectedEvents += result.rejectedEvents;
                 stats.planRevision = plan->revision;
+                recordRenderTime(stats, std::chrono::steady_clock::now() - started, quantumBudget);
             } else {
                 block.fill(0.0f);
             }
@@ -497,6 +526,24 @@ struct LiveSession::Impl {
         }
         if (hooks.loopExit) { hooks.loopExit(hooks.user); }
     }
+
+    // Audio render thread. Section 13 worst values: the time of one rendered
+    // quantum, against the quantum's duration of audio.
+    void recordRenderTime(AudioStats& stats, std::chrono::nanoseconds elapsed, std::chrono::nanoseconds budget) noexcept {
+        const auto ns = static_cast<std::uint64_t>(std::max<std::int64_t>(0, elapsed.count()));
+        ++stats.renderedQuanta;
+        stats.renderNsTotal += ns;
+        stats.renderMaxNs = std::max(stats.renderMaxNs, ns);
+        if (elapsed > budget) {
+            ++stats.quantaOverBudget;
+            ++overBudgetRun;
+            stats.longestOverBudgetRun = std::max(stats.longestOverBudgetRun, overBudgetRun);
+        } else {
+            overBudgetRun = 0;
+        }
+        renderHistogram[std::min<std::size_t>(ns / kRenderBinNs, kRenderBins - 1)].fetch_add(1, std::memory_order_relaxed);
+    }
+    std::uint64_t overBudgetRun = 0; // audio render thread only
 
     // ---- prepare thread ----
     void prepareLoop() {
@@ -652,6 +699,31 @@ LiveStats LiveSession::stats() const {
     result.stateBlocks = m_impl->stateBlocks.load(std::memory_order_relaxed);
     result.linkedStates = m_impl->linkedStates.load(std::memory_order_relaxed);
     result.sinkRamps = audio.sinkRamps;
+    result.renderedQuanta = audio.renderedQuanta;
+    result.renderMeanNs = audio.renderedQuanta == 0 ? 0 : audio.renderNsTotal / audio.renderedQuanta;
+    result.renderMaxNs = audio.renderMaxNs;
+    result.quantaOverBudget = audio.quantaOverBudget;
+    result.longestOverBudgetRun = audio.longestOverBudgetRun;
+    {
+        std::array<std::uint64_t, kRenderBins> counts{};
+        std::uint64_t total = 0;
+        for (std::size_t i = 0; i < kRenderBins; ++i) {
+            counts[i] = m_impl->renderHistogram[i].load(std::memory_order_relaxed);
+            total += counts[i];
+        }
+        // The smallest bin edge with at least 99.9% of the quanta at or below it.
+        const auto target = total - total / 1000;
+        std::uint64_t seen = 0;
+        for (std::size_t i = 0; i < kRenderBins && total > 0; ++i) {
+            seen += counts[i];
+            if (seen >= target) {
+                result.renderP999Ns = i + 1 == kRenderBins ? audio.renderMaxNs : (i + 1) * kRenderBinNs;
+                break;
+            }
+        }
+    }
+    result.minRingFillFrames = callback.minRingFillFrames;
+    result.devicePeriodFrames = callback.devicePeriodFrames;
     return result;
 }
 
