@@ -5,13 +5,22 @@
  */
 import { describe, expect, it } from "@jest/globals";
 
-import { CloudWindowDraftDriver, type DraftableEditor, type DraftStoreForDriver } from "../cloudWindowDrafts";
+import {
+  CloudWindowDraftDriver,
+  discardCloudWindowDraft,
+  registerCloudWindowDraftDiscard,
+  STALE_DRAFT_REASON,
+  type DraftableEditor,
+  type DraftStoreForDriver
+} from "../cloudWindowDrafts";
 import type { CloudBase, CloudDocumentKey, StoredDraft } from "../CloudDocumentSaver";
 
 class FakeStore implements DraftStoreForDriver {
   stored: StoredDraft | null = null;
   puts: { base: CloudBase; draft: string }[] = [];
   accepted: string[] = [];
+  unsent: { draftId: string; reason: string }[] = [];
+  discarded = 0;
 
   async load(key: CloudDocumentKey) {
     return { draft: this.stored ? { ...this.stored, key } : null };
@@ -24,7 +33,13 @@ class FakeStore implements DraftStoreForDriver {
     this.accepted.push(draftId);
     return "deleted" as const;
   }
-  async markUnsent() {
+  async markUnsent(_key: CloudDocumentKey, draftId: string, reason: string) {
+    this.unsent.push({ draftId, reason });
+    return true;
+  }
+  async discard() {
+    this.discarded += 1;
+    this.stored = null;
     return true;
   }
 }
@@ -59,7 +74,7 @@ class FakeEditor implements DraftableEditor {
 const waiting = (state: StoredDraft["state"]): StoredDraft => ({
   key: { serverKey: "k", accountId: "u1", kind: "jsscript", documentId: "j1" },
   draftId: "old",
-  base: { updatedAt: "r0", contentHash: "" },
+  base: { updatedAt: "r1", contentHash: "" },
   draft: "from before",
   state,
   refusal: state === "unsent" ? "FILE_NOT_READABLE" : ""
@@ -151,6 +166,96 @@ describe("CloudWindowDraftDriver", () => {
     await driver.tick(250);
     await driver.tick(500);
     expect(store.accepted).toEqual(["old"]);
+  });
+
+  it("does not send a draft over a cloud document that changed since the draft was written", async () => {
+    const editor = new FakeEditor();
+    editor.rev = "r2";
+    editor.text = "edited on another device";
+    const store = new FakeStore();
+    store.stored = waiting("waiting");
+    const driver = new CloudWindowDraftDriver(editor, store, OWNER);
+    await driver.tick(0);
+    expect(editor.resumed).toHaveLength(0);
+    expect(editor.text).toBe("edited on another device");
+    expect(editor.isDirty).toBe(false);
+    // The draft is kept as unsent, and the driver writes nothing over it.
+    expect(store.unsent).toEqual([{ draftId: "old", reason: STALE_DRAFT_REASON }]);
+    expect(store.discarded).toBe(0);
+    editor.text = "edited here";
+    editor.isDirty = true;
+    await driver.tick(1000);
+    await driver.tick(2000);
+    expect(store.puts).toHaveLength(0);
+  });
+
+  it("deletes a draft whose edits the server already holds", async () => {
+    const editor = new FakeEditor();
+    editor.rev = "r2";
+    editor.text = "from before";
+    const store = new FakeStore();
+    store.stored = waiting("waiting");
+    const driver = new CloudWindowDraftDriver(editor, store, OWNER);
+    await driver.tick(0);
+    expect(editor.resumed).toHaveLength(0);
+    expect(store.discarded).toBe(1);
+    expect(store.unsent).toHaveLength(0);
+    expect(driver.status()).toBe("clean");
+  });
+
+  it("accepts the draft when the last save lands after the document closed", async () => {
+    const editor = new FakeEditor();
+    const store = new FakeStore();
+    const driver = new CloudWindowDraftDriver(editor, store, OWNER);
+    await driver.tick(0);
+    editor.text = "ab";
+    editor.isDirty = true;
+    await driver.tick(10);
+    await driver.tick(400);
+    expect(store.puts).toHaveLength(1);
+    // The document closes here. Its last save is still on its way.
+    expect(await driver.settle(500)).toBe(false);
+    expect(store.puts).toHaveLength(1);
+    editor.isDirty = false;
+    editor.rev = "r2";
+    expect(await driver.settle(750)).toBe(true);
+    expect(store.accepted).toEqual(["d1"]);
+  });
+
+  it("deletes the draft and writes nothing more once the person discards the edits", async () => {
+    const editor = new FakeEditor();
+    const store = new FakeStore();
+    const driver = new CloudWindowDraftDriver(editor, store, OWNER);
+    const unregister = registerCloudWindowDraftDiscard(editor.kind, editor.documentId, () => driver.discard());
+    await driver.tick(0);
+    editor.text = "ab";
+    editor.isDirty = true;
+    await driver.tick(10);
+    await driver.tick(400);
+    expect(store.puts).toHaveLength(1);
+
+    await discardCloudWindowDraft("jsscript", "other");
+    expect(store.discarded).toBe(0);
+    await discardCloudWindowDraft(editor.kind, editor.documentId);
+    expect(store.discarded).toBe(1);
+    editor.text = "abc";
+    await driver.tick(2000);
+    await driver.flush();
+    expect(store.puts).toHaveLength(1);
+    expect(await driver.settle(3000)).toBe(true);
+
+    unregister();
+    await discardCloudWindowDraft(editor.kind, editor.documentId);
+    expect(store.discarded).toBe(1);
+  });
+
+  it("leaves an unsent draft in place when the person discards the open edits", async () => {
+    const store = new FakeStore();
+    store.stored = waiting("unsent");
+    const driver = new CloudWindowDraftDriver(new FakeEditor(), store, OWNER);
+    await driver.tick(0);
+    await driver.discard();
+    expect(store.discarded).toBe(0);
   });
 
   it("never writes over a draft the server refused", async () => {

@@ -100,6 +100,13 @@ export class CloudDraftMirror {
     await this.busy;
   }
 
+  /** Resolves once no write or acceptance of this mirror is on its way. */
+  async idle(): Promise<void> {
+    if (this.busy) {
+      await this.busy.catch(() => undefined);
+    }
+  }
+
   /** Writes the latest edit now, such as when the document closes. False when it stays only in memory. */
   async flush(snapshot: EditorSnapshot): Promise<boolean> {
     if (this.busy) {
