@@ -20,7 +20,16 @@ QtObject {
     // ChatThreadView.styles.ts TOOL_RAIL_WIDTH and TOOL_ROW_HEIGHT: the glyph
     // column of the tool-call timeline and the height of one of its rows.
     readonly property real toolRail: 20 * Ui.Theme.uiScale
-    readonly property real toolRow: 22 * Ui.Theme.uiScale
+    // Music-mode polish (assistant panel): a tool row is 28 tall and the
+    // running row 30, on a faint accent fill with an accent border.
+    readonly property real toolRow: 28 * Ui.Theme.uiScale
+    readonly property real toolRowRunning: 30 * Ui.Theme.uiScale
+    readonly property real toolRowIcon: 15 * Ui.Theme.uiScale
+    readonly property real runningFillOpacity: 0.08
+    // Plan card: the header row height and the row height of one task.
+    readonly property real planHeader: 34 * Ui.Theme.uiScale
+    readonly property real planRow: 28 * Ui.Theme.uiScale
+    readonly property real composerRadius: 10 * Ui.Theme.uiScale
     // useChatScrollAnchor.ts SCROLL_THRESHOLD: this close to the end, the
     // view follows new content again.
     readonly property real followThreshold: 50 * Ui.Theme.uiScale

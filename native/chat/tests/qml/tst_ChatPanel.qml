@@ -732,6 +732,26 @@ TestCase {
         wait(80)
         if (directory) grabImage(panel).save(directory + "/compact-tools-expanded.png")
     }
+    // The assistant panel at the music editor's right-panel width, for a
+    // visual comparison with the design reference.
+    Component { id: narrowPanel; ChatPanel { width: 380; height: 760; session: testSession } }
+    function test_assistantPanelRender() {
+        testDriver.replay("assistant-panel")
+        const narrow = createTemporaryObject(narrowPanel, test)
+        verify(narrow !== null)
+        wait(300)
+        const directory = testDriver.screenshotDirectory()
+        // Twice the logical size, as the 2x design reference.
+        if (directory) {
+            let saved = false
+            narrow.grabToImage(function(result) { result.saveToFile(directory + "/assistant-panel.png"); saved = true },
+                Qt.size(narrow.width * 2, narrow.height * 2))
+            tryVerify(function() { return saved })
+        }
+        tryVerify(function() { return findVisible(narrow, "planCard") !== null })
+        verify(findVisible(narrow, "toolRowBusy") !== null)
+        verify(findVisible(narrow, "toolRowDone") !== null)
+    }
     function test_toolResultKeepsArguments() {
         testDriver.replay("tool-calls")
         tryVerify(function() { return findText(panel, "Read notes.txt") !== null })
