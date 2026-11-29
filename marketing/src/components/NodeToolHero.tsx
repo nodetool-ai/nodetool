@@ -3,6 +3,7 @@ import { ArrowRight, Bot, Download, Film, Layers } from "lucide-react";
 import HeroDemoPlayer from "./HeroDemoPlayer";
 import { SmartDownloadButton } from "../app/SmartDownloadButton";
 import { track } from "../lib/analytics";
+import { HeroOpenSourceLink } from "./CommunityLinks";
 
 /*
  * Three cards, each linked to the page that owns it (site-editorial.spec.md
@@ -96,8 +97,8 @@ export default function NodeToolHero() {
           plan. The browser version is in alpha.
         </p>
         <p className="mt-2 text-xs text-slate-400">
-          Open source (AGPL-3.0) · macOS, Windows, Linux · Provider list prices
-          on your keys
+          <HeroOpenSourceLink /> · macOS, Windows, Linux · Provider list
+          prices on your keys
         </p>
       </div>
 

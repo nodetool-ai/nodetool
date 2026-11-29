@@ -141,6 +141,21 @@ test.describe("marketing smoke", () => {
     // Each film shows the brief it started from.
     await expect(page.getByText("Brief:")).toHaveCount(3);
     await expect(page.getByText(/Made with working creatives/i)).toHaveCount(0);
+    // Community: the hero links "Open source" to GitHub, and the closing
+    // section has one quiet row. No dialog asks for a star or a join.
+    await expect(
+      page
+        .locator('section[aria-labelledby="hero-title"]')
+        .getByRole("link", { name: /Open source \(AGPL-3\.0\)/ })
+    ).toHaveAttribute("href", "https://github.com/nodetool-ai/nodetool");
+    const closing = page.locator('section[aria-labelledby="closing-cta-title"]');
+    await expect(
+      closing.getByRole("link", { name: /Star on GitHub/ })
+    ).toHaveAttribute("href", "https://github.com/nodetool-ai/nodetool");
+    await expect(
+      closing.getByRole("link", { name: "Join the Discord" })
+    ).toHaveAttribute("href", "https://discord.gg/WmQTWZRcYE");
+    await expect(page.getByRole("dialog", { includeHidden: false })).toHaveCount(0);
   });
 
   test("recipe catalogue opens the impossible product worlds recipe", async ({

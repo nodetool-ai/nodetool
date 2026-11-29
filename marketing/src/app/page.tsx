@@ -16,6 +16,7 @@ import FaqBlock from "../components/FaqBlock";
 import { ArrowRight, Download } from "lucide-react";
 import { SmartDownloadButton } from "./SmartDownloadButton";
 import { track } from "../lib/analytics";
+import { CommunityRow } from "../components/CommunityLinks";
 
 
 const sectionContainer = "mx-auto max-w-7xl px-6 lg:px-8";
@@ -219,36 +220,7 @@ export default function Home() {
                 Try it in your browser
               </a>
             </div>
-            <p className="mt-8 text-sm leading-relaxed text-slate-400">
-              NodeTool is open source.{" "}
-              <a
-                href="https://github.com/nodetool-ai/nodetool"
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => track("Star GitHub")}
-                className="text-slate-200 underline decoration-slate-600 underline-offset-4 hover:text-white focus-ring"
-              >
-                Read the code on GitHub
-              </a>
-              ,{" "}
-              <a
-                href="https://discord.gg/WmQTWZRcYE"
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => track("Join Discord")}
-                className="text-slate-200 underline decoration-slate-600 underline-offset-4 hover:text-white focus-ring"
-              >
-                ask on Discord
-              </a>
-              , or write to{" "}
-              <a
-                href="mailto:hello@nodetool.ai"
-                className="text-slate-200 underline decoration-slate-600 underline-offset-4 hover:text-white focus-ring"
-              >
-                hello@nodetool.ai
-              </a>
-              .
-            </p>
+            <CommunityRow />
           </div>
         </section>
       </div>
