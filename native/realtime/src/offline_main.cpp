@@ -1,5 +1,7 @@
-#include "nodetool/realtime/live_bench.h"
 #include "nodetool/realtime/offline.h"
+#ifdef NT_REALTIME_LIVE_BENCH
+#include "nodetool/realtime/live_bench.h"
+#endif
 #include <iostream>
 #include <vector>
 
@@ -14,7 +16,10 @@ int entry(int argc, Character** arguments) {
             const auto utf8 = std::filesystem::path(arguments[i]).u8string();
             argv.emplace_back(utf8.begin(), utf8.end());
         }
+#ifdef NT_REALTIME_LIVE_BENCH
+        // The browser candidate build compiles this file without the live session.
         if (!argv.empty() && argv[0] == "bench") { return nt::realtime::liveBenchMain(std::span<const std::string>(argv).subspan(1)); }
+#endif
         return nt::realtime::offlineMain(argv);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

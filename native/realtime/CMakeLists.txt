@@ -76,6 +76,7 @@ elseif(APPLE)
 endif()
 # `live bench` in the CLI (WP15).
 target_link_libraries(nodetool-realtime PRIVATE nodetool_realtime_live)
+target_compile_definitions(nodetool-realtime PRIVATE NT_REALTIME_LIVE_BENCH=1)
 # Section 15 stall test: the worker sleeps 500 ms during a null-device
 # session, and the run meets the section 13 audio budget.
 add_test(NAME realtime-live-stall COMMAND nodetool-realtime live bench
