@@ -473,6 +473,14 @@ ParseResult parseTimeline(const QJsonObject& root, const QString& baseDir) {
     tl.raw = root;
     tl.raw.insert("clips", normalizedClips);
     tl.raw.insert("tracks", normalizedTracks);
+    // The typed root of the normalized document (typed-document.md, D11).
+    tl.root = std::make_shared<const schema::Document>(schema::Document::fromJson(tl.raw));
+    if (tl.root->tracks.size() == tl.tracks.size()) {
+        for (std::size_t i = 0; i < tl.tracks.size(); ++i) { tl.tracks[i].node = tl.root->tracks[i]; }
+    }
+    if (tl.root->clips.size() == tl.clips.size()) {
+        for (std::size_t i = 0; i < tl.clips.size(); ++i) { tl.clips[i].node = tl.root->clips[i]; }
+    }
     tl.indexClips();
     result.timeline = std::move(tl);
     return result;

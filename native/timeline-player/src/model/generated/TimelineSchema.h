@@ -1,6 +1,6 @@
 // GENERATED FILE — DO NOT EDIT.
 // Source of truth: packages/protocol/src/api-schemas/timeline.ts
-// Regenerate with: npm run generate:timeline-cpp
+// Regenerate with the root package script generate:timeline-cpp.
 
 // Skipped refinements (validation-only; server remains validator): 26
 //   1. TimelineDocument.tracks[].instrument|1.zones[] (SamplerZone, def=object): refine#1

@@ -8,6 +8,8 @@
 // replaces whole document arrays on save, so a native save must start from
 // `raw` and write back only the fields this model owns (DESIGN.md D4).
 
+#include "model/generated/TimelineSchema.h"
+
 #include <QJsonObject>
 #include <QString>
 
@@ -29,6 +31,23 @@ namespace scene {
 struct ClipScene;      // src/scene/ClipScene.h: what SceneEval reads beyond the fields below
 struct SequenceScene;
 }  // namespace scene
+
+// The typed document nodes that a runtime row projects
+// (native/timeline/docs/typed-document.md, D11). A row shares its node with
+// the root, so a copy is a reference count increment. A default row holds one
+// shared empty node, so it allocates nothing.
+inline const schema::Box<schema::TimelineTrack>& emptyTrackNode() {
+    static const schema::Box<schema::TimelineTrack> node;
+    return node;
+}
+inline const schema::Box<schema::TimelineClip>& emptyClipNode() {
+    static const schema::Box<schema::TimelineClip> node;
+    return node;
+}
+inline const schema::Document& emptyDocument() {
+    static const schema::Document document;
+    return document;
+}
 
 struct Vec2 {
     double x = 0.0;
@@ -138,6 +157,8 @@ struct Track {
     double volumeDb = 0.0;
     double pan = 0.0;
     QJsonObject raw;
+    // The typed track that this row projects.
+    schema::Box<schema::TimelineTrack> node = emptyTrackNode();
     // Runtime only. Model and mix plans share the atomic handoff lifetime.
     std::shared_ptr<MixerOverride> mixerOverride;
     std::vector<DeviceParameter> deviceParameters;
@@ -206,6 +227,8 @@ struct Clip {
     // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
     std::shared_ptr<const scene::ClipScene> scene;
     QJsonObject raw;
+    // The typed clip that this row projects.
+    schema::Box<schema::TimelineClip> node = emptyClipNode();
 
     double endMs() const { return startMs + durationMs; }
 };
@@ -228,6 +251,11 @@ struct Timeline {
     // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
     std::shared_ptr<const scene::SequenceScene> scene;
     QJsonObject raw;  // the whole sequence object, tracks and clips included
+    // The typed root that this snapshot projects. It is shared with the model
+    // and the history and is immutable, so any thread can read it (D8).
+    // Null for a timeline that no document produced.
+    schema::Root root;
+    const schema::Document& document() const { return root ? *root : emptyDocument(); }
     // Names this snapshot's content: TimelineModel gives every new snapshot a
     // new value from nextTimelineRevision(), so a cache keyed by it (the flex
     // layout's) is never stale. 0: a document no model owns, never cached.

@@ -1,6 +1,6 @@
 // GENERATED FILE — DO NOT EDIT.
 // Source of truth: packages/protocol/src/api-schemas/timeline.ts
-// Regenerate with: npm run generate:timeline-cpp
+// Regenerate with the root package script generate:timeline-cpp.
 
 #include "TimelineSchema.h"
 

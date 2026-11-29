@@ -1002,7 +1002,7 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
   const banner = [
     "// GENERATED FILE — DO NOT EDIT.",
     "// Source of truth: packages/protocol/src/api-schemas/timeline.ts",
-    "// Regenerate with: npm run generate:timeline-cpp",
+    "// Regenerate with the root package script generate:timeline-cpp.",
     ""
   ];
 
@@ -1709,7 +1709,7 @@ export function syncGeneratedArtifacts(
 
 export function getDefaultOutputDir(): string {
   const scriptDir = dirname(fileURLToPath(import.meta.url));
-  return resolve(scriptDir, "../../../native/timeline/src/model/generated");
+  return resolve(scriptDir, "../../../native/timeline-player/src/model/generated");
 }
 
 function runCli(): void {

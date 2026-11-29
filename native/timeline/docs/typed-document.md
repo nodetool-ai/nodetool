@@ -257,15 +257,27 @@ find.
 A custom history class is a later decision (Q10). It needs the two
 measurements of D7 first.
 
-### D11: `timeline-player` keeps `TimelineTypes.h` in step 2 (was Q3)
+### D11: `timeline-player` reads the generated types (was Q3)
+
+Step 2 kept `TimelineTypes.h` as the only document form of the player.
+Step 3 amends this decision. The generated `TimelineSchema.h` and
+`TimelineSchema.cpp` move to `timeline-player/src/model/generated/`, and
+`nodetool_timeline_scene` compiles them and links immer through
+`native/cmake/Immer.cmake`. The timeline links them through the player, as
+before for `TimelineTypes.h`.
 
 `TimelineModel::snapshot()` continues to project the typed root into
-`nt::Timeline` for the player. A move of `timeline-player` to `nt::schema`
-waits for a later step.
+`nt::Timeline`. The projection keeps the runtime fields (resolved media paths,
+mixer overrides, the parsed scene) and adds the typed nodes:
+`nt::Timeline::root`, `nt::Track::node` and `nt::Clip::node`. A row shares its
+node with the root, so the projection copies no document data. A player file
+reads a document field from the node, and a key that the schema does not name
+from `extras`. Step 3.5 deletes the `raw` members.
 
-Reason: `check_dependencies.py` forbids `timeline-player` from links to
-`native/timeline` or unlisted targets, and about twenty player files read
-runtime fields from `TimelineTypes.h`.
+Reason: the player read about 118 document fields from `raw`. A second
+hand-written form of these fields would repeat D1's single source, so the
+player reads the generated form. The generated code depends only on Qt Core
+and immer, so the player stays free of links to `native/timeline`.
 
 ### D12: CMake `FetchContent` adds immer at a pinned tag (was Q9)
 

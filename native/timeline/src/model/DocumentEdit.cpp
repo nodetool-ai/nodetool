@@ -1114,6 +1114,7 @@ std::shared_ptr<const nt::Timeline> projectTimeline(
     if (!nextRoot) { return next; }
 
     const auto& doc = *nextRoot;
+    next->root = nextRoot;
     next->id = doc.id.toStdString();
     next->name = doc.name.toStdString();
     next->fps = doc.omittedFields_.test(3) ? 30.0 : doc.fps;
@@ -1156,6 +1157,7 @@ std::shared_ptr<const nt::Timeline> projectTimeline(
             } else {
                 next->tracks.push_back(projectTrack(t, i));
             }
+            next->tracks.back().node = doc.tracks[i];
         }
     }
 
@@ -1180,12 +1182,14 @@ std::shared_ptr<const nt::Timeline> projectTimeline(
             if (hasPrev && i < prevRoot->clips.size() && i < prevTimeline->clips.size() &&
                 &prevRoot->clips[i].get() == &c) {
                 next->clips.push_back(prevTimeline->clips[i]);
+                next->clips.back().node = doc.clips[i];
                 continue;
             }
             const auto byPtr = prevClipByPtr.constFind(&c);
             if (byPtr != prevClipByPtr.cend()) {
                 clipOrderSame = false;
                 next->clips.push_back(prevTimeline->clips[*byPtr]);
+                next->clips.back().node = doc.clips[i];
                 continue;
             }
             const nt::Clip* prevSameIdx =
@@ -1202,6 +1206,7 @@ std::shared_ptr<const nt::Timeline> projectTimeline(
                 if (rIt != changes->noteRanges.cend()) { ranges = &rIt.value(); }
             }
             next->clips.push_back(projectClip(c, media, mattes, prevSameIdx, fields, ranges));
+            next->clips.back().node = doc.clips[i];
         }
     }
 

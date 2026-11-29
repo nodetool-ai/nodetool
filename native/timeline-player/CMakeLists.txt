@@ -86,6 +86,8 @@ add_library(nodetool_timeline_scene STATIC
     src/model/StaticTimelineSource.cpp
     src/model/TimelineDocumentLoader.h
     src/model/TimelineTypes.h
+    src/model/generated/TimelineSchema.h
+    src/model/generated/TimelineSchema.cpp
     src/model/TimelineJson.h
     src/model/TimelineJson.cpp
     src/scene/Animation.h
@@ -122,7 +124,10 @@ set_target_properties(nodetool_timeline_scene PROPERTIES AUTOMOC ON)
 target_include_directories(nodetool_timeline_scene PUBLIC src)
 # The scene carried AudioClockFeed before the extraction, so its consumers keep
 # the audio-io headers and symbols through it.
-target_link_libraries(nodetool_timeline_scene PUBLIC Qt6::Core nodetool_audio_io PRIVATE yogacore)
+# The typed document (native/timeline/docs/typed-document.md, D11) is
+# generated from the Zod schema and uses immer.
+include(${CMAKE_CURRENT_LIST_DIR}/../cmake/Immer.cmake)
+target_link_libraries(nodetool_timeline_scene PUBLIC Qt6::Core nodetool_audio_io immer PRIVATE yogacore)
 target_compile_options(nodetool_timeline_scene PRIVATE ${NT_PLAYER_WARNINGS})
 if(NT_PORTABLE)
     target_compile_definitions(nodetool_timeline_scene PUBLIC NT_PORTABLE_PLATFORM)

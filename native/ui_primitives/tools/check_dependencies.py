@@ -134,9 +134,11 @@ def module_policy(module):
         return {
             'subdirs': {'../ui_primitives', '../kernels', '../audio-io'},
             'include_paths': {('nodetool_timeline_player_server', '../account/qt/include')},
+            # The pinned immer of the typed document (timeline docs, D11 and D12).
+            'cmake_includes': {'${CMAKE_CURRENT_LIST_DIR}/../cmake/Immer.cmake'},
             'qml_imports': {'NodeTool.UiPrimitives', 'NodeTool.TimelinePlayer'},
             'targets': {
-                'nodetool_timeline_scene', 'yogacore',
+                'nodetool_timeline_scene', 'yogacore', 'immer',
                 'nodetool_timeline_decode', 'nodetool_timeline_audio', 'nodetool_timeline_hooks',
                 'nodetool_timeline_player', 'nodetool_timeline_playerplugin', 'nodetool_timeline_player_server',
                 'nodetool_ui_primitives', 'nodetool_ui_primitivesplugin', 'nodetool_kernels',
@@ -165,7 +167,7 @@ def module_policy(module):
     }
 
 
-def cmake_path_errors(text, path, module, allowed_subdirs=(), allowed_include_paths=()):
+def cmake_path_errors(text, path, module, allowed_subdirs=(), allowed_include_paths=(), allowed_cmake_includes=()):
     errors = []
     variables = {
         'CMAKE_CURRENT_SOURCE_DIR': str(path.parent),
@@ -220,6 +222,8 @@ def cmake_path_errors(text, path, module, allowed_subdirs=(), allowed_include_pa
             variables[args[1]] = ';'.join(expand(pattern) for pattern in patterns)
         if command in {'include', 'add_subdirectory'}:
             if command == 'add_subdirectory' and args[0] in allowed_subdirs:
+                continue
+            if command == 'include' and args[0] in allowed_cmake_includes:
                 continue
             if command != 'include' or args[0] not in {'CTest', 'GNUInstallDirs', 'CMakePackageConfigHelpers'}:
                 check(args[0])
@@ -424,7 +428,8 @@ def audit_module(module):
             except ET.ParseError:
                 errors.append('{}: malformed resource XML'.format(label))
         if (path.suffix == '.cmake' or path.name == 'CMakeLists.txt') and label not in policy.get('unbuilt_cmake', set()):
-            path_errors = cmake_path_errors(text, path, module, policy['subdirs'], policy.get('include_paths', set()))
+            path_errors = cmake_path_errors(text, path, module, policy['subdirs'], policy.get('include_paths', set()),
+                                            policy.get('cmake_includes', set()))
             errors.extend(f'{label}: {error}' for error in path_errors)
             for qt_target in re.findall(r'Qt6::([A-Za-z0-9_]+)', text):
                 if qt_target not in ALLOWED_QT | policy.get('qt', set()):

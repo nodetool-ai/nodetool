@@ -6,8 +6,6 @@ nt_sources(core
     src/model/DocumentEdit.cpp
     src/model/DocumentIndex.h
     src/model/DocumentIndex.cpp
-    src/model/generated/TimelineSchema.h
-    src/model/generated/TimelineSchema.cpp
 )
 
 nt_sources(qml
@@ -22,15 +20,15 @@ nt_sources(qml
 )
 
 function(nt_model_tests)
+    # typed-document.md step 3.4: the reads of `raw` only fall.
+    add_test(NAME raw_reads_ratchet COMMAND node ${CMAKE_CURRENT_SOURCE_DIR}/tests/ratchets/raw-reads.mjs)
     nt_qt_test(tst_timelinejson LIBS timeline_core timeline_decode Qt6::Test
         DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
     nt_qt_test(tst_timeline_codegen
         SOURCES tests/tst_timeline_codegen.cpp
-            src/model/generated/TimelineSchema.h
-            src/model/generated/TimelineSchema.cpp
         INCLUDES src
-        LIBS immer Qt6::Core Qt6::Test
+        LIBS nodetool_timeline_scene Qt6::Core Qt6::Test
         DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
             NT_EFFECTS_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/preview/effects/fixtures")
 

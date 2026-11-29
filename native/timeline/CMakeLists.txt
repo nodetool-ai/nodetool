@@ -55,6 +55,11 @@ if(NT_PORTABLE)
     list(APPEND NT_PLATFORM_DEFINES NT_HW_NONE NT_PORTABLE_PLATFORM)
 endif()
 
+# The typed document header (timeline-player/src/model/generated) includes
+# immer, and many targets here include the player sources directly.
+include(../cmake/Immer.cmake)
+include_directories(SYSTEM "${immer_SOURCE_DIR}")
+
 # The timeline player: the document model and scene evaluation
 # (nodetool_timeline_scene), decode, effects and render2d
 # (nodetool_timeline_decode), and the QML module NodeTool.TimelinePlayer
