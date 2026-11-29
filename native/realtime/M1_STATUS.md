@@ -750,8 +750,32 @@ mixed plans with the GPU build and requires WAV bytes equal to the audio-only pl
 and PNG bytes equal to the render-only plan. That check runs in CI only, because
 this host cannot fetch the GPU dependencies.
 
-WP16 remains open. Shared stateful controls, render parameter slots, batch graph
-rewriting, delayed feedback and the full expression vocabulary remain unimplemented.
+WP16 remains open. Shared stateful controls, batch graph rewriting, delayed
+feedback and the full expression vocabulary remain unimplemented.
+
+## WP16 render parameter slots
+
+An unconnected property uniform of a shader now compiles to a plan param with
+`immediate` sync, `none` smoothing and a new `renderControl` field that names the
+render-domain constant register holding its initial value. Connected uniforms and
+expression property leaves get no param. Render and audio regions of a mixed plan
+draw slots from one session ledger, audio first.
+
+The loader rejects a render param whose register is missing, shared with another
+param, produced by a non-constant op or of a different width (`register`,
+`parameter`), one with `audio` sync (`param_sync`), one with smoothing
+(`smoothing`) and one that also names `audioControl` (`parameter`). Each check
+fails `realtime-plan-test` when removed. Compiler tests cover slot stability
+across value edits, node order, an inserted pass, removal and reintroduction, and
+the shared ledger. Removing the shared ledger, the connected or expression checks,
+or the ledger input each fails them. The render, expression and mixed snapshots
+and two plans with render params load through the core Release loader, and both
+control domains and the audio executor prepare from them.
+
+The render executor does not yet write param table values into the register.
+That wiring belongs to the runner integration (WP19). Params for control node
+properties, which a mixed plan can read from both domains, need `synced` handling
+and remain open.
 
 ## WP11 audio-io extraction
 

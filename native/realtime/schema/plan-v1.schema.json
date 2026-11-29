@@ -92,6 +92,11 @@
             "minimum": 0,
             "maximum": 99999
           },
+          "renderControl": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 99999
+          },
           "sync": {
             "enum": [
               "immediate",
