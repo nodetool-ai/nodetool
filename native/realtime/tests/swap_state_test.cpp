@@ -217,6 +217,85 @@ void editOnTheAudioPathRamps() {
     require(offset > 0.05 && std::abs(expected[at] - expected[at - 1]) > 2 * steady, "the edit without a ramp must step");
 }
 
+// Section 11.3 for smoothed params: the ramp and one-pole memory follows the
+// param across a swap. The plan value is 1.0 and the host wrote 0.2, so a new
+// executor that starts its memory at the plan value jumps to five times the
+// level in the first quantum after an edit elsewhere in the graph.
+void smoothingMemoryFollowsTheParam() {
+    const auto tone = [](const char* smooth) {
+        auto plan = base();
+        add(plan, "tone", "oscillator", {}, {12000, 1.0f});
+        plan["params"][1]["smooth"] = smooth;
+        if (std::string_view(smooth) == "onePole") { plan["params"][1]["timeConstant"] = 0.05; }
+        sink(plan, 0, "device", "aaaa0001");
+        return plan;
+    };
+    const std::array<float, 2> host{12000.0f, 0.2f};
+    const auto prepare = [](const Plan& plan, AudioStateStore* store) {
+        AudioPrepareOptions options;
+        options.states = store;
+        auto prepared = AudioExecutor::prepare(plan, {}, options);
+        require(prepared.executor != nullptr, "the tone plan was rejected");
+        if (store) { store->commit(); }
+        return std::move(prepared.executor);
+    };
+    const auto render = [&host](AudioExecutor& executor, std::size_t quanta, std::vector<float>& out) {
+        for (std::size_t q = 0; q < quanta; ++q) {
+            require(executor.process({host, true}).accepted, "quantum rejected");
+            const auto pcm = executor.sink(0);
+            out.insert(out.end(), pcm.begin(), pcm.end());
+        }
+    };
+    for (const char* smooth : {"ramp", "onePole"}) {
+        // Three quanta leave the one-pole filter far from its target.
+        constexpr std::size_t before = 3, after = 4;
+        std::vector<float> expected;
+        const auto unswapped = prepare(tone(smooth), nullptr);
+        render(*unswapped, before + after, expected);
+
+        AudioStateStore store;
+        std::vector<float> out;
+        auto running = prepare(tone(smooth), &store);
+        render(*running, before, out);
+        auto edited = tone(smooth);
+        edited["revision"] = 2;
+        auto next = prepare(edited, &store);
+        require(next->linkedStates() == 1, "the oscillator links");
+        next->continueAt(before * kQuantum);
+        running = std::move(next);
+        store.collect();
+        render(*running, after, out);
+        float peak = 0.0f;
+        for (std::size_t i = before * kQuantum; i < (before + 1) * kQuantum; ++i) { peak = std::max(peak, std::abs(out[i])); }
+        const float bound = std::string_view(smooth) == "ramp" ? 0.21f : 0.95f;
+        require(peak <= bound, std::string(smooth) + ": the first quantum after the swap peaks at " + std::to_string(peak));
+        require(out.size() == expected.size() && std::memcmp(out.data(), expected.data(), out.size() * sizeof(float)) == 0,
+                std::string(smooth) + ": a swap that kept the param changed the smoothed output");
+        require(store.size() == 1, "smoothing memory is not counted as a DSP state block");
+
+        // A rejected plan leaves the running plan's memory alone, and a
+        // param the plan dropped gives up its memory with the plan.
+        auto broken = tone(smooth);
+        broken["audio"]["nodes"][0]["stateVersion"] = 99;
+        AudioPrepareOptions options;
+        options.states = &store;
+        require(!AudioExecutor::prepare(broken, {}, options).executor, "the broken plan was accepted");
+        store.discard();
+        std::vector<float> tail, expectedTail;
+        render(*running, 1, tail);
+        render(*unswapped, 1, expectedTail);
+        require(tail == expectedTail, std::string(smooth) + ": a rejected plan moved the smoothing memory");
+        running.reset();
+        store.collect();
+        auto fresh = prepare(tone(smooth), &store);
+        std::vector<float> restarted;
+        render(*fresh, 1, restarted);
+        float start = 0.0f;
+        for (std::size_t i = 0; i < 8; ++i) { start = std::max(start, std::abs(restarted[i])); }
+        require(start > 0.5f, std::string(smooth) + ": a new param did not start at the plan value");
+    }
+}
+
 void stateKeyAndCollection() {
     Stream stream;
     std::vector<float> out;
@@ -894,6 +973,7 @@ int main() {
         editOffTheAudioPathKeepsBytes();
         editOnTheAudioPathRamps();
         stateKeyAndCollection();
+        smoothingMemoryFollowsTheParam();
         eventsFollowTheStream();
         continuityTable();
         continuityCompactionDoesNotAllocate();

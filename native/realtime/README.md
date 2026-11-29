@@ -111,7 +111,10 @@ store only when the plan is accepted, so a rejected candidate leaves the running
 plan's state untouched. After each drain the
 prepare thread removes the blocks that no plan names. A swapped plan continues
 the session's stream frame, so an oscillator, a delay or a player advances once
-for each quantum across the swap, and events keep their stream frames.
+for each quantum across the swap, and events keep their stream frames. The
+smoothing memory of an audio param follows its graph node and field in the same
+store, so a ramp or one-pole filter continues from the value it last rendered
+when a host write differs from the plan's value.
 
 [continuity.h](include/nodetool/realtime/continuity.h) holds the sink offset
 ramp. The audio render thread keeps the last two samples of each device sink.
