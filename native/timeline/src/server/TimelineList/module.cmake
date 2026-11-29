@@ -47,7 +47,8 @@ function(nt_timeline_list_tests)
     add_test(NAME tst_timelineliststartup COMMAND tst_timelinelistui startupListWithoutServer)
     add_test(NAME tst_timelinelistpush COMMAND tst_timelinelistui documentFilePushRefreshesShownList)
     add_test(NAME tst_timelinelistproject COMMAND tst_timelinelistui projectSelectionFollowsOpenTimelineAndDocumentBar)
-    add_test(NAME tst_timelinelistswitch COMMAND tst_timelinelistui inPlaceSwitchUpdatesWindowAndProject)
+    add_test(NAME tst_timelinelistswitch COMMAND tst_timelinelistui inPlaceSwitchUpdatesWindowAndProject
+        lockedProjectStaysReadOnlyAcrossLocalSwitch lockedProjectStaysReadOnlyAcrossServerSwitch)
     add_test(NAME tst_timelinelistlayout COMMAND tst_timelinelistui layoutAndStills unnamedRowLabel emptySearchDescription offsetError)
     set_tests_properties(tst_timelinelistsettings tst_timelinelistlayout tst_timelineliststartup tst_timelinelistpush tst_timelinelistproject tst_timelinelistswitch PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
