@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_MODEL3D_STYLE,
+  MODEL3D_RETURNING_CAMERA_DESCRIPTION,
   MODEL3D_STATIC_CAMERA_DESCRIPTION,
   applyModel3DCameraMove,
   describeModel3DCameraMove,
@@ -115,6 +116,62 @@ describe("describeModel3DCameraMove", () => {
     ["dutch", 15, "The camera rolls so the horizon turns clockwise."]
   ])("describes the %s preset at %d", (move, amount, expected) => {
     expect(describeModel3DCameraMove(moved(move, amount))).toBe(expected);
+  });
+
+  it("reads a full circle as an orbit, not as a camera that never moved", () => {
+    expect(describeModel3DCameraMove(moved("orbit", 360))).toBe(
+      "The camera orbits right around the subject quickly."
+    );
+    expect(describeModel3DCameraMove(moved("orbit", -360))).toBe(
+      "The camera orbits left around the subject quickly."
+    );
+  });
+
+  it("reads the direction of half a circle from the path", () => {
+    expect(describeModel3DCameraMove(moved("orbit", 180))).toBe(
+      "The camera orbits right around the subject."
+    );
+    expect(describeModel3DCameraMove(moved("orbit", -180))).toBe(
+      "The camera orbits left around the subject."
+    );
+  });
+
+  it("says so when the camera moves and returns to its start", () => {
+    const clip = freeClip();
+    const out = { ...clip, animations: setKeyframe(clip, "cameraPosZ", 0, 0) };
+    const mid = { ...out, animations: setKeyframe(out, "cameraPosZ", 2000, -2) };
+    const back = { ...mid, animations: setKeyframe(mid, "cameraPosZ", 4000, 0) };
+    expect(describeModel3DCameraMove(back)).toBe(
+      MODEL3D_RETURNING_CAMERA_DESCRIPTION
+    );
+  });
+
+  it("reads a preset animation that turns the camera", () => {
+    const orbit = makeClip({
+      id: "o",
+      trackId: "t",
+      name: "Turntable",
+      startMs: 1000,
+      durationMs: 3000,
+      mediaType: "model3d",
+      sourceType: "imported",
+      status: "generated",
+      currentAssetId: "asset_glb",
+      model3dStyle: DEFAULT_MODEL3D_STYLE,
+      animations: [
+        {
+          id: "a1",
+          role: "loop",
+          preset: "orbit",
+          durationMs: 3000,
+          easing: "linear",
+          params: { degrees: 90 }
+        }
+      ]
+    });
+    expect(describeModel3DCameraMove(orbit)).toBe(
+      "The camera orbits right around the subject."
+    );
   });
 
   it("joins several moves in one sentence", () => {
