@@ -272,6 +272,15 @@ describe("mergeBlockDocuments", () => {
 });
 
 describe("size", () => {
+  it("classifies a tag line padded with many tabs in linear time", () => {
+    const line = `<a${"\t".repeat(50_000)}x`;
+    const started = performance.now();
+    const { blocks } = splitMarkdownBlocks(`${line}\n`);
+    const elapsed = performance.now() - started;
+    expect(blocks[0]?.kind).toBe("paragraph");
+    expect(elapsed).toBeLessThan(500);
+  });
+
   it("identifies and diffs a 50,000-word document quickly", () => {
     const paragraphs = Array.from({ length: 2500 }, (_, i) =>
       `Paragraph ${i} ${"lorem ipsum dolor sit amet ".repeat(4)}`

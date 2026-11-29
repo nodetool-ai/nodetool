@@ -70,7 +70,7 @@ const HTML_DECLARATION = /^ {0,3}<(?:[!?])/;
 const HTML_TAG_NAME = /^ {0,3}<\/?([a-zA-Z][a-zA-Z0-9-]*)(?:[ \t/>]|\r?\n|$)/;
 /** One complete open or close tag alone on its line (CommonMark HTML block 7). */
 const HTML_LONE_TAG =
-  /^ {0,3}<(?:\/[a-zA-Z][a-zA-Z0-9-]*[ \t]*|[a-zA-Z][a-zA-Z0-9-]*(?:[ \t]+[^<>]*)?\/?)>[ \t]*\r?\n?$/;
+  /^ {0,3}<(?:\/[a-zA-Z][a-zA-Z0-9-]*[ \t]*|[a-zA-Z][a-zA-Z0-9-]*(?:[ \t][^<>]*)?\/?)>[ \t]*\r?\n?$/;
 /** The tags that open an HTML block mid-paragraph (CommonMark HTML blocks 1 and 6). */
 const HTML_BLOCK_TAGS: ReadonlySet<string> = new Set(
   (
