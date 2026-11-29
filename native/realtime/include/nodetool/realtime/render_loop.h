@@ -163,6 +163,9 @@ public:
     virtual AcquireStatus acquire(std::chrono::milliseconds timeout) = 0;
     virtual bool renderAndSubmit(const RenderFrameContext& frame) = 0;
     virtual void present() = 0;
+    // Render thread: renderAndSubmit failed after a successful acquire. The
+    // backend returns the acquired target so the next acquire starts clean.
+    virtual void abandonFrame() {}
     virtual void unconfigure() = 0;
     virtual void poll() = 0;
     virtual bool deviceLost() const = 0;

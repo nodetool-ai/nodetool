@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace nt::realtime {
@@ -48,19 +49,29 @@ private:
 // its existing block when its state key is equal: graph node, kernel id,
 // state version, structural params (delayFrames, bufferSlot), sample rate,
 // quantum and channel layout. Each other node gets a new block, initialized by
-// its kernel. `collect` removes the entries no plan names, after the prepare
-// thread destroyed the last such plan.
+// its kernel. A new block is staged until the caller accepts the plan with
+// `commit`, so a rejected plan cannot replace the block a running plan uses.
+// `collect` drops staged blocks and removes the entries no plan names, after
+// the prepare thread destroyed the last such plan.
 class AudioStateStore {
 public:
-    // Returns the block for `key`, or a new uninitialized block of `bytes`
-    // with `created` set. A block of another size is replaced.
+    // Returns the committed block for `key`, or a new uninitialized block of
+    // `bytes` with `created` set. A committed block of another size is kept
+    // until commit replaces it.
     std::shared_ptr<AudioStateBlock> acquire(const std::string& key, std::size_t bytes, bool& created);
-    // Removes the entries that only the store references. Returns the count.
+    // The plan that acquired the staged blocks was accepted: they become the
+    // blocks later plans link.
+    void commit();
+    // The plan was rejected: forgets the staged blocks.
+    void discard() noexcept { m_staged.clear(); }
+    // Discards staged blocks and removes the entries that only the store
+    // references. Returns the count removed.
     std::size_t collect();
     std::size_t size() const noexcept { return m_blocks.size(); }
 
 private:
     std::unordered_map<std::string, std::shared_ptr<AudioStateBlock>> m_blocks;
+    std::vector<std::pair<std::string, std::shared_ptr<AudioStateBlock>>> m_staged;
 };
 
 struct AudioPrepareOptions {

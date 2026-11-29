@@ -79,6 +79,8 @@ struct LiveBenchGpuRig::Storage {
         std::shared_ptr<std::atomic<std::uint64_t>> completed;
     };
 
+    // Declared before the device, so it outlives the device's lost callback.
+    std::shared_ptr<DeviceLostSignal> lost = std::make_shared<DeviceLostSignal>();
     Handle<WGPUInstance, wgpuInstanceRelease> instance;
     Handle<WGPUAdapter, wgpuAdapterRelease> adapter;
     Handle<WGPUDevice, wgpuDeviceRelease> device;
@@ -93,8 +95,8 @@ struct LiveBenchGpuRig::Storage {
     std::mutex cbMutex;
     std::unordered_map<std::uintptr_t, std::shared_ptr<BatchCb>> inFlight;
 
-    WgpuSharedDeviceContext context() const noexcept {
-        return {instance.get(), adapter.get(), device.get(), queue.get()};
+    WgpuSharedDeviceContext context() const {
+        return {instance.get(), adapter.get(), device.get(), queue.get(), DeviceLostSignal::reasonSource(lost)};
     }
 };
 
@@ -151,6 +153,8 @@ std::unique_ptr<LiveBenchGpuRig> LiveBenchGpuRig::open(std::string* error) {
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): upstream webgpu.h macro
     WGPUDeviceDescriptor devDesc = WGPU_DEVICE_DESCRIPTOR_INIT;
     devDesc.label = {"nodetool-live-bench-gpu", WGPU_STRLEN};
+    // Design 17: a lost device reaches the render loop through the context.
+    DeviceLostSignal::attach(&devDesc, *st->lost);
     WGPURequestDeviceCallbackInfo devCb{
         nullptr,
         WGPUCallbackMode_AllowProcessEvents,
@@ -246,7 +250,20 @@ bool LiveBenchGpuRig::submitComputeBatch(RenderLoop& loop,
     WGPUBindGroup rawBg = st->bindGroup.get();
     const std::uint32_t workgroups = st->workgroups;
 
-    return loop.submitBatch([st, rawDev, rawQueue, rawPipe, rawBg, workgroups, &loop, completed] {
+    // The callback record is allocated and registered here, on the batch
+    // thread, so the unit the render thread runs allocates nothing of its own
+    // (design 9.2, SubmitGate). The unit keeps the record alive until the
+    // gate's collect destroys the unit.
+    auto cb = std::make_shared<Storage::BatchCb>();
+    cb->owner = st;
+    cb->loop = &loop;
+    cb->completed = completed;
+    const auto key = reinterpret_cast<std::uintptr_t>(cb.get());
+    {
+        const std::lock_guard lk(st->cbMutex);
+        st->inFlight.emplace(key, cb);
+    }
+    const bool queued = loop.submitBatch([st, rawDev, rawQueue, rawPipe, rawBg, workgroups, cb] {
         WGPUCommandEncoderDescriptor ceDesc = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
         Handle<WGPUCommandEncoder, wgpuCommandEncoderRelease> enc(wgpuDeviceCreateCommandEncoder(rawDev, &ceDesc));
         WGPUComputePassDescriptor passDesc = WGPU_COMPUTE_PASS_DESCRIPTOR_INIT;
@@ -262,15 +279,6 @@ bool LiveBenchGpuRig::submitComputeBatch(RenderLoop& loop,
         WGPUCommandBuffer rawCmd = cmd.get();
         wgpuQueueSubmit(rawQueue, 1, &rawCmd);
 
-        auto cb = std::make_shared<Storage::BatchCb>();
-        cb->owner = st;
-        cb->loop = &loop;
-        cb->completed = completed;
-        const auto key = reinterpret_cast<std::uintptr_t>(cb.get());
-        {
-            const std::lock_guard lk(st->cbMutex);
-            st->inFlight.emplace(key, cb);
-        }
         WGPUQueueWorkDoneCallbackInfo doneCb{
             nullptr,
             WGPUCallbackMode_AllowProcessEvents,
@@ -294,6 +302,11 @@ bool LiveBenchGpuRig::submitComputeBatch(RenderLoop& loop,
         };
         wgpuQueueOnSubmittedWorkDone(rawQueue, doneCb);
     });
+    if (!queued) {
+        const std::lock_guard lk(st->cbMutex);
+        st->inFlight.erase(key);
+    }
+    return queued;
 }
 
 void LiveBenchGpuRig::drain() {

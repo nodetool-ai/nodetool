@@ -64,14 +64,22 @@ struct AudioExecutor::Storage {
 AudioStateBlock::AudioStateBlock(std::size_t bytes) : m_cells((bytes + sizeof(Cell) - 1) / sizeof(Cell)) {}
 
 std::shared_ptr<AudioStateBlock> AudioStateStore::acquire(const std::string& key, std::size_t bytes, bool& created) {
-    auto& entry = m_blocks[key];
     const auto rounded = (bytes + NT_DSP_STATE_ALIGNMENT - 1) / NT_DSP_STATE_ALIGNMENT * NT_DSP_STATE_ALIGNMENT;
-    created = !entry || entry->bytes() != rounded;
-    if (created) { entry = std::make_shared<AudioStateBlock>(bytes); }
-    return entry;
+    const auto found = m_blocks.find(key);
+    created = found == m_blocks.end() || found->second->bytes() != rounded;
+    if (!created) { return found->second; }
+    auto block = std::make_shared<AudioStateBlock>(bytes);
+    m_staged.emplace_back(key, block);
+    return block;
+}
+
+void AudioStateStore::commit() {
+    for (auto& [key, block] : m_staged) { m_blocks[key] = std::move(block); }
+    m_staged.clear();
 }
 
 std::size_t AudioStateStore::collect() {
+    m_staged.clear();
     return std::erase_if(m_blocks, [](const auto& entry) { return entry.second.use_count() == 1; });
 }
 
