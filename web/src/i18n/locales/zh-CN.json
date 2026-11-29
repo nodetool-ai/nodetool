@@ -6454,7 +6454,13 @@
         },
         "showAllWays": "显示所有开始方式",
         "showAllWaysHint": "工作室、技能、现成示例、你的项目和空白文档",
-        "needHelp": "第一次使用 NodeTool？看一个教程，或打开一个可直接运行的示例。"
+        "needHelp": "第一次使用 NodeTool？看一个教程，或打开一个可直接运行的示例。",
+        "community": {
+          "label": "社区",
+          "lead": "NodeTool 是开源软件。",
+          "star": "在 GitHub 上加星标",
+          "discord": "加入 Discord"
+        }
       }
     }
   },

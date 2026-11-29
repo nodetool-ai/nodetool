@@ -5,7 +5,7 @@ parent: NodeTool Workflow Cookbook
 nav_order: 2
 ---
 
-Eight graphs for creative work you run more than once. Each names the nodes and
+Nine graphs for creative work you run more than once. Each names the nodes and
 the closest shipped template. To build any of them, press Space to add a node,
 drag an output handle to an input handle, press Ctrl/⌘+Enter to run, and add
 **Preview** nodes to see intermediate values.
@@ -370,6 +370,61 @@ per-shot cost table, a subtitle file assembled from timings.
 
 **Template**: *Name a File from Its Narration* (one **Code** node shortens the
 transcript, a second turns it into a file name)
+
+______________________________________________________________________
+
+<span id="pattern-9-brand-review"></span>
+
+### Pattern 9 · Review against brand guidelines
+
+A **Decision** node checks each result against your brand guidelines before it
+reaches an output. It shows the result and the guidelines to a language model,
+asks one yes/no question, and routes the result down **If True** or
+**If False**. Only an approved result reaches the Approved output.
+
+{% mermaid %}
+graph LR
+  brief["String Input (Brief)"]
+  rules["String Input (Brand guidelines)"]
+  image["Text To Image"]
+  review["Decision (Brand review)"]
+  ok["Output (Approved)"]
+  no["Output (Needs changes)"]
+  note["Output (Review note)"]
+  brief --> image --> review
+  rules --> review
+  review -- If True --> ok
+  review -- If False --> no
+  review -- Reason --> note
+{% endmermaid %}
+
+Connect the generated image, clip or list of images to **Value**, and connect
+the guidelines to a new input on the node, such as `brand_guidelines`. Each
+extra input is shown to the model under its name. Ask a question that fails
+closed: "Does this follow every rule in the brand guidelines? Answer no if any
+rule is broken or you cannot tell." **Reason** says why, on both branches.
+
+- **Images.** The model sees each image. A list on **Value** is judged as one
+  set, so one bad image rejects the whole list.
+- **One verdict per image.** Put the **Decision** after a **List Generator**
+  and a **Text To Image**. It runs once per image, and a **Collect** on each
+  branch gathers the approved and rejected images into separate lists.
+- **Video.** Chat models do not read video, so **Decision** shows four frames
+  spread evenly from start to end. A rule broken only between those frames can
+  pass. A clip the node cannot decode stops the run with an error instead of
+  passing unreviewed.
+
+The review is a model's judgement, not a guarantee. Keep a person in the loop
+for anything that ships, and read the **Reason** on rejected results to tighten
+your guidelines.
+
+**Nodes**: Decision, Text To Image or Text To Video, List Generator, Collect
+
+**Automate it when** many generated assets must follow the same rules, such as
+an ad batch, a social kit or product shots.
+
+**Templates**: *Brand Review for an Ad Image*, *Brand Review for a Batch of Ad
+Images*, *Brand Review for an Ad Video*
 
 ______________________________________________________________________
 

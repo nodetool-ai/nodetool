@@ -3404,11 +3404,11 @@ export const CAPABILITY_COVERAGE: readonly CapabilityCoverageEntry[] = [
     name: "edit_storyboard",
     module: "storyboards",
     impl: "packages/agents/src/capabilities/storyboards.ts",
-    contract: "8053e8c4f655",
+    contract: "bf74cb5e9ef6",
     selfcheck: "capability-suites",
     suites: [
       "packages/agents/tests/capabilities-storyboards.test.ts",
-      "packages/agents/tests/capabilities-storyboards-looks.test.ts",
+      "packages/agents/tests/capabilities-storyboard-still-sources.test.ts",
     ],
     evals: [
       {

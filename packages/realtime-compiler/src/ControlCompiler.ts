@@ -1,7 +1,7 @@
 import type { Edge, NodeDescriptor } from "@nodetool-ai/protocol";
 import { PLAN_SCHEMA } from "./generated/PlanSchema.js";
 import { compareNames, fail, hash, identity, integer, literalValues, stateKey, values } from "./CompilerSupport.js";
-import type { AnalyticOperation, CompileInput, ControlDescriptor, ControlExpression, ControlInstruction, ExpressionBinding, LiveDescriptor, ShaderDescriptor, ValueBinding } from "./Types.js";
+import type { AnalyticOperation, CompileInput, ControlDescriptor, ControlExpression, ControlInstruction, ExpressionBinding, LiveDescriptor, PlanParameter, ShaderDescriptor, ValueBinding } from "./Types.js";
 
 const ARITIES: ReadonlyMap<string, number> = new Map([
   ["time.seconds", 0], ["time.beats", 0], ["time.dt", 0], ["time.frame", 0], ["output.width", 0], ["output.height", 0],
@@ -58,6 +58,8 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
   const ops: ControlInstruction[] = []; const stateful: Array<ControlInstruction & { stateVersion: number }> = [];
   const registers = new Map<string, { index: number; width: number }>(); let registerCount = 0;
   const registerHashes = new Map<number, string>();
+  // Property-sourced constant registers. Each becomes a plan param that the session can edit live.
+  const constants: { node: string; field: string; index: number; values: number[] }[] = [];
   function synthetic(kind: string, node: string, field: string): string {
     const id = `@${kind}:${encodeURIComponent(node)}:${encodeURIComponent(field)}`;
     if (nodes.has(id)) { fail(node, "identity_collision", id); }
@@ -119,6 +121,7 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
     }
     const literal = values(node, field); const result = { index: registerCount++, width: literal.length };
     ops.push({ node: synthetic("uniform", node.id, field.property), op: "constant", domain, out: result.index, in: [], values: literal });
+    constants.push({ node: node.id, field: field.property, index: result.index, values: literal });
     instructionHash(ops[ops.length - 1]);
     return result;
   }
@@ -176,6 +179,7 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
       width = operationWidth(descriptor.op, args, id);
     }
     const output = registerCount++;
+    if (descriptor.op === "constant") { constants.push({ node: id, field: descriptor.value.property, index: output, values: literal }); }
     const instruction: ControlInstruction = { node: id, op: descriptor.op, domain, out: output, in: args.map((arg) => arg.index), values: literal };
     if ("stateVersion" in descriptor) {
       integer(descriptor.stateVersion, 1, 4294967295, id);
@@ -232,6 +236,12 @@ export function createControlCompiler(domain: "audio" | "render", input: Compile
     program() {
       if (registerCount > PLAN_SCHEMA.properties.control.properties.registers.maximum) { fail("$control", "limit", "Too many control registers"); }
       return { registers: registerCount, ops, stateful };
+    },
+    /** One param per property-sourced constant register, in lowering order. */
+    params(allocation: { slot(node: string, field: string): number }): PlanParameter[] {
+      return constants.map((constant) => ({ slot: allocation.slot(constant.node, constant.field), node: constant.node, field: constant.field,
+        value: constant.values.length === 1 ? constant.values[0] : constant.values, smooth: "none" as const,
+        ...(domain === "render" ? { sync: "immediate" as const, renderConstant: constant.index } : { sync: "audio" as const, audioConstant: constant.index }) }));
     },
     stateKeys() { return stateful.map((op) => ({ node: op.node, kind: "control" as const, key: stateKey(op.node, op.op, op.stateVersion, session) })); }
   };

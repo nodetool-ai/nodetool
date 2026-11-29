@@ -1,6 +1,27 @@
+import { promises as fs } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { getNodeMetadata } from "@nodetool-ai/node-sdk";
+import { generateMedia } from "@nodetool-ai/runtime/media/testing";
 import { AGENT_NODES, DecisionNode } from "../src/nodes/agents.js";
+import { frameSampleTimes, VIDEO_REVIEW_FRAMES } from "../src/nodes/video-frames.js";
+
+/** A two-second H.264 test clip as an inline video ref. */
+async function testVideoRef(): Promise<{ type: "video"; data: string }> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "decision-video-"));
+  const outPath = path.join(dir, "clip.mp4");
+  try {
+    await generateMedia({
+      outPath,
+      video: { source: "testsrc2=size=64x48:rate=12:duration=2" }
+    });
+    const bytes = await fs.readFile(outPath);
+    return { type: "video", data: bytes.toString("base64") };
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+}
 
 type Sent = { messages: Array<{ role: string; content: unknown }> };
 
@@ -80,6 +101,42 @@ describe("DecisionNode", () => {
     const user = sent[0].messages.find((m) => m.role === "user");
     const parts = user?.content as Array<{ type: string }>;
     expect(parts.some((p) => p.type === "image_url")).toBe(true);
+  });
+
+  it("shows a video value to the model as evenly spaced frames", async () => {
+    const { context, sent } = mockContext({ decision: true, reason: "On brand." });
+    const video = await testVideoRef();
+    const node = decision({ prompt: "Does the clip follow the guidelines?", value: video });
+    node.setDynamic("brand_guidelines", "Warm palette only.");
+    const result = await node.process(context);
+    expect(result).toEqual({ decision: true, reason: "On brand.", if_true: video });
+    const user = sent[0].messages.find((m) => m.role === "user");
+    const parts = user?.content as Array<{ type: string; text?: string }>;
+    expect(parts.filter((p) => p.type === "image_url")).toHaveLength(
+      VIDEO_REVIEW_FRAMES
+    );
+    const text = parts
+      .filter((p) => p.type === "text")
+      .map((p) => p.text ?? "")
+      .join("");
+    expect(text).toContain("1 video(s) attached as still frames");
+    expect(text).toContain('<input name="brand_guidelines">\nWarm palette only.');
+  });
+
+  it("refuses to decide about a video it cannot read", async () => {
+    const { context, sent } = mockContext({ decision: true, reason: "ok" });
+    await expect(
+      decision({ prompt: "On brand?", value: { type: "video", data: "" } }).process(
+        context
+      )
+    ).rejects.toThrow(/no data to review/);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("samples frame times from the middle of equal slices", () => {
+    expect(frameSampleTimes(4, 4)).toEqual([0.5, 1.5, 2.5, 3.5]);
+    expect(frameSampleTimes(0, 4)).toEqual([0]);
+    expect(frameSampleTimes(Number.NaN, 4)).toEqual([0]);
   });
 
   it("fails when the model does not return a yes/no decision", async () => {

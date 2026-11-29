@@ -756,7 +756,7 @@ feedback and the full expression vocabulary remain unimplemented.
 ## WP16 render parameter slots
 
 An unconnected property uniform of a shader now compiles to a plan param with
-`immediate` sync, `none` smoothing and a new `renderControl` field that names the
+`immediate` sync, `none` smoothing and a new `renderConstant` field that names the
 render-domain constant register holding its initial value. Connected uniforms and
 expression property leaves get no param. Render and audio regions of a mixed plan
 draw slots from one session ledger, audio first.
@@ -773,9 +773,30 @@ and two plans with render params load through the core Release loader, and both
 control domains and the audio executor prepare from them.
 
 The render executor does not yet write param table values into the register.
-That wiring belongs to the runner integration (WP19). Params for control node
-properties, which a mixed plan can read from both domains, need `synced` handling
-and remain open.
+That wiring belongs to the runner integration (WP19).
+
+## WP16 control property params and sync policies
+
+Every unconnected property that lowers to a constant register is now a param:
+constant control values and the inputs of analytic and stateful controls, in
+addition to shader uniforms. `audioConstant` joins `renderConstant` (renamed from
+`renderControl`, which no executor read yet). A property read only by the render
+region is `immediate`, only by audio is `audio`, and by both is one `synced` param
+with a register in each domain, as design section 11.1 assigns. The shared
+`level` control of the mixed snapshot is the stored example.
+
+The loader rejects a param whose sync policy does not match the domains it names
+(`param_sync`), a missing, shared, non-constant or differently sized register in
+either domain (`register`, `parameter`), smoothing, and a combination with
+`audioControl`. Removing each of the five policy, smoothing and exclusion checks
+fails `realtime-plan-test`. Compiler tests cover the synced, audio-only and
+render-only policies, slot stability when a control moves between domains, the
+inputs of a stateful control, connected inputs and vector values. Dropping the
+synced merge, the audio-domain params, the constant-control params or the input
+params fails 3 to 12 tests each. Every stored snapshot that loaded before still
+loads through the core Release loader and prepares both control domains.
+
+The executors do not yet write param table values into either register (WP19).
 
 ## WP11 audio-io extraction
 

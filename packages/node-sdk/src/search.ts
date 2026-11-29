@@ -78,6 +78,12 @@ const FIELD_WEIGHTS = {
 } as const;
 
 const EXACT_TOKEN_BONUS = 2;
+/**
+ * What separates whole tokens for the exact-token bonus. Commas count, because
+ * a description's keyword line is comma-separated ("review, brand,
+ * guidelines"): without them "brand," never matched the term "brand" exactly.
+ */
+const TOKEN_SEPARATORS = /[\s._\-/,;:()]+/;
 const CORE_MULTIPLIER = 1.5;
 
 function fieldScore(
@@ -91,7 +97,7 @@ function fieldScore(
   let score = weight;
   // Exact-token bonus: term appears as a whole word/segment.
   // Stryker disable next-line Regex,MethodExpression: dropping the + (or the .filter(Boolean)) only changes whether empty tokens appear, and empty tokens never match a non-empty term, so includes(term) is unchanged (equivalent).
-  const tokens = lower.split(/[\s._\-/]+/).filter(Boolean);
+  const tokens = lower.split(TOKEN_SEPARATORS).filter(Boolean);
   if (tokens.includes(term)) score += weight * EXACT_TOKEN_BONUS;
   return score;
 }
@@ -213,7 +219,7 @@ interface IndexedNode<T extends NodeMetadata> {
 function indexField(value: string | undefined): IndexedField {
   const lower = (value ?? "").toLowerCase();
   // Mirrors fieldScore's tokenization so exact-token bonuses match exactly.
-  const tokens = new Set(lower.split(/[\s._\-/]+/).filter(Boolean));
+  const tokens = new Set(lower.split(TOKEN_SEPARATORS).filter(Boolean));
   return { lower, tokens };
 }
 

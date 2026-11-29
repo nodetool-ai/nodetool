@@ -34,6 +34,61 @@
       "value": 440,
       "smooth": "none",
       "sync": "audio"
+    },
+    {
+      "slot": 3,
+      "node": "level",
+      "field": "value",
+      "value": 0.5,
+      "smooth": "none",
+      "sync": "synced",
+      "audioConstant": 0,
+      "renderConstant": 3
+    },
+    {
+      "slot": 4,
+      "node": "damp",
+      "field": "target",
+      "value": 0.75,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 0
+    },
+    {
+      "slot": 5,
+      "node": "damp",
+      "field": "tau",
+      "value": 0.2,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 1
+    },
+    {
+      "slot": 6,
+      "node": "color",
+      "field": "g",
+      "value": 0,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 4
+    },
+    {
+      "slot": 7,
+      "node": "color",
+      "field": "b",
+      "value": 0,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 5
+    },
+    {
+      "slot": 8,
+      "node": "color",
+      "field": "a",
+      "value": 1,
+      "smooth": "none",
+      "sync": "immediate",
+      "renderConstant": 6
     }
   ],
   "slots": [],

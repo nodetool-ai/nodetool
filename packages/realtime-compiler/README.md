@@ -60,10 +60,14 @@ Audio and render lowering use the same control compiler. Sharing a stateful
 producer between both domains still requires the deferred signal-history and
 handoff work.
 
-An unconnected property uniform of a shader is a render param. It keeps its
-constant register for the initial value and names it in `renderControl`, with
-`immediate` sync and no smoothing. Expression property leaves still fold at
-compile time, so editing one needs a new revision. A connected uniform reads its
+Each unconnected property that lowers to a constant register is a plan param:
+a shader's direct uniform, a constant control's value, and an input of an
+analytic or stateful control. The param names that register in `renderConstant`
+or `audioConstant` and has no smoothing. Following design section 11.1, a
+property read only by the render region is `immediate`, one read only by audio is
+`audio`, and one read by both, such as a shared analytic control, is one `synced`
+param with a register in each domain. Expression property leaves still fold at
+compile time, so editing one needs a new revision. A connected input reads its
 control register and gets no param. Audio and render regions of one plan share
 the ledger. Audio allocates first, so render edits never move audio slots.
 
@@ -121,8 +125,8 @@ signals cannot feed the render region. A batch output used as both a texture and
 boundary rejects with `identity_collision`. The audio region keeps its plan, parameter
 slots, state keys and sink hashes when only the render region changes.
 
-WP16 remains open. Stateful controls shared across domains, params for control
-node properties and expression leaves, the full descriptor
+WP16 remains open. Stateful controls shared across domains, params for
+expression leaves, the full descriptor
 expression vocabulary, reverse/floating-point alpha conversion, delayed feedback,
 batch graph rewriting and cross-domain stateful handoffs remain unimplemented.
 This package does not register product node descriptors or integrate the runner,

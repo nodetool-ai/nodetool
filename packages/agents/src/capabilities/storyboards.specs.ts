@@ -206,7 +206,19 @@ export const EDIT_STORYBOARD_SCHEMA: JsonSchema = {
         "slugline?, lighting?}, create_scene {after_scene_id?}, " +
         "merge_scene {scene_id}, set_style {entity_id? | style?}, " +
         "select_version {target, kind, version}, delete_version {target, " +
-        "kind, version}, add_keyframe_version {target, asset_id, flip_of?}. " +
+        "kind, version}, add_keyframe_version {target, asset_id | svg | " +
+        "sketch_id, flip_of?}, edit_keyframe_svg {target, find, replace}. " +
+        "add_keyframe_version sets a shot's still from exactly one source: " +
+        "asset_id (any stored image, SVG included), svg (a complete SVG " +
+        "document, saved as an SVG asset: the way to draw a simple sketch, " +
+        "diagram or layout yourself) or sketch_id (a sketch from " +
+        "list_sketches, rendered to PNG; after edit_sketch, add it again to " +
+        "re-render). edit_keyframe_svg replaces one exact passage of the " +
+        "shot's selected SVG still: read the markup with read_asset on " +
+        "get_storyboard's keyframe_asset_id, and `find` must occur exactly " +
+        "once. Both add a new version and select it, so the previous still " +
+        "stays a take. An SVG or sketch still animates like any other: it " +
+        "is rendered to PNG before an image or video model reads it. " +
         "move_shot is how a shot changes scene: `position` is 0-based inside " +
         "the target scene and every shot is renumbered after, so a scene's " +
         "shots stay contiguous. set_style with an entity_id applies that " +
@@ -250,6 +262,22 @@ export const EDIT_STORYBOARD_SCHEMA: JsonSchema = {
             }
           },
           op: { type: "string", description: "Operation name from the ops description." },
+          svg: {
+            type: "string",
+            description: "add_keyframe_version: a complete SVG document, rooted at <svg>, to use as the shot's still."
+          },
+          sketch_id: {
+            type: "string",
+            description: "add_keyframe_version: a sketch id, rendered to PNG as the shot's still."
+          },
+          find: {
+            type: "string",
+            description: "edit_keyframe_svg: an exact passage of the still's SVG markup that occurs once."
+          },
+          replace: {
+            type: "string",
+            description: "edit_keyframe_svg: the text that replaces `find`. Empty deletes it."
+          },
           target: {
             anyOf: [{ type: "string", minLength: 1 }, { type: "integer", minimum: 0 }],
             description: "Required for shot edits, removal, movement, duplication and version operations. A shot id, slug or 0-based index. Use target, never shot_id."
