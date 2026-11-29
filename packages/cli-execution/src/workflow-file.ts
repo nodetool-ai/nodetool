@@ -5,6 +5,7 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { format } from "node:util";
 import { z } from "zod";
+import { isCallable } from "@nodetool-ai/protocol";
 import { register as registerEsm } from "tsx/esm/api";
 import { register as registerCjs, require as tsxRequire } from "tsx/cjs/api";
 
@@ -80,7 +81,7 @@ const packageSchema = z.object({ type: z.string().optional() }).passthrough();
  * `nodes` and `edges`. Read its graph, so it loads like a plain graph export.
  */
 function definitionGraph(value: unknown): unknown {
-  if (typeof value !== "function") {
+  if (!isCallable(value)) {
     return value;
   }
   const { nodes, edges } = value as { nodes?: unknown; edges?: unknown };

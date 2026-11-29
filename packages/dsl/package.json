@@ -44,6 +44,7 @@
     "@nodetool-ai/storage": "*"
   },
   "devDependencies": {
+    "@nodetool-ai/agents": "*",
     "@nodetool-ai/base-nodes": "*",
     "@nodetool-ai/whisper-cpp": "*",
     "@types/node": "^22.0.0",

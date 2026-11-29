@@ -313,6 +313,9 @@ to get wrong: streaming outputs, map, choose, Code and Template dynamic
 handles, and model refs. The package ships the folder, so a project has it in
 `node_modules/@nodetool-ai/dsl/recipes/`. `packages/dsl/tests/recipes.test.ts`
 type-checks each recipe with the scaffold's compiler options and runs it.
+`recipes/sandbox/` has each recipe in the sandbox dialect (subpath imports
+from `@nodetool-ai/sandbox-dsl`, top-level `return`), and the same test runs
+those in QuickJS and executes the graphs they return.
 
 ### Using nodes from a custom pack
 

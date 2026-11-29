@@ -91,22 +91,17 @@ export async function pushDslWorkflow(
   }
 
   const name = options.name ?? defaultWorkflowName(file);
-  let existing: InstanceType<typeof Workflow> | null = null;
-  if (options.id) {
-    const found = await Workflow.find(userId, options.id);
-    if (!found || found.user_id !== userId) {
-      throw new Error(`Workflow ${options.id} was not found, or it is not yours.`);
-    }
-    existing = found;
-  } else {
-    const [rows] = await Workflow.paginate(userId, { projectId, limit: 1000 });
-    existing = rows.find((row) => row.name === name) ?? null;
-  }
+  const existing = options.id
+    ? await ownedWorkflow(Workflow, userId, options.id)
+    : ((await Workflow.paginate(userId, { projectId, limit: 1000 }))[0].find(
+        (row) => row.name === name
+      ) ?? null);
 
-  const prepared = await prepareWorkflowGraphForSave(toKernelGraph(authored), {
-    nodeRegistry: registry,
-    ...(existing ? { stored: existing.graph } : {})
-  });
+  const saveOptions: Parameters<typeof prepareWorkflowGraphForSave>[1] = {
+    nodeRegistry: registry
+  };
+  if (existing) saveOptions.stored = existing.graph;
+  const prepared = await prepareWorkflowGraphForSave(toKernelGraph(authored), saveOptions);
   if (!prepared.ok) {
     return { ok: false, reason: "refused", report, error: prepared.error };
   }
@@ -157,6 +152,18 @@ export async function pushDslWorkflow(
     ...counts,
     report
   };
+}
+
+async function ownedWorkflow(
+  workflows: typeof import("@nodetool-ai/models").Workflow,
+  userId: string,
+  id: string
+) {
+  const found = await workflows.find(userId, id);
+  if (!found || found.user_id !== userId) {
+    throw new Error(`Workflow ${id} was not found, or it is not yours.`);
+  }
+  return found;
 }
 
 interface DslPushCliOptions {
