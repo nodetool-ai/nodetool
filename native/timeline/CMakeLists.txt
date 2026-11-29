@@ -330,7 +330,7 @@ qt_add_qml_module(timeline_qml
 list(REMOVE_DUPLICATES NT_qml_includes)
 target_include_directories(timeline_qml PUBLIC src/model src/playback src/preview src/ui src/edit ${NT_qml_includes})
 target_link_libraries(timeline_qml PRIVATE Qt6::QuickPrivate)
-target_link_libraries(timeline_qml PUBLIC nt_juce_editor)
+target_link_libraries(timeline_qml PUBLIC nt_juce_editor nt_fablesynth_ui)
 target_link_libraries(timeline_qml PUBLIC nodetool_timeline_player timeline_core timeline_decode timeline_audio
     nodetool_model_picker nodetool_media nodetool_files nodetool_entities nodetool_storyboard nodetool_chat nodetool_account_qt Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick Qt6::QuickControls2 PkgConfig::FFMPEG)
 

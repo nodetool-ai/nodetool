@@ -224,6 +224,24 @@ Ui.Surface {
             text: qsTr("Wavetable Synth")
         }
 
+        FableInstrumentEditor {
+            id: fableEditor
+            objectName: "wavetableFableEditor"
+            timeline: root.timeline
+            trackId: root.trackId
+            visible: false
+        }
+        Ui.EditorButton {
+            objectName: "wavetableEditorWindowButton"
+            Layout.fillWidth: true
+            visible: root.timeline !== null && root.trackId !== ""
+            density: Ui.EditorButton.Compact
+            iconName: fableEditor.windowOpen ? "close" : "openInNew"
+            text: fableEditor.windowOpen ? qsTr("Close editor") : qsTr("Open editor")
+            description: qsTr("Show the instrument's own controls in a separate window")
+            onClicked: fableEditor.windowOpen ? fableEditor.closeEditor() : fableEditor.openEditor(qsTr("Wavetable Synth"))
+        }
+
         Ui.Select {
             id: presetSelect
             objectName: "wtPresetSelect"

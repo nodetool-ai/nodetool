@@ -23,13 +23,17 @@ private:
     std::function<void()> onClose_;
 };
 
-// Destruction order: window_ first, then session_ with its editor and processor.
+// Destruction order: window first, then the content, then the session with
+// its editor and processor. An entry has a session or a content, not both.
 struct JuceEditorWindows::Entry {
+    QString kind;
     std::unique_ptr<JuceEditorSession> session;
+    std::unique_ptr<juce::Component> content;
     std::unique_ptr<EditorWindow> window;
     ~Entry() {
         if (window) { window->clearContentComponent(); }
         window.reset();
+        content.reset();
         if (session) { session->destroyEditor(); }
         session.reset();
     }
@@ -48,7 +52,7 @@ JuceEditorWindows::~JuceEditorWindows() {
 
 bool JuceEditorWindows::open(const QString& trackId, const JuceTrackInstrument& instrument, const QString& title) {
     if (auto found = windows_.find(trackId); found != windows_.end()) {
-        if (found->second->session->device() == instrument.device) {
+        if (found->second->session && found->second->kind == instrument.device) {
             if (onDesktop_) {
                 found->second->window->setVisible(true);
                 found->second->window->toFront(true);
@@ -58,6 +62,7 @@ bool JuceEditorWindows::open(const QString& trackId, const JuceTrackInstrument& 
         close(trackId);
     }
     auto entry = std::make_unique<Entry>();
+    entry->kind = instrument.device;
     try {
         entry->session = std::make_unique<JuceEditorSession>(instrument.device, instrument.state);
     } catch (const std::invalid_argument&) {
@@ -69,6 +74,31 @@ bool JuceEditorWindows::open(const QString& trackId, const JuceTrackInstrument& 
             [this, trackId](int index, double value) { emit parameterChanged(trackId, index, value); });
     connect(entry->session.get(), &JuceEditorSession::stateCommitted, this,
             [this, trackId](const QString& state) { emit stateCommitted(trackId, state); });
+    show(trackId, std::move(entry), *editor, editor->isResizable(), title);
+    return true;
+}
+bool JuceEditorWindows::openContent(const QString& trackId, const QString& kind,
+                                    std::unique_ptr<juce::Component> content, const QString& title) {
+    if (auto found = windows_.find(trackId); found != windows_.end()) {
+        if (!found->second->session && found->second->kind == kind) {
+            if (onDesktop_) {
+                found->second->window->setVisible(true);
+                found->second->window->toFront(true);
+            }
+            return true;
+        }
+        close(trackId);
+    }
+    if (!content) { return false; }
+    auto entry = std::make_unique<Entry>();
+    entry->kind = kind;
+    entry->content = std::move(content);
+    auto& shown = *entry->content;
+    show(trackId, std::move(entry), shown, false, title);
+    return true;
+}
+void JuceEditorWindows::show(const QString& trackId, std::unique_ptr<Entry> entry, juce::Component& shown,
+                             bool resizable, const QString& title) {
     // The close button runs inside the window's own callback, so the window is
     // deleted later from the Qt event loop.
     QPointer<JuceEditorWindows> self(this);
@@ -76,8 +106,8 @@ bool JuceEditorWindows::open(const QString& trackId, const JuceTrackInstrument& 
         QMetaObject::invokeMethod(self.data(), [self, trackId] { if (self) { self->close(trackId); } }, Qt::QueuedConnection);
     });
     auto& window = *entry->window;
-    window.setContentNonOwned(editor, true);
-    window.setResizable(editor->isResizable(), false);
+    window.setContentNonOwned(&shown, true);
+    window.setResizable(resizable, false);
     window.setAlwaysOnTop(QGuiApplication::applicationState() == Qt::ApplicationActive);
     if (onDesktop_) {
         window.centreWithSize(window.getWidth(), window.getHeight());
@@ -86,14 +116,13 @@ bool JuceEditorWindows::open(const QString& trackId, const JuceTrackInstrument& 
     }
     windows_.emplace(trackId, std::move(entry));
     emit openChanged(trackId, true);
-    return true;
 }
 void JuceEditorWindows::close(const QString& trackId) {
     auto found = windows_.find(trackId);
     if (found == windows_.end()) { return; }
     auto entry = std::move(found->second);
     windows_.erase(found);
-    entry->session->flush();
+    if (entry->session) { entry->session->flush(); }
     entry.reset();
     emit openChanged(trackId, false);
 }
@@ -107,8 +136,8 @@ void JuceEditorWindows::sync(const QHash<QString, JuceTrackInstrument>& tracks) 
     std::vector<QString> gone;
     for (const auto& [id, entry] : windows_) {
         const auto it = tracks.constFind(id);
-        if (it == tracks.constEnd() || it->device != entry->session->device()) { gone.push_back(id); }
-        else { entry->session->setState(it->state); }
+        if (it == tracks.constEnd() || it->device != entry->kind) { gone.push_back(id); }
+        else if (entry->session) { entry->session->setState(it->state); }
     }
     for (const auto& id : gone) { close(id); }
 }
@@ -119,6 +148,10 @@ juce::DocumentWindow* JuceEditorWindows::window(const QString& trackId) const {
 JuceEditorSession* JuceEditorWindows::session(const QString& trackId) const {
     const auto found = windows_.find(trackId);
     return found == windows_.end() ? nullptr : found->second->session.get();
+}
+juce::Component* JuceEditorWindows::content(const QString& trackId) const {
+    const auto found = windows_.find(trackId);
+    return found == windows_.end() ? nullptr : found->second->content.get();
 }
 void JuceEditorWindows::updateOnTop() {
     const bool active = QGuiApplication::applicationState() == Qt::ApplicationActive;

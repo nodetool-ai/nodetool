@@ -83,7 +83,7 @@ Rectangle {
                         id: chip
                         required property string modelData
                         objectName: "musicHintKey_" + modelData
-                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
                         width: keyText.implicitWidth + 2 * Ui.Metrics.xs
                         height: keyText.implicitHeight
                         radius: Ui.Metrics.radiusControl

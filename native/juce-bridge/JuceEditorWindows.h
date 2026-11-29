@@ -35,16 +35,24 @@ public:
     // Opens the track's window, or raises it when it is open. False when the
     // device is unknown or has no editor.
     bool open(const QString& trackId, const JuceTrackInstrument& instrument, const QString& title);
+    // Opens a window that shows `content` and owns it, or raises the open
+    // window when its kind matches. `kind` names the device. sync closes the
+    // window when the track's kind changes. The content updates itself.
+    bool openContent(const QString& trackId, const QString& kind, std::unique_ptr<juce::Component> content,
+                     const QString& title);
     void close(const QString& trackId);
     void closeAll();
     // Applies the current document: closes the windows of removed tracks and of
-    // tracks with a different device, and loads the state into the others.
+    // tracks with a different device, and loads the state into the session
+    // windows. For content windows, `device` holds the kind.
     void sync(const QHash<QString, JuceTrackInstrument>& tracks);
     [[nodiscard]] bool isOpen(const QString& trackId) const { return windows_.contains(trackId); }
     [[nodiscard]] int count() const { return static_cast<int>(windows_.size()); }
     // Borrowed. Valid until the window closes. Null when it is not open.
     [[nodiscard]] juce::DocumentWindow* window(const QString& trackId) const;
     [[nodiscard]] JuceEditorSession* session(const QString& trackId) const;
+    // Borrowed. Null when the window is not open or has a session.
+    [[nodiscard]] juce::Component* content(const QString& trackId) const;
 
 signals:
     void openChanged(const QString& trackId, bool open);
@@ -55,6 +63,8 @@ private:
     class EditorWindow;
     struct Entry;
     void updateOnTop();
+    void show(const QString& trackId, std::unique_ptr<Entry> entry, juce::Component& shown, bool resizable,
+              const QString& title);
 
     bool onDesktop_;
     std::unordered_map<QString, std::unique_ptr<Entry>> windows_;

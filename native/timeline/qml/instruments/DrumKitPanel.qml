@@ -31,6 +31,23 @@ Ui.Surface {
         y: Ui.Metrics.md
         width: parent.width - 2 * Ui.Metrics.md
         spacing: Ui.Metrics.sm
+        FableInstrumentEditor {
+            id: fableEditor
+            objectName: "drumFableEditor"
+            timeline: root.timeline
+            trackId: root.trackId
+            visible: false
+        }
+        Ui.EditorButton {
+            objectName: "drumEditorWindowButton"
+            width: parent.width
+            visible: root.timeline !== null && root.trackId !== ""
+            density: Ui.EditorButton.Compact
+            iconName: fableEditor.windowOpen ? "close" : "openInNew"
+            text: fableEditor.windowOpen ? qsTr("Close editor") : qsTr("Open editor")
+            description: qsTr("Show the instrument's own controls in a separate window")
+            onClicked: fableEditor.windowOpen ? fableEditor.closeEditor() : fableEditor.openEditor(qsTr("Drum Kit"))
+        }
         Ui.Text {
             text: qsTr("Kit")
             role: Ui.Typography.SansCaption

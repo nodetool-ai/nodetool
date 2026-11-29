@@ -11,6 +11,12 @@ libraries. Static libraries define `NT_JUCE_IN_PROCESS` to omit editor keyboard
 merging and telemetry locks. The [JUCE bridge](../juce-bridge/README.md) owns
 their in-process timeline integration.
 
+`fablesynth-ui/` builds `nt_fablesynth_ui`: the FableSynth BL-1, WT-1 and
+DR-1 editors cut to the parameters of the native timeline instruments. It
+has no DSP. Its controls bind through `fui::ParameterSource` to a
+`fui::DeviceParameterBank`. The timeline fills the bank from
+`FableDevices.cpp` and checks it with `ctest -R '^fable_editor_'`.
+
 [Shared JUCE setup](../cmake/Juce.cmake) pins `8.0.17-security` for instruments
 and the VST host. Offline builds use `FETCHCONTENT_SOURCE_DIR_JUCE` pointing
 at that revision. Do not edit the external checkout.

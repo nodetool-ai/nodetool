@@ -49,7 +49,11 @@ tells the processor and deletes the editor, then deletes the processor. The
 timeline owns one `JuceEditorWindows` as a Qt child of `TimelineModel`. It
 closes a window when its track is deleted or its device changes, closes all
 windows when the timeline ID changes or the model is destroyed, and closes all
-windows on application quit. `JuceInstrumentPanel.qml` shows the generic
+windows on application quit. `openContent` shows a component that the window
+owns instead of a session editor. The native fable instruments (bass,
+wavetable, drum) use it through a second `JuceEditorWindows`, named
+`fableEditorWindows`, for the FableSynth editors in
+`timeline/src/audio/juce/FableDeviceWindow.*`. `JuceInstrumentPanel.qml` shows the generic
 parameter list and an "Open editor" or "Close editor" button. Tests construct
 `JuceEditorWindows(false)`, so no window gets a native peer.
 

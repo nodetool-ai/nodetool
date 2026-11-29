@@ -175,6 +175,24 @@ Ui.Surface {
             text: qsTr("Analog Bass")
         }
 
+        FableInstrumentEditor {
+            id: fableEditor
+            objectName: "bassFableEditor"
+            timeline: root.timeline
+            trackId: root.trackId
+            visible: false
+        }
+        Ui.EditorButton {
+            objectName: "bassEditorWindowButton"
+            Layout.fillWidth: true
+            visible: root.timeline !== null && root.trackId !== ""
+            density: Ui.EditorButton.Compact
+            iconName: fableEditor.windowOpen ? "close" : "openInNew"
+            text: fableEditor.windowOpen ? qsTr("Close editor") : qsTr("Open editor")
+            description: qsTr("Show the instrument's own controls in a separate window")
+            onClicked: fableEditor.windowOpen ? fableEditor.closeEditor() : fableEditor.openEditor(qsTr("Analog Bass"))
+        }
+
         RowLayout {
             Layout.fillWidth: true
             spacing: Ui.Metrics.sm
