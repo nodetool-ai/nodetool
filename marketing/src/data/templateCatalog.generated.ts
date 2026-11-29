@@ -78,6 +78,31 @@ export const templateCatalog: CatalogCategory[] = [
         ]
       },
       {
+        "slug": "brand-review-for-a-batch-of-ad-images",
+        "name": "Brand Review for a Batch of Ad Images",
+        "description": "Write four ad variations from one brief, render each, and check every image against your brand guidelines. Approved and rejected images land in separate lists, with one review note per image.",
+        "tags": [
+          "image",
+          "batch",
+          "approval",
+          "review",
+          "brand",
+          "marketing"
+        ]
+      },
+      {
+        "slug": "brand-review-for-an-ad-image",
+        "name": "Brand Review for an Ad Image",
+        "description": "Generate one ad image, then have a language model check it against your brand guidelines. Only an approved image reaches the Approved output, and the review note says why.",
+        "tags": [
+          "image",
+          "approval",
+          "review",
+          "brand",
+          "marketing"
+        ]
+      },
+      {
         "slug": "bring-a-still-to-life",
         "name": "Bring a Still to Life",
         "description": "Turn one image into a short moving shot. The brief forbids restyling so the model may move the camera and add atmosphere but not redraw the subject - the same constraint the product templates rely on.",
@@ -508,6 +533,18 @@ export const templateCatalog: CatalogCategory[] = [
         "tags": [
           "video",
           "content"
+        ]
+      },
+      {
+        "slug": "brand-review-for-an-ad-video",
+        "name": "Brand Review for an Ad Video",
+        "description": "Generate a short ad clip, then have a language model check frames from the start, middle and end against your brand guidelines. Only an approved clip reaches the Approved output.",
+        "tags": [
+          "video",
+          "approval",
+          "review",
+          "brand",
+          "marketing"
         ]
       },
       {
