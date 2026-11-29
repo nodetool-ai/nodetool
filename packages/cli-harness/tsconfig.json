@@ -38,6 +38,9 @@
       "path": "../pack-manager"
     },
     {
+      "path": "../project-services"
+    },
+    {
       "path": "../protocol"
     },
     {
