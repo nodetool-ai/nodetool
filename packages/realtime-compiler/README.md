@@ -19,10 +19,13 @@ const result = compileRealtimeGraph({ graph, descriptors, outputs: [outputId], s
 
 Descriptors are host-supplied contracts, not graph properties. Boundary textures
 require explicit output contracts. Plans preserve graph identities and use stable
-escaped slot names. A color-space mismatch warns. Straight RGBA8 inputs receive
+escaped slot names. A color-space mismatch warns. A straight RGBA8 source receives
 an explicit `alpha.straightToPremul@1` pass when a consumer requires premultiplied
-alpha. Consumers of the same source share the conversion. Dimensions, color-space
-tags and retention follow the source. Unsupported alpha conversions reject.
+alpha. A premultiplied RGBA8 source receives `alpha.premulToStraight@1` when a
+consumer requires straight alpha, as chroma key and denoise do. Consumers of the
+same source share the conversion. Dimensions, color-space tags and retention
+follow the source. Conversions of `rgba16float` sources reject, because the
+catalog's conversion modules write RGBA8.
 Cycles and workflow execution-control edges
 reject. Node and edge input order does not change the compiled plan.
 
@@ -126,8 +129,8 @@ boundary rejects with `identity_collision`. The audio region keeps its plan, par
 slots, state keys and sink hashes when only the render region changes.
 
 WP16 remains open. Stateful controls shared across domains, params for
-expression leaves, the full descriptor
-expression vocabulary, reverse/floating-point alpha conversion, delayed feedback,
+expression leaves, floating-point alpha conversion, the full descriptor
+expression vocabulary, delayed feedback,
 batch graph rewriting and cross-domain stateful handoffs remain unimplemented.
 This package does not register product node descriptors or integrate the runner,
 editor or live devices. Media preparation/publication and live slot lifecycle

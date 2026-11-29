@@ -99,6 +99,31 @@ int main() {
         rejected(syncedCase, "constant", "register");
         syncedCase = synced; syncedCase["control"]["ops"][1]["values"] = {0.5, 1};
         rejected(syncedCase, "constant", "parameter");
+        auto alphaRegistry = registry();
+        ModuleDefinition unpremultiply{{{"source", {"encoded-sdr", "premultiplied", std::nullopt}}}, 0, false};
+        unpremultiply.outputAlpha = "straight";
+        alphaRegistry.modules.emplace("alpha.premulToStraight@1", unpremultiply);
+        alphaRegistry.modules.emplace("keyer@1", ModuleDefinition{{{"src", {"encoded-sdr", "straight", std::nullopt}}}, 0, false});
+        auto reverse = base;
+        auto straightOutput = base["render"]["passes"][0]["output"]; straightOutput["alpha"] = "straight";
+        reverse["render"]["passes"].push_back({{"node", "unpremultiply"}, {"module", "alpha.premulToStraight@1"}, {"inputs", {{"source", "blur"}}},
+                                              {"uniforms", Json::array()}, {"retention", "retained"}, {"output", straightOutput}});
+        reverse["render"]["passes"].push_back({{"node", "key"}, {"module", "keyer@1"}, {"inputs", {{"src", "unpremultiply"}}},
+                                              {"uniforms", Json::array()}, {"retention", "retained"}, {"output", base["render"]["passes"][0]["output"]}});
+        reverse["render"]["present"]["source"] = "key";
+        require(loadPlan(reverse.dump(), alphaRegistry).plan != nullptr, "Reverse alpha conversion rejected");
+        const auto alphaRejected = [&](const Json& input, const std::string& node) {
+            const auto result = loadPlan(input.dump(), alphaRegistry);
+            require(!result.plan && result.error && result.error->node == node && result.error->reason == "alpha", "Alpha rule accepted: " + node);
+        };
+        auto alphaCase = reverse; alphaCase["render"]["passes"][1]["output"]["alpha"] = "premultiplied";
+        alphaRejected(alphaCase, "unpremultiply");
+        alphaCase = reverse; alphaCase["render"]["passes"][0]["output"]["alpha"] = "straight";
+        alphaRejected(alphaCase, "blur");
+        alphaCase = reverse; alphaCase["render"]["passes"][2]["inputs"]["src"] = "blur";
+        alphaRejected(alphaCase, "key");
+        alphaCase = reverse; alphaCase["render"]["present"]["source"] = "unpremultiply";
+        alphaRejected(alphaCase, "unpremultiply");
         const auto active = loadPlan(base.dump(), registry());
         rejected(fixture("invalid-cycle"), "gain", "cycle");
         rejected(fixture("invalid-kind"), "blur", "kind");

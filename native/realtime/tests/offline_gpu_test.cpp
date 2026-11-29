@@ -45,9 +45,12 @@ struct Fixture {
                 plan["control"]["ops"].push_back({{"node", "value-" + std::to_string(reg)}, {"op", "constant"}, {"domain", "render"}, {"out", reg}, {"in", Plan::array()}, {"values", value}});
             }
         }
-        definition.uniforms = uniforms.size(); registry.modules.insert_or_assign(key, std::move(definition));
+        definition.uniforms = uniforms.size();
+        definition.outputAlpha = module["io"]["output"].value("alpha", "premultiplied");
+        const bool straight = definition.outputAlpha == "straight";
+        registry.modules.insert_or_assign(key, std::move(definition));
         plan["control"]["registers"] = values.size();
-        plan["render"]["passes"].push_back({{"node", name}, {"module", key}, {"inputs", inputs}, {"uniforms", uniforms}, {"retention", "retained"}, {"output", output()}});
+        plan["render"]["passes"].push_back({{"node", name}, {"module", key}, {"inputs", inputs}, {"uniforms", uniforms}, {"retention", "retained"}, {"output", output(straight)}});
         plan["render"]["present"] = {{"source", name}, {"colorSpace", "linear"}};
     }
     std::unique_ptr<OfflineGpu> prepare(const Plan& catalog, OfflineGpuOptions options = {}) const {
@@ -204,6 +207,20 @@ void chains(const Plan& catalog) {
         require(gpu->render({fixture.values, fixture.versions}, true).accepted, "Valid retry after bad uniform failed"); read(*gpu, 3);
     }
 }
+// A premultiplied slot through alpha.premulToStraight and back keeps its bytes.
+void reverseAlphaRoundTrip(const Plan& catalog) {
+    Fixture fixture; fixture.slot("source");
+    fixture.add(catalog, "alpha.premulToStraight@1", {{"source", "source"}});
+    fixture.add(catalog, "alpha.straightToPremul@1", {{"source", "pass-0"}});
+    auto gpu = fixture.prepare(catalog);
+    std::vector<std::byte> pixels(64);
+    for (unsigned i = 0; i < 16; ++i) { pixels[i * 4] = std::byte{128}; pixels[i * 4 + 3] = std::byte{128}; }
+    require(gpu->uploadSlot(0, pixels), "Slot upload rejected"); ++fixture.versions[0];
+    require(gpu->render({fixture.values, fixture.versions}, true).accepted, "Reverse alpha frame rejected");
+    golden(read(*gpu, 0), {128, 0, 0, 128});
+    Fixture direct; direct.slot("source"); direct.add(catalog, "alpha.straightToPremul@1", {{"source", "source"}});
+    require(!OfflineGpu::prepare(direct.plan, direct.registry, catalog.dump(), {}).gpu, "Premultiplied slot fed a straight input");
+}
 void computeAndRejections(const Plan& catalog) {
     Fixture fixture; fixture.slot("source", true); fixture.add(catalog, "alpha.straightToPremul@1", {{"source", "source"}});
     auto gpu = fixture.prepare(catalog);
@@ -228,7 +245,7 @@ void computeAndRejections(const Plan& catalog) {
 int main() {
     try {
         std::ifstream input(NT_GPU_CATALOG); require(bool(input), "Export the GPU catalog before testing"); Plan catalog; input >> catalog;
-        chains(catalog); retainedPixelsAndResize(catalog); cachePressure(catalog); readbackRecovery(catalog); computeAndRejections(catalog);
+        chains(catalog); retainedPixelsAndResize(catalog); cachePressure(catalog); readbackRecovery(catalog); computeAndRejections(catalog); reverseAlphaRoundTrip(catalog);
         std::cout << "Offline software-adapter GPU tests passed\n";
     } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }
 }
