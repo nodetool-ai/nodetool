@@ -27,6 +27,8 @@ class FakeWindow implements WindowLike {
   loaded: string[] = [];
   sent: CloudDocumentRef[] = [];
   closing = 0;
+  /** The page holds unsaved documents: its `beforeunload` refuses a close request. */
+  refusesClose = false;
   private closedListeners: (() => void)[] = [];
 
   constructor(readonly webContentsId: number) {}
@@ -46,7 +48,13 @@ class FakeWindow implements WindowLike {
   focus(): void {
     this.focused += 1;
   }
+  /** The person closes the window. Electron asks the page first. */
   close(): void {
+    if (!this.refusesClose) {
+      this.destroy();
+    }
+  }
+  destroy(): void {
     this.destroyed = true;
     this.closedListeners.forEach((listener) => listener());
   }
@@ -192,17 +200,63 @@ test("AC77: a page that does not answer is closed after the grace period", () =>
   expect(windows[0].destroyed).toBe(true);
 });
 
-test("a document opened while the window closes gets a new window", () => {
+test("a page with unsaved documents cannot keep the window open after a sign-out", () => {
+  const { cloudWindow, windows, timers, setState } = setup();
+  cloudWindow.open(FLOW);
+  cloudWindow.takePending(10);
+  windows[0].refusesClose = true;
+  setState({ ...SIGNED_IN, state: "signedOut", accountId: "" });
+  cloudWindow.flushed(10);
+  expect(windows[0].destroyed).toBe(true);
+  expect(cloudWindow.originFor(10)).toBeNull();
+
+  // The same holds for the grace timer and for a page that was never ready.
+  setState(SIGNED_IN);
+  cloudWindow.open(FLOW);
+  cloudWindow.takePending(11);
+  windows[1].refusesClose = true;
+  setState({ ...SIGNED_IN, accountId: "u2" });
+  timers[1].run();
+  expect(windows[1].destroyed).toBe(true);
+
+  cloudWindow.open(FLOW);
+  windows[2].refusesClose = true;
+  setState({ ...SIGNED_IN, state: "signedOut", accountId: "" });
+  expect(windows[2].destroyed).toBe(true);
+  expect(windows).toHaveLength(3);
+});
+
+test("a document opened while the window writes its drafts waits for that window to go", () => {
   const { cloudWindow, windows, setState } = setup();
   cloudWindow.open(FLOW);
   cloudWindow.takePending(10);
   setState({ ...SIGNED_IN, state: "signedOut", accountId: "" });
   setState(SIGNED_IN);
-  cloudWindow.open(CUT);
-  expect(windows).toHaveLength(2);
-  expect(windows[0].destroyed).toBe(true);
+  expect(cloudWindow.open(CUT)).toEqual({ ok: true });
+  expect(cloudWindow.open(FLOW)).toEqual({ ok: true });
+  // The old page still writes its drafts under its own account.
+  expect(windows).toHaveLength(1);
+  expect(windows[0].destroyed).toBe(false);
+  expect(cloudWindow.originFor(10)).toEqual({ server: "https://api.nodetool.ai", account: "u1" });
   expect(windows[0].sent).toEqual([]);
-  expect(cloudWindow.takePending(11)).toEqual([CUT]);
+
+  cloudWindow.flushed(10);
+  expect(windows[0].destroyed).toBe(true);
+  expect(windows).toHaveLength(2);
+  expect(cloudWindow.takePending(11)).toEqual([CUT, FLOW]);
+});
+
+test("a document that waited is dropped when nobody is signed in once the window is gone", () => {
+  const { cloudWindow, windows, timers, setState, setStateQuietly } = setup();
+  cloudWindow.open(FLOW);
+  cloudWindow.takePending(10);
+  setState({ ...SIGNED_IN, state: "signedOut", accountId: "" });
+  setStateQuietly(SIGNED_IN);
+  cloudWindow.open(CUT);
+  setStateQuietly({ ...SIGNED_IN, state: "signedOut", accountId: "" });
+  timers[0].run();
+  expect(windows[0].destroyed).toBe(true);
+  expect(windows).toHaveLength(1);
 });
 
 test("a window of another account is replaced, not reused", () => {
