@@ -6454,7 +6454,13 @@
         },
         "showAllWays": "Alle manieren om te beginnen tonen",
         "showAllWaysHint": "Studio's, vaardigheden, kant-en-klare voorbeelden, je projecten en lege documenten",
-        "needHelp": "Nieuw bij NodeTool? Bekijk een tutorial of open een voorbeeld dat direct werkt."
+        "needHelp": "Nieuw bij NodeTool? Bekijk een tutorial of open een voorbeeld dat direct werkt.",
+        "community": {
+          "label": "Community",
+          "lead": "NodeTool is open source.",
+          "star": "Geef een ster op GitHub",
+          "discord": "Doe mee op Discord"
+        }
       }
     }
   },

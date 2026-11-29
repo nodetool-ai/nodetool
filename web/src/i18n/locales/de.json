@@ -6454,7 +6454,13 @@
         },
         "showAllWays": "Alle Startmöglichkeiten zeigen",
         "showAllWaysHint": "Studios, Skills, fertige Beispiele, deine Projekte und leere Dokumente",
-        "needHelp": "Neu bei NodeTool? Sieh dir ein Tutorial an oder öffne ein Beispiel, das sofort läuft."
+        "needHelp": "Neu bei NodeTool? Sieh dir ein Tutorial an oder öffne ein Beispiel, das sofort läuft.",
+        "community": {
+          "label": "Community",
+          "lead": "NodeTool ist Open Source.",
+          "star": "Auf GitHub einen Stern geben",
+          "discord": "Dem Discord beitreten"
+        }
       }
     }
   },

@@ -6454,7 +6454,13 @@
         },
         "showAllWays": "Näytä kaikki aloitustavat",
         "showAllWaysHint": "Studiot, taidot, valmiit esimerkit, projektisi ja tyhjät dokumentit",
-        "needHelp": "Uusi NodeToolissa? Katso opetusvideo tai avaa esimerkki, joka toimii sellaisenaan."
+        "needHelp": "Uusi NodeToolissa? Katso opetusvideo tai avaa esimerkki, joka toimii sellaisenaan.",
+        "community": {
+          "label": "Yhteisö",
+          "lead": "NodeTool on avointa lähdekoodia.",
+          "star": "Anna tähti GitHubissa",
+          "discord": "Liity Discordiin"
+        }
       }
     }
   },

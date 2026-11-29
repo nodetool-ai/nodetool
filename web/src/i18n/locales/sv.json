@@ -6454,7 +6454,13 @@
         },
         "showAllWays": "Visa alla sätt att börja",
         "showAllWaysHint": "Studior, färdigheter, färdiga exempel, dina projekt och tomma dokument",
-        "needHelp": "Ny i NodeTool? Titta på en självstudie eller öppna ett exempel som fungerar direkt."
+        "needHelp": "Ny i NodeTool? Titta på en självstudie eller öppna ett exempel som fungerar direkt.",
+        "community": {
+          "label": "Gemenskap",
+          "lead": "NodeTool är öppen källkod.",
+          "star": "Ge en stjärna på GitHub",
+          "discord": "Gå med i Discord"
+        }
       }
     }
   },
