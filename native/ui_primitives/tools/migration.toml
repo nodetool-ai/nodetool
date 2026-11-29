@@ -5207,6 +5207,16 @@ test_scope = "interaction"
 qml_callers = []
 replacement = "NodeTool.UiPrimitives compact physically modeled modal percussion panel"
 
+[[file]]
+path = "native/timeline/qml/instruments/JuceInstrumentPanel.qml"
+category = "chrome"
+controls = ["Column", "JuceInstrumentEditor", "ListView", "Ui.Slider", "Ui.Text"]
+signals = []
+test_host = "tst_wiringw"
+test_scope = "build/import"
+qml_callers = ["native/timeline/qml/instruments/InstrumentRack.qml"]
+replacement = "Embedded JUCE editor or NodeTool.UiPrimitives parameter list for in-process JUCE synths"
+
 [[exception]]
 path = "native/timeline/qml/stepsequencer/StepSequencerPatternBar.qml"
 object = "root/Row[1]/Repeater[0]/page/MouseArea[0]"
