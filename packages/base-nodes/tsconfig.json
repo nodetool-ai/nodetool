@@ -38,6 +38,8 @@
     { "path": "../topaz-nodes" },
     { "path": "../transformers-js-nodes" },
     { "path": "../whisper-cpp" },
-    { "path": "../execution" }
+    { "path": "../execution" },
+    { "path": "../gpu" },
+    { "path": "../realtime-compiler" }
   ]
 }
