@@ -86,6 +86,10 @@ import {
 import type { NodeRegistry } from "@nodetool-ai/node-sdk";
 import { declareDynamicOutputsInGraph } from "../dynamic-slots.js";
 import {
+  annotateNodeLines,
+  type NodeSourceLines
+} from "../graph-dsl-source-lines.js";
+import {
   graphNodeIds,
   prepareWorkflowGraphForSave
 } from "../workflow-graph-save.js";
@@ -181,6 +185,7 @@ interface ExampleListOptions {
 interface CodeErrorReport {
   status: string;
   error: string;
+  stack?: string;
   logs?: string[];
 }
 
@@ -828,128 +833,173 @@ const resolveWorkflowEscalation: CapabilityExport = {
 
 const validateWorkflow: CapabilityExport = {
   spec: validateWorkflowSpec,
-  impl: async (run, params) => {
-    let graph = params["graph"] as
-      | { nodes?: unknown[]; edges?: unknown[] }
-      | undefined;
-    const workflowId = params["workflow_id"] as string | undefined;
-    const code = isString(params["code"]) ? params["code"] : "";
-
-    // A legacy graph program can be checked in the form it was authored in
-    // rather than hand-translated to JSON first.
-    if (code.trim()) {
-      const { evaluateGraphDsl } = await import("../graph-dsl.js");
-      const evaluated = await evaluateGraphDsl(code);
-      if (!evaluated.graph) {
-        const failure: CodeErrorReport = {
-          status: "code_error",
-          error: evaluated.error ?? "Program produced no graph."
-        };
-        if (evaluated.logs?.length) failure.logs = evaluated.logs;
-        return failure;
-      }
-      graph = evaluated.graph;
-    }
-
-    if (!graph && workflowId) {
-      const { Workflow } = await import("@nodetool-ai/models");
-      const workflow = await Workflow.find(userIdOf(run.context), workflowId);
-      if (!workflow) return { error: `Workflow ${workflowId} was not found.` };
-      graph = workflow.getGraph();
-    }
-
-    if (!graph || !Array.isArray(graph.nodes)) {
-      return {
-        error:
-          "No graph to validate — pass a graph program as `code`, an inline `graph` ({nodes, edges}), or a valid `workflow_id`."
-      };
-    }
-
-    // `edges` reaches `.map()` inside validateGraph — a non-array would throw a
-    // raw TypeError past the tool's structured error shape.
-    if (graph.edges !== undefined && !Array.isArray(graph.edges)) {
-      return {
-        error:
-          "`graph.edges` must be an array of edges ({source, sourceHandle, target, targetHandle})."
-      };
-    }
-
-    const registry = run.nodeRegistry;
-    if (!registry) {
-      // Returning the graph with a note read as a pass to every caller that
-      // checks for issues rather than for prose. A validator with no registry
-      // cannot validate; say so as an error.
-      return {
-        error:
-          "Cannot validate: no node registry is available in this process. Run `nodetool validate` from the CLI, or call this tool from a server-side context with a registry.",
-        validated: false
-      };
-    }
-
-    // The provider and model catalogs are supplied by the run rather than
-    // living on NodeRegistry: the registry also runs in the browser, which has
-    // neither to reach. Without them `validateGraph` skips the
-    // `unknown_provider` and `unknown_model` checks entirely, so a model
-    // naming a provider the runtime cannot construct — or an id that provider
-    // does not offer — would pass silently on the agent surface, which is
-    // exactly where hallucinated ids come from. This capability always runs
-    // server-side, so the runtime's own catalogs are the right default.
-    const catalogs = run.modelCatalogs ?? RUNTIME_MODEL_CATALOGS;
-    // An outgoing edge declares the source's dynamic output handle. The tool
-    // path does this in `GraphBuilder`; a graph the DSL pack authors arrives
-    // here as data and has never seen one, so the same rule runs on the JSON.
-    const declared = declareDynamicOutputsInGraph(graph, registry) as {
-      nodes?: unknown[];
-      edges?: unknown[];
-    };
-    const { collectSecretRequirementSites, validateGraph } = await import(
-      "@nodetool-ai/node-sdk"
-    );
-    const registryView = {
-      has: (type: string) => registry.has(type),
-      availability: (type: string) => registry.availability(type),
-      catalogEntry: (type: string) => registry.catalogEntry(type),
-      catalogPack: (type: string) => registry.catalogPack(type),
-      getMetadata: (type: string) => registry.getMetadata(type),
-      validateNode: (
-        descriptor: Parameters<typeof registry.validateNode>[0],
-        connectedHandles: Parameters<typeof registry.validateNode>[1]
-      ) => registry.validateNode(descriptor, connectedHandles),
-      listProviderIds: () => catalogs.listProviderIds(),
-      listModelIds: (provider: string, modelType: string) =>
-        catalogs.listModelIds(provider, modelType),
-      listRequiredTextInputs: (
-        provider: string,
-        modelType: string,
-        modelId: string
-      ) => catalogs.listRequiredTextInputs?.(provider, modelType, modelId)
-    };
-    const checked = {
-      nodes: declared.nodes as never[],
-      edges: (declared.edges ?? []) as never[]
-    };
-
-    // The credentials the graph's nodes declare are collected first so the
-    // host resolves exactly those names — one store round trip per
-    // requirement, not one per key it holds. A run with no reachable store
-    // carries no resolver and the check is skipped: reporting every declared
-    // key as missing because nothing could answer is the false alarm this
-    // whole path fails toward silence to avoid.
-    let availableSecrets: ReadonlySet<string> | undefined;
-    if (run.availableSecrets) {
-      const sites = collectSecretRequirementSites(checked, registryView);
-      if (sites.length > 0) {
-        availableSecrets = await run.availableSecrets(
-          sites.map((site) => site.key)
-        );
-      }
-    }
-
-    const report = validateGraph(checked, registryView, { availableSecrets });
-    await reportMissingDocuments(run, checked, report);
-    return await withSecretRemediation(run, report);
-  }
+  impl: (run, params) => validateWorkflowImpl(run, params, {})
 };
+
+interface ValidateWorkflowOptions {
+  /**
+   * Severity of `unknown_property`. Unset, a graph the caller authored (a
+   * program or an inline graph) gets an error and a saved workflow a warning.
+   */
+  unknownPropertySeverity?: "warning" | "error";
+}
+
+async function validateWorkflowImpl(
+  run: CapabilityRun,
+  params: Record<string, unknown>,
+  options: ValidateWorkflowOptions
+): Promise<unknown> {
+  let graph = params["graph"] as
+    | { nodes?: unknown[]; edges?: unknown[] }
+    | undefined;
+  const workflowId = params["workflow_id"] as string | undefined;
+  const code = isString(params["code"]) ? params["code"] : "";
+
+  // A graph program is checked in the form it was authored in rather than
+  // hand-translated to JSON first. A sandbox-dsl program also records each
+  // node's factory line, which the issues below carry.
+  let sourceLines: NodeSourceLines = {};
+  let deprecatedProgram = false;
+  if (code.trim()) {
+    const { evaluateGraphProgram } = await import("../graph-dsl.js");
+    const { getProcessSandboxModuleCatalog } = await import(
+      "@nodetool-ai/runtime"
+    );
+    const evaluated = await evaluateGraphProgram(code, {
+      catalog:
+        run.context?.sandboxModuleCatalog ?? getProcessSandboxModuleCatalog()
+    });
+    if (!evaluated.graph) {
+      const failure: CodeErrorReport = {
+        status: "code_error",
+        error: evaluated.error ?? "Program produced no graph."
+      };
+      if (evaluated.stack) failure.stack = evaluated.stack;
+      if (evaluated.logs?.length) failure.logs = evaluated.logs;
+      return failure;
+    }
+    graph = evaluated.graph;
+    sourceLines = evaluated.lines ?? {};
+    deprecatedProgram = evaluated.deprecated === true;
+  }
+
+  if (!graph && workflowId) {
+    const { Workflow } = await import("@nodetool-ai/models");
+    const workflow = await Workflow.find(userIdOf(run.context), workflowId);
+    if (!workflow) return { error: `Workflow ${workflowId} was not found.` };
+    graph = workflow.getGraph();
+  }
+
+  if (!graph || !Array.isArray(graph.nodes)) {
+    return {
+      error:
+        "No graph to validate — pass a graph program as `code`, an inline `graph` ({nodes, edges}), or a valid `workflow_id`."
+    };
+  }
+
+  // `edges` reaches `.map()` inside validateGraph — a non-array would throw a
+  // raw TypeError past the tool's structured error shape.
+  if (graph.edges !== undefined && !Array.isArray(graph.edges)) {
+    return {
+      error:
+        "`graph.edges` must be an array of edges ({source, sourceHandle, target, targetHandle})."
+    };
+  }
+
+  const registry = run.nodeRegistry;
+  if (!registry) {
+    // Returning the graph with a note read as a pass to every caller that
+    // checks for issues rather than for prose. A validator with no registry
+    // cannot validate; say so as an error.
+    return {
+      error:
+        "Cannot validate: no node registry is available in this process. Run `nodetool validate` from the CLI, or call this tool from a server-side context with a registry.",
+      validated: false
+    };
+  }
+
+  // The provider and model catalogs are supplied by the run rather than
+  // living on NodeRegistry: the registry also runs in the browser, which has
+  // neither to reach. Without them `validateGraph` skips the
+  // `unknown_provider` and `unknown_model` checks entirely, so a model
+  // naming a provider the runtime cannot construct — or an id that provider
+  // does not offer — would pass silently on the agent surface, which is
+  // exactly where hallucinated ids come from. This capability always runs
+  // server-side, so the runtime's own catalogs are the right default.
+  const catalogs = run.modelCatalogs ?? RUNTIME_MODEL_CATALOGS;
+  // An outgoing edge declares the source's dynamic output handle. The tool
+  // path does this in `GraphBuilder`; a graph the DSL pack authors arrives
+  // here as data and has never seen one, so the same rule runs on the JSON.
+  const declared = declareDynamicOutputsInGraph(graph, registry) as {
+    nodes?: unknown[];
+    edges?: unknown[];
+  };
+  const { collectSecretRequirementSites, validateGraph } = await import(
+    "@nodetool-ai/node-sdk"
+  );
+  const registryView = {
+    has: (type: string) => registry.has(type),
+    availability: (type: string) => registry.availability(type),
+    catalogEntry: (type: string) => registry.catalogEntry(type),
+    catalogPack: (type: string) => registry.catalogPack(type),
+    getMetadata: (type: string) => registry.getMetadata(type),
+    validateNode: (
+      descriptor: Parameters<typeof registry.validateNode>[0],
+      connectedHandles: Parameters<typeof registry.validateNode>[1]
+    ) => registry.validateNode(descriptor, connectedHandles),
+    listProviderIds: () => catalogs.listProviderIds(),
+    listModelIds: (provider: string, modelType: string) =>
+      catalogs.listModelIds(provider, modelType),
+    listRequiredTextInputs: (
+      provider: string,
+      modelType: string,
+      modelId: string
+    ) => catalogs.listRequiredTextInputs?.(provider, modelType, modelId)
+  };
+  const checked = {
+    nodes: declared.nodes as never[],
+    edges: (declared.edges ?? []) as never[]
+  };
+
+  // The credentials the graph's nodes declare are collected first so the
+  // host resolves exactly those names — one store round trip per
+  // requirement, not one per key it holds. A run with no reachable store
+  // carries no resolver and the check is skipped: reporting every declared
+  // key as missing because nothing could answer is the false alarm this
+  // whole path fails toward silence to avoid.
+  let availableSecrets: ReadonlySet<string> | undefined;
+  if (run.availableSecrets) {
+    const sites = collectSecretRequirementSites(checked, registryView);
+    if (sites.length > 0) {
+      availableSecrets = await run.availableSecrets(
+        sites.map((site) => site.key)
+      );
+    }
+  }
+
+  // A graph the agent is authoring (a program or an inline graph) treats a
+  // property the node does not have as an error: it is a misspelled input
+  // that would run on its default. A saved workflow keeps the warning, since
+  // a person may have built it.
+  const authored = code.trim().length > 0 || params["graph"] !== undefined;
+  const report = validateGraph(checked, registryView, {
+    availableSecrets,
+    unknownPropertySeverity:
+      options.unknownPropertySeverity ?? (authored ? "error" : "warning")
+  });
+  await reportMissingDocuments(run, checked, report);
+  annotateNodeLines(report.issues, sourceLines);
+  if (deprecatedProgram) {
+    const { LEGACY_GRAPH_PROGRAM_WARNING } = await import("../graph-dsl.js");
+    report.issues.push({
+      severity: "warning",
+      code: "deprecated_program",
+      message: LEGACY_GRAPH_PROGRAM_WARNING
+    });
+    report.counts.warnings += 1;
+  }
+  return await withSecretRemediation(run, report);
+}
 
 /**
  * Add a `missing_document` error for each node property that names a
@@ -1669,12 +1719,20 @@ const buildWorkflowFromPlan: CapabilityExport = {
   }
 };
 
-/** Run the same static checks `validate_workflow` runs, on a built graph. */
+/**
+ * Run the same static checks `validate_workflow` runs, on a built graph. The
+ * placement wrote this graph, not the agent, so an unknown property stays a
+ * warning here.
+ */
 async function validateBuiltGraph(
   run: CapabilityRun,
   graph: { nodes: unknown[]; edges: unknown[] }
 ): Promise<unknown> {
-  return validateWorkflow.impl(run, { graph });
+  return validateWorkflowImpl(
+    run,
+    { graph },
+    { unknownPropertySeverity: "warning" }
+  );
 }
 
 

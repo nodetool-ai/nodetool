@@ -256,6 +256,24 @@ describe("graph-validation and validation malformed input & prototype lookups", 
     );
     expect(report.issues.some((i) => i.code === "unknown_property")).toBe(true);
   });
+
+  it("reports unknown_property as a warning by default and an error on request", () => {
+    const graph = {
+      nodes: [{ id: "f1", type: "test.Fixed", properties: { typo: "x" } }],
+      edges: []
+    };
+    const lenient = validateGraph(graph, registry, { sandboxModuleCatalog: null });
+    const strict = validateGraph(graph, registry, {
+      sandboxModuleCatalog: null,
+      unknownPropertySeverity: "error"
+    });
+    const pick = (r: typeof lenient) =>
+      r.issues.find((i) => i.code === "unknown_property");
+    expect(pick(lenient)?.severity).toBe("warning");
+    expect(pick(strict)?.severity).toBe("error");
+    expect(strict.ok).toBe(false);
+    expect(strict.counts.errors).toBe(lenient.counts.errors + 1);
+  });
 });
 
 describe("cost-estimate prototype-keyed node ids", () => {

@@ -52,7 +52,7 @@ function excerptFor(code: string, line: number, column: number): string {
 }
 
 /** How many module lines precede the action's first line. */
-function actionLineOffset(prelude: string, code: string): number {
+export function actionLineOffset(prelude: string, code: string): number {
   // The joining "\n" makes the prelude occupy exactly split("\n").length lines
   // of the combined source before the action begins.
   return prelude.split("\n").length + entryBodyLineOffset(prelude + "\n" + code);

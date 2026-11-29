@@ -98,7 +98,8 @@ import {
 } from "./execute-code-contract.js";
 import { searchTools } from "../tools/tool-search.js";
 import { buildCodeActSystemPrompt } from "./prompt.js";
-import { annotateFailure } from "./action-diagnostics.js";
+import { actionLineOffset, annotateFailure } from "./action-diagnostics.js";
+import { dslSourceLineGlobals } from "../graph-dsl-source-lines.js";
 import {
   mountActionModules,
   packagePromptLines,
@@ -1035,7 +1036,8 @@ export class CodeActExecutor {
               ...bridge.globals,
               __finish: finishBridge,
               __searchTools: searchToolsBridge,
-              __graphQueues: this.graphQueues
+              __graphQueues: this.graphQueues,
+              ...dslSourceLineGlobals(actionLineOffset(this.prelude, code), code)
             }
           });
 

@@ -37,29 +37,51 @@ pack, rather than spending a provider turn on an import that cannot resolve.
 Tests: `tests/author-graph.test.ts` (brief, preamble, belt, plus one scripted
 provider driving a real sandbox action over the real shipped pack).
 
-## The graph DSL program (`src/graph-dsl.ts`)
+## Graph programs (`src/graph-dsl.ts`)
 
-`evaluateGraphDsl` runs a free-form graph program in the QuickJS sandbox (no
-host access) and returns `{nodes, edges}`. It is the older, untyped authoring
-shape — `node(type, properties)` creates a node, passing `ref.output(slot?)` as
-a property value becomes an edge, and the program ends with `return graph();`:
+There is one authoring form: a program that imports node factories from
+`@nodetool-ai/sandbox-dsl` and ends with `return workflow(...terminals);`.
+`validate_workflow({code})` takes it through `evaluateGraphProgram`, which
+routes any program importing the pack to `evaluateDslProgram`. That runs it in
+the QuickJS sandbox with only the pack mounted, with no fetch and no
+capability modules, and returns `{nodes, edges}` plus each node's source
+line. A program that throws comes back as `code_error` with its stack rewound
+to the program's own lines (`codeact/action-diagnostics.ts`).
 
-```js
-const prompt = node("nodetool.input.StringInput", { name: "prompt" });
-const image = node("nodetool.image.TextToImage", {
-  prompt: prompt.output(),
-  model: { provider: "fal_ai", id: "fal-ai/flux/schnell" }
-});
-node("nodetool.output.Output", { name: "image", value: image.output() });
-return graph();
-```
-
-Nothing authors this way any more — `authorGraph` writes typed calls against
-`@nodetool-ai/sandbox-dsl` instead — but `validate_workflow` still accepts a
-program in this shape, so the evaluator and the wiring core behind it
-(`src/graph-dsl-core.ts`, shared with the pack's guest builder) stay.
-`GraphBuilder` (`src/graph-builder.ts`) is what loads either shape into a
+The older free-form program, `node(type, properties)` with `ref.output(slot?)`
+and `return graph();`, is deprecated. `evaluateGraphDsl` still evaluates it,
+and `validate_workflow` returns its report with a `deprecated_program`
+warning that names the replacement. The wiring core behind it
+(`src/graph-dsl-core.ts`) stays because `nodetool.workflows` uses its graph
+normalizer. `GraphBuilder` (`src/graph-builder.ts`) loads either shape into a
 graph and validates it structurally, alongside node-sdk's `validateGraph`.
 
-Tests: `tests/graph-dsl.test.ts`, `tests/dsl-handle-interpolation.test.ts`,
-`tests/dsl-workflow-authoring.test.ts`.
+## Source lines (`src/graph-dsl-source-lines.ts`)
+
+Every issue about a node a program built carries `line`, the line of that
+node's factory call, and its message starts with `line N: `. The pack's
+`createNode` calls `globalThis.__nodetoolDslNodeCreated(nodeId, nodeType)`
+when the host installed it. `DSL_SOURCE_LINES_PRELUDE` installs it and reads
+the call site from the stack:
+
+- Frames point into the guest's `user-code` module. The host passes the
+  prelude-and-wrapper line count as `__dslLineOffset`, computed by
+  `actionLineOffset(prelude, code)`. Without it nothing is recorded.
+- QuickJS reports a call at its closing parenthesis. `callStartLines(code)`
+  maps that position to the line a multi-line call starts on.
+- Nodes built inside `withBuildScope` (a `map`/`choose` body or a
+  `defineWorkflow()` graph) belong to a nested graph and are not recorded.
+  The outer nodes `map(...)` adds carry the line of the `map` call.
+- Ids restart after each `workflow()`, so the latest node with an id wins.
+
+Three places attach the lines: `validate_workflow({code})` host-side
+(`annotateNodeLines`), the `nodetool.workflows.*` methods in a CodeAct action
+(`__dslAnnotateNodeLines` over the result of validate, create, update, run,
+debug and resolve), and the same verbs imported from
+`@nodetool-ai/sandbox-nodetool/workflows`, through the capability bridge's
+result hook (`SANDBOX_CAPABILITY_RESULT_HOOK_GLOBAL`). Both CodeAct executors
+put the prelude in `NODETOOL_API_PRELUDE_FULL` and pass the offset globals per
+action.
+
+Tests: `tests/graph-dsl.test.ts`, `tests/graph-dsl-source-lines.test.ts`,
+`tests/dsl-handle-interpolation.test.ts`, `tests/dsl-workflow-authoring.test.ts`.

@@ -355,7 +355,8 @@ agent-facing front ends to the same harnesses the CLI exposes as
 from inside an agent:
 
 - **`validate_workflow`** — static check of an inline `graph` ({nodes, edges})
-  being built or a saved `workflow_id`: unknown node types, missing required
+  being built, a `@nodetool-ai/sandbox-dsl` program as `code` (issues carry
+  the line of the node at fault), or a saved `workflow_id`: unknown node types, missing required
   props, unselected models, unregistered providers, model ids the provider does
   not offer, dangling/mis-typed edges, leftover DSL wiring handles.
   Sub-second. Run it before the expensive
