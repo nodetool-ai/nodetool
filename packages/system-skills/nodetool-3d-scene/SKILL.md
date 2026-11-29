@@ -87,7 +87,7 @@ named cameras for the views. The scene is +Y up, in meters, with the ground at
 y = 0.
 
 **Figures.** `add_object {kind: "figure"}` adds a jointed mannequin of plain
-meshes. Its origin is on the ground under the pelvis, it faces +Z, and its left
+meshes. Its origin is on the ground under the hips, it faces +Z, and its left
 side is +X. Turn it with `set_transform` `rotation: [0, degrees, 0]`.
 
 | Field | Values |
@@ -103,8 +103,38 @@ Every pose rests on y = 0. `sit` leaves the seat at knee height, so put a box
 under it. `lie` is on the back with the head toward -Z. `set_figure` changes
 any of these on an existing figure, and a new `body` takes that body's default
 height unless `height` is given. A figure is one object: its joints are not
-listed and cannot be addressed. Set `entityId` and `label` on every cast
-figure, because they are how a later prompt says who stands where.
+listed, and they are posed through the figure. Set `entityId` and `label` on
+every cast figure, because they are how a later prompt says who stands where.
+
+**Bones.** The joints are the VRM 1.0 humanoid bones, with the same parents:
+`hips`, `spine`, `chest`, `neck`, `head`, and per side `leftShoulder`,
+`leftUpperArm`, `leftLowerArm`, `leftHand`, `leftUpperLeg`, `leftLowerLeg`,
+`leftFoot`, `leftToes` (and the `right` twins). The rest pose is a T-pose with
+every rotation at zero, so a pose is a rotation per bone in the parent bone's
+frame, the form game engines and retargeting tools read.
+
+```json
+{"op": "pose_figure", "target": "Ana", "lookAt": [2, 1.6, 3],
+ "aim": {"rightArm": [2, 1.4, 3]}, "bones": {"leftUpperArm": [0, 0, -80]}}
+```
+
+- `bones` sets `[x, y, z]` Euler degrees from the rest pose and replaces the
+  preset's rotation of each bone it names. At rest the left arm points +X:
+  `leftUpperArm [0, 0, -80]` lowers it, `[0, -90, 0]` points it forward.
+  `rightUpperArm [0, 90, 0]` points the right arm forward.
+- `lookAt` is a world point. The neck takes 40% of the turn, and the head stops
+  at 85 degrees to the side and 60 up or down.
+- `aim.leftArm` and `aim.rightArm` are world points the arm points straight at.
+- `reset: true` clears every bone. `set_figure` with a new `pose` clears them
+  too.
+
+`key_figure_pose` keys a pose at `atMs` (milliseconds) and takes `pose`,
+`bones`, `lookAt` and `aim`. A key starts from the key before it, and a new
+`pose` starts from that preset's own bones. The keys become one glTF
+animation, a rotation channel per bone plus the hips' translation, with linear
+steps between keys. Add a second key with the same pose to hold it. A timeline
+3D clip plays the animation. `clear: true` removes the keys. A figure saved
+with the earlier joint names is rebuilt with these bones on its next edit.
 
 **Cameras.** `add_object {kind: "camera"}` adds a perspective camera that looks
 down its own -Z. `position` places it and `lookAt: [x, y, z]` turns it to face
