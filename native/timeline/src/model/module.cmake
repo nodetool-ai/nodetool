@@ -15,6 +15,15 @@ function(nt_model_tests)
     nt_qt_test(tst_timelinejson LIBS timeline_core timeline_decode Qt6::Test
         DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
+    nt_qt_test(tst_timeline_codegen
+        SOURCES tests/tst_timeline_codegen.cpp
+            src/model/generated/TimelineSchema.h
+            src/model/generated/TimelineSchema.cpp
+        INCLUDES src
+        LIBS Qt6::Core Qt6::Test
+        DEFINES NT_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+            NT_EFFECTS_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/preview/effects/fixtures")
+
     # The flex layout port's pure parts against the TypeScript values (scene/FlexLayout.h).
     # It links TimelineModel to check that every edit makes a new revision.
     qt_add_executable(tst_flexlayout tests/tst_flexlayout.cpp
