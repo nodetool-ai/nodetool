@@ -1,6 +1,8 @@
 // Atmospheric model and CubeUV/GGX PMREM ported from three@0.185.1.
 // Copyright 2010-2026 three.js authors. MIT license: Sky3D-LICENSE.txt.
 #include "Sky3D.h"
+#include "NativeGameJsonCodec.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include <QColor>
 #include <QFile>
 #include <algorithm>
@@ -10,12 +12,14 @@
 #include <optional>
 #include <qfloat16.h>
 #include <rhi/qrhi.h>
+#include <type_traits>
+#include <variant>
 #include <vector>
 
 namespace nodetool::game {
 namespace {
 constexpr int CubeSize = 256, AtlasWidth = 768, AtlasHeight = 1024, MaxMip = 8,
-              LodCount = 11;
+              LodCount = 11, GgxSamples = 256;
 float linear(double value) {
   return value <= .04045 ? value / 12.92
                          : std::pow((value + .055) / 1.055, 2.4);
@@ -193,8 +197,10 @@ pipeline(QRhi *rhi, QRhiShaderResourceBindings *bindings,
 } // namespace
 struct Sky3D::State {
   QRhi *rhi = nullptr;
+  std::string mode = "none";
   bool enabled = false;
   float intensity = 0;
+  std::string error;
   QVector3D background;
   std::optional<Settings> cached;
   std::unique_ptr<QRhiTexture> cube;
@@ -210,38 +216,84 @@ struct Sky3D::State {
   QSize backgroundSize;
   std::size_t builds = 0;
 };
-QVector3D proceduralSkyRadiance3D(const Json &sky, QVector3D sun,
-                                  QVector3D direction) {
+QVector3D proceduralSkyRadiance3DTyped(
+    const schema::NativeGameEnvironment3DSkyProcedural &sky, QVector3D sun,
+    QVector3D direction) {
   if (sun.lengthSquared() < 1e-12F || direction.lengthSquared() < 1e-12F) {
     throw Error("validation_error", "Sky direction must be nonzero");
   }
   Settings settings;
-  settings.turbidity = sky.value("turbidity", 10.F);
-  settings.rayleigh = sky.value("rayleigh", 2.F);
+  settings.turbidity = static_cast<float>(sky.turbidity);
+  settings.rayleigh = static_cast<float>(sky.rayleigh);
   settings.sun = sun.normalized();
-  settings.ground =
-      parseColor(sky.value("groundColor", std::string("#3d3a36")));
+  settings.ground = parseColor(sky.groundColor);
   return radiance(settings, direction);
+}
+QVector3D proceduralSkyRadiance3D(const Json &sky, QVector3D sun,
+                                  QVector3D direction) {
+  return proceduralSkyRadiance3DTyped(
+      schema::fromJson_NativeGameEnvironment3DSkyProcedural(sky), sun,
+      direction);
 }
 Sky3D::Sky3D() : state_(std::make_unique<State>()) {}
 Sky3D::~Sky3D() = default;
 void Sky3D::reset() { state_ = std::make_unique<State>(); }
-void Sky3D::prepare(QRhi *rhi, QRhiCommandBuffer *commands,
-                    const Json &environment, QVector3D sun) {
+void Sky3D::prepareTyped(QRhi *rhi, QRhiCommandBuffer *commands,
+                         const schema::NativeGameEnvironment3D &environment,
+                         QVector3D sun) {
+  const QVector3D background = parseColor(environment.background);
+  const schema::NativeGameEnvironment3DSkyProcedural *procedural = nullptr;
+  if (environment.sky.has_value()) {
+    std::visit(
+        [&](const auto &skyVariant) {
+          using T = std::decay_t<decltype(skyVariant)>;
+          if constexpr (std::is_same_v<T,
+                                       schema::NativeGameEnvironment3DSkyColor>) {
+            if (!skyVariant.kind.empty() && skyVariant.kind != "color") {
+              throw Error("unsupported",
+                          "Native sky requires color or procedural sky");
+            }
+          } else if constexpr (std::is_same_v<
+                                   T,
+                                   schema::NativeGameEnvironment3DSkyProcedural>) {
+            if (!skyVariant.kind.empty() && skyVariant.kind != "procedural") {
+              throw Error("unsupported",
+                          "Native sky requires color or procedural sky");
+            }
+            procedural = &skyVariant;
+          } else {
+            throw Error("unsupported",
+                        "Native sky requires color or procedural sky");
+          }
+        },
+        *environment.sky);
+  }
+  std::optional<Settings> nextSettings;
+  if (procedural != nullptr) {
+    Settings settings;
+    settings.turbidity = static_cast<float>(procedural->turbidity);
+    settings.rayleigh = static_cast<float>(procedural->rayleigh);
+    settings.ground = parseColor(procedural->groundColor);
+    if (sun.lengthSquared() < 1e-12F) {
+      throw Error("validation_error", "Sky sun direction must be nonzero");
+    }
+    settings.sun = sun.normalized();
+    nextSettings = settings;
+  }
+  if (!rhi || !commands) {
+    throw Error("render",
+                "Sky preparation requires an active RHI and command buffer");
+  }
   if (state_->rhi != rhi) {
     reset();
     state_->rhi = rhi;
   }
   auto &s = *state_;
-  s.background =
-      parseColor(environment.value("background", std::string("#12161e")));
-  const auto sky = environment.value("sky", Json{{"kind", "color"}});
-  const auto kind = sky.value("kind", std::string("color"));
-  if (kind != "color" && kind != "procedural") {
-    throw Error("unsupported", "Native sky requires color or procedural sky");
-  }
-  s.enabled = kind == "procedural";
-  s.intensity = s.enabled ? sky.value("intensity", 1.F) : 0;
+  s.error.clear();
+  s.background = background;
+  s.enabled = procedural != nullptr;
+  s.mode = s.enabled ? "procedural" : "color";
+  s.intensity = s.enabled ? static_cast<float>(procedural->intensity) : 0.F;
   if (!s.sampler) {
     s.sampler.reset(rhi->newSampler(QRhiSampler::Linear, QRhiSampler::Linear,
                                     QRhiSampler::None, QRhiSampler::ClampToEdge,
@@ -284,16 +336,7 @@ void Sky3D::prepare(QRhi *rhi, QRhiCommandBuffer *commands,
     }
     return;
   }
-  Settings settings;
-  settings.turbidity = sky.value("turbidity", 10.F);
-  settings.rayleigh = sky.value("rayleigh", 2.F);
-  settings.ground =
-      parseColor(sky.value("groundColor", std::string("#3d3a36")));
-  if (sun.lengthSquared() < 1e-12F) {
-    pending.reset();
-    throw Error("validation_error", "Sky sun direction must be nonzero");
-  }
-  settings.sun = sun.normalized();
+  const Settings &settings = *nextSettings;
   if (s.cached && *s.cached == settings) {
     pending.reset();
     return;
@@ -428,6 +471,20 @@ void Sky3D::prepare(QRhi *rhi, QRhiCommandBuffer *commands,
   s.cached = settings;
   ++s.builds;
 }
+void Sky3D::prepare(QRhi *rhi, QRhiCommandBuffer *commands,
+                    const Json &environment, QVector3D sun) {
+  auto typed = schema::fromJson_NativeGameEnvironment3D(environment);
+  if (typed.omittedFields_.test(0)) {
+    typed.background = "#12161e";
+  }
+  if (environment.is_object() && environment.contains("sky")) {
+    const auto &skyJson = environment.at("sky");
+    if (skyJson.is_object() && !skyJson.contains("kind")) {
+      typed.sky = schema::NativeGameEnvironment3DSkyColor{"color"};
+    }
+  }
+  prepareTyped(rhi, commands, typed, sun);
+}
 void Sky3D::prepareBackground(QRhiResourceUpdateBatch *updates,
                               QRhiRenderPassDescriptor *pass,
                               const SkyCamera3D &camera) {
@@ -501,6 +558,15 @@ QRhiTexture *Sky3D::environmentTexture() const {
 }
 QRhiSampler *Sky3D::sampler() const { return state_->sampler.get(); }
 float Sky3D::intensity() const { return state_->intensity; }
+SkyReport3D Sky3D::reportTyped() const {
+  const auto &s = *state_;
+  SkyReport3D report;
+  report.mode = s.mode;
+  report.iblReady = s.enabled && s.atlas.texture != nullptr;
+  report.intensity = s.intensity;
+  report.error = s.error;
+  return report;
+}
 Json Sky3D::report() const {
   const auto &s = *state_;
   std::size_t bytes =
@@ -510,10 +576,12 @@ Json Sky3D::report() const {
   if (s.atlas.texture) {
     bytes += 2 * AtlasWidth * AtlasHeight * 8;
   }
-  return {{"builds", s.builds},
-          {"textureBytes", bytes},
-          {"enabled", s.enabled},
-          {"maxMip", MaxMip},
-          {"ggxSamples", 256}};
+  Json out = boundary::skyReportToJson(reportTyped());
+  out["builds"] = s.builds;
+  out["textureBytes"] = bytes;
+  out["enabled"] = s.enabled;
+  out["maxMip"] = MaxMip;
+  out["ggxSamples"] = GgxSamples;
+  return out;
 }
 } // namespace nodetool::game
