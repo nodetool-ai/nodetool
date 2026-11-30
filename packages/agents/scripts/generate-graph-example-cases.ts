@@ -27,6 +27,10 @@ const EXAMPLES_DIR = resolve(
 );
 const OUT_FILE = join(PACKAGE_DIR, "src/evals/graph-examples-cases.ts");
 const MAX_NODES = 20;
+const NON_TERMINATING_TRIGGERS = new Set([
+  "nodetool.triggers.IntervalTrigger",
+  "nodetool.triggers.FileWatchTrigger"
+]);
 const MAX_CASES = 100;
 const MAX_INPUT_CHARS = 2000;
 /** Of every ten cases, this many are dev; the rest are held out. */
@@ -68,6 +72,9 @@ function buildCase(file: string): GraphExampleEvalCase | null {
   const { nodes, edges } = doc.graph;
   if (nodes.length === 0 || nodes.length > MAX_NODES) return null;
   if (doc.nodeTypes.some((t) => t.startsWith("comfy."))) return null;
+  // A trigger that keeps emitting never lets the run complete, so the case
+  // could only end on the eval's timeout.
+  if (doc.nodeTypes.some((t) => NON_TERMINATING_TRIGGERS.has(t))) return null;
   if (edges.some((e) => e["edge_type"] === "control")) return null;
 
   const inputNodes = nodes.filter((n) => String(n["type"]).startsWith("nodetool.input."));

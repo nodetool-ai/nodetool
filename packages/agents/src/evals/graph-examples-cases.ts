@@ -1569,31 +1569,6 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     }
   },
   {
-    "id": "ex-every-hour-on-the-hour",
-    "description": "Every Hour, On the Hour",
-    "split": "held-out",
-    "referenceExample": "nodetool-base/Every Hour, On the Hour",
-    "objective": "A clock, and the two numbers a schedule actually needs: which tick this is, and when it fired. Set `interval_seconds` and the trigger emits on its own — no input, no caller. Everything downstream of it becomes a cron job. Leave `max_events` at 0 to run forever, or set it to stop after N.\n\nThe workflow takes no inputs.\n\nIt ends in output nodes named exactly: tick, fired_at.",
-    "goal": "A clock, and the two numbers a schedule actually needs: which tick this is, and when it fired. Set `interval_seconds` and the trigger emits on its own — no input, no caller. Everything downstream of it becomes a cron job. Leave `max_events` at 0 to run forever, or set it to stop after N. Every named output (tick, fired_at) holds the result the description promises for the given inputs.",
-    "inputs": {},
-    "referenceNodeTypes": [
-      "nodetool.code.Code",
-      "nodetool.output.Output",
-      "nodetool.triggers.IntervalTrigger"
-    ],
-    "expectGraph": {
-      "minOutputNodes": 2,
-      "requireWired": true
-    },
-    "expect": {
-      "requiredOutputNames": [
-        "tick",
-        "fired_at"
-      ],
-      "requireNonEmptyOutputs": true
-    }
-  },
-  {
     "id": "ex-flashcard-generator",
     "description": "Flashcard Generator",
     "split": "held-out",
@@ -2428,6 +2403,55 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     }
   },
   {
+    "id": "ex-photo-enhancement-suite",
+    "description": "Photo Enhancement Suite",
+    "split": "dev",
+    "referenceExample": "nodetool-base/Photo Enhancement Suite",
+    "objective": "Batch-enhance a list of photos through a fixed retouch chain — auto-contrast, color, sharpening, and an AI cinematic-grade pass — with no folder path required, just drop images in.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- photos (image list) — Photos to enhance. Add one or more images directly — no folder path or upload step required.\n- brightness_adjust (float) — Brightness adjustment factor\n- color_boost (float) — Color saturation boost factor (1.0 = no change)\n\nIt ends in output nodes named exactly: enhanced_photos.",
+    "goal": "Batch-enhance a list of photos through a fixed retouch chain — auto-contrast, color, sharpening, and an AI cinematic-grade pass — with no folder path required, just drop images in. Every named output (enhanced_photos) holds the result the description promises for the given inputs.",
+    "inputs": {
+      "photos": [
+        {
+          "type": "image",
+          "uri": "package://nodetool-base/recipe-inputs/coffee.jpg"
+        }
+      ],
+      "brightness_adjust": 1.05,
+      "color_boost": 1.2
+    },
+    "needsModelProviders": true,
+    "modelKinds": [
+      "image_model"
+    ],
+    "referenceNodeTypes": [
+      "lib.image.color.BrightnessContrast",
+      "lib.image.color.HSB",
+      "lib.image.enhance.AutoContrast",
+      "lib.image.filter.UnsharpMask",
+      "nodetool.control.Collect",
+      "nodetool.control.ForEach",
+      "nodetool.image.ImageToImage",
+      "nodetool.input.FloatInput",
+      "nodetool.input.ImageListInput",
+      "nodetool.output.Output"
+    ],
+    "expectGraph": {
+      "requiredInputNames": [
+        "photos",
+        "brightness_adjust",
+        "color_boost"
+      ],
+      "minOutputNodes": 1,
+      "requireWired": true
+    },
+    "expect": {
+      "requiredOutputNames": [
+        "enhanced_photos"
+      ],
+      "requireNonEmptyOutputs": true
+    }
+  },
+  {
     "id": "ex-podcast-episode-to-show-notes",
     "description": "Podcast Episode to Show Notes",
     "split": "dev",
@@ -2820,6 +2844,42 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "expect": {
       "requiredOutputNames": [
         "product_video"
+      ],
+      "requireNonEmptyOutputs": true
+    }
+  },
+  {
+    "id": "ex-prompt-template",
+    "description": "Prompt Template",
+    "split": "held-out",
+    "referenceExample": "nodetool-base/Prompt Template",
+    "objective": "The starter pattern behind almost every NodeTool workflow: typed inputs fill a reusable prompt template, an LLM answers it, the output renders. Explains a topic for any audience — swap the prompt to reuse the pattern for anything.\n\nThe workflow takes these inputs, each read by a nodetool.input node with that exact name:\n- Topic (string) — The concept to explain (e.g., Photosynthesis, Compound Interest, Black Holes)\n- Audience (string) — Who the explanation is for (e.g., curious 10-year-old, first-year med student, busy executive)\n\nIt ends in output nodes named exactly: Explanation.",
+    "goal": "The starter pattern behind almost every NodeTool workflow: typed inputs fill a reusable prompt template, an LLM answers it, the output renders. Explains a topic for any audience — swap the prompt to reuse the pattern for anything. Every named output (Explanation) holds the result the description promises for the given inputs.",
+    "inputs": {
+      "Topic": "Photosynthesis",
+      "Audience": "curious 10-year-old"
+    },
+    "needsModelProviders": true,
+    "modelKinds": [
+      "language_model"
+    ],
+    "referenceNodeTypes": [
+      "nodetool.agents.Agent",
+      "nodetool.input.StringInput",
+      "nodetool.output.Output",
+      "nodetool.text.Prompt"
+    ],
+    "expectGraph": {
+      "requiredInputNames": [
+        "Topic",
+        "Audience"
+      ],
+      "minOutputNodes": 1,
+      "requireWired": true
+    },
+    "expect": {
+      "requiredOutputNames": [
+        "Explanation"
       ],
       "requireNonEmptyOutputs": true
     }
@@ -3954,35 +4014,6 @@ export const GRAPH_EXAMPLE_EVAL_CASES: readonly GraphExampleEvalCase[] = [
     "expect": {
       "requiredOutputNames": [
         "restyled"
-      ],
-      "requireNonEmptyOutputs": true
-    }
-  },
-  {
-    "id": "ex-watch-a-folder-act-on-what-lands",
-    "description": "Watch a Folder, Act on What Lands",
-    "split": "held-out",
-    "referenceExample": "nodetool-base/Watch a Folder, Act on What Lands",
-    "objective": "A drop folder as an interface. Point `path` at a directory, narrow it with `patterns`, and the graph wakes whenever a matching file appears or changes — you get the event kind and the full path. The agent here just names what arrived; replace it with the work you actually want done on the file. `debounce_seconds` exists because editors write a file more than once.\n\nThe workflow takes no inputs.\n\nIt ends in output nodes named exactly: event, note.",
-    "goal": "A drop folder as an interface. Point `path` at a directory, narrow it with `patterns`, and the graph wakes whenever a matching file appears or changes — you get the event kind and the full path. The agent here just names what arrived; replace it with the work you actually want done on the file. `debounce_seconds` exists because editors write a file more than once. Every named output (event, note) holds the result the description promises for the given inputs.",
-    "inputs": {},
-    "needsModelProviders": true,
-    "modelKinds": [
-      "language_model"
-    ],
-    "referenceNodeTypes": [
-      "nodetool.agents.Agent",
-      "nodetool.output.Output",
-      "nodetool.triggers.FileWatchTrigger"
-    ],
-    "expectGraph": {
-      "minOutputNodes": 2,
-      "requireWired": true
-    },
-    "expect": {
-      "requiredOutputNames": [
-        "event",
-        "note"
       ],
       "requireNonEmptyOutputs": true
     }
