@@ -7,6 +7,7 @@
 #include "app/startup/LocalDocumentSaver.h"
 #include <QFile>
 #include "model/TimelineJson.h"
+#include "preview/SceneEval.h"
 #include <QJsonDocument>
 #include "edit/ClipGestureController.h"
 #include "edit/keyframes/ClipInspectorController.h"
@@ -442,6 +443,39 @@ TransformGizmoController { width: 200; height: 100; selection: ["picture"] })", 
         QVERIFY(single.available());
         QVERIFY(many.available());
         QCOMPARE(many.clipCorners(), single.clipCorners());
+    }
+    // The whole scene draws at most kMaxVideoLayers video layers. The gizmo shows only
+    // for a clip that the scene draws, also when the clip has no camera, parent or cut.
+    void aVideoClipOverTheLayerCapHasNoGizmo() {
+        QJsonArray tracks;
+        QJsonArray clips;
+        const int count = nt::kMaxVideoLayers + 2;
+        for (int i = 0; i < count; ++i) {
+            const QString track = QString("v%1").arg(i);
+            tracks.append(QJsonObject{{"id", track}, {"name", track}, {"type", "video"}, {"index", i}});
+            clips.append(QJsonObject{{"id", QString("video-%1").arg(i)}, {"trackId", track}, {"mediaType", "video"},
+                                     {"startMs", 0}, {"durationMs", 3000}, {"width", 100}, {"height", 100},
+                                     {"status", "generated"}, {"currentAssetId", QString("asset-%1").arg(i)}});
+        }
+        QJsonObject raw{{"name", "Test"}, {"fps", 30}, {"width", 200}, {"height", 100}, {"durationMs", 3000},
+                        {"tracks", tracks}, {"clips", clips}};
+        auto parsed = nt::parseTimelineJson(QJsonDocument(raw).toJson());
+        QVERIFY(parsed.timeline);
+        TimelineModel model;
+        model.setTimeline(std::move(*parsed.timeline));
+        PlaybackClock clock;
+        const auto layers = nt::activeLayersAt(model.timeline(), 1100);
+        int dropped = 0;
+        for (int i = 0; i < count; ++i) {
+            const auto id = QString("video-%1").arg(i);
+            const bool drawn = std::any_of(layers.begin(), layers.end(), [&](const auto& l) { return l.clipId == id.toStdString(); });
+            dropped += drawn ? 0 : 1;
+            TransformGizmoController controller;
+            bind(controller, model, clock);
+            controller.setSelection({id});
+            QCOMPARE(controller.available(), drawn);
+        }
+        QCOMPARE(dropped, 2);
     }
     void geometryAndDrag() {
         const auto s = space();

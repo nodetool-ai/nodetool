@@ -2,6 +2,7 @@
 #include "TransformGizmoController.h"
 #include "edit/ClipGestureController.h"
 #include "preview/FfmpegSource.h"
+#include "preview/SceneEval.h"
 #include "scene/ClipScene.h"
 #include "ui/MediaVersion.h"
 
@@ -281,9 +282,15 @@ void TransformGizmoController::refresh() {
                        (nt::preview::fieldPresent(c.node.get().transitionIn, c.node.get().extras, u"transitionIn") ||
                         c.node.get().extras.contains(u"transitionOut"));
             });
+            // The whole scene drops video layers over its cap. Alone, a video clip is never
+            // dropped, so the solo path needs at most that many video clips at the clock.
+            const bool underVideoCap = clip->mediaType != nt::MediaType::Video ||
+                std::count_if(timeline.clips.begin(), timeline.clips.end(), [&](const auto& c) {
+                    return c.mediaType == nt::MediaType::Video && c.startMs <= clockMs && clockMs < c.endMs();
+                }) <= nt::kMaxVideoLayers;
             // A clip with no camera, parent, matte, link or cut gets the same layer when it is
             // evaluated alone. The whole scene costs several ms in a long document.
-            const auto layers = !hasCamera && !linked && !trackHasTransitions
+            const auto layers = !hasCamera && !linked && !trackHasTransitions && underVideoCap
                 ? nt::activeLayersAt(soloTimeline(timeline, *clip), clockMs)
                 : nt::activeLayersAt(timeline, clockMs);
             const auto layer = std::find_if(layers.begin(), layers.end(), [&](const auto& l) {
