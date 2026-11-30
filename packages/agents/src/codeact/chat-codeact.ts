@@ -91,7 +91,8 @@ import {
   GRAPH_MODEL_TOOL_NAMES,
   hasGraphModelTools
 } from "./graph-model.js";
-import { annotateFailure } from "./action-diagnostics.js";
+import { actionLineOffset, annotateFailure } from "./action-diagnostics.js";
+import { dslSourceLineGlobals } from "../graph-dsl-source-lines.js";
 import {
   NODETOOL_API_PRELUDE_FULL,
   buildNodetoolApiPromptSection,
@@ -732,7 +733,8 @@ export function createChatCodeActSession(
         __toolModules: graftedModules,
         __finish: finishBridge,
         __searchTools: searchToolsBridge,
-        __graphQueues: graphQueues
+        __graphQueues: graphQueues,
+        ...dslSourceLineGlobals(actionLineOffset(prelude, code), code)
       }
     };
     if (resolveMediaRef !== undefined) {

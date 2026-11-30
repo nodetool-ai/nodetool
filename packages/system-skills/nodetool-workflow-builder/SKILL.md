@@ -103,7 +103,7 @@ These need no editor.
 | `search_nodes`, `get_node_info`, `list_nodes` | Node discovery. `search_nodes` hides provider nodes (`openai.*`, `kie.*`, …) unless `include_provider_nodes: true`, which is for a provider the user named |
 | `find_model` | A `{provider, model}` ref for a generic AI node's `model` property |
 | `create_workflow {name, graph}` | Save a new graph. Nodes are `{id, type, properties}`. Edges are `{source, sourceHandle, target, targetHandle}` |
-| `validate_workflow {workflow_id \| graph}` | Static check: unknown types, missing properties, unselected models, bad edges |
+| `validate_workflow {workflow_id \| graph \| code}` | Static check: unknown types, missing properties, unselected models, bad edges. `code` takes a `@nodetool-ai/sandbox-dsl` program ending in `return workflow(...)`, and each issue names the line of the node at fault |
 | `run_workflow`, `start_background_job`, `debug_workflow` | Execute, execute without waiting, or execute with a full debug report |
 | `run_node {node_type, inputs}` | Run one node to probe what it does (chat only) |
 

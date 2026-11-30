@@ -60,7 +60,15 @@ export function sandboxCapabilityModuleName(
  * {@link generateSandboxCapabilityFacade} or
  * {@link SANDBOX_CAPABILITY_BRIDGE_SOURCE} changes what the guest sees.
  */
-export const SANDBOX_CAPABILITY_FACADE_VERSION = 2;
+export const SANDBOX_CAPABILITY_FACADE_VERSION = 3;
+
+/**
+ * Optional guest function the bridge passes every capability result through,
+ * as `hook(result, moduleKey, exportName)`. An action prelude uses it to add
+ * guest-side context the host cannot know, such as the source line of a node
+ * the action built. Unset, results pass through unchanged.
+ */
+export const SANDBOX_CAPABILITY_RESULT_HOOK_GLOBAL = "__nodetoolCapabilityResult";
 
 /**
  * The guest-visible name the host parks the dispatcher on.
@@ -88,11 +96,13 @@ export const SANDBOX_CAPABILITY_BRIDGE_SPECIFIER = "nodetool:capability-bridge";
  * binding.
  */
 export const SANDBOX_CAPABILITY_BRIDGE_SOURCE = `const __dispatch = globalThis.${SANDBOX_CAPABILITY_DISPATCH_GLOBAL};
-export const __call = (moduleKey, exportName, args) => {
+export const __call = async (moduleKey, exportName, args) => {
   if (typeof __dispatch !== "function") {
     throw new Error("the sandbox capability bridge is unavailable in this run");
   }
-  return __dispatch(moduleKey, exportName, args);
+  const result = await __dispatch(moduleKey, exportName, args);
+  const settle = globalThis.${SANDBOX_CAPABILITY_RESULT_HOOK_GLOBAL};
+  return typeof settle === "function" ? settle(result, moduleKey, exportName) : result;
 };
 `;
 
