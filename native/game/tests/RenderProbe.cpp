@@ -1,3 +1,4 @@
+#include "NativeGameJsonCodec.h"
 #include "document/Document.h"
 #include "render/GameViewport.h"
 #include <QCommandLineParser>
@@ -178,34 +179,45 @@ int main(int argc, char **argv) {
       throw Error("argument",
                   "Render probe dimensions or frame count outside bounds");
     }
-    const auto document =
-        validateDocument(readBounded(parser.value("document").toStdString()));
+    // Boundary ingress: validate and decode document & frame JSON once.
+    const auto typedDocument = validateDocumentTyped(
+        readBounded(parser.value("document").toStdString()));
+    const auto *doc3d =
+        std::get_if<schema::NativeGame3dDocument>(&typedDocument);
     std::string frameDigest;
-    auto frame = readBounded(parser.value("frame").toStdString(), &frameDigest);
-    if (document.at("dimension") != "3d" ||
-        frame.value("dimension", std::string()) != "3d") {
+    auto rawFrame =
+        readBounded(parser.value("frame").toStdString(), &frameDigest);
+    if (!doc3d || rawFrame.value("dimension", std::string()) != "3d") {
       throw Error("validation_error",
                   "Render probe requires 3D document and frame");
     }
-    frame = normalizeSchema(readBounded(GAME_FRAME_SCHEMA), std::move(frame));
+    rawFrame = normalizeSchema(readBounded(GAME_FRAME_SCHEMA),
+                               std::move(rawFrame));
+    auto typedFrame = schema::fromJson_NativeFrame3D(rawFrame);
+    Json manifestJson = Json::array();
+    for (const auto &entry : doc3d->assets) {
+      manifestJson.push_back(schema::toJson(entry));
+    }
     PreparedAssets assets(parser.value("assets-dir").toStdString(),
-                          document.at("assets"));
-    for (const auto &entry : document.at("assets")) {
-      assets.bytes(entry.at("id").get<std::string>());
+                          std::move(manifestJson));
+    for (const auto &entry : doc3d->assets) {
+      assets.bytes(entry.id);
     }
     auto models = std::make_shared<RenderModels>();
-    for (const auto &entity : frame.at("entities")) {
-      if (entity.contains("visual") &&
-          entity.at("visual").at("kind") == "model") {
-        const auto id = entity.at("visual").at("assetId").get<std::string>();
-        (*models)[id] = assets.model(id);
+    for (const auto &entity : typedFrame.entities) {
+      if (entity.visual.has_value()) {
+        if (const auto *vm =
+                std::get_if<schema::NativeFrameEntity3DVisualModel>(
+                    &*entity.visual)) {
+          (*models)[vm->assetId] = assets.model(vm->assetId);
+        }
       }
     }
     const auto images = std::make_shared<RenderImages>(
-        prepareImages(assets, document.at("assets")));
-    const auto fonts = prepareHudFonts3D(assets, document.at("assets"));
+        prepareImagesTyped(assets, doc3d->assets));
+    const auto fonts = prepareHudFonts3DTyped(assets, doc3d->assets);
     auto mailbox = std::make_shared<FrameMailbox>();
-    mailbox->publish(std::move(frame));
+    mailbox->publishTyped(schema::NativeFrame{std::move(typedFrame)});
     const bool useVulkan = qgetenv("QSG_RHI_BACKEND") == "vulkan";
 #if QT_CONFIG(vulkan)
     QVulkanInstance vulkan;
@@ -228,7 +240,7 @@ int main(int argc, char **argv) {
     }
 #endif
     GameViewport viewport;
-    viewport.setDocument(document);
+    viewport.setDocumentTyped(typedDocument);
     viewport.setModels(models);
     viewport.setImages(images);
     viewport.setFonts(fonts);
@@ -236,7 +248,8 @@ int main(int argc, char **argv) {
     Json timings = Json::object();
     const int status = capture(viewport, control, window, {width, height},
                                parser.value("capture"), benchmark, timings);
-    auto report = viewport.report();
+    // Boundary egress: serialize typed report to JSON.
+    auto report = renderReportToBoundaryJson(viewport.reportTyped());
     report["measurement"] = "controlled-presentation-only";
     report["frameTimings"] = timings;
     report["sourceFrameDigest"] = frameDigest;

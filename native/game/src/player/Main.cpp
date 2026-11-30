@@ -1,3 +1,5 @@
+#include "NativeGameJsonCodec.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include "core/PlayerInput.h"
 #include "core/Session.h"
 #include "player/JsonSaveHost.h"
@@ -31,7 +33,6 @@
 
 using namespace nodetool::game;
 using player::InputState;
-using player::consumeInput;
 namespace {
 Json readJson(const QString &path) {
   std::ifstream file(path.toStdString());
@@ -51,6 +52,51 @@ void writeJson(const QString &path, const Json &value) {
   if (!file) {
     throw Error("file", "Cannot write " + path.toStdString());
   }
+}
+std::uint64_t frameTick(const schema::NativeFrame &frame) {
+  if (const auto *f3 = std::get_if<schema::NativeFrame3D>(&frame)) {
+    return static_cast<std::uint64_t>(std::max<int64_t>(0, f3->tick));
+  }
+  if (const auto *f2 = std::get_if<schema::NativeFrame2D>(&frame)) {
+    return static_cast<std::uint64_t>(std::max<int64_t>(0, f2->tick));
+  }
+  return 0;
+}
+bool presentationMatches(const schema::NativeFrame &a,
+                         const schema::NativeFrame &b) {
+  if (a.index() != b.index()) {
+    return false;
+  }
+  if (const auto *a3 = std::get_if<schema::NativeFrame3D>(&a)) {
+    const auto &b3 = std::get<schema::NativeFrame3D>(b);
+    return a3->tick == b3.tick && a3->entities == b3.entities &&
+           a3->camera == b3.camera;
+  }
+  if (const auto *a2 = std::get_if<schema::NativeFrame2D>(&a)) {
+    const auto &b2 = std::get<schema::NativeFrame2D>(b);
+    return a2->tick == b2.tick && a2->entities == b2.entities &&
+           a2->camera == b2.camera;
+  }
+  return a == b;
+}
+Json serializeAudioReport(const PlayerAudioReport &audio,
+                          const JsonSaveHostReport &saves) {
+  auto out = boundary::playerAudioReportToJson(audio);
+  out["voices"] = audio.activeVoices;
+  Json diags = Json::array();
+  for (const auto &msg : saves.diagnostics) {
+    diags.push_back(msg);
+  }
+  out["jsonSaveStorage"] = {{"persistence", saves.persistence},
+                            {"replay", saves.replay},
+                            {"diagnostics", std::move(diags)}};
+  return out;
+}
+std::string unquoteExtra(const std::string &raw) {
+  if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') {
+    return raw.substr(1, raw.size() - 2);
+  }
+  return raw;
 }
 int capture(GameViewport &item, QQuickRenderControl &control,
             QQuickWindow &window, QSize size, const QString &path,
@@ -215,69 +261,108 @@ int main(int argc, char **argv) {
       throw Error("argument", "Restore verification requires capture");
     }
     const auto assetStarted = std::chrono::steady_clock::now();
-    const auto document =
-        validateDocument(readJson(parser.positionalArguments().front()));
-    const auto inputs = parser.isSet("inputs")
-                            ? readJson(parser.value("inputs"))
-                            : Json::array();
-    if (!inputs.is_array() || inputs.size() > 1'000'000) {
-      throw Error("argument", "Inputs must be a bounded JSON array");
+    // Boundary ingress: decode document and recorded inputs JSON once.
+    const auto typedDoc =
+        validateDocumentTyped(readJson(parser.positionalArguments().front()));
+    std::vector<TickInput> typedInputs;
+    if (parser.isSet("inputs")) {
+      const auto rawInputs = readJson(parser.value("inputs"));
+      if (!rawInputs.is_array() || rawInputs.size() > 1'000'000) {
+        throw Error("argument", "Inputs must be a bounded JSON array");
+      }
+      typedInputs.reserve(rawInputs.size());
+      for (const auto &entry : rawInputs) {
+        typedInputs.push_back(boundary::tickInputFromJson(entry));
+      }
     }
+    const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&typedDoc);
+    const auto *doc2d = std::get_if<schema::NativeGame2dDocument>(&typedDoc);
+    const bool is2D = doc2d != nullptr;
+    const std::string gameId = doc3d ? doc3d->id : (doc2d ? doc2d->id : "");
+    const std::string gameTitle =
+        doc3d ? doc3d->title : (doc2d ? doc2d->title : "NodeTool game");
+    const std::vector<schema::NativeGameInputAction> emptyInputActions;
+    const auto &inputActions =
+        doc3d ? doc3d->inputActions
+              : (doc2d ? doc2d->inputActions : emptyInputActions);
     const auto root =
         parser.isSet("assets-dir")
             ? std::filesystem::path(parser.value("assets-dir").toStdString())
             : std::filesystem::path(
                   parser.positionalArguments().front().toStdString())
                   .parent_path();
-    PreparedAssets assets(root, document.value("assets", Json::array()));
+    Json manifestJson = Json::array();
+    if (doc3d) {
+      for (const auto &asset : doc3d->assets) {
+        manifestJson.push_back(schema::toJson(asset));
+      }
+    } else if (doc2d) {
+      for (const auto &asset : doc2d->assets) {
+        manifestJson.push_back(schema::toJson(asset));
+      }
+    }
+    PreparedAssets assets(root, std::move(manifestJson));
     auto renderModels = std::make_shared<RenderModels>();
     std::shared_ptr<const RenderImages> renderImages;
     auto assetLoad = std::async(std::launch::async, [&]() {
-      for (const auto &scene : document.value("scenes", Json::array())) {
-        const auto resolved =
-            resolvePrefabs(document, scene.at("id").get<std::string>());
-        for (const auto &entity : resolved) {
-          if (entity.contains("visual") &&
-              entity["visual"].value("kind", "") == "model") {
-            const auto id = entity["visual"].at("assetId").get<std::string>();
-            (*renderModels)[id] = assets.model(id);
+      if (!doc3d) {
+        return;
+      }
+      for (const auto &scene : doc3d->scenes) {
+        const auto resolved = resolvePrefabsTyped(typedDoc, scene.id);
+        for (const auto &entry : resolved) {
+          const auto *e3d = std::get_if<RuntimeEntity3D>(&entry);
+          if (!e3d || !e3d->authored.visual.has_value()) {
+            continue;
+          }
+          if (const auto *vm = std::get_if<schema::NativeGameVisualModel>(
+                  &*e3d->authored.visual)) {
+            (*renderModels)[vm->assetId] = assets.model(vm->assetId);
           }
         }
       }
     });
     assetLoad.get();
-    renderImages = std::make_shared<RenderImages>(
-        prepareImages(assets, document.value("assets", Json::array())));
+    if (doc3d) {
+      renderImages = std::make_shared<RenderImages>(
+          prepareImagesTyped(assets, doc3d->assets));
+    } else if (doc2d) {
+      renderImages = std::make_shared<RenderImages>(
+          prepareImagesTyped(assets, doc2d->assets));
+    } else {
+      renderImages = std::make_shared<RenderImages>();
+    }
     const auto renderFonts =
-        prepareHudFonts3D(assets, document.value("assets", Json::array()));
+        doc3d ? prepareHudFonts3DTyped(assets, doc3d->assets)
+              : std::make_shared<const RenderFonts>();
     const auto assetPrepareMs =
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - assetStarted)
             .count();
-    Json audioReport = Json::object();
+    PlayerAudioReport typedAudioReport;
+    JsonSaveHostReport typedSaveReport;
     Json simulationFailure = Json::object();
     std::vector<float> audioCapture;
     const auto mailbox = std::make_shared<FrameMailbox>();
     InputState input;
     input.recording = parser.isSet("record-inputs");
-    input.lookEnabled = GameViewport::acceptsCameraLook(document);
+    input.lookEnabled = GameViewport::acceptsCameraLookTyped(typedDoc);
     std::promise<void> prepared;
     auto ready = prepared.get_future();
     const bool offscreen = parser.isSet("capture");
     std::jthread simulation([&](std::stop_token stop) {
       try {
-        Session session(document);
-        JsonSaveHost jsonSaves(document.at("id").get<std::string>(), true,
-                               parser.isSet("replay-saves"));
-        PlayerAudio audio(assets, document, offscreen);
-        audio.consumeFrame(session.frame());
+        Session session(typedDoc);
+        JsonSaveHost jsonSaves(gameId, true, parser.isSet("replay-saves"));
+        PlayerAudio audio(assets, typedDoc, offscreen);
+        audio.consumeFrameTyped(session.frameTyped());
         for (std::uint64_t tick = 0; tick < ticks; ++tick) {
           if (stop.stop_requested()) {
             throw Error("cancelled", "Player preparation cancelled");
           }
-          jsonSaves.step(session,
-                         tick < inputs.size() ? inputs[tick] : Json::object());
-          audio.consumeFrame(session.frame());
+          const auto stepped = jsonSaves.stepTyped(
+              session, tick < typedInputs.size() ? typedInputs[tick] : TickInput{});
+          audio.consumeFrameTyped(stepped);
           const auto pcm = audio.mixTick();
           if (parser.isSet("audio-capture")) {
             if (audioCapture.size() + pcm.size() > 48'000 * 2 * 300) {
@@ -288,22 +373,20 @@ int main(int argc, char **argv) {
           }
         }
         if (parser.isSet("verify-restore")) {
-          const auto committed = session.frame();
-          const auto checkpoint = session.snapshot();
-          session.step(Json::object());
-          session.restore(checkpoint);
-          const auto restored = session.frame();
-          if (restored.at("tick") != committed.at("tick") ||
-              restored.at("entities") != committed.at("entities") ||
-              restored.at("camera") != committed.at("camera")) {
+          const auto committed = session.frameTyped();
+          const auto checkpoint = session.snapshotTyped();
+          session.stepTyped({});
+          session.restoreTyped(checkpoint);
+          const auto restored = session.frameTyped();
+          if (!presentationMatches(restored, committed)) {
             throw Error("snapshot_error",
                         "Restored committed presentation differs");
           }
         }
-        mailbox->publish(session.frame());
+        mailbox->publishTyped(session.frameTyped());
         jsonSaves.drain();
-        audioReport = audio.report();
-        audioReport["jsonSaveStorage"] = jsonSaves.report();
+        typedAudioReport = audio.reportTyped();
+        typedSaveReport = jsonSaves.reportTyped();
         prepared.set_value();
         if (offscreen) {
           return;
@@ -312,21 +395,20 @@ int main(int argc, char **argv) {
         while (!stop.stop_requested()) {
           deadline += std::chrono::microseconds(16667);
           if (!input.paused.load()) {
-            auto value = consumeInput(input);
-            const auto look = value.value("look", Json());
-            value = movementInput(value.at("actions"),
-                                  document.value("dimension", "3d"));
-            if (!look.is_null()) {
-              value["look"] = look;
+            auto value = player::consumeInputTyped(input);
+            const auto look = value.look;
+            value = movementInputTyped(value.actions, is2D);
+            if (look.has_value()) {
+              value.look = look;
             }
-            jsonSaves.step(session, value);
+            auto stepped = jsonSaves.stepTyped(session, value);
             if (input.recording) {
               std::scoped_lock lock(input.mutex);
-              input.recorded.back() = jsonSaves.lastInput();
+              input.recordedTyped.back() = jsonSaves.lastInputTyped();
             }
-            audio.consumeFrame(session.frame());
+            audio.consumeFrameTyped(stepped);
             audio.mixTick();
-            mailbox->publish(session.frame());
+            mailbox->publishTyped(std::move(stepped));
           }
           std::this_thread::sleep_until(deadline);
           if (std::chrono::steady_clock::now() - deadline >
@@ -335,8 +417,8 @@ int main(int argc, char **argv) {
           }
         }
         jsonSaves.drain();
-        audioReport = audio.report();
-        audioReport["jsonSaveStorage"] = jsonSaves.report();
+        typedAudioReport = audio.reportTyped();
+        typedSaveReport = jsonSaves.reportTyped();
       } catch (...) {
         const auto failure = std::current_exception();
         try {
@@ -394,7 +476,7 @@ int main(int argc, char **argv) {
       }
 #endif
       GameViewport item;
-      item.setDocument(document);
+      item.setDocumentTyped(typedDoc);
       item.setModels(renderModels);
       item.setImages(renderImages);
       item.setFonts(renderFonts);
@@ -403,14 +485,16 @@ int main(int argc, char **argv) {
       const int result =
           capture(item, control, window, {width, height},
                   parser.value("capture"), benchmarkFrames, captureTimings);
-      auto report = item.report();
-      report["committedTick"] = mailbox->latest()->value("tick", 0ULL);
+      // Boundary egress: serialize typed reports to CLI JSON.
+      auto report = renderReportToBoundaryJson(item.reportTyped());
+      const auto latestFrame = mailbox->latestTyped();
+      report["committedTick"] = latestFrame ? frameTick(*latestFrame) : 0ULL;
       report["restoreVerified"] = parser.isSet("verify-restore");
       report["capture"] = parser.value("capture").toStdString();
       report["build"] = std::string(Session::buildIdentity());
       report["configuration"] = GAME_BUILD_CONFIGURATION;
       report["qt"] = QT_VERSION_STR;
-      report["audio"] = audioReport;
+      report["audio"] = serializeAudioReport(typedAudioReport, typedSaveReport);
       report["assetPrepareMs"] = assetPrepareMs;
       report["frameTimings"] = captureTimings;
       if (parser.isSet("audio-capture")) {
@@ -434,21 +518,25 @@ int main(int argc, char **argv) {
       window.setVulkanInstance(&vulkan);
     }
 #endif
-    window.setTitle(
-        QString::fromStdString(document.value("title", "NodeTool game")));
+    window.setTitle(QString::fromStdString(
+        gameTitle.empty() ? std::string("NodeTool game") : gameTitle));
     window.resize(width, height);
     GameViewport item;
     item.setParentItem(window.contentItem());
     item.setSize({double(width), double(height)});
-    item.setDocument(document);
+    item.setDocumentTyped(typedDoc);
     item.setModels(renderModels);
     item.setImages(renderImages);
     item.setFonts(renderFonts);
     item.setMailbox(mailbox);
-    item.setInputHandler([&](const Json &value) {
-      if (value.contains("key")) {
-        const int key = value["key"];
-        const bool pressed = value.value("pressed", false);
+    item.setInputHandlerTyped([&](const TickInput &value) {
+      const auto keyIt = value.extras.find("key");
+      const auto mouseIt = value.extras.find("mouse");
+      const auto pressedIt = value.extras.find("pressed");
+      const bool pressed =
+          pressedIt != value.extras.end() && pressedIt->second.raw == "true";
+      if (keyIt != value.extras.end()) {
+        const int key = std::stoi(keyIt->second.raw);
         if (key == Qt::Key_P && pressed) {
           player::togglePause(input);
           return;
@@ -476,35 +564,31 @@ int main(int argc, char **argv) {
         const auto name = QKeySequence(key)
                               .toString(QKeySequence::PortableText)
                               .toStdString();
-        for (const auto &binding :
-             document.value("inputActions", Json::array())) {
-          for (const auto &physical :
-               binding.value("bindings", Json::array())) {
+        for (const auto &binding : inputActions) {
+          for (const auto &physical : binding.bindings) {
             if (physical == name || physical == "Key" + name) {
-              actions.push_back(binding.at("id").get<std::string>());
+              actions.push_back(binding.id);
               break;
             }
           }
         }
         player::setPhysicalActions(input, actions, pressed);
-      } else if (value.contains("mouse")) {
+      } else if (mouseIt != value.extras.end()) {
+        const auto mouseName = unquoteExtra(mouseIt->second.raw);
         std::vector<std::string> actions;
-        for (const auto &binding :
-             document.value("inputActions", Json::array())) {
-          for (const auto &physical :
-               binding.value("bindings", Json::array())) {
-            if (physical == value.at("mouse")) {
-              actions.push_back(binding.at("id").get<std::string>());
+        for (const auto &binding : inputActions) {
+          for (const auto &physical : binding.bindings) {
+            if (physical == mouseName) {
+              actions.push_back(binding.id);
               break;
             }
           }
         }
-        player::setPhysicalActions(input, actions,
-                                   value.value("pressed", false));
-      } else if (value.contains("look")) {
-        player::addLook(input, value.at("look"));
-      } else if (value.contains("actions")) {
-        player::setActionValues(input, value.at("actions"));
+        player::setPhysicalActions(input, actions, pressed);
+      } else if (value.look.has_value()) {
+        player::addLookTyped(input, value.look->x, value.look->y);
+      } else if (!value.actions.empty()) {
+        player::setActionValuesTyped(input, value.actions);
       }
     });
     QObject::connect(&window, &QQuickWindow::widthChanged, &item,
@@ -514,8 +598,10 @@ int main(int argc, char **argv) {
     QTimer timer;
     QObject::connect(&timer, &QTimer::timeout, &item, [&]() {
       item.update();
-      if (parser.isSet("quit-after") && item.report().contains("vertices") &&
-          mailbox->latest()->value("tick", 0ULL) >=
+      const auto latestFrame = mailbox->latestTyped();
+      if (parser.isSet("quit-after") &&
+          item.reportTyped().extras.contains("vertices") && latestFrame &&
+          frameTick(*latestFrame) >=
               parser.value("quit-after").toULongLong()) {
         app.quit();
       }
@@ -529,20 +615,42 @@ int main(int argc, char **argv) {
     const int result = app.exec();
     simulation.request_stop();
     simulation.join();
-    auto finalReport = item.report();
-    finalReport["audio"] = audioReport;
-    const auto committed = mailbox->latest();
-    finalReport["committedTick"] = committed->at("tick");
+    // Boundary egress: serialize final report and recorded inputs to JSON.
+    auto finalReport = renderReportToBoundaryJson(item.reportTyped());
+    finalReport["audio"] =
+        serializeAudioReport(typedAudioReport, typedSaveReport);
+    const auto committed = mailbox->latestTyped();
+    finalReport["committedTick"] = committed ? frameTick(*committed) : 0ULL;
     finalReport["entityTransforms"] = Json::object();
-    for (const auto &entity : committed->at("entities")) {
-      finalReport["entityTransforms"][entity.at("id").get<std::string>()] =
-          entity.at("transform");
+    if (committed) {
+      if (const auto *f3 = std::get_if<schema::NativeFrame3D>(committed.get())) {
+        for (const auto &entity : f3->entities) {
+          finalReport["entityTransforms"][entity.id] =
+              schema::toJson(entity.transform);
+        }
+      } else if (const auto *f2 =
+                     std::get_if<schema::NativeFrame2D>(committed.get())) {
+        for (const auto &entity : f2->entities) {
+          finalReport["entityTransforms"][entity.id] =
+              schema::toJson(entity.transform);
+        }
+      }
     }
     if (!simulationFailure.empty()) {
       finalReport.update(simulationFailure);
     }
     writeJson(parser.value("report"), finalReport);
-    writeJson(parser.value("record-inputs"), input.recorded);
+    if (!parser.value("record-inputs").isEmpty()) {
+      Json recordedJson = Json::array();
+      for (const auto &entry : input.recordedTyped) {
+        auto frameJson = boundary::tickInputToJson(entry);
+        if (!frameJson.contains("actions")) {
+          frameJson["actions"] = Json::object();
+        }
+        recordedJson.push_back(std::move(frameJson));
+      }
+      writeJson(parser.value("record-inputs"), recordedJson);
+    }
     item.setParentItem(nullptr);
     return result;
   } catch (const Error &error) {

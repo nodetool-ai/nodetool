@@ -1,13 +1,17 @@
 #include "Scene3D.h"
+#include "NativeGameJsonCodec.h"
 #include "SelectedModelNodes.h"
 #include "Decals3D.h"
 #include "Effects3D.h"
 #include "PostFX3D.h"
 #include "Sky3D.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include <QBuffer>
 #include <QColor>
 #include <QFile>
 #include <QImageReader>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMatrix4x4>
 #include <QQuaternion>
 #include <QVector3D>
@@ -15,11 +19,15 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <iomanip>
 #include <limits>
+#include <locale>
 #include <numbers>
 #include <qfloat16.h>
 #include <rhi/qshader.h>
 #include <set>
+#include <sstream>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -30,6 +38,7 @@ constexpr int MaxDraws = 4096, MaxShadows = 28, MaxLights = 32;
 constexpr std::size_t MeshByteBudget = 128 * 1024 * 1024,
                       TexturePixelBudget = 64 * 1024 * 1024,
                       TextureByteBudget = 256 * 1024 * 1024;
+constexpr std::uint64_t PostFXMaxTargetBytes = 512ULL * 1024 * 1024;
 struct Vertex3D {
   float x, y, z, nx, ny, nz, u, v, r = 1, g = 1, b = 1, a = 1;
 };
@@ -66,20 +75,18 @@ struct alignas(16) CopyUniform {
 static_assert(sizeof(SceneUniform) == 4608);
 static_assert(sizeof(MaterialUniform) == 208);
 static_assert(sizeof(CopyUniform) == 80);
-QVector3D vector(const Json &value, QVector3D fallback = {}) {
-  if (!value.is_array() || value.size() != 3) {
-    return fallback;
-  }
-  return {value[0].get<float>(), value[1].get<float>(), value[2].get<float>()};
+QVector3D vector(const std::array<double, 3> &value) {
+  return {static_cast<float>(value[0]), static_cast<float>(value[1]),
+          static_cast<float>(value[2])};
 }
-QMatrix4x4 matrix(const Json &entity) {
-  const auto t = entity.value("transform", Json::object());
+QMatrix4x4 matrix(const schema::NativeGameTransform &t) {
   QMatrix4x4 m;
-  m.translate(vector(t.value("position", Json::array({0, 0, 0}))));
-  const auto q = t.value("rotation", Json::array({0, 0, 0, 1}));
-  m.rotate(QQuaternion(q[3].get<float>(), q[0].get<float>(), q[1].get<float>(),
-                       q[2].get<float>()));
-  m.scale(vector(t.value("scale", Json::array({1, 1, 1})), {1, 1, 1}));
+  m.translate(vector(t.position));
+  m.rotate(QQuaternion(static_cast<float>(t.rotation[3]),
+                       static_cast<float>(t.rotation[0]),
+                       static_cast<float>(t.rotation[1]),
+                       static_cast<float>(t.rotation[2])));
+  m.scale(vector(t.scale));
   return m;
 }
 QMatrix4x4 matrix(const Matrix4 &value) {
@@ -88,13 +95,14 @@ QMatrix4x4 matrix(const Matrix4 &value) {
 float linear(float c) {
   return c <= .04045F ? c / 12.92F : std::pow((c + .055F) / 1.055F, 2.4F);
 }
-V4 color(const Json &value, float alpha = 1) {
-  QColor c(QString::fromStdString(value.is_string() ? value.get<std::string>()
-                                                    : "#ffffff"));
+V4 color(const std::string &hex, float alpha = 1.F) {
+  QColor c(QString::fromStdString(hex));
   if (!c.isValid()) {
     throw Error("render", "Invalid scene color");
   }
-  return {linear(c.redF()), linear(c.greenF()), linear(c.blueF()), alpha};
+  return {linear(static_cast<float>(c.redF())),
+          linear(static_cast<float>(c.greenF())),
+          linear(static_cast<float>(c.blueF())), alpha};
 }
 QShader shader(const char *path) {
   QFile file(QString::fromUtf8(path));
@@ -166,32 +174,150 @@ MaterialUniform material(const ModelMaterial &source, const QMatrix4x4 &model,
 
   return result;
 }
-ModelMaterial primitiveMaterial(const Json &visual) {
+ModelMaterial primitiveMaterial(const schema::NativeGameVisualPrimitive &visual) {
   ModelMaterial result;
   result.metallic = 0;
   result.roughness = .8F;
-  if (visual.contains("material")) {
-    const auto &m = visual.at("material");
-    result.color =
-        color(m.value("color", Json("#ffffff")), m.value("opacity", 1.F));
-    result.metallic = m.value("metalness", 0.F);
-    result.roughness = m.value("roughness", .8F);
-    if (m.contains("emissive")) {
-      auto c = color(m.at("emissive"));
+  if (visual.material.has_value()) {
+    const auto &m = *visual.material;
+    result.color = color(m.color, static_cast<float>(m.opacity));
+    result.metallic = static_cast<float>(m.metalness);
+    result.roughness = static_cast<float>(m.roughness);
+    if (m.emissive.has_value()) {
+      auto c = color(*m.emissive);
       result.emissive = {c[0], c[1], c[2]};
     }
-    const auto alpha = m.value("alphaMode", std::string("opaque"));
-    result.alphaMode = alpha == "blend"  ? "BLEND"
-                       : alpha == "mask" ? "MASK"
-                                         : "OPAQUE";
-    result.alphaCutoff = m.value("alphaCutoff", .5F);
+    switch (m.alphaMode) {
+    case schema::NativeGameMaterial3DAlphaMode::Blend:
+      result.alphaMode = "BLEND";
+      break;
+    case schema::NativeGameMaterial3DAlphaMode::Mask:
+      result.alphaMode = "MASK";
+      break;
+    case schema::NativeGameMaterial3DAlphaMode::Opaque:
+    default:
+      result.alphaMode = "OPAQUE";
+      break;
+    }
+    result.alphaCutoff = static_cast<float>(m.alphaCutoff);
   } else {
-    const auto c = visual.value("color", Json::array({.7, .7, .7, 1}));
     for (std::size_t i = 0; i < 4; ++i) {
-      result.color[i] = c[i].get<float>();
+      result.color[i] = static_cast<float>(visual.color[i]);
     }
   }
   return result;
+}
+schema::NativeGameFixedCamera
+resolveCamera3D(const schema::NativeGame3dDocument &document,
+                const schema::NativeFrame3D &frame) {
+  if (!frame.omittedFields_.test(17)) {
+    if (const auto *fc =
+            std::get_if<schema::NativeGameFixedCamera>(&frame.camera)) {
+      if (!fc->omittedFields_.all() || fc->up.has_value() ||
+          fc->near.has_value() || fc->far.has_value()) {
+        return *fc;
+      }
+    }
+  }
+  if (document.camera.has_value()) {
+    if (const auto *fc =
+            std::get_if<schema::NativeGameFixedCamera>(&*document.camera)) {
+      return *fc;
+    }
+    if (const auto *fp =
+            std::get_if<schema::NativeGameFirstPersonCamera>(&*document.camera)) {
+      schema::NativeGameFixedCamera fallback;
+      fallback.fov = fp->fov;
+      fallback.near = fp->near;
+      fallback.far = fp->far;
+      return fallback;
+    }
+  }
+  return {};
+}
+std::string jsonQuote(std::string_view text) {
+  std::string out;
+  out.reserve(text.size() + 2);
+  out.push_back('"');
+  for (const unsigned char ch : text) {
+    switch (ch) {
+    case '"':
+      out += "\\\"";
+      break;
+    case '\\':
+      out += "\\\\";
+      break;
+    case '\b':
+      out += "\\b";
+      break;
+    case '\f':
+      out += "\\f";
+      break;
+    case '\n':
+      out += "\\n";
+      break;
+    case '\r':
+      out += "\\r";
+      break;
+    case '\t':
+      out += "\\t";
+      break;
+    default:
+      if (ch < 0x20) {
+        char buf[7];
+        std::snprintf(buf, sizeof(buf), "\\u%04x", ch);
+        out += buf;
+      } else {
+        out.push_back(static_cast<char>(ch));
+      }
+      break;
+    }
+  }
+  out.push_back('"');
+  return out;
+}
+std::string jsonStringArray(const std::vector<std::string> &items) {
+  std::string out = "[";
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    if (i > 0) {
+      out.push_back(',');
+    }
+    out += jsonQuote(items[i]);
+  }
+  out.push_back(']');
+  return out;
+}
+std::string formatCameraJson(const schema::NativeGameFixedCamera &cam) {
+  std::ostringstream ss;
+  ss.imbue(std::locale::classic());
+  ss << std::setprecision(17);
+  ss << "{\"position\":[" << cam.position[0] << ',' << cam.position[1] << ','
+     << cam.position[2] << "],\"target\":[" << cam.target[0] << ','
+     << cam.target[1] << ',' << cam.target[2] << "],\"fov\":" << cam.fov;
+  if (cam.up.has_value()) {
+    ss << ",\"up\":[" << (*cam.up)[0] << ',' << (*cam.up)[1] << ','
+       << (*cam.up)[2] << ']';
+  }
+  if (cam.near.has_value()) {
+    ss << ",\"near\":" << *cam.near;
+  }
+  if (cam.far.has_value()) {
+    ss << ",\"far\":" << *cam.far;
+  }
+  ss << '}';
+  return ss.str();
+}
+std::uint64_t computePostFXTargetBytes(QSize size) {
+  std::uint64_t bytes = 160ULL * 560 * 4 + 66ULL * 33 * 4;
+  QSize mip((size.width() + 1) / 2, (size.height() + 1) / 2);
+  bytes += 2ULL * std::uint64_t(mip.width()) * std::uint64_t(mip.height()) * 8ULL;
+  for (int i = 0; i < 5; ++i) {
+    bytes += 2ULL * std::uint64_t(mip.width()) * std::uint64_t(mip.height()) * 8ULL;
+    mip = QSize((mip.width() + 1) / 2, (mip.height() + 1) / 2);
+  }
+  const auto full = std::uint64_t(size.width()) * std::uint64_t(size.height());
+  bytes += full * (5ULL * 8ULL + 4ULL);
+  return bytes;
 }
 void triangle(std::vector<Vertex3D> &vertices, QVector3D a, QVector3D b,
               QVector3D c) {
@@ -279,6 +405,14 @@ struct Scene3D::State {
   PostFX3D post;
   Sky3D sky;
   QRhiTexture *skyTexture = nullptr;
+  struct SkyCacheKey {
+    float turbidity = 0, rayleigh = 0;
+    std::string groundColor;
+    float sunX = 0, sunY = 0, sunZ = 0;
+    bool operator==(const SkyCacheKey &) const = default;
+  };
+  std::optional<SkyCacheKey> lastSkyKey;
+  std::size_t skyBuilds = 0;
   Decals3D decals;
   Effects3D effects;
   std::set<std::string> dynamicMeshes;
@@ -350,42 +484,63 @@ struct Scene3D::State {
     create(directionalTargets, directionalDepth.get(), directionalCount);
     create(pointTargets, pointDepth.get(), pointCount);
   }
-  void planShadows(SceneUniform &scene, const Json &environment,
-                   const std::vector<const Json *> &orderedEntities,
-                   const QMatrix4x4 &view, const QMatrix4x4 &projection,
-                   const DecalTransforms3D &world,
-                   QRhiResourceUpdateBatch *updates) {
+  void planShadows(
+      SceneUniform &scene, const schema::NativeGameEnvironment3D &environment,
+      const std::vector<const schema::NativeFrameEntity3D *> &orderedEntities,
+      const QMatrix4x4 &view, const QMatrix4x4 &projection,
+      const DecalTransforms3D &world, QRhiResourceUpdateBatch *updates) {
     shadowMatrices.clear();
-    const auto settings = environment.value("shadows", Json::object());
-    if (!settings.value("enabled", false)) {
+    const auto &settings = environment.shadows;
+    if (environment.omittedFields_.test(2) || !settings.enabled) {
       return;
     }
-    const auto cascade = settings.value("cascades", Json::object());
-    const int cascadeCount = cascade.value("count", 1);
+    const bool hasCascades = settings.cascades.has_value();
+    const int cascadeCount =
+        (hasCascades && !settings.cascades->omittedFields_.test(0))
+            ? static_cast<int>(settings.cascades->count)
+            : 1;
     int directionalCount = 0, pointCount = 0, directionalCasters = 0;
     for (const auto *entry : orderedEntities) {
       const auto &entity = *entry;
-      if (!entity.contains("light3d") ||
-          !entity.at("light3d").value("castShadow", false)) {
+      if (!entity.light3d.has_value()) {
         continue;
       }
-      if (entity.at("light3d").at("kind") == "directional") {
+      if (const auto *dir = std::get_if<schema::NativeGameLight3DDirectional>(
+              &*entity.light3d)) {
+        if (!dir->castShadow) {
+          continue;
+        }
         directionalCount += cascadeCount;
         ++directionalCasters;
-      } else {
+      } else if (const auto *pt = std::get_if<schema::NativeGameLight3DPoint>(
+                     &*entity.light3d)) {
+        if (!pt->castShadow.value_or(false)) {
+          continue;
+        }
         pointCount += 6;
       }
     }
     if (directionalCasters > 1 || directionalCount > 4 || pointCount > 24) {
       throw Error("resource_limit", "Scene shadow caster budget exceeded");
     }
-    shadowTargets(directionalCount, pointCount,
-                  settings.value("mapSize", 1024));
-    const float near = scene.cameraNear[3],
-                far =
-                    std::min(scene.targetFar[3],
-                             cascade.value("maxDistance", scene.targetFar[3]));
-    const float split = cascade.value("split", .5F);
+    int mapSize = 1024;
+    if (!settings.omittedFields_.test(1)) {
+      if (const auto *ms = std::get_if<int64_t>(&settings.mapSize);
+          ms && *ms > 0) {
+        mapSize = static_cast<int>(*ms);
+      }
+    }
+    shadowTargets(directionalCount, pointCount, mapSize);
+    const float near = scene.cameraNear[3];
+    const float maxCascadeDist =
+        (hasCascades && !settings.cascades->omittedFields_.test(2))
+            ? static_cast<float>(settings.cascades->maxDistance)
+            : scene.targetFar[3];
+    const float far = std::min(scene.targetFar[3], maxCascadeDist);
+    const float split =
+        (hasCascades && !settings.cascades->omittedFields_.test(1))
+            ? static_cast<float>(settings.cascades->split)
+            : .5F;
     for (int i = 0; i < cascadeCount; ++i) {
       const float fraction = float(i + 1) / cascadeCount;
       scene.cascadeSplits[i] = (near + (far - near) * fraction) * (1 - split) +
@@ -411,18 +566,27 @@ struct Scene3D::State {
       target.matrix = matrix;
       target.uniform = index;
     };
+    const float shadowExtent =
+        (!settings.omittedFields_.test(2) && settings.extent > 0.0)
+            ? static_cast<float>(settings.extent)
+            : 20.F;
     for (const auto *entry : orderedEntities) {
       const auto &entity = *entry;
-      if (!entity.contains("light3d")) {
+      if (!entity.light3d.has_value()) {
         continue;
       }
-      const auto &light = entity.at("light3d");
-      if (!light.value("castShadow", false)) {
+      const auto *dir =
+          std::get_if<schema::NativeGameLight3DDirectional>(&*entity.light3d);
+      const auto *pt =
+          std::get_if<schema::NativeGameLight3DPoint>(&*entity.light3d);
+      const bool castsShadow =
+          dir ? dir->castShadow : (pt ? pt->castShadow.value_or(false) : false);
+      if (!castsShadow) {
         ++lightIndex;
         continue;
       }
-      const bool point = light.at("kind") == "point";
-      const auto lightWorld = world.at(entity.at("id").get<std::string>());
+      const bool point = pt != nullptr;
+      const auto lightWorld = world.at(entity.id);
       const auto position = lightWorld.map(QVector3D());
       const auto direction = lightWorld.mapVector({0, 0, 1}).normalized();
       scene.lightShadows[lightIndex][0] = float(shadowMatrices.size());
@@ -441,7 +605,8 @@ struct Scene3D::State {
                                                               {0, 0, -1},
                                                               {0, -1, 0},
                                                               {0, -1, 0}}};
-        const float range = light.at("range");
+        const float range = static_cast<float>(pt->range);
+        const float bias = static_cast<float>(pt->shadowBias.value_or(0.0));
         QMatrix4x4 perspective;
         perspective.perspective(90, 1, std::min(.1F, range / 100), range);
         for (int face = 0; face < 6; ++face) {
@@ -452,17 +617,18 @@ struct Scene3D::State {
                                            directions[face][2]),
                       QVector3D(ups[face][0], ups[face][1], ups[face][2]));
           append(rhi->clipSpaceCorrMatrix() * perspective * look, pointLayer++,
-                 true, light.value("shadowBias", 0.F));
+                 true, bias);
         }
       } else {
+        const float bias = static_cast<float>(dir->shadowBias.value_or(0.0));
         for (int c = 0; c < cascadeCount; ++c) {
           QMatrix4x4 look, ortho;
           if (cascadeCount == 1) {
-            const float extent = settings.value("extent", 20.F);
             look.lookAt(position, position - direction,
                         std::abs(direction.y()) > .99F ? QVector3D(0, 0, 1)
                                                        : QVector3D(0, 1, 0));
-            ortho.ortho(-extent, extent, -extent, extent, .1F, extent * 4);
+            ortho.ortho(-shadowExtent, shadowExtent, -shadowExtent,
+                        shadowExtent, .1F, shadowExtent * 4);
           } else {
             const float start = c == 0 ? near : scene.cascadeSplits[c - 1],
                         end = scene.cascadeSplits[c];
@@ -502,12 +668,12 @@ struct Scene3D::State {
             center.setZ(maximum.z() + margin);
             center.setX(std::floor(center.x() / texel) * texel);
             center.setY(std::floor(center.y() / texel) * texel);
-            const auto position = orientation.inverted().map(center);
-            look.lookAt(position, position - direction, up);
+            const auto lightPos = orientation.inverted().map(center);
+            look.lookAt(lightPos, lightPos - direction, up);
             ortho.ortho(-radius, radius, -radius, radius, 1, margin + far * 4);
           }
           append(rhi->clipSpaceCorrMatrix() * ortho * look, directionalLayer++,
-                 false, light.value("shadowBias", 0.F));
+                 false, bias);
         }
       }
       ++lightIndex;
@@ -1119,8 +1285,10 @@ struct Scene3D::State {
 };
 Scene3D::Scene3D() : state_(std::make_unique<State>()) {}
 Scene3D::~Scene3D() = default;
-Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
-                     const Json &document, const Json &frame,
+RenderReport
+Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
+                     const schema::NativeGame3dDocument &document,
+                     const schema::NativeFrame3D &frame,
                      const std::shared_ptr<const SceneModels3D> &models,
                      const std::shared_ptr<const RenderImages> &images,
                      const std::shared_ptr<const RenderFonts> &fonts) {
@@ -1162,9 +1330,11 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
       throw Error("render",
                   "DFG material integration provenance is unavailable");
     }
-    const auto metadata = Json::parse(provenance.readAll().toStdString());
+    const auto provenanceDoc = QJsonDocument::fromJson(provenance.readAll());
+    const auto expectedSha =
+        provenanceDoc.object().value(QStringLiteral("sha256")).toString().toStdString();
     const std::vector<std::uint8_t> lutBytes(rg.begin(), rg.end());
-    if (metadata.at("sha256") != assetDigest(lutBytes)) {
+    if (expectedSha.empty() || expectedSha != assetDigest(lutBytes)) {
       throw Error("render", "DFG material integration digest mismatch");
     }
     QByteArray rgba(2048, 0);
@@ -1178,16 +1348,20 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
             0, 0, QRhiTextureSubresourceUploadDescription(rgba))}));
     s.defaultsUploaded = true;
   }
-  const auto env = frame.at("environment");
-  const auto camera =
-      frame.value("camera", document.value("camera", Json::object()));
-  const auto eye = vector(camera.value("position", Json::array({6, 5, 8})));
+  if (!frame.environment.has_value()) {
+    throw Error("render", "Scene3D requires frame environment");
+  }
+  const auto &env = *frame.environment;
+  const auto camera = resolveCamera3D(document, frame);
+  const auto eye = vector(camera.position);
+  const auto destination = vector(camera.target);
+  const auto up =
+      camera.up.has_value() ? vector(*camera.up) : QVector3D(0, 1, 0);
   QMatrix4x4 view, projection;
-  view.lookAt(eye, vector(camera.value("target", Json::array({0, 0, 0}))),
-              vector(camera.value("up", Json::array({0, 1, 0})), {0, 1, 0}));
-  const float near = camera.value("near", .05F),
-              far = camera.value("far", 10000.F);
-  projection.perspective(camera.value("fov", 60.F),
+  view.lookAt(eye, destination, up);
+  const float near = static_cast<float>(camera.near.value_or(.05));
+  const float far = static_cast<float>(camera.far.value_or(10000.0));
+  projection.perspective(static_cast<float>(camera.fov),
                          float(s.size.width()) / std::max(1, s.size.height()),
                          near, far);
   SceneUniform scene;
@@ -1195,49 +1369,48 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   scene.view = view;
   scene.inverseViewProjection = scene.viewProjection.inverted();
   scene.cameraNear = {eye.x(), eye.y(), eye.z(), near};
-  const auto destination =
-      vector(camera.value("target", Json::array({0, 0, 0})));
   scene.targetFar = {destination.x(), destination.y(), destination.z(), far};
-  auto ambient = color(env.at("ambient").at("color"));
-  const float ambientIntensity = env.at("ambient").at("intensity");
+  auto ambient = color(env.ambient.color);
+  const float ambientIntensity = static_cast<float>(env.ambient.intensity);
   scene.ambientCount = {ambient[0] * ambientIntensity,
                         ambient[1] * ambientIntensity,
                         ambient[2] * ambientIntensity, 0};
   scene.backend = {rhi->isClipDepthZeroToOne() ? 1.F : 0.F,
                    rhi->isYUpInFramebuffer() ? 1.F : -1.F,
                    float(s.size.width()), float(s.size.height())};
-  if (env.contains("fog")) {
-    const auto &fog = env.at("fog");
-    scene.fogColorEnabled = color(fog.at("color"), 1);
-    scene.fogSettings = {fog.at("density"), fog.value("baseHeight", 0.F),
-                         fog.value("heightFalloff", 1.F),
-                         fog.value("maxOpacity", 1.F)};
+  if (env.fog.has_value()) {
+    const auto &fog = *env.fog;
+    scene.fogColorEnabled = color(fog.color, 1);
+    scene.fogSettings = {
+        static_cast<float>(fog.density),
+        static_cast<float>(fog.baseHeight),
+        fog.omittedFields_.test(4) ? 1.F : static_cast<float>(fog.heightFalloff),
+        static_cast<float>(fog.maxOpacity)};
   }
   DecalTransforms3D world;
-  std::map<std::string, const Json *> entities;
+  std::map<std::string, const schema::NativeFrameEntity3D *> entities;
   std::set<std::string> resolved;
-  const auto &committedWorld = frame.value("worldTransforms", Json::object());
-  for (const auto &entity : frame.at("entities")) {
-    const auto id = entity.at("id").get<std::string>();
-    entities.emplace(id, &entity);
-    if (committedWorld.contains(id)) {
-      world.emplace(id, matrix(Json{{"transform", committedWorld.at(id)}}));
-      resolved.insert(id);
+  for (const auto &entity : frame.entities) {
+    entities.emplace(entity.id, &entity);
+    const auto committed = frame.worldTransforms.find(entity.id);
+    if (committed != frame.worldTransforms.end()) {
+      world.emplace(entity.id, matrix(committed->second));
+      resolved.insert(entity.id);
     } else {
-      world.emplace(id, matrix(entity));
+      world.emplace(entity.id, matrix(entity.transform));
     }
   }
   // Committed world poses are authoritative. Authored editor previews may
   // still contain local parents; resolve each ancestor once, without recursion.
-  for (const auto &entity : frame.at("entities")) {
-    auto id = entity.at("id").get<std::string>();
+  for (const auto &entity : frame.entities) {
+    auto id = entity.id;
     if (resolved.contains(id)) {
       continue;
     }
     std::vector<std::string> chain;
-    const Json *cursor = &entity;
+    const schema::NativeFrameEntity3D *cursor = &entity;
     while (!resolved.contains(id)) {
-      if (!cursor->contains("parentId")) {
+      if (!cursor->parentId.has_value()) {
         resolved.insert(id);
         break;
       }
@@ -1245,7 +1418,7 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
         throw Error("render", "Scene visual parent cycle");
       }
       chain.push_back(id);
-      id = cursor->at("parentId").get<std::string>();
+      id = *cursor->parentId;
       const auto found = entities.find(id);
       if (found == entities.end()) {
         throw Error("render", "Scene visual parent unavailable");
@@ -1254,23 +1427,25 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
     }
     auto composed = world.at(id);
     for (auto ancestor = chain.rbegin(); ancestor != chain.rend(); ++ancestor) {
-      composed *= matrix(*entities.at(*ancestor));
+      composed *= matrix(entities.at(*ancestor)->transform);
       world.at(*ancestor) = composed;
       resolved.insert(*ancestor);
     }
   }
-  const auto &authoredOrder = frame.value("authoredOrder", Json::object());
-  std::vector<std::pair<std::uint64_t, const Json *>> order;
+  std::vector<std::pair<std::uint64_t, const schema::NativeFrameEntity3D *>>
+      order;
   order.reserve(entities.size());
-  for (const auto &entity : frame.at("entities")) {
-    order.emplace_back(authoredOrder.value(entity.at("id").get<std::string>(),
-                                           std::uint64_t(-1)),
-                       &entity);
+  for (const auto &entity : frame.entities) {
+    const auto it = frame.authoredOrder.find(entity.id);
+    const std::uint64_t rank = (it != frame.authoredOrder.end() && it->second >= 0)
+                                   ? static_cast<std::uint64_t>(it->second)
+                                   : std::uint64_t(-1);
+    order.emplace_back(rank, &entity);
   }
   std::stable_sort(
       order.begin(), order.end(),
       [](const auto &a, const auto &b) { return a.first < b.first; });
-  std::vector<const Json *> orderedEntities;
+  std::vector<const schema::NativeFrameEntity3D *> orderedEntities;
   orderedEntities.reserve(order.size());
   for (const auto &entry : order) {
     orderedEntities.push_back(entry.second);
@@ -1278,21 +1453,38 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   // Match gameSkySunDirection3D: first matching directional light, then
   // the fixed default when no directional source is available.
   QVector3D sunDirection(0, .5F, -1);
-  const auto skySettings = env.value("sky", Json::object());
+  const schema::NativeGameEnvironment3DSkyProcedural *proceduralSky = nullptr;
+  if (env.sky.has_value()) {
+    proceduralSky =
+        std::get_if<schema::NativeGameEnvironment3DSkyProcedural>(&*env.sky);
+  }
   for (const auto *entry : orderedEntities) {
-    if (!entry->contains("light3d") ||
-        entry->at("light3d").at("kind") != "directional") {
+    if (!entry->light3d.has_value() ||
+        !std::holds_alternative<schema::NativeGameLight3DDirectional>(
+            *entry->light3d)) {
       continue;
     }
-    const auto id = entry->at("id").get<std::string>();
-    if (skySettings.contains("sunEntityId") &&
-        skySettings.at("sunEntityId") != id) {
+    if (proceduralSky && proceduralSky->sunEntityId.has_value() &&
+        *proceduralSky->sunEntityId != entry->id) {
       continue;
     }
-    sunDirection = world.at(id).mapVector({0, 0, 1}).normalized();
+    sunDirection = world.at(entry->id).mapVector({0, 0, 1}).normalized();
     break;
   }
-  s.sky.prepare(rhi, cb, env, sunDirection);
+  s.sky.prepareTyped(rhi, cb, env, sunDirection);
+  if (proceduralSky != nullptr) {
+    const auto normSun = sunDirection.normalized();
+    State::SkyCacheKey key{static_cast<float>(proceduralSky->turbidity),
+                           static_cast<float>(proceduralSky->rayleigh),
+                           proceduralSky->groundColor,
+                           normSun.x(),
+                           normSun.y(),
+                           normSun.z()};
+    if (!s.lastSkyKey.has_value() || *s.lastSkyKey != key) {
+      ++s.skyBuilds;
+      s.lastSkyKey = std::move(key);
+    }
+  }
   if (s.skyTexture != s.sky.environmentTexture()) {
     s.pipelines.clear();
     s.bindings.clear();
@@ -1350,7 +1542,8 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
       }
     }
     if (source.metallicRoughnessImage >= 0) {
-      const auto &image = models->at(asset)->images.at(source.metallicRoughnessImage);
+      const auto &image =
+          models->at(asset)->images.at(source.metallicRoughnessImage);
       if (!s.imageKeys.contains(&image)) {
         s.imageKeys[&image] = assetDigest(image.bytes);
       }
@@ -1363,57 +1556,80 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
     draw.uniform = int(s.draws.size());
     s.draws.push_back(std::move(draw));
   };
+  std::size_t renderedEntityCount = 0;
   for (const auto *entry : orderedEntities) {
     const auto &entity = *entry;
-    if (entity.contains("light3d")) {
+    if (entity.light3d.has_value()) {
       const auto index = int(scene.ambientCount[3]);
       if (index >= MaxLights) {
         throw Error("resource_limit", "Scene light budget exceeded");
       }
-      const auto &light = entity.at("light3d");
-      const auto m = world.at(entity.at("id").get<std::string>());
+      const auto m = world.at(entity.id);
       const auto position = m.map(QVector3D());
       const auto direction = m.mapVector({0, 0, 1}).normalized();
-      scene.lightPositionRange[index] = {
-          position.x(), position.y(), position.z(),
-          light.at("kind") == "directional" ? -1.F
-                                            : light.at("range").get<float>()};
-      auto c = color(light.at("color"));
-      scene.lightColorIntensity[index] = {c[0], c[1], c[2],
-                                          light.at("intensity")};
-      scene.lightDirectionDecay[index] = {direction.x(), direction.y(),
-                                          direction.z(),
-                                          light.value("decay", 2.F)};
-      scene.lightShadows[index] = {-1, 0, light.value("shadowNormalBias", 0.F),
-                                   light.value("shadowBias", 0.F)};
-      scene.ambientCount[3] += 1;
+      if (const auto *dir = std::get_if<schema::NativeGameLight3DDirectional>(
+              &*entity.light3d)) {
+        scene.lightPositionRange[index] = {position.x(), position.y(),
+                                           position.z(), -1.F};
+        auto c = color(dir->color);
+        scene.lightColorIntensity[index] = {
+            c[0], c[1], c[2], static_cast<float>(dir->intensity)};
+        scene.lightDirectionDecay[index] = {direction.x(), direction.y(),
+                                            direction.z(), 2.F};
+        scene.lightShadows[index] = {
+            -1, 0, static_cast<float>(dir->shadowNormalBias.value_or(0.0)),
+            static_cast<float>(dir->shadowBias.value_or(0.0))};
+        scene.ambientCount[3] += 1;
+      } else if (const auto *pt = std::get_if<schema::NativeGameLight3DPoint>(
+                     &*entity.light3d)) {
+        scene.lightPositionRange[index] = {position.x(), position.y(),
+                                           position.z(),
+                                           static_cast<float>(pt->range)};
+        auto c = color(pt->color);
+        scene.lightColorIntensity[index] = {
+            c[0], c[1], c[2], static_cast<float>(pt->intensity)};
+        scene.lightDirectionDecay[index] = {direction.x(), direction.y(),
+                                            direction.z(),
+                                            static_cast<float>(pt->decay)};
+        scene.lightShadows[index] = {
+            -1, 0, static_cast<float>(pt->shadowNormalBias.value_or(0.0)),
+            static_cast<float>(pt->shadowBias.value_or(0.0))};
+        scene.ambientCount[3] += 1;
+      }
     }
-    if (!entity.contains("visual")) {
+    if (!entity.visual.has_value()) {
       continue;
     }
-    const auto &visual = entity.at("visual");
-    const auto transform = world.at(entity.at("id").get<std::string>());
-    if (visual.at("kind") == "primitive") {
-      const auto shape = visual.value("shape", std::string("box"));
+    const auto transform = world.at(entity.id);
+    if (const auto *prim =
+            std::get_if<schema::NativeGameVisualPrimitive>(&*entity.visual)) {
+      const std::string shape(schema::toJsonString(prim->shape));
       const auto data = primitive(shape);
       auto &gpu = s.mesh("primitive:" + shape, data, {}, update);
       auto m = transform;
-      m.scale(vector(visual.value("size", Json::array({1, 1, 1})), {1, 1, 1}));
-      const auto mat = primitiveMaterial(visual);
-      append(gpu, material(mat, m, visual.value("receiveShadow", true)), mat,
-             "", visual.value("castShadow", true));
+      m.scale(vector(prim->size));
+      const auto mat = primitiveMaterial(*prim);
+      append(gpu, material(mat, m, prim->receiveShadow.value_or(true)), mat, "",
+             prim->castShadow.value_or(true));
       s.draws.back().depthWrite = true;
-    } else if (visual.at("kind") == "model") {
-      const auto id = visual.at("assetId").get<std::string>();
+      ++renderedEntityCount;
+    } else if (const auto *vis =
+                   std::get_if<schema::NativeFrameEntity3DVisualModel>(
+                       &*entity.visual)) {
+      const auto &id = vis->assetId;
       if (!models || !models->contains(id)) {
         throw Error("asset", "Scene model is not prepared: " + id);
       }
       const auto &model = *models->at(id);
-      const auto pose = sampleModel(
-          model, visual.value("animation", std::size_t(0)),
-          visual.value("animationTime", frame.value("tick", 0.0) / 60),
-          visual.value("animationLoop", true));
+      const auto animationIndex = static_cast<std::size_t>(
+          std::max<int64_t>(0, vis->animation.value_or(0)));
+      const double animationTime =
+          vis->animationTime.value_or(static_cast<double>(frame.tick) / 60.0);
+      const bool animationLoop = vis->animationLoop.value_or(true);
+      const auto pose =
+          sampleModel(model, animationIndex, animationTime, animationLoop);
       const auto selectedNodes = selectedModelNodes(model);
+      bool drewAny = false;
       for (std::size_t nodeIndex = 0; nodeIndex < model.nodes.size();
            ++nodeIndex) {
         const auto &node = model.nodes[nodeIndex];
@@ -1436,7 +1652,8 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
               for (const auto &v : source.vertices) {
                 vertices.push_back({v.position[0], v.position[1], v.position[2],
                                     v.normal[0], v.normal[1], v.normal[2],
-                                    v.uv[0], v.uv[1], v.color[0], v.color[1], v.color[2], v.color[3]});
+                                    v.uv[0], v.uv[1], v.color[0], v.color[1],
+                                    v.color[2], v.color[3]});
               }
               gpu = &s.mesh(key, vertices, source.indices, update);
             }
@@ -1453,22 +1670,23 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
                 if (v.weights[joint] <= 0) {
                   continue;
                 }
-                const auto transform =
+                const auto jointTransform =
                     matrix(pose.joints.at(node.skin).at(v.joints[joint]));
-                position += transform.map(original) * v.weights[joint];
-                normal += transform.inverted().transposed().mapVector(
+                position += jointTransform.map(original) * v.weights[joint];
+                normal += jointTransform.inverted().transposed().mapVector(
                               originalNormal) *
                           v.weights[joint];
               }
               normal.normalize();
               vertices.push_back({position.x(), position.y(), position.z(),
                                   normal.x(), normal.y(), normal.z(), v.uv[0],
-                                  v.uv[1], v.color[0], v.color[1], v.color[2], v.color[3]});
+                                  v.uv[1], v.color[0], v.color[1], v.color[2],
+                                  v.color[3]});
             }
-            gpu = &s.dynamicMesh(
-                "dynamic:skin:" + entity.at("id").get<std::string>() + ":" +
-                    std::to_string(nodeIndex) + ":" + std::to_string(i),
-                vertices, source.indices, update);
+            gpu = &s.dynamicMesh("dynamic:skin:" + entity.id + ":" +
+                                     std::to_string(nodeIndex) + ":" +
+                                     std::to_string(i),
+                                 vertices, source.indices, update);
           }
           ModelMaterial mat;
           if (source.material >= 0) {
@@ -1477,14 +1695,18 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
           append(*gpu,
                  material(mat,
                           node.skin >= 0 ? transform : transform * nodeMatrix,
-                          visual.value("receiveShadow", true)),
-                 mat, id, visual.value("castShadow", true));
+                          vis->receiveShadow.value_or(true)),
+                 mat, id, vis->castShadow.value_or(true));
+          drewAny = true;
         }
+      }
+      if (drewAny) {
+        ++renderedEntityCount;
       }
     }
   }
   // Projected decals share the scene's PBR material and shadow response.
-  const auto &decals = s.decals.prepare(frame, models, world, &document);
+  const auto &decals = s.decals.prepareTyped(frame, models, world, &document);
   for (const auto &decal : decals) {
     if (!images || !images->contains(decal.assetId)) {
       throw Error("asset",
@@ -1536,8 +1758,8 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
       particleCamera.transparentDepths.push_back(draw.depth);
     }
   }
-  s.effects.prepare(rhi, update, s.transparentPass.get(), frame,
-                    particleCamera);
+  s.effects.prepareTyped(rhi, update, s.transparentPass.get(), frame,
+                         particleCamera);
   // One emitter may occupy multiple transparency runs. Keep every run
   // in a distinct buffer until all queued draws have completed.
   std::size_t particleMeshSlot = 0;
@@ -1592,8 +1814,8 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   copy.parameters = {rhi->isYUpInFramebuffer() ? 1.F : 0.F, 0, 0, 0};
   update->updateDynamicBuffer(s.copyBuffer.get(), 0, sizeof(copy), &copy);
   update->uploadTexture(s.hud.get(),
-                        paintHud3D(document, frame, s.size, fonts));
-  const auto background = color(env.value("background", Json("#202838")));
+                        paintHud3DTyped(document, frame, s.size, fonts));
+  const auto background = color(env.background);
   const auto shadowStats = s.renderShadows(cb, update);
   cb->beginPass(
       s.hdrTarget.get(),
@@ -1649,50 +1871,109 @@ Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
     }
     cb->endPass();
   }
-  auto *final = s.post.render(rhi, cb, s.hdr.get(), s.size, env);
+  auto *final = s.post.renderTyped(rhi, cb, s.hdr.get(), s.size, env);
   s.copy(cb, output, final);
-  auto report = s.post.report();
-  report["sky"] = s.sky.report();
+  const auto postReport = s.post.reportTyped();
+  const auto skyReport = s.sky.reportTyped();
+  const std::size_t postPasses =
+      postReport.active
+          ? (4 + (postReport.bloom ? 13 : 0) + (postReport.vignette ? 1 : 0))
+          : 0;
   const auto shadowBytes = [](const auto &texture) {
     return std::size_t(texture->pixelSize().width()) *
            texture->pixelSize().height() * std::max(1, texture->arraySize()) *
            4;
   };
-  report["shadowTextureBytes"] =
-      shadowBytes(s.directionalDepth) + shadowBytes(s.pointDepth);
-  report["scenePipelineCount"] = s.pipelines.size() + s.shadowPipelines.size();
-  report["sceneMeshCount"] = s.meshes.size();
-  report["sceneImageTextureCount"] = s.textures.size();
-  report.update(
-      {{"dimension", "3d"},
-       {"tick", frame.value("tick", 0ULL)},
-       {"camera", camera},
-       {"vertices", triangles * 3},
-       {"triangles", triangles},
-       {"drawCalls", s.draws.size() + s.effects.batches().size()},
-       {"particleBytes", s.effects.vertexBytes()},
-       {"decalDiagnostics", s.decals.diagnostics()},
-       {"meshBytes", s.meshBytes},
-       {"texturePixels", s.texturePixels},
-       {"imageGpuBytes", s.textureBytes},
-       {"imageGpuByteBudget", TextureByteBudget},
-       {"sceneTriangles", triangles},
-       {"shadowTriangles", shadowStats.triangles},
-       {"sceneDrawCalls", s.draws.size() + s.effects.batches().size()},
-       {"shadowDrawCalls", shadowStats.drawCalls},
-       {"fullscreenDrawCalls", report.at("passes").get<std::size_t>() + 3},
-       {"totalDrawCalls", s.draws.size() + s.effects.batches().size() +
-                              shadowStats.drawCalls +
-                              report.at("passes").get<std::size_t>() + 3},
-       {"totalTriangles", triangles + shadowStats.triangles +
-                              report.at("passes").get<std::size_t>() + 3},
-       {"geometryCountScope", "scene and shadow geometry; fullscreen adds "
-                              "postFX, sky, final copy and HUD"},
-       {"shadowLayers", s.shadowMatrices.size()},
-       {"lights", int(scene.ambientCount[3])},
-       {"width", s.size.width()},
-       {"height", s.size.height()},
-       {"pipeline", "linear-hdr-pbr"}});
+  const std::size_t sceneDrawCalls = s.draws.size() + s.effects.batches().size();
+  const std::size_t fullscreenDrawCalls = postPasses + 3;
+  const auto *cube = s.sky.cubeTexture();
+  std::size_t skyTexBytes =
+      cube ? std::size_t(cube->pixelSize().width()) * cube->pixelSize().height() *
+                 6 * 8
+           : 0;
+  if (s.sky.environmentTexture()) {
+    skyTexBytes += 2ULL * 768ULL * 1024ULL * 8ULL;
+  }
+  RenderReport report;
+  report.dimension = "3d";
+  report.tick = static_cast<std::uint64_t>(std::max<int64_t>(0, frame.tick));
+  report.drawCalls = sceneDrawCalls;
+  report.entitiesRendered = renderedEntityCount;
+  report.decalsRendered = decals.size();
+  report.particleBatches = s.effects.batches().size();
+  report.sky = skyReport;
+  report.postfx = postReport;
+  const auto setExtra = [&](const char *key, std::string raw) {
+    report.extras.emplace(key, schema::OpaqueJson{std::move(raw)});
+  };
+  setExtra("passes", std::to_string(postPasses));
+  setExtra("targetBytes", std::to_string(computePostFXTargetBytes(s.size)));
+  setExtra("maxTargetBytes", std::to_string(PostFXMaxTargetBytes));
+  setExtra("smaa", "\"1x-medium\"");
+  setExtra("bloomMips", "5");
+  setExtra("__skyDetails",
+           "{\"builds\":" + std::to_string(s.skyBuilds) +
+               ",\"textureBytes\":" + std::to_string(skyTexBytes) +
+               ",\"enabled\":" + (skyReport.iblReady ? "true" : "false") +
+               ",\"maxMip\":8,\"ggxSamples\":32}");
+  setExtra("shadowTextureBytes",
+           std::to_string(shadowBytes(s.directionalDepth) +
+                          shadowBytes(s.pointDepth)));
+  setExtra("scenePipelineCount",
+           std::to_string(s.pipelines.size() + s.shadowPipelines.size()));
+  setExtra("sceneMeshCount", std::to_string(s.meshes.size()));
+  setExtra("sceneImageTextureCount", std::to_string(s.textures.size()));
+  setExtra("camera", formatCameraJson(camera));
+  setExtra("vertices", std::to_string(triangles * 3));
+  setExtra("triangles", std::to_string(triangles));
+  setExtra("particleBytes", std::to_string(s.effects.vertexBytes()));
+  setExtra("decalDiagnostics", jsonStringArray(s.decals.diagnostics()));
+  setExtra("meshBytes", std::to_string(s.meshBytes));
+  setExtra("texturePixels", std::to_string(s.texturePixels));
+  setExtra("imageGpuBytes", std::to_string(s.textureBytes));
+  setExtra("imageGpuByteBudget", std::to_string(TextureByteBudget));
+  setExtra("sceneTriangles", std::to_string(triangles));
+  setExtra("shadowTriangles", std::to_string(shadowStats.triangles));
+  setExtra("sceneDrawCalls", std::to_string(sceneDrawCalls));
+  setExtra("shadowDrawCalls", std::to_string(shadowStats.drawCalls));
+  setExtra("fullscreenDrawCalls", std::to_string(fullscreenDrawCalls));
+  setExtra("totalDrawCalls",
+           std::to_string(sceneDrawCalls + shadowStats.drawCalls +
+                          fullscreenDrawCalls));
+  setExtra("totalTriangles",
+           std::to_string(triangles + shadowStats.triangles +
+                          fullscreenDrawCalls));
+  setExtra("geometryCountScope",
+           jsonQuote("scene and shadow geometry; fullscreen adds postFX, sky, "
+                     "final copy and HUD"));
+  setExtra("shadowLayers", std::to_string(s.shadowMatrices.size()));
+  setExtra("lights", std::to_string(int(scene.ambientCount[3])));
+  setExtra("width", std::to_string(s.size.width()));
+  setExtra("height", std::to_string(s.size.height()));
+  setExtra("pipeline", "\"linear-hdr-pbr\"");
   return report;
+}
+
+Json renderReportToBoundaryJson(const RenderReport &report) {
+  Json out = boundary::renderReportToJson(report);
+  if (out.contains("__skyDetails")) {
+    if (out.contains("sky") && out["sky"].is_object() &&
+        out["__skyDetails"].is_object()) {
+      out["sky"].update(out["__skyDetails"]);
+    }
+    out.erase("__skyDetails");
+  }
+  return out;
+}
+
+Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
+                     const Json &document, const Json &frame,
+                     const std::shared_ptr<const SceneModels3D> &models,
+                     const std::shared_ptr<const RenderImages> &images,
+                     const std::shared_ptr<const RenderFonts> &fonts) {
+  const auto typedDocument = schema::fromJson_NativeGame3dDocument(document);
+  const auto typedFrame = schema::fromJson_NativeFrame3D(frame);
+  return renderReportToBoundaryJson(renderTyped(
+      rhi, cb, output, typedDocument, typedFrame, models, images, fonts));
 }
 } // namespace nodetool::game

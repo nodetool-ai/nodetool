@@ -114,68 +114,93 @@ std::shared_ptr<PreparedModel> quad(ModelMaterial material,
   model->roots = {0};
   return model;
 }
-Json environment() {
-  return {{"background", "#000000"},
-          {"ambient", {{"color", "#ffffff"}, {"intensity", 1}}},
-          {"sky", {{"kind", "color"}}},
-          {"postProcessing",
-           {{"enabled", true}, {"toneMapping", "agx"}, {"antialias", "smaa"}}}};
+schema::NativeGameEnvironment3D environment() {
+  schema::NativeGameEnvironment3D env;
+  env.background = "#000000";
+  env.ambient.color = "#ffffff";
+  env.ambient.intensity = 1.0;
+  env.sky = schema::NativeGameEnvironment3DSkyColor{.kind = "color"};
+  env.shadows.enabled = false;
+  env.postProcessing.enabled = true;
+  env.postProcessing.toneMapping = "agx";
+  env.postProcessing.antialias = "smaa";
+  env.postProcessing.exposure = 1.0;
+  return env;
 }
 QImage render(const std::shared_ptr<PreparedModel> &model, bool pbr = true,
-              bool shadows = false, bool caster = true, bool surfaceLight = false) {
+              bool shadows = false, bool caster = true,
+              bool surfaceLight = false) {
   auto models = std::make_shared<RenderModels>();
   (*models)["quad"] = model;
-  Json frame{{"dimension", "3d"},
-             {"tick", 0},
-             {"camera",
-              {{"position", {0, 0, 4}},
-               {"target", {0, 0, 0}},
-               {"near", .1},
-               {"far", 20}}},
-             {"entities", Json::array()}};
+  schema::NativeFrame3D frame;
+  frame.dimension = "3d";
+  frame.tick = 0;
+  schema::NativeGameFixedCamera cam;
+  cam.position = {0.0, 0.0, 4.0};
+  cam.target = {0.0, 0.0, 0.0};
+  cam.near = 0.1;
+  cam.far = 20.0;
+  frame.camera = cam;
   if (caster) {
-    frame["entities"].push_back(
-        {{"id", "quad"}, {"visual", {{"kind", "model"}, {"assetId", "quad"}}}});
+    schema::NativeFrameEntity3D entity;
+    entity.id = "quad";
+    schema::NativeFrameEntity3DVisualModel visual;
+    visual.kind = "model";
+    visual.assetId = "quad";
+    entity.visual = visual;
+    frame.entities.push_back(std::move(entity));
   }
   if (pbr) {
-    frame["environment"] = environment();
+    frame.environment = environment();
   }
   if (surfaceLight) {
-    frame["environment"]["ambient"]["intensity"] = .1;
-    frame["entities"].push_back(
-        {{"id", "surface-light"},
-         {"transform", {{"rotation", {0, .14943813, 0, .98877108}}}},
-         {"light3d", {{"kind", "directional"}, {"color", "#ffffff"},
-                       {"intensity", 2}, {"castShadow", false}}}});
+    frame.environment->ambient.intensity = 0.1;
+    schema::NativeFrameEntity3D lightEntity;
+    lightEntity.id = "surface-light";
+    lightEntity.transform.rotation = {0.0, 0.14943813, 0.0, 0.98877108};
+    schema::NativeGameLight3DDirectional light;
+    light.kind = "directional";
+    light.color = "#ffffff";
+    light.intensity = 2.0;
+    light.castShadow = false;
+    lightEntity.light3d = light;
+    frame.entities.push_back(std::move(lightEntity));
   }
   if (shadows) {
-    frame["environment"]["ambient"]["intensity"] = .05;
-    frame["environment"]["shadows"] = {
-        {"enabled", true},
-        {"mapSize", 512},
-        {"cascades", {{"count", 2}, {"maxDistance", 20}}}};
+    frame.environment->ambient.intensity = 0.05;
+    frame.environment->shadows.enabled = true;
+    frame.environment->shadows.mapSize = int64_t{512};
+    schema::NativeGameEnvironment3DShadowsCascades cascades;
+    cascades.count = 2;
+    cascades.maxDistance = 20.0;
+    frame.environment->shadows.cascades = cascades;
     ModelMaterial receiver;
     receiver.metallic = 0;
     receiver.doubleSided = true;
     (*models)["receiver"] = quad(receiver);
-    frame["entities"].push_back(
-        {{"id", "receiver"},
-         {"transform", {{"position", {0, 0, -1}}, {"scale", {3, 3, 1}}}},
-         {"visual",
-          {{"kind", "model"},
-           {"assetId", "receiver"},
-           {"castShadow", false}}}});
-    frame["entities"].push_back(
-        {{"id", "light"},
-         {"transform", {{"rotation", {0, .38268343, 0, .92387953}}}},
-         {"light3d",
-          {{"kind", "directional"},
-           {"color", "#ffffff"},
-           {"intensity", 3},
-           {"castShadow", true}}}});
+    schema::NativeFrameEntity3D receiverEntity;
+    receiverEntity.id = "receiver";
+    receiverEntity.transform.position = {0.0, 0.0, -1.0};
+    receiverEntity.transform.scale = {3.0, 3.0, 1.0};
+    schema::NativeFrameEntity3DVisualModel receiverVisual;
+    receiverVisual.kind = "model";
+    receiverVisual.assetId = "receiver";
+    receiverVisual.castShadow = false;
+    receiverEntity.visual = receiverVisual;
+    frame.entities.push_back(std::move(receiverEntity));
+    schema::NativeFrameEntity3D lightEntity;
+    lightEntity.id = "light";
+    lightEntity.transform.rotation = {0.0, 0.38268343, 0.0, 0.92387953};
+    schema::NativeGameLight3DDirectional light;
+    light.kind = "directional";
+    light.color = "#ffffff";
+    light.intensity = 3.0;
+    light.castShadow = true;
+    lightEntity.light3d = light;
+    frame.entities.push_back(std::move(lightEntity));
   }
   auto mailbox = std::make_shared<FrameMailbox>();
-  mailbox->publish(frame);
+  mailbox->publishTyped(schema::NativeFrame{std::move(frame)});
   QQuickRenderControl control;
   QQuickWindow window(&control);
 #if QT_CONFIG(vulkan)
@@ -183,19 +208,22 @@ QImage render(const std::shared_ptr<PreparedModel> &model, bool pbr = true,
     window.setVulkanInstance(vulkanInstance);
   }
 #endif
+  schema::NativeGame3dDocument doc;
+  doc.dimension = "3d";
   GameViewport viewport;
-  viewport.setDocument({{"dimension", "3d"}});
+  viewport.setDocumentTyped(schema::NativeGameDocument{std::move(doc)});
   viewport.setModels(models);
   viewport.setImages(std::make_shared<RenderImages>());
   viewport.setFonts(std::make_shared<RenderFonts>());
   viewport.setMailbox(mailbox);
   const auto image = capture(viewport, control, window, {128, 128});
   if (shadows) {
-    const auto report = viewport.report();
-    check(report.at("shadowLayers").get<int>() > 0,
-          "Shadow fixture must allocate shadow layers");
-    check(report.at("shadowDrawCalls").get<int>() ==
-              (caster ? report.at("shadowLayers").get<int>() : 0),
+    const auto &report = viewport.reportTyped();
+    const int shadowLayers = std::stoi(report.extras.at("shadowLayers").raw);
+    const int shadowDrawCalls =
+        std::stoi(report.extras.at("shadowDrawCalls").raw);
+    check(shadowLayers > 0, "Shadow fixture must allocate shadow layers");
+    check(shadowDrawCalls == (caster ? shadowLayers : 0),
           "Shadow fixture must submit its caster for every shadow layer");
   }
   return image;

@@ -1,5 +1,7 @@
 #include "GameViewport.h"
+#include "NativeGameJsonCodec.h"
 #include "SelectedModelNodes.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include <QBuffer>
 #include <QCursor>
 #include <QFile>
@@ -12,11 +14,17 @@
 #include <QQuaternion>
 #include <QQuickWindow>
 #include <QVector3D>
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
+#include <iomanip>
+#include <locale>
 #include <numbers>
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
+#include <sstream>
+#include <string_view>
 #include <vector>
 
 static void initializeGameShaders() {
@@ -37,11 +45,9 @@ struct Geometry {
   std::vector<Draw> draws;
 };
 constexpr int MaxVertices = 1'000'000;
-QVector3D vector3(const Json &value, QVector3D fallback = {}) {
-  if (!value.is_array() || value.size() != 3) {
-    return fallback;
-  }
-  return {value[0].get<float>(), value[1].get<float>(), value[2].get<float>()};
+QVector3D vector3(const std::array<double, 3> &value) {
+  return {static_cast<float>(value[0]), static_cast<float>(value[1]),
+          static_cast<float>(value[2])};
 }
 QShader shader(const QString &path) {
   QFile file(path);
@@ -54,14 +60,14 @@ QShader shader(const QString &path) {
   }
   return result;
 }
-QMatrix4x4 transform(const Json &entity) {
-  const auto &value = entity.value("transform", Json::object());
+QMatrix4x4 transform(const schema::NativeGameTransform &value) {
   QMatrix4x4 m;
-  m.translate(vector3(value.value("position", Json::array({0, 0, 0}))));
-  const auto q = value.value("rotation", Json::array({0, 0, 0, 1}));
-  m.rotate(QQuaternion(q[3].get<float>(), q[0].get<float>(), q[1].get<float>(),
-                       q[2].get<float>()));
-  m.scale(vector3(value.value("scale", Json::array({1, 1, 1})), {1, 1, 1}));
+  m.translate(vector3(value.position));
+  m.rotate(QQuaternion(static_cast<float>(value.rotation[3]),
+                       static_cast<float>(value.rotation[0]),
+                       static_cast<float>(value.rotation[1]),
+                       static_cast<float>(value.rotation[2])));
+  m.scale(vector3(value.scale));
   return m;
 }
 QVector3D transformNormal(const QMatrix4x4 &matrix, QVector3D normal) {
@@ -91,28 +97,32 @@ void triangle(std::vector<Vertex> &out, const QMatrix4x4 &model, QVector3D a,
                    color[2] * light, color[3]});
   }
 }
-Geometry geometry(const Json &frame,
+Geometry geometry(const schema::NativeFrame3D &frame,
                   const std::shared_ptr<const RenderModels> &models) {
   Geometry result;
   auto &out = result.vertices;
-  for (const auto &entity : frame.value("entities", Json::array())) {
-    if (!entity.contains("visual")) {
+  for (const auto &entity : frame.entities) {
+    if (!entity.visual.has_value()) {
       continue;
     }
-    const auto &visual = entity["visual"];
-    if (visual.value("kind", "") == "model") {
+    const auto entityTransform = transform(entity.transform);
+    if (const auto *vis =
+            std::get_if<schema::NativeFrameEntity3DVisualModel>(
+                &*entity.visual)) {
       if (!models) {
         throw Error("asset", "Prepared model cache unavailable");
       }
-      const auto id = visual.at("assetId").get<std::string>();
+      const auto &id = vis->assetId;
       const auto found = models->find(id);
       if (found == models->end()) {
         throw Error("asset", "Model not prepared: " + id);
       }
       const auto &asset = *found->second;
-      const auto pose =
-          sampleModel(asset, visual.value("animation", std::size_t(0)),
-                      frame.value("tick", 0.0) / 60.0, true);
+      const auto animationIndex = static_cast<std::size_t>(
+          std::max<int64_t>(0, vis->animation.value_or(0)));
+      const auto pose = sampleModel(asset, animationIndex,
+                                    static_cast<double>(frame.tick) / 60.0,
+                                    true);
       const auto selectedNodes = selectedModelNodes(asset);
       for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size();
            ++nodeIndex) {
@@ -129,7 +139,7 @@ Geometry geometry(const Json &frame,
           if (primitive.material >= 0) {
             material = asset.materials.at(primitive.material);
           }
-          const auto model = transform(entity) * nodeMatrix;
+          const auto model = entityTransform * nodeMatrix;
           for (const auto index : primitive.indices) {
             if (out.size() >= MaxVertices) {
               throw Error("resource_limit", "Render vertex budget exceeded");
@@ -153,9 +163,9 @@ Geometry geometry(const Json &frame,
                 skinnedNormal += transformNormal(jointMatrix, normal) *
                                  vertex.weights[joint];
               }
-              p = transform(entity).map(skinned);
-              normal = transformNormal(transform(entity), skinnedNormal)
-                           .normalized();
+              p = entityTransform.map(skinned);
+              normal =
+                  transformNormal(entityTransform, skinnedNormal).normalized();
             } else {
               p = model.map(p);
               normal = transformNormal(model, normal).normalized();
@@ -166,10 +176,12 @@ Geometry geometry(const Json &frame,
                     std::max(0.F, QVector3D::dotProduct(
                                       normal,
                                       QVector3D(.4F, .8F, .5F).normalized()));
-            out.push_back({p.x(), p.y(), p.z(), material.color[0] * vertex.color[0] * light,
-                           material.color[1] * vertex.color[1] * light,
-                           material.color[2] * vertex.color[2] * light,
-                           material.color[3] * vertex.color[3], vertex.uv[0], vertex.uv[1]});
+            out.push_back(
+                {p.x(), p.y(), p.z(), material.color[0] * vertex.color[0] * light,
+                 material.color[1] * vertex.color[1] * light,
+                 material.color[2] * vertex.color[2] * light,
+                 material.color[3] * vertex.color[3], vertex.uv[0],
+                 vertex.uv[1]});
           }
           result.draws.push_back(
               {first, int(out.size()) - first,
@@ -179,19 +191,22 @@ Geometry geometry(const Json &frame,
       }
       continue;
     }
-    if (visual.value("kind", "") != "primitive") {
+    const auto *prim =
+        std::get_if<schema::NativeGameVisualPrimitive>(&*entity.visual);
+    if (!prim) {
       continue;
     }
     const int first = int(out.size());
-    const auto rgba = visual.value("color", Json::array({0.6, 0.7, 0.9, 1}));
-    const std::array<float, 4> color = {
-        rgba[0].get<float>(), rgba[1].get<float>(), rgba[2].get<float>(),
-        rgba[3].get<float>()};
-    auto model = transform(entity);
-    model.scale(
-        vector3(visual.value("size", Json::array({1, 1, 1})), {1, 1, 1}));
-    const auto shape = visual.value("shape", "box");
-    if (shape == "box") {
+    const std::array<float, 4> color =
+        prim->omittedFields_.test(2)
+            ? std::array<float, 4>{0.6F, 0.7F, 0.9F, 1.0F}
+            : std::array<float, 4>{static_cast<float>(prim->color[0]),
+                                   static_cast<float>(prim->color[1]),
+                                   static_cast<float>(prim->color[2]),
+                                   static_cast<float>(prim->color[3])};
+    auto model = entityTransform;
+    model.scale(vector3(prim->size));
+    if (prim->shape == schema::NativeGameVisualPrimitiveShape::Box) {
       const std::array<QVector3D, 8> p = {QVector3D(-.5F, -.5F, -.5F),
                                           {.5F, -.5F, -.5F},
                                           {.5F, .5F, -.5F},
@@ -208,6 +223,8 @@ Geometry geometry(const Json &frame,
                  color);
       }
     } else {
+      const bool capsule =
+          prim->shape == schema::NativeGameVisualPrimitiveShape::Capsule;
       constexpr int rings = 16, segments = 24;
       const auto point = [&](int ring, int segment) {
         const float latitude = -std::numbers::pi_v<float> / 2 +
@@ -215,7 +232,7 @@ Geometry geometry(const Json &frame,
         const float longitude =
             2 * std::numbers::pi_v<float> * segment / segments;
         float y = .5F * std::sin(latitude);
-        if (shape == "capsule") {
+        if (capsule) {
           y += y >= 0 ? .25F : -.25F;
         }
         return QVector3D(.5F * std::cos(latitude) * std::cos(longitude), y,
@@ -234,41 +251,230 @@ Geometry geometry(const Json &frame,
   }
   return result;
 }
-QString hudText(QString text, const Json &frame) {
-  text.replace("{tick}", QString::number(frame.value("tick", 0ULL)));
-  text.replace("{score}", QString::number(frame.value("score", 0.0)));
-  text.replace("{health}", QString::number(frame.value("health", 0.0)));
+schema::NativeGameFixedCamera
+resolveCamera3D(const schema::NativeGame3dDocument &document,
+                const schema::NativeFrame3D &frame) {
+  if (!frame.omittedFields_.test(17)) {
+    if (const auto *fc =
+            std::get_if<schema::NativeGameFixedCamera>(&frame.camera)) {
+      if (!fc->omittedFields_.all() || fc->up.has_value() ||
+          fc->near.has_value() || fc->far.has_value()) {
+        return *fc;
+      }
+    }
+  }
+  if (document.camera.has_value()) {
+    if (const auto *fc =
+            std::get_if<schema::NativeGameFixedCamera>(&*document.camera)) {
+      return *fc;
+    }
+    if (const auto *fp =
+            std::get_if<schema::NativeGameFirstPersonCamera>(&*document.camera)) {
+      schema::NativeGameFixedCamera fallback;
+      fallback.fov = fp->fov;
+      fallback.near = fp->near;
+      fallback.far = fp->far;
+      return fallback;
+    }
+  }
+  return {};
+}
+std::string jsonQuote(std::string_view text) {
+  std::string out;
+  out.reserve(text.size() + 2);
+  out.push_back('"');
+  for (const unsigned char ch : text) {
+    switch (ch) {
+    case '"':
+      out += "\\\"";
+      break;
+    case '\\':
+      out += "\\\\";
+      break;
+    case '\b':
+      out += "\\b";
+      break;
+    case '\f':
+      out += "\\f";
+      break;
+    case '\n':
+      out += "\\n";
+      break;
+    case '\r':
+      out += "\\r";
+      break;
+    case '\t':
+      out += "\\t";
+      break;
+    default:
+      if (ch < 0x20) {
+        char buf[7];
+        std::snprintf(buf, sizeof(buf), "\\u%04x", ch);
+        out += buf;
+      } else {
+        out.push_back(static_cast<char>(ch));
+      }
+      break;
+    }
+  }
+  out.push_back('"');
+  return out;
+}
+std::string formatCameraJson(const schema::NativeGameFixedCamera &cam) {
+  std::ostringstream ss;
+  ss.imbue(std::locale::classic());
+  ss << std::setprecision(17);
+  ss << "{\"position\":[" << cam.position[0] << ',' << cam.position[1] << ','
+     << cam.position[2] << "],\"target\":[" << cam.target[0] << ','
+     << cam.target[1] << ',' << cam.target[2] << "],\"fov\":" << cam.fov;
+  if (cam.up.has_value()) {
+    ss << ",\"up\":[" << (*cam.up)[0] << ',' << (*cam.up)[1] << ','
+       << (*cam.up)[2] << ']';
+  }
+  if (cam.near.has_value()) {
+    ss << ",\"near\":" << *cam.near;
+  }
+  if (cam.far.has_value()) {
+    ss << ",\"far\":" << *cam.far;
+  }
+  ss << '}';
+  return ss.str();
+}
+const std::vector<schema::NativeGameHudWidget> *
+hudWidgets(const schema::NativeGameDocument &document) {
+  if (const auto *d3 = std::get_if<schema::NativeGame3dDocument>(&document)) {
+    return &d3->hud;
+  }
+  if (const auto *d2 = std::get_if<schema::NativeGame2dDocument>(&document)) {
+    return &d2->hud;
+  }
+  return nullptr;
+}
+struct HudFrameValues {
+  std::uint64_t tick = 0;
+  double score = 0.0;
+  double health = 0.0;
+};
+HudFrameValues hudFrameValues(const schema::NativeFrame &frame) {
+  if (const auto *f3 = std::get_if<schema::NativeFrame3D>(&frame)) {
+    return {static_cast<std::uint64_t>(std::max<int64_t>(0, f3->tick)),
+            f3->score, f3->health};
+  }
+  if (const auto *f2 = std::get_if<schema::NativeFrame2D>(&frame)) {
+    return {static_cast<std::uint64_t>(std::max<int64_t>(0, f2->tick)),
+            f2->score, f2->health};
+  }
+  return {};
+}
+QString hudText(QString text, const HudFrameValues &values) {
+  text.replace("{tick}", QString::number(values.tick));
+  text.replace("{score}", QString::number(values.score));
+  text.replace("{health}", QString::number(values.health));
   return text;
 }
-QRectF bounds(const Json &widget, QSizeF size) {
-  const auto &b = widget["bounds"];
-  return {b[0].get<double>() * size.width(), b[1].get<double>() * size.height(),
-          b[2].get<double>() * size.width(),
-          b[3].get<double>() * size.height()};
+QRectF bounds(const std::array<double, 4> &b, QSizeF size) {
+  return {b[0] * size.width(), b[1] * size.height(), b[2] * size.width(),
+          b[3] * size.height()};
+}
+// Legacy JSON boundary decoders (used only by legacy compatibility wrappers).
+schema::NativeGameDocument decodeDocumentJson(const Json &document) {
+  if (document.is_object() && !document.contains("dimension")) {
+    return schema::fromJson_NativeGame3dDocument(document);
+  }
+  return schema::fromJson_NativeGameDocument(document);
+}
+bool looksLike2DFrameJson(const Json &frame) {
+  if (!frame.is_object()) {
+    return false;
+  }
+  if (frame.contains("camera") && frame.at("camera").is_object()) {
+    const auto &c = frame.at("camera");
+    if (c.contains("zoom") || c.contains("width") || c.contains("x")) {
+      return true;
+    }
+  }
+  if (frame.contains("lighting") && frame.at("lighting").is_object()) {
+    const auto &l = frame.at("lighting");
+    if (l.contains("ambient") || l.contains("points")) {
+      return true;
+    }
+  }
+  if (frame.contains("entities") && frame.at("entities").is_array()) {
+    for (const auto &e : frame.at("entities")) {
+      if (!e.is_object()) {
+        continue;
+      }
+      if (e.contains("sprite") || e.contains("tilemap") ||
+          e.contains("body2d") || e.contains("collider2d") ||
+          e.contains("light2d") || e.contains("camera2d")) {
+        return true;
+      }
+      if (e.contains("transform") && e.at("transform").is_object()) {
+        const auto &t = e.at("transform");
+        if (t.contains("x") || t.contains("y")) {
+          return true;
+        }
+        if (t.contains("position")) {
+          return false;
+        }
+      }
+    }
+  }
+  return false;
+}
+schema::NativeFrame decodeFrameJson(const Json &frame) {
+  if (frame.is_object() && !frame.contains("dimension")) {
+    if (looksLike2DFrameJson(frame)) {
+      return schema::fromJson_NativeFrame2D(frame);
+    }
+    return schema::fromJson_NativeFrame3D(frame);
+  }
+  return schema::fromJson_NativeFrame(frame);
 }
 } // namespace
-QImage paintHud(const Json &document, const Json &frame, QSize size) {
+
+QImage paintHudTyped(const schema::NativeGameDocument &document,
+                     const schema::NativeFrame &frame, QSize size) {
   QImage image(size, QImage::Format_RGBA8888_Premultiplied);
   image.fill(Qt::transparent);
+  const auto *widgets = hudWidgets(document);
+  if (!widgets || widgets->empty()) {
+    return image;
+  }
+  const auto values = hudFrameValues(frame);
   QPainter painter(&image);
   painter.setRenderHint(QPainter::Antialiasing);
   painter.setFont(QFont("Sans Serif", 14));
-  for (const auto &widget : document.value("hud", Json::array())) {
-    const auto rect = bounds(widget, size);
-    if (widget.value("kind", "") == "button") {
+  for (const auto &widget : *widgets) {
+    if (const auto *button =
+            std::get_if<schema::NativeGameHudWidgetButton>(&widget)) {
+      const auto rect = bounds(button->bounds, size);
       painter.setPen(QColor(155, 163, 178));
       painter.setBrush(QColor(40, 46, 58, 240));
       painter.drawRoundedRect(rect, 4, 4);
+      painter.setPen(QColor(244, 246, 250));
+      painter.drawText(rect.adjusted(8, 0, -8, 0),
+                       Qt::AlignVCenter | Qt::AlignLeft,
+                       hudText(QString::fromStdString(button->text), values));
+    } else if (const auto *text =
+                   std::get_if<schema::NativeGameHudWidgetText>(&widget)) {
+      const auto rect = bounds(text->bounds, size);
+      painter.setPen(QColor(244, 246, 250));
+      painter.drawText(rect.adjusted(8, 0, -8, 0),
+                       Qt::AlignVCenter | Qt::AlignLeft,
+                       hudText(QString::fromStdString(text->text), values));
     }
-    painter.setPen(QColor(244, 246, 250));
-    painter.drawText(
-        rect.adjusted(8, 0, -8, 0), Qt::AlignVCenter | Qt::AlignLeft,
-        hudText(QString::fromStdString(widget.value("text", "")), frame));
   }
   return image;
 }
+
 class GameViewportRenderer final : public QQuickRhiItemRenderer {
-  Json document_, frame_, report_ = Json::object();
+  schema::NativeGameDocument document_;
+  std::uint64_t documentRevision_ = 0;
+  std::shared_ptr<const schema::NativeFrame> framePtr_;
+  RenderReport report_;
+  std::string backendName_;
+  std::string deviceName_;
   std::shared_ptr<const RenderModels> models_;
   std::shared_ptr<const RenderImages> images_;
   std::shared_ptr<const RenderFonts> fonts_;
@@ -418,29 +624,37 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
         throw Error("render", "GPU mesh pipeline creation failed");
       }
       hudSize_ = {};
-      report_ = {{"backend", int(rhi()->backend())},
-                 {"device", rhi()->driverInfo().deviceName.toStdString()}};
+      backendName_ = std::to_string(int(rhi()->backend()));
+      deviceName_ = rhi()->driverInfo().deviceName.toStdString();
+      report_ = RenderReport{};
+      report_.backend = backendName_;
+      report_.extras.emplace("device",
+                             schema::OpaqueJson{jsonQuote(deviceName_)});
     } catch (const std::exception &error) {
       error_ = QString::fromUtf8(error.what());
     }
   }
   void synchronize(QQuickRhiItem *base) override {
     auto *item = static_cast<GameViewport *>(base);
-    if (document_ != item->document_ || images_ != item->images_ ||
-        models_ != item->models_ || fonts_ != item->fonts_) {
+    if (documentRevision_ != item->documentRevision_ ||
+        images_ != item->images_ || models_ != item->models_ ||
+        fonts_ != item->fonts_) {
       error_.clear();
     }
-    document_ = item->document_;
+    if (documentRevision_ != item->documentRevision_) {
+      document_ = item->typedDocument_;
+      documentRevision_ = item->documentRevision_;
+    }
     models_ = item->models_;
     images_ = item->images_;
     fonts_ = item->fonts_;
     if (item->mailbox_) {
-      if (const auto frame = item->mailbox_->latest()) {
-        frame_ = *frame;
+      if (const auto frame = item->mailbox_->latestTyped()) {
+        framePtr_ = frame;
       }
     }
     item->error_ = error_;
-    item->report_ = report_;
+    item->typedReport_ = report_;
   }
   void render(QRhiCommandBuffer *cb) override {
     if (!error_.isEmpty()) {
@@ -448,47 +662,96 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
     }
     try {
       const auto size = renderTarget()->pixelSize();
-      if (document_.value("dimension", "3d") == "2d") {
+      if (const auto *doc2d =
+              std::get_if<schema::NativeGame2dDocument>(&document_)) {
         if (!images_) {
           cb->beginPass(renderTarget(), QColor(18, 22, 30), {1, 0});
           cb->endPass();
-          report_["loading"] = true;
+          report_.backend = backendName_;
+          report_.extras["device"] = schema::OpaqueJson{jsonQuote(deviceName_)};
+          report_.extras["loading"] = schema::OpaqueJson{"true"};
           return;
         }
-        report_["loading"] = false;
-        report_.update(scene2d_.render(rhi(), cb, renderTarget(), document_,
-                                       frame_, images_));
-        report_["tick"] = frame_.value("tick", 0ULL);
-        report_["dimension"] = "2d";
-        report_["width"] = size.width();
-        report_["height"] = size.height();
+        const schema::NativeFrame2D *f2d =
+            framePtr_ ? std::get_if<schema::NativeFrame2D>(framePtr_.get())
+                      : nullptr;
+        schema::NativeFrame2D fallback2d;
+        if (!f2d) {
+          fallback2d.omittedFields_.set();
+          if (framePtr_) {
+            if (const auto *f3d =
+                    std::get_if<schema::NativeFrame3D>(framePtr_.get())) {
+              fallback2d.tick = f3d->tick;
+              fallback2d.score = f3d->score;
+              fallback2d.health = f3d->health;
+              fallback2d.omittedFields_.reset(0);
+              fallback2d.omittedFields_.reset(8);
+              fallback2d.omittedFields_.reset(9);
+            }
+          }
+          f2d = &fallback2d;
+        }
+        auto next = scene2d_.renderTyped(rhi(), cb, renderTarget(), *doc2d,
+                                         *f2d, images_);
+        next.backend = backendName_;
+        next.dimension = "2d";
+        next.extras["device"] = schema::OpaqueJson{jsonQuote(deviceName_)};
+        next.extras["loading"] = schema::OpaqueJson{"false"};
+        next.extras["width"] = schema::OpaqueJson{std::to_string(size.width())};
+        next.extras["height"] =
+            schema::OpaqueJson{std::to_string(size.height())};
+        report_ = std::move(next);
         return;
       }
-      auto presentation = frame_;
-      if (!presentation.contains("environment")) {
-        const auto sceneId = frame_.value(
-            "sceneId", document_.value("initialSceneId", std::string()));
-        for (const auto &scene : document_.value("scenes", Json::array())) {
-          if (scene.value("id", std::string()) == sceneId &&
-              scene.contains("environment")) {
-            presentation["environment"] = scene.at("environment");
+      static const schema::NativeGame3dDocument emptyDoc3d{};
+      const auto &doc3d =
+          std::holds_alternative<schema::NativeGame3dDocument>(document_)
+              ? std::get<schema::NativeGame3dDocument>(document_)
+              : emptyDoc3d;
+      static const schema::NativeFrame3D emptyFrame3d = [] {
+        schema::NativeFrame3D f;
+        f.omittedFields_.set();
+        return f;
+      }();
+      const auto *f3dPtr =
+          framePtr_ ? std::get_if<schema::NativeFrame3D>(framePtr_.get())
+                    : nullptr;
+      const auto &f3d = f3dPtr ? *f3dPtr : emptyFrame3d;
+      const schema::NativeFrame3D *presentationPtr = &f3d;
+      schema::NativeFrame3D frameWithSceneEnv;
+      if (!f3d.environment.has_value()) {
+        const std::string &sceneId =
+            (!f3d.omittedFields_.test(2) && !f3d.sceneId.empty())
+                ? f3d.sceneId
+                : doc3d.initialSceneId;
+        for (const auto &scene : doc3d.scenes) {
+          if (scene.id == sceneId && scene.environment.has_value()) {
+            frameWithSceneEnv = f3d;
+            frameWithSceneEnv.environment = scene.environment;
+            presentationPtr = &frameWithSceneEnv;
             break;
           }
         }
       }
-      if (presentation.contains("environment")) {
+      if (presentationPtr->environment.has_value()) {
         if (!models_ || !images_ || !fonts_) {
           cb->beginPass(renderTarget(), QColor(18, 22, 30), {1, 0});
           cb->endPass();
-          report_["loading"] = true;
+          report_.backend = backendName_;
+          report_.extras["device"] = schema::OpaqueJson{jsonQuote(deviceName_)};
+          report_.extras["loading"] = schema::OpaqueJson{"true"};
           return;
         }
-        report_["loading"] = false;
-        report_.update(scene3d_.render(rhi(), cb, renderTarget(), document_,
-                                       presentation, models_, images_, fonts_));
+        auto next =
+            scene3d_.renderTyped(rhi(), cb, renderTarget(), doc3d,
+                                 *presentationPtr, models_, images_, fonts_);
+        next.backend = backendName_;
+        next.extras["device"] = schema::OpaqueJson{jsonQuote(deviceName_)};
+        next.extras["loading"] = schema::OpaqueJson{"false"};
+        report_ = std::move(next);
         return;
       }
-      const auto draw = geometry(frame_, models_);
+      const auto draw = geometry(f3d, models_);
       const auto &data = draw.vertices;
       auto *update = rhi()->nextResourceUpdateBatch();
       QImage white(1, 1, QImage::Format_RGBA8888);
@@ -554,16 +817,14 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
         }
       }
       QMatrix4x4 view, projection;
-      const auto camera =
-          frame_.value("camera", document_.value("camera", Json::object()));
-      view.lookAt(
-          vector3(camera.value("position", Json::array({6, 5, 8}))),
-          vector3(camera.value("target", Json::array({0, 0, 0}))),
-          vector3(camera.value("up", Json::array({0, 1, 0})), {0, 1, 0}));
-      projection.perspective(camera.value("fov", 60.0F),
+      const auto camera = resolveCamera3D(doc3d, f3d);
+      const auto up =
+          camera.up.has_value() ? vector3(*camera.up) : QVector3D(0, 1, 0);
+      view.lookAt(vector3(camera.position), vector3(camera.target), up);
+      projection.perspective(static_cast<float>(camera.fov),
                              float(size.width()) / std::max(1, size.height()),
-                             camera.value("near", .05F),
-                             camera.value("far", 10000.F));
+                             static_cast<float>(camera.near.value_or(.05)),
+                             static_cast<float>(camera.far.value_or(10000.0)));
       const auto vp = rhi()->clipSpaceCorrMatrix() * projection * view;
       QMatrix4x4 lightView, lightProjection;
       lightView.lookAt({20, 40, 25}, {0, 0, 0}, {0, 1, 0});
@@ -628,7 +889,11 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
       const float quad[] = {-1, top,    0, 0, 1, top,    1, 0,
                             -1, bottom, 0, 1, 1, bottom, 1, 1};
       update->uploadStaticBuffer(quad_.get(), quad);
-      update->uploadTexture(hud_.get(), paintHud(document_, frame_, size));
+      static const schema::NativeFrame emptyHudFrame{emptyFrame3d};
+      update->uploadTexture(
+          hud_.get(),
+          paintHudTyped(document_, framePtr_ ? *framePtr_ : emptyHudFrame,
+                        size));
       cb->beginPass(shadowTarget_.get(), Qt::transparent, {1, 0}, update);
       cb->setViewport({0, 0, 1024, 1024});
       if (!data.empty()) {
@@ -663,17 +928,29 @@ class GameViewportRenderer final : public QQuickRhiItemRenderer {
       cb->setVertexInput(0, 1, &input);
       cb->draw(4);
       cb->endPass();
-      report_["tick"] = frame_.value("tick", 0ULL);
-      report_["vertices"] = data.size();
-      report_["width"] = size.width();
-      report_["height"] = size.height();
-      report_["shadowMapSize"] = 1024;
-      report_["camera"] = camera;
+      RenderReport next;
+      next.backend = backendName_;
+      next.dimension = "3d";
+      next.tick = static_cast<std::uint64_t>(std::max<int64_t>(0, f3d.tick));
+      next.drawCalls = draw.draws.size() + 1;
+      next.entitiesRendered = f3d.entities.size();
+      next.extras.emplace("device", schema::OpaqueJson{jsonQuote(deviceName_)});
+      next.extras.emplace("vertices",
+                          schema::OpaqueJson{std::to_string(data.size())});
+      next.extras.emplace("width",
+                          schema::OpaqueJson{std::to_string(size.width())});
+      next.extras.emplace("height",
+                          schema::OpaqueJson{std::to_string(size.height())});
+      next.extras.emplace("shadowMapSize", schema::OpaqueJson{"1024"});
+      next.extras.emplace("camera",
+                          schema::OpaqueJson{formatCameraJson(camera)});
+      report_ = std::move(next);
     } catch (const std::exception &error) {
       error_ = QString::fromUtf8(error.what());
     }
   }
 };
+
 GameViewport::GameViewport(QQuickItem *parent) : QQuickRhiItem(parent) {
   initializeGameShaders();
   setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton);
@@ -682,23 +959,26 @@ GameViewport::GameViewport(QQuickItem *parent) : QQuickRhiItem(parent) {
   setFocus(true);
 }
 GameViewport::~GameViewport() { releaseLook(); }
-bool GameViewport::acceptsCameraLook(const Json &document) {
-  if (document.value("dimension", "3d") != "3d") {
+bool GameViewport::acceptsCameraLookTyped(
+    const schema::NativeGameDocument &document) {
+  const auto *doc3d = std::get_if<schema::NativeGame3dDocument>(&document);
+  if (!doc3d) {
     return false;
   }
-  if (document.value("camera", Json::object()).value("kind", "") ==
-      "firstPerson") {
+  if (doc3d->camera.has_value() &&
+      std::holds_alternative<schema::NativeGameFirstPersonCamera>(
+          *doc3d->camera)) {
     return true;
   }
-  for (const auto &scene : document.value("scenes", Json::array())) {
-    if (scene.contains("activeCameraId")) {
+  for (const auto &scene : doc3d->scenes) {
+    if (scene.activeCameraId.has_value()) {
       return true;
     }
   }
   return false;
 }
 bool GameViewport::cameraLookInput() const {
-  return bool(input_) && acceptsCameraLook(document_);
+  return bool(inputTyped_) && acceptsCameraLookTyped(typedDocument_);
 }
 void GameViewport::releaseLook() {
   lookDragging_ = false;
@@ -736,7 +1016,9 @@ bool GameViewport::eventFilter(QObject *watched, QEvent *event) {
       const auto center = mapToScene(QPointF(width() / 2, height() / 2));
       const auto delta = mouse->position() - center;
       if (!delta.isNull() && cameraLookInput()) {
-        input_({{"look", {{"x", delta.x()}, {"y", delta.y()}}}});
+        TickInput input;
+        input.look = schema::NativeGame2dVector{.x = delta.x(), .y = delta.y()};
+        inputTyped_(input);
         QCursor::setPos(capturedWindow_->mapToGlobal(center.toPoint()));
       }
       return true;
@@ -744,8 +1026,9 @@ bool GameViewport::eventFilter(QObject *watched, QEvent *event) {
   }
   return QQuickRhiItem::eventFilter(watched, event);
 }
-void GameViewport::setDocument(Json document) {
-  document_ = std::move(document);
+void GameViewport::setDocumentTyped(schema::NativeGameDocument document) {
+  typedDocument_ = std::move(document);
+  ++documentRevision_;
   if (!cameraLookInput()) {
     releaseLook();
   }
@@ -755,26 +1038,37 @@ void GameViewport::setMailbox(std::shared_ptr<FrameMailbox> mailbox) {
   mailbox_ = std::move(mailbox);
   update();
 }
-Json GameViewport::frame() const {
-  const auto value = mailbox_ ? mailbox_->latest() : nullptr;
-  return value ? *value : Json::object();
+std::optional<schema::NativeFrame> GameViewport::frameTyped() const {
+  const auto value = mailbox_ ? mailbox_->latestTyped() : nullptr;
+  if (!value) {
+    return std::nullopt;
+  }
+  return *value;
 }
 QQuickRhiItemRenderer *GameViewport::createRenderer() {
   return new GameViewportRenderer;
 }
 std::optional<std::string> GameViewport::actionAt(QPointF position) const {
-  for (const auto &widget : document_.value("hud", Json::array())) {
-    if (widget.value("kind", "") == "button" &&
-        bounds(widget, size()).contains(position)) {
-      return widget.at("action").get<std::string>();
+  const auto *widgets = hudWidgets(typedDocument_);
+  if (!widgets) {
+    return std::nullopt;
+  }
+  for (const auto &widget : *widgets) {
+    if (const auto *button =
+            std::get_if<schema::NativeGameHudWidgetButton>(&widget)) {
+      if (bounds(button->bounds, size()).contains(position)) {
+        return button->action;
+      }
     }
   }
   return std::nullopt;
 }
 void GameViewport::mousePressEvent(QMouseEvent *event) {
   if (const auto action = actionAt(event->position())) {
-    if (input_) {
-      input_({{"actions", {{*action, true}}}});
+    if (inputTyped_) {
+      TickInput input;
+      input.actions[*action] = true;
+      inputTyped_(input);
     }
     event->accept();
     return;
@@ -786,7 +1080,10 @@ void GameViewport::mousePressEvent(QMouseEvent *event) {
       lookDragging_ = true;
     } else if (event->button() == Qt::LeftButton) {
       if (capturedWindow_) {
-        input_({{"mouse", "MouseLeft"}, {"pressed", true}});
+        TickInput input;
+        input.extras.emplace("mouse", schema::OpaqueJson{"\"MouseLeft\""});
+        input.extras.emplace("pressed", schema::OpaqueJson{"true"});
+        inputTyped_(input);
       }
       lookReleasedByUser_ = false;
       captureLook();
@@ -800,7 +1097,9 @@ void GameViewport::mouseMoveEvent(QMouseEvent *event) {
   if (lookDragging_ && cameraLookInput()) {
     const auto delta = event->position() - previousPointer_;
     previousPointer_ = event->position();
-    input_({{"look", {{"x", delta.x()}, {"y", delta.y()}}}});
+    TickInput input;
+    input.look = schema::NativeGame2dVector{.x = delta.x(), .y = delta.y()};
+    inputTyped_(input);
     event->accept();
     return;
   }
@@ -809,8 +1108,11 @@ void GameViewport::mouseMoveEvent(QMouseEvent *event) {
 void GameViewport::mouseReleaseEvent(QMouseEvent *event) {
   if (event->button() == Qt::RightButton) {
     lookDragging_ = false;
-  } else if (event->button() == Qt::LeftButton && input_) {
-    input_({{"mouse", "MouseLeft"}, {"pressed", false}});
+  } else if (event->button() == Qt::LeftButton && inputTyped_) {
+    TickInput input;
+    input.extras.emplace("mouse", schema::OpaqueJson{"\"MouseLeft\""});
+    input.extras.emplace("pressed", schema::OpaqueJson{"false"});
+    inputTyped_(input);
   }
   event->accept();
 }
@@ -825,8 +1127,12 @@ void GameViewport::keyPressEvent(QKeyEvent *event) {
     event->accept();
     return;
   }
-  if (input_) {
-    input_({{"key", event->key()}, {"pressed", true}});
+  if (inputTyped_) {
+    TickInput input;
+    input.extras.emplace("key",
+                         schema::OpaqueJson{std::to_string(event->key())});
+    input.extras.emplace("pressed", schema::OpaqueJson{"true"});
+    inputTyped_(input);
   }
   event->accept();
 }
@@ -835,9 +1141,52 @@ void GameViewport::keyReleaseEvent(QKeyEvent *event) {
     event->accept();
     return;
   }
-  if (input_) {
-    input_({{"key", event->key()}, {"pressed", false}});
+  if (inputTyped_) {
+    TickInput input;
+    input.extras.emplace("key",
+                         schema::OpaqueJson{std::to_string(event->key())});
+    input.extras.emplace("pressed", schema::OpaqueJson{"false"});
+    inputTyped_(input);
   }
   event->accept();
+}
+
+// --- Legacy JSON boundary wrappers (retained for EditorController & RenderTest) ---
+
+void FrameMailbox::publish(Json frame) {
+  publishTyped(decodeFrameJson(frame));
+}
+std::shared_ptr<const Json> FrameMailbox::latest() const {
+  const auto typed = latestTyped();
+  if (!typed) {
+    return nullptr;
+  }
+  return std::make_shared<const Json>(schema::toJson(*typed));
+}
+void GameViewport::setDocument(Json document) {
+  setDocumentTyped(decodeDocumentJson(document));
+}
+Json GameViewport::frame() const {
+  const auto value = frameTyped();
+  return value ? schema::toJson(*value) : Json::object();
+}
+bool GameViewport::acceptsCameraLook(const Json &document) {
+  return acceptsCameraLookTyped(decodeDocumentJson(document));
+}
+Json GameViewport::report() const {
+  return renderReportToBoundaryJson(typedReport_);
+}
+void GameViewport::setInputHandler(std::function<void(const Json &)> handler) {
+  if (!handler) {
+    inputTyped_ = {};
+    return;
+  }
+  inputTyped_ = [fn = std::move(handler)](const TickInput &input) {
+    fn(boundary::tickInputToJson(input));
+  };
+}
+QImage paintHud(const Json &document, const Json &frame, QSize size) {
+  return paintHudTyped(decodeDocumentJson(document), decodeFrameJson(frame),
+                       size);
 }
 } // namespace nodetool::game
