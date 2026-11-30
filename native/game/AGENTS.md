@@ -5,7 +5,7 @@ Follow [Development Standards](../../docs/DEVELOPMENT_STANDARDS.md) and
 conform to these architecture and design specifications:
 
 - [Architecture Specification](docs/ARCHITECTURE.md): module layers, boundary-only JSON, tick pipeline, entity lifecycle, threading, and scripting contracts.
-- [Component System Specification](docs/COMPONENT_SYSTEM.md): EnTT sparse-set ECS, Zod-generated `ComponentRegistry`, teardown order, and editor integration.
+- [Component System Specification](docs/COMPONENT_SYSTEM.md): typed document authority, Zod-generated component metadata, play-mode EnTT ECS, and editor integration.
 - [Rendering and Animation Design](docs/RENDERING_DESIGN.md): QRhi multi-backend passes, GPU skinning, cache retention, and 2D rendering.
 - [Quality, Testing, and Verification](docs/QUALITY_AND_TESTING.md): verification pyramid, coverage meta-guards, benchmarks, and parallel-agent build protocol.
 - [Original C++ Port Plan](../../docs/plans/native-game-cpp-port.md): historical milestone context.
@@ -20,12 +20,13 @@ conform to these architecture and design specifications:
    audio, and simulation libraries (`game_types`, `game_scene`, `game_document`,
    `game_core`, `game_scripts`, `game_audio`, `game_service`) must never depend
    on Qt or graphics libraries.
-3. **Boundary-only JSON.** Do not include `<nlohmann/json.hpp>`,
+3. **Boundary-only JSON.** Do not add `<nlohmann/json.hpp>`,
    `document/Schema.h`, `NativeGameJsonCodec.h`, or
-   `boundary/RuntimeJsonCodec.h` in internal headers or subsystems. Pass typed
+   `boundary/RuntimeJsonCodec.h` to internal headers or subsystems. Pass typed
    structs from `NativeGameTypes.h` and `src/core/RuntimeTypes.h`. Keep JSON
-   strictly inside the allowlisted boundary files enforced by
-   `node native/game/scripts/check-no-internal-json.mjs`.
+   strictly inside the allowlisted files enforced by
+   `node native/game/scripts/check-no-internal-json.mjs` (remaining internal
+   rollback allowlist debt is tracked in [ARCHITECTURE.md](docs/ARCHITECTURE.md#known-layer-and-json-cleanups-still-open)).
 4. **Never edit generated files by hand.** Authored schemas live in
    `packages/protocol/src/native-game*.ts`. Regenerate with:
    - `npm --workspace @nodetool-ai/protocol run generate:native-game-schema`
@@ -38,17 +39,22 @@ conform to these architecture and design specifications:
 6. **C++ safety across QuickJS calls.** Never mutate `entities_` or a
    `SceneRegistry` pool while a `ScriptWorld` view or EnTT iterator is live,
    and never hold entity or component references across
-   `ScriptHost::invokeTyped`.
+   `ScriptHost::invokeTyped` or structural edits (swap-and-pop and sorting
+   invalidate references).
 7. **Deterministic, bounded execution.** Keep all requests, assets, commands,
    timers, logs, and flush rounds (max 16) bounded. Never use wall-clock sleeps
-   as test synchronization. Report unsupported operations explicitly and never
+   as test synchronization, and never add new wall-clock rollback conditions
+   (migration of existing `steady_clock` script timeouts to op-count budgets is
+   tracked in `#8092`). Report unsupported operations explicitly and never
    swallow errors silently.
 8. **Worker stdio framing.** `game-worker` stdout contains only length-prefixed
    MsgPack frames. Diagnostics go to stderr.
-9. **GPU cache retention and NaN safety.** Do not evict hidden dynamic mesh
-   caches on a single-frame cull. Evict only on despawn, scene change, document
-   reload, or explicit memory cap. Sanitize NaN/Inf values before HDR bloom
-   downsampling.
+9. **GPU cache retention and NaN safety (target, open in `#8091`).** Do not
+   evict hidden dynamic mesh caches on a single-frame cull (`Scene3D.cpp`
+   currently violates this and is tracked in `#8091`). Evict only on despawn,
+   scene change, document reload, or explicit memory cap. Sanitize NaN/Inf
+   values using IEEE-754 float bit tests before HDR bloom downsampling
+   (`postfx.frag`, tracked in `#8091`).
 10. **Bounded parallel builds.** When running parallel agents, use
     `native/game/scripts/configure-agent-build.sh` and
     `native/game/scripts/build-agent.sh` (`compile=2;link=1`, Ninja `-j 2 -l 8`,

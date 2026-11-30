@@ -12,8 +12,9 @@ Related docs:
 
 ## 1. Multi-Backend QRhi Architecture
 
-- All desktop rendering runs through Qt 6.12 `QRhi` (Metal on macOS, Vulkan and
-  OpenGL on Linux/Windows) hosted inside `GameViewport` (`QQuickRhiItem`).
+- All desktop rendering runs through Qt 6.12 `QRhi` (Metal on macOS, Vulkan
+  and OpenGL on Linux, D3D11/D3D12, Vulkan, and OpenGL on Windows) hosted
+  inside `GameViewport` (`QQuickRhiItem`).
 - Simulation never touches GPU objects. Simulation publishes an immutable
   `std::shared_ptr<const schema::NativeFrame>` to `FrameMailbox`, and the render
   thread reads `latestTyped()` in `GameViewportRenderer::synchronize()` and
@@ -27,9 +28,9 @@ Related docs:
   `SkyReport3D`, `PostFXReport3D`, and `HudLayout3D` values (`RenderReport`
   exposes typed `drawCalls` and `entitiesRendered`, while pass-specific counts
   live in `report.extras` as `schema::OpaqueJson`).
-- Shaders compile offline via Qt `qsb` (`qt_add_shaders`) into SPIR-V, MSL,
-  HLSL, and GLSL 300 es / 330 variants packaged into Qt resources. No runtime
-  shader compilation occurs on user machines.
+- Shaders cross-compile offline via Qt `qsb` (`qt_add_shaders`) into SPIR-V,
+  MSL, HLSL, and GLSL 300 es / 330 variants packaged into Qt resources (backend
+  GPU drivers still compile MSL, GLSL, or DXBC/DXIL pipelines at runtime).
 
 ## 2. Target 3D Render Pipeline (One File Per Pass)
 
@@ -101,15 +102,18 @@ flowchart LR
    - Active: back-to-front sorted transparent surfaces with depth fade,
      interleaved with billboard, stretched, and mesh particle batches against
      transparent depth boundaries.
-8. **NaN-Safe Bloom (`PostFX3D`, Priority Fix `#8091`):**
+8. **NaN-Safe Bloom (`PostFX3D`, Open Fix `#8091`):**
    - Active: bright-pass extraction plus 5-level separable Gaussian blur
      (`shaders/postfx.frag`), enforcing the 512 MiB post-processing texture
-     budget. Currently `postfx.frag` has no `isnan`/`isinf` sanitization (only
+     budget. Currently `postfx.frag` has no NaN/Inf sanitization (only
      `pbr_fragment.glsl` clamps its own shader outputs).
-   - Priority fix (`#8091`): sanitize every HDR sample in `postfx.frag` before
-     bloom downsampling by replacing `isnan`/`isinf` with `vec3(0.0)` and
-     clamping to FP16-safe luminance (`<= 65504.0`). A single corrupt texel must
-     never blow out the bloom pyramid.
+   - Priority fix (`#8091`): sanitize every HDR sample once at the bright-pass
+     read in `postfx.frag` using IEEE-754 float bit tests
+     (`(floatBitsToUint(c) & 0x7f800000u) == 0x7f800000u`) rather than
+     `isnan`/`isinf` (which fast-math shader compilers, including Metal by
+     default, can optimize away), replacing non-finite channels with `0.0` and
+     clamping to FP16-safe luminance (`<= 65504.0`). A single corrupt texel
+     must never blow out the bloom pyramid.
    - Target (`#8094`): upgrade the blur chain to a 13-tap downsample / tent
      upsample pyramid.
 9. **Tonemap & Antialiasing (`PostFX3D`):**
@@ -132,28 +136,36 @@ characters and prevents scripts from reading animated joint transforms.
 
 ### End-to-End Target Design
 
+Pose evaluation is a pure deterministic function of `(asset, clip, time)` (and
+cross-fade parameters when clip blending lands). Keeping evaluation pure lets
+`NativeFrame` continue transmitting only compact `(animation, animationTime,
+animationLoop)` values with no Zod wire-schema break and zero joint matrices in
+snapshots or rollback clones:
+
 ```mermaid
 flowchart LR
-    Import["PreparedAssets\nglTF skins, inverseBind, clips,\n2nd vertex stream (JOINTS_0, WEIGHTS_0)"] --> Eval["CPU AnimationSystem\n(pre-onLateUpdate, WorkerPool)\nclip cross-fades, nlerp, key cursors,\noffscreen culling, 3x4 affine joints"]
-    Eval --> Upload["Single Per-Frame Joint Palette Buffer\n(SSBO / Uniform Buffer Slice)\npaletteOffset in per-draw UBO/push"]
+    Import["PreparedAssets\nglTF skins, inverseBind, clips,\n2nd vertex stream (JOINTS_0, WEIGHTS_0)"] --> EvalRender["Render-Thread Pose Eval (WorkerPool)\nfrom NativeFrame (asset, clip, time)\nclip cross-fades, nlerp, key cursors,\noffscreen culling, 3x4 affine joints"]
+    Import --> EvalSim["Lazy Sim Pose Eval (on script joint query only)\nreuses identical pure AnimationSystem evaluator"]
+    EvalRender --> Upload["Single Per-Frame Joint Palette Buffer\n(SSBO / Uniform Buffer Slice)\npaletteOffset in per-draw UBO/push"]
     Upload --> GPU["VSMainSkinned\nPrepass, ShadowPass, ForwardPbrPass\nbind pose == static mesh"]
 ```
 
 ### Concrete Implementation Rules
 
-1. **CPU `AnimationSystem` (in `game_presentation`, headless):**
-   - Runs in Phase 5 of the simulation tick (after physics, before
-     `onLateUpdate`) and stores evaluated poses in `ActivePose3D`
-     ([COMPONENT_SYSTEM.md §3](COMPONENT_SYSTEM.md#runtime-only-simulation-and-presentation-components))
-     so scripts and attachments read current-frame joint poses.
-   - Supports clip cross-fades, `STEP`/`LINEAR`/`CUBICSPLINE` interpolation,
+1. **Shared pure `AnimationSystem` evaluator (in `game_presentation`, headless):**
+   - Evaluates joint palettes deterministically from `(asset, clip, time)`
+     supporting clip cross-fades, `STEP`/`LINEAR`/`CUBICSPLINE` interpolation,
      normalized lerp (`nlerp`) for rotations, and per-track keyframe cursor
      caching (O(1) steady playback without scanning from key 0).
    - Allocates zero heap memory per frame (reuses flat joint-palette arrays).
-   - Dispatches batches of 16 animators onto `WorkerPool`.
-   - Offscreen animators advance only their playback clock unless
-     `updateWhenOffscreen` is set. Headless servers evaluate poses lazily only
-     when a script queries a joint.
+   - Dispatches batches of 16 visible animators onto `WorkerPool`.
+   - **Render path:** The render thread evaluates visible skeletons from
+     `NativeFrame3D`'s `(animation, animationTime, animationLoop)` and uploads
+     one joint palette buffer per frame. Offscreen skeletons are culled before
+     pose evaluation.
+   - **Simulation path:** Simulation advances only clip clocks on normal ticks
+     and evaluates a skeleton's pose lazily in Phase 5 (before `onLateUpdate`)
+     only when a script queries a joint or socket transform.
 2. **GPU Skinning (`VSMainSkinned`):**
    - Static mesh vertex buffers stay immutable on the GPU, eliminating per-frame
      CPU vertex skinning and per-vertex matrix inversions.
@@ -168,10 +180,13 @@ flowchart LR
 
 ## 4. GPU Resource Cache and Lifetime Rules
 
-1. **Retain hidden dynamic caches across frames (`#8091`):** Never evict GPU
-   vertex, index, or material caches solely because an entity was hidden or
-   frustum-culled for a frame. Evict cached GPU resources only on entity
-   despawn, scene change, document reload, or an explicit LRU/memory cap.
+1. **Retain hidden dynamic caches across frames (Target, open in `#8091`):**
+   `Scene3D.cpp` currently clears `dynamicMeshes` and erases every unseen
+   `dynamic:` mesh each frame (and rebuilds skinned meshes every frame). Target
+   rule: never evict GPU vertex, index, or material caches solely because an
+   entity was hidden or frustum-culled for a frame. Evict cached GPU resources
+   only on entity despawn, scene change, document reload, or an explicit
+   LRU/memory cap.
 2. **Strict resource ceilings:** Every GPU cache (`Scene3D` meshes/textures,
    `Decals3D` projection buffers, `PostFX3D` transient targets, `Effects3D`
    particle vertex buffers) enforces deterministic byte and count limits and
