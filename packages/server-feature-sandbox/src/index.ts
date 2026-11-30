@@ -10,6 +10,14 @@ import type { SandboxLimits } from "@nodetool-ai/sandbox-runtime";
 import type { ServerFeature } from "@nodetool-ai/server-features";
 import type { MinimalFeatureHost } from "@nodetool-ai/server-minimal";
 
+function isString<T>(value: T): value is T & string {
+  return typeof value === "string";
+}
+
+function isNumber<T>(value: T): value is T & number {
+  return typeof value === "number";
+}
+
 /** Explicitly installed QuickJS execution. Host JavaScript is never a fallback. */
 export function createSandboxFeature(
   options: {
@@ -35,10 +43,10 @@ export function createSandboxFeature(
           descriptorDefaults: { input_mode: "buffered" }
         },
         create: (node, request) => {
-          const state: Record<string, unknown> = {};
+          const state = {};
           return {
             async process(inputs) {
-              if (typeof inputs.code !== "string") {
+              if (!isString(inputs.code)) {
                 throw new Error("Code must be a JavaScript string");
               }
               const modern = usesEmitOutputContract(inputs.code);
@@ -49,15 +57,15 @@ export function createSandboxFeature(
               const declaredSecrets = Array.isArray(inputs.secrets)
                 ? inputs.secrets.filter(
                     (value): value is string =>
-                      typeof value === "string" && value.length > 0
+                      isString(value) && value.length > 0
                   )
                 : [];
-              const timeoutSeconds =
-                typeof inputs.timeout === "number" ? inputs.timeout : 30;
-              const maxResponseMB =
-                typeof inputs.max_response_mb === "number"
-                  ? inputs.max_response_mb
-                  : 1;
+              const timeoutSeconds = isNumber(inputs.timeout)
+                ? inputs.timeout
+                : 30;
+              const maxResponseMB = isNumber(inputs.max_response_mb)
+                ? inputs.max_response_mb
+                : 1;
               const hostScope = options.limits?.secretScope;
               const secretScope =
                 hostScope == null
@@ -119,10 +127,9 @@ export function createSandboxFeature(
               if (!modern) {
                 return normalizeCodeOutput(result.result);
               }
-              const outputs: Record<string, unknown> = {};
-              for (const entry of result.emitted ?? []) {
-                outputs[entry.name] = entry.value;
-              }
+              const outputs = Object.fromEntries(
+                (result.emitted ?? []).map((entry) => [entry.name, entry.value])
+              );
               return { ...outputs, ...result.outputs };
             }
           };
