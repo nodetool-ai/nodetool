@@ -35,7 +35,6 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
-#include <QAnyStringView>
 #include <QString>
 
 #include <immer/box.hpp>
@@ -82,15 +81,16 @@ inline QString normalizeTrimmed(const QString& value) {
     return value.trimmed();
 }
 
-// `object.value(key)` for any string view, as `json` reads `extras`.
-inline QJsonValue jsonValueOf(const QJsonObject& object, QAnyStringView key) {
-    return key.visit([&object](auto view) -> QJsonValue {
-        if constexpr (std::is_same_v<decltype(view), QUtf8StringView>) {
-            return object.value(QString::fromUtf8(view.data(), view.size()));
-        } else {
-            return object.value(view);
-        }
-    });
+// Removes a key from `extras` and rebuilds the object. QJsonObject::remove
+// keeps the removed value's bytes in the shared container, so a copy alone
+// would keep a large malformed value alive.
+inline void dropExtrasKey(QJsonObject& extras, const QString& key) {
+    if (!extras.contains(key)) { return; }
+    QJsonObject rebuilt;
+    for (auto it = extras.constBegin(); it != extras.constEnd(); ++it) {
+        if (it.key() != key) { rebuilt.insert(it.key(), it.value()); }
+    }
+    extras = std::move(rebuilt);
 }
 
 struct TrackGainEffect;
@@ -1394,21 +1394,25 @@ struct TrackGainEffect {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, GainDb = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TrackGainEffect&) const = default;
-    TrackGainEffect withId(QString value) const { TrackGainEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TrackGainEffect withType(QString value) const { TrackGainEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TrackGainEffect withEnabled(bool value) const { TrackGainEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TrackGainEffect withGainDb(double value) const { TrackGainEffect copy = *this; copy.gainDb = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    TrackGainEffect withId(QString value) const { TrackGainEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TrackGainEffect withType(QString value) const { TrackGainEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    TrackGainEffect withEnabled(bool value) const { TrackGainEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    TrackGainEffect withGainDb(double value) const { TrackGainEffect copy = *this; copy.gainDb = std::move(value); copy.setOmitted(Field::GainDb, false); dropExtrasKey(copy.extras, QStringLiteral("gainDb")); return copy; }
 
     static TrackGainEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return has(Field::GainDb) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 struct TrackEq3Effect {
@@ -1425,33 +1429,37 @@ struct TrackEq3Effect {
     QJsonObject extras;
     std::bitset<10> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, LowFreq = 3, LowGainDb = 4, MidFreq = 5, MidQ = 6, MidGainDb = 7, HighFreq = 8, HighGainDb = 9 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TrackEq3Effect&) const = default;
-    TrackEq3Effect withId(QString value) const { TrackEq3Effect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TrackEq3Effect withType(QString value) const { TrackEq3Effect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TrackEq3Effect withEnabled(bool value) const { TrackEq3Effect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TrackEq3Effect withLowFreq(double value) const { TrackEq3Effect copy = *this; copy.lowFreq = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    TrackEq3Effect withLowGainDb(double value) const { TrackEq3Effect copy = *this; copy.lowGainDb = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    TrackEq3Effect withMidFreq(double value) const { TrackEq3Effect copy = *this; copy.midFreq = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    TrackEq3Effect withMidQ(double value) const { TrackEq3Effect copy = *this; copy.midQ = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    TrackEq3Effect withMidGainDb(double value) const { TrackEq3Effect copy = *this; copy.midGainDb = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    TrackEq3Effect withHighFreq(double value) const { TrackEq3Effect copy = *this; copy.highFreq = std::move(value); copy.omittedFields_.reset(8); return copy; }
-    TrackEq3Effect withHighGainDb(double value) const { TrackEq3Effect copy = *this; copy.highGainDb = std::move(value); copy.omittedFields_.reset(9); return copy; }
+    TrackEq3Effect withId(QString value) const { TrackEq3Effect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TrackEq3Effect withType(QString value) const { TrackEq3Effect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    TrackEq3Effect withEnabled(bool value) const { TrackEq3Effect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    TrackEq3Effect withLowFreq(double value) const { TrackEq3Effect copy = *this; copy.lowFreq = std::move(value); copy.setOmitted(Field::LowFreq, false); dropExtrasKey(copy.extras, QStringLiteral("lowFreq")); return copy; }
+    TrackEq3Effect withLowGainDb(double value) const { TrackEq3Effect copy = *this; copy.lowGainDb = std::move(value); copy.setOmitted(Field::LowGainDb, false); dropExtrasKey(copy.extras, QStringLiteral("lowGainDb")); return copy; }
+    TrackEq3Effect withMidFreq(double value) const { TrackEq3Effect copy = *this; copy.midFreq = std::move(value); copy.setOmitted(Field::MidFreq, false); dropExtrasKey(copy.extras, QStringLiteral("midFreq")); return copy; }
+    TrackEq3Effect withMidQ(double value) const { TrackEq3Effect copy = *this; copy.midQ = std::move(value); copy.setOmitted(Field::MidQ, false); dropExtrasKey(copy.extras, QStringLiteral("midQ")); return copy; }
+    TrackEq3Effect withMidGainDb(double value) const { TrackEq3Effect copy = *this; copy.midGainDb = std::move(value); copy.setOmitted(Field::MidGainDb, false); dropExtrasKey(copy.extras, QStringLiteral("midGainDb")); return copy; }
+    TrackEq3Effect withHighFreq(double value) const { TrackEq3Effect copy = *this; copy.highFreq = std::move(value); copy.setOmitted(Field::HighFreq, false); dropExtrasKey(copy.extras, QStringLiteral("highFreq")); return copy; }
+    TrackEq3Effect withHighGainDb(double value) const { TrackEq3Effect copy = *this; copy.highGainDb = std::move(value); copy.setOmitted(Field::HighGainDb, false); dropExtrasKey(copy.extras, QStringLiteral("highGainDb")); return copy; }
 
     static TrackEq3Effect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double lowFreqOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(lowFreq) : extras.value(QLatin1StringView("lowFreq")).toDouble(fallback_); }
-    double lowGainDbOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(lowGainDb) : extras.value(QLatin1StringView("lowGainDb")).toDouble(fallback_); }
-    double midFreqOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(midFreq) : extras.value(QLatin1StringView("midFreq")).toDouble(fallback_); }
-    double midQOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(midQ) : extras.value(QLatin1StringView("midQ")).toDouble(fallback_); }
-    double midGainDbOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(midGainDb) : extras.value(QLatin1StringView("midGainDb")).toDouble(fallback_); }
-    double highFreqOr(double fallback_ = 0) const { return !omittedFields_.test(8) ? double(highFreq) : extras.value(QLatin1StringView("highFreq")).toDouble(fallback_); }
-    double highGainDbOr(double fallback_ = 0) const { return !omittedFields_.test(9) ? double(highGainDb) : extras.value(QLatin1StringView("highGainDb")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double lowFreqOr(double fallback_ = 0) const { return has(Field::LowFreq) ? double(lowFreq) : extras.value(QLatin1StringView("lowFreq")).toDouble(fallback_); }
+    double lowGainDbOr(double fallback_ = 0) const { return has(Field::LowGainDb) ? double(lowGainDb) : extras.value(QLatin1StringView("lowGainDb")).toDouble(fallback_); }
+    double midFreqOr(double fallback_ = 0) const { return has(Field::MidFreq) ? double(midFreq) : extras.value(QLatin1StringView("midFreq")).toDouble(fallback_); }
+    double midQOr(double fallback_ = 0) const { return has(Field::MidQ) ? double(midQ) : extras.value(QLatin1StringView("midQ")).toDouble(fallback_); }
+    double midGainDbOr(double fallback_ = 0) const { return has(Field::MidGainDb) ? double(midGainDb) : extras.value(QLatin1StringView("midGainDb")).toDouble(fallback_); }
+    double highFreqOr(double fallback_ = 0) const { return has(Field::HighFreq) ? double(highFreq) : extras.value(QLatin1StringView("highFreq")).toDouble(fallback_); }
+    double highGainDbOr(double fallback_ = 0) const { return has(Field::HighGainDb) ? double(highGainDb) : extras.value(QLatin1StringView("highGainDb")).toDouble(fallback_); }
 };
 
 struct TrackFilterEffect {
@@ -1464,25 +1472,29 @@ struct TrackFilterEffect {
     QJsonObject extras;
     std::bitset<6> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Mode = 3, Frequency = 4, Q = 5 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TrackFilterEffect&) const = default;
-    TrackFilterEffect withId(QString value) const { TrackFilterEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TrackFilterEffect withType(QString value) const { TrackFilterEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TrackFilterEffect withEnabled(bool value) const { TrackFilterEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TrackFilterEffect withMode(TrackFilterEffectMode value) const { TrackFilterEffect copy = *this; copy.mode = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    TrackFilterEffect withFrequency(double value) const { TrackFilterEffect copy = *this; copy.frequency = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    TrackFilterEffect withQ(double value) const { TrackFilterEffect copy = *this; copy.q = std::move(value); copy.omittedFields_.reset(5); return copy; }
+    TrackFilterEffect withId(QString value) const { TrackFilterEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TrackFilterEffect withType(QString value) const { TrackFilterEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    TrackFilterEffect withEnabled(bool value) const { TrackFilterEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    TrackFilterEffect withMode(TrackFilterEffectMode value) const { TrackFilterEffect copy = *this; copy.mode = std::move(value); copy.setOmitted(Field::Mode, false); dropExtrasKey(copy.extras, QStringLiteral("mode")); return copy; }
+    TrackFilterEffect withFrequency(double value) const { TrackFilterEffect copy = *this; copy.frequency = std::move(value); copy.setOmitted(Field::Frequency, false); dropExtrasKey(copy.extras, QStringLiteral("frequency")); return copy; }
+    TrackFilterEffect withQ(double value) const { TrackFilterEffect copy = *this; copy.q = std::move(value); copy.setOmitted(Field::Q, false); dropExtrasKey(copy.extras, QStringLiteral("q")); return copy; }
 
     static TrackFilterEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
-    double frequencyOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(frequency) : extras.value(QLatin1StringView("frequency")).toDouble(fallback_); }
-    double qOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(q) : extras.value(QLatin1StringView("q")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return has(Field::Mode) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    double frequencyOr(double fallback_ = 0) const { return has(Field::Frequency) ? double(frequency) : extras.value(QLatin1StringView("frequency")).toDouble(fallback_); }
+    double qOr(double fallback_ = 0) const { return has(Field::Q) ? double(q) : extras.value(QLatin1StringView("q")).toDouble(fallback_); }
 };
 
 struct TrackCompressorEffect {
@@ -1497,29 +1509,33 @@ struct TrackCompressorEffect {
     QJsonObject extras;
     std::bitset<8> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, ThresholdDb = 3, Ratio = 4, AttackMs = 5, ReleaseMs = 6, KneeDb = 7 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TrackCompressorEffect&) const = default;
-    TrackCompressorEffect withId(QString value) const { TrackCompressorEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TrackCompressorEffect withType(QString value) const { TrackCompressorEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TrackCompressorEffect withEnabled(bool value) const { TrackCompressorEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TrackCompressorEffect withThresholdDb(double value) const { TrackCompressorEffect copy = *this; copy.thresholdDb = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    TrackCompressorEffect withRatio(double value) const { TrackCompressorEffect copy = *this; copy.ratio = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    TrackCompressorEffect withAttackMs(double value) const { TrackCompressorEffect copy = *this; copy.attackMs = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    TrackCompressorEffect withReleaseMs(double value) const { TrackCompressorEffect copy = *this; copy.releaseMs = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    TrackCompressorEffect withKneeDb(double value) const { TrackCompressorEffect copy = *this; copy.kneeDb = std::move(value); copy.omittedFields_.reset(7); return copy; }
+    TrackCompressorEffect withId(QString value) const { TrackCompressorEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TrackCompressorEffect withType(QString value) const { TrackCompressorEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    TrackCompressorEffect withEnabled(bool value) const { TrackCompressorEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    TrackCompressorEffect withThresholdDb(double value) const { TrackCompressorEffect copy = *this; copy.thresholdDb = std::move(value); copy.setOmitted(Field::ThresholdDb, false); dropExtrasKey(copy.extras, QStringLiteral("thresholdDb")); return copy; }
+    TrackCompressorEffect withRatio(double value) const { TrackCompressorEffect copy = *this; copy.ratio = std::move(value); copy.setOmitted(Field::Ratio, false); dropExtrasKey(copy.extras, QStringLiteral("ratio")); return copy; }
+    TrackCompressorEffect withAttackMs(double value) const { TrackCompressorEffect copy = *this; copy.attackMs = std::move(value); copy.setOmitted(Field::AttackMs, false); dropExtrasKey(copy.extras, QStringLiteral("attackMs")); return copy; }
+    TrackCompressorEffect withReleaseMs(double value) const { TrackCompressorEffect copy = *this; copy.releaseMs = std::move(value); copy.setOmitted(Field::ReleaseMs, false); dropExtrasKey(copy.extras, QStringLiteral("releaseMs")); return copy; }
+    TrackCompressorEffect withKneeDb(double value) const { TrackCompressorEffect copy = *this; copy.kneeDb = std::move(value); copy.setOmitted(Field::KneeDb, false); dropExtrasKey(copy.extras, QStringLiteral("kneeDb")); return copy; }
 
     static TrackCompressorEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double thresholdDbOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(thresholdDb) : extras.value(QLatin1StringView("thresholdDb")).toDouble(fallback_); }
-    double ratioOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(ratio) : extras.value(QLatin1StringView("ratio")).toDouble(fallback_); }
-    double attackMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
-    double releaseMsOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(releaseMs) : extras.value(QLatin1StringView("releaseMs")).toDouble(fallback_); }
-    double kneeDbOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(kneeDb) : extras.value(QLatin1StringView("kneeDb")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double thresholdDbOr(double fallback_ = 0) const { return has(Field::ThresholdDb) ? double(thresholdDb) : extras.value(QLatin1StringView("thresholdDb")).toDouble(fallback_); }
+    double ratioOr(double fallback_ = 0) const { return has(Field::Ratio) ? double(ratio) : extras.value(QLatin1StringView("ratio")).toDouble(fallback_); }
+    double attackMsOr(double fallback_ = 0) const { return has(Field::AttackMs) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
+    double releaseMsOr(double fallback_ = 0) const { return has(Field::ReleaseMs) ? double(releaseMs) : extras.value(QLatin1StringView("releaseMs")).toDouble(fallback_); }
+    double kneeDbOr(double fallback_ = 0) const { return has(Field::KneeDb) ? double(kneeDb) : extras.value(QLatin1StringView("kneeDb")).toDouble(fallback_); }
 };
 
 struct TrackFableEffect {
@@ -1531,22 +1547,26 @@ struct TrackFableEffect {
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Kind = 3, Params = 4 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TrackFableEffect&) const = default;
-    TrackFableEffect withId(QString value) const { TrackFableEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TrackFableEffect withType(QString value) const { TrackFableEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TrackFableEffect withEnabled(bool value) const { TrackFableEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TrackFableEffect withKind(TrackFableEffectKind value) const { TrackFableEffect copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    TrackFableEffect withParams(QJsonValue value) const { TrackFableEffect copy = *this; copy.params = std::move(value); copy.omittedFields_.reset(4); return copy; }
+    TrackFableEffect withId(QString value) const { TrackFableEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TrackFableEffect withType(QString value) const { TrackFableEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    TrackFableEffect withEnabled(bool value) const { TrackFableEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    TrackFableEffect withKind(TrackFableEffectKind value) const { TrackFableEffect copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    TrackFableEffect withParams(QJsonValue value) const { TrackFableEffect copy = *this; copy.params = std::move(value); copy.setOmitted(Field::Params, false); dropExtrasKey(copy.extras, QStringLiteral("params")); return copy; }
 
     static TrackFableEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
 };
 
 struct VstPluginRef {
@@ -1558,21 +1578,25 @@ struct VstPluginRef {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Uid = 0, Name = 1, Vendor = 2, Path = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const VstPluginRef&) const = default;
-    VstPluginRef withUid(QString value) const { VstPluginRef copy = *this; copy.uid = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    VstPluginRef withName(QString value) const { VstPluginRef copy = *this; copy.name = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    VstPluginRef withVendor(QString value) const { VstPluginRef copy = *this; copy.vendor = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    VstPluginRef withPath(QString value) const { VstPluginRef copy = *this; copy.path = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    VstPluginRef withUid(QString value) const { VstPluginRef copy = *this; copy.uid = std::move(value); copy.setOmitted(Field::Uid, false); dropExtrasKey(copy.extras, QStringLiteral("uid")); return copy; }
+    VstPluginRef withName(QString value) const { VstPluginRef copy = *this; copy.name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
+    VstPluginRef withVendor(QString value) const { VstPluginRef copy = *this; copy.vendor = std::move(value); copy.setOmitted(Field::Vendor, false); dropExtrasKey(copy.extras, QStringLiteral("vendor")); return copy; }
+    VstPluginRef withPath(QString value) const { VstPluginRef copy = *this; copy.path = std::move(value); copy.setOmitted(Field::Path, false); dropExtrasKey(copy.extras, QStringLiteral("path")); return copy; }
 
     static VstPluginRef fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString uidOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(uid) : extras.value(QLatin1StringView("uid")).toString(fallback_); }
-    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
-    QString vendorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(vendor) : extras.value(QLatin1StringView("vendor")).toString(fallback_); }
-    QString pathOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(path) : extras.value(QLatin1StringView("path")).toString(fallback_); }
+    QString uidOr(const QString& fallback_ = {}) const { return has(Field::Uid) ? QString(uid) : extras.value(QLatin1StringView("uid")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return has(Field::Name) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    QString vendorOr(const QString& fallback_ = {}) const { return has(Field::Vendor) ? QString(vendor) : extras.value(QLatin1StringView("vendor")).toString(fallback_); }
+    QString pathOr(const QString& fallback_ = {}) const { return has(Field::Path) ? QString(path) : extras.value(QLatin1StringView("path")).toString(fallback_); }
     QString formatOr(const QString& fallback_ = {}) const { return format.has_value() ? QString(toJsonString(*format)) : extras.value(QLatin1StringView("format")).toString(fallback_); }
 };
 
@@ -1586,25 +1610,29 @@ struct TrackVstEffect {
     QJsonObject extras;
     std::bitset<6> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Plugin = 3, State = 4, Wet = 5 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TrackVstEffect&) const = default;
-    TrackVstEffect withId(QString value) const { TrackVstEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TrackVstEffect withType(QString value) const { TrackVstEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TrackVstEffect withEnabled(bool value) const { TrackVstEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TrackVstEffect withPlugin(std::optional<Box<VstPluginRef>> value) const { TrackVstEffect copy = *this; copy.plugin = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    TrackVstEffect withState(std::optional<QString> value) const { TrackVstEffect copy = *this; if (!value.has_value()) { copy.state = std::nullopt; } else if (!copy.state.has_value() || copy.state->get() != *value) { copy.state = Box<QString>(std::move(*value)); } copy.omittedFields_.reset(4); return copy; }
-    TrackVstEffect withState(const Box<QString>& value) const { TrackVstEffect copy = *this; if (!copy.state.has_value() || copy.state->get() != value.get()) { copy.state = value; } copy.omittedFields_.reset(4); return copy; }
-    TrackVstEffect withWet(double value) const { TrackVstEffect copy = *this; copy.wet = std::move(value); copy.omittedFields_.reset(5); return copy; }
+    TrackVstEffect withId(QString value) const { TrackVstEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TrackVstEffect withType(QString value) const { TrackVstEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    TrackVstEffect withEnabled(bool value) const { TrackVstEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    TrackVstEffect withPlugin(std::optional<Box<VstPluginRef>> value) const { TrackVstEffect copy = *this; copy.plugin = std::move(value); copy.setOmitted(Field::Plugin, false); dropExtrasKey(copy.extras, QStringLiteral("plugin")); return copy; }
+    TrackVstEffect withState(std::optional<QString> value) const { TrackVstEffect copy = *this; if (!value.has_value()) { copy.state = std::nullopt; } else if (!copy.state.has_value() || copy.state->get() != *value) { copy.state = Box<QString>(std::move(*value)); } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
+    TrackVstEffect withState(const Box<QString>& value) const { TrackVstEffect copy = *this; if (!copy.state.has_value() || copy.state->get() != value.get()) { copy.state = value; } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
+    TrackVstEffect withWet(double value) const { TrackVstEffect copy = *this; copy.wet = std::move(value); copy.setOmitted(Field::Wet, false); dropExtrasKey(copy.extras, QStringLiteral("wet")); return copy; }
 
     static TrackVstEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    QString stateOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) && state.has_value() ? QString((*state).get()) : extras.value(QLatin1StringView("state")).toString(fallback_); }
-    double wetOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(wet) : extras.value(QLatin1StringView("wet")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString stateOr(const QString& fallback_ = {}) const { return has(Field::State) && state.has_value() ? QString((*state).get()) : extras.value(QLatin1StringView("state")).toString(fallback_); }
+    double wetOr(double fallback_ = 0) const { return has(Field::Wet) ? double(wet) : extras.value(QLatin1StringView("wet")).toDouble(fallback_); }
 };
 
 struct TrackColorCorrectionEffect {
@@ -1625,38 +1653,42 @@ struct TrackColorCorrectionEffect {
     QJsonObject extras;
     std::bitset<11> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Brightness = 3, Contrast = 4, Saturation = 5, Hue = 6, Temperature = 7, Tint = 8, Shadows = 9, Highlights = 10 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TrackColorCorrectionEffect&) const = default;
-    TrackColorCorrectionEffect withId(QString value) const { TrackColorCorrectionEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TrackColorCorrectionEffect withType(QString value) const { TrackColorCorrectionEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TrackColorCorrectionEffect withEnabled(bool value) const { TrackColorCorrectionEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TrackColorCorrectionEffect withBrightness(double value) const { TrackColorCorrectionEffect copy = *this; copy.brightness = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    TrackColorCorrectionEffect withContrast(double value) const { TrackColorCorrectionEffect copy = *this; copy.contrast = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    TrackColorCorrectionEffect withSaturation(double value) const { TrackColorCorrectionEffect copy = *this; copy.saturation = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    TrackColorCorrectionEffect withHue(double value) const { TrackColorCorrectionEffect copy = *this; copy.hue = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    TrackColorCorrectionEffect withTemperature(double value) const { TrackColorCorrectionEffect copy = *this; copy.temperature = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    TrackColorCorrectionEffect withTint(double value) const { TrackColorCorrectionEffect copy = *this; copy.tint = std::move(value); copy.omittedFields_.reset(8); return copy; }
-    TrackColorCorrectionEffect withShadows(double value) const { TrackColorCorrectionEffect copy = *this; copy.shadows = std::move(value); copy.omittedFields_.reset(9); return copy; }
-    TrackColorCorrectionEffect withHighlights(double value) const { TrackColorCorrectionEffect copy = *this; copy.highlights = std::move(value); copy.omittedFields_.reset(10); return copy; }
+    TrackColorCorrectionEffect withId(QString value) const { TrackColorCorrectionEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TrackColorCorrectionEffect withType(QString value) const { TrackColorCorrectionEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    TrackColorCorrectionEffect withEnabled(bool value) const { TrackColorCorrectionEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    TrackColorCorrectionEffect withBrightness(double value) const { TrackColorCorrectionEffect copy = *this; copy.brightness = std::move(value); copy.setOmitted(Field::Brightness, false); dropExtrasKey(copy.extras, QStringLiteral("brightness")); return copy; }
+    TrackColorCorrectionEffect withContrast(double value) const { TrackColorCorrectionEffect copy = *this; copy.contrast = std::move(value); copy.setOmitted(Field::Contrast, false); dropExtrasKey(copy.extras, QStringLiteral("contrast")); return copy; }
+    TrackColorCorrectionEffect withSaturation(double value) const { TrackColorCorrectionEffect copy = *this; copy.saturation = std::move(value); copy.setOmitted(Field::Saturation, false); dropExtrasKey(copy.extras, QStringLiteral("saturation")); return copy; }
+    TrackColorCorrectionEffect withHue(double value) const { TrackColorCorrectionEffect copy = *this; copy.hue = std::move(value); copy.setOmitted(Field::Hue, false); dropExtrasKey(copy.extras, QStringLiteral("hue")); return copy; }
+    TrackColorCorrectionEffect withTemperature(double value) const { TrackColorCorrectionEffect copy = *this; copy.temperature = std::move(value); copy.setOmitted(Field::Temperature, false); dropExtrasKey(copy.extras, QStringLiteral("temperature")); return copy; }
+    TrackColorCorrectionEffect withTint(double value) const { TrackColorCorrectionEffect copy = *this; copy.tint = std::move(value); copy.setOmitted(Field::Tint, false); dropExtrasKey(copy.extras, QStringLiteral("tint")); return copy; }
+    TrackColorCorrectionEffect withShadows(double value) const { TrackColorCorrectionEffect copy = *this; copy.shadows = std::move(value); copy.setOmitted(Field::Shadows, false); dropExtrasKey(copy.extras, QStringLiteral("shadows")); return copy; }
+    TrackColorCorrectionEffect withHighlights(double value) const { TrackColorCorrectionEffect copy = *this; copy.highlights = std::move(value); copy.setOmitted(Field::Highlights, false); dropExtrasKey(copy.extras, QStringLiteral("highlights")); return copy; }
 
     static TrackColorCorrectionEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     double exposureOr(double fallback_ = 0) const { return exposure.has_value() ? double(*exposure) : extras.value(QLatin1StringView("exposure")).toDouble(fallback_); }
     double rolloffOr(double fallback_ = 0) const { return rolloff.has_value() ? double(*rolloff) : extras.value(QLatin1StringView("rolloff")).toDouble(fallback_); }
     double whitesOr(double fallback_ = 0) const { return whites.has_value() ? double(*whites) : extras.value(QLatin1StringView("whites")).toDouble(fallback_); }
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double brightnessOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(brightness) : extras.value(QLatin1StringView("brightness")).toDouble(fallback_); }
-    double contrastOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(contrast) : extras.value(QLatin1StringView("contrast")).toDouble(fallback_); }
-    double saturationOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(saturation) : extras.value(QLatin1StringView("saturation")).toDouble(fallback_); }
-    double hueOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(hue) : extras.value(QLatin1StringView("hue")).toDouble(fallback_); }
-    double temperatureOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(temperature) : extras.value(QLatin1StringView("temperature")).toDouble(fallback_); }
-    double tintOr(double fallback_ = 0) const { return !omittedFields_.test(8) ? double(tint) : extras.value(QLatin1StringView("tint")).toDouble(fallback_); }
-    double shadowsOr(double fallback_ = 0) const { return !omittedFields_.test(9) ? double(shadows) : extras.value(QLatin1StringView("shadows")).toDouble(fallback_); }
-    double highlightsOr(double fallback_ = 0) const { return !omittedFields_.test(10) ? double(highlights) : extras.value(QLatin1StringView("highlights")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double brightnessOr(double fallback_ = 0) const { return has(Field::Brightness) ? double(brightness) : extras.value(QLatin1StringView("brightness")).toDouble(fallback_); }
+    double contrastOr(double fallback_ = 0) const { return has(Field::Contrast) ? double(contrast) : extras.value(QLatin1StringView("contrast")).toDouble(fallback_); }
+    double saturationOr(double fallback_ = 0) const { return has(Field::Saturation) ? double(saturation) : extras.value(QLatin1StringView("saturation")).toDouble(fallback_); }
+    double hueOr(double fallback_ = 0) const { return has(Field::Hue) ? double(hue) : extras.value(QLatin1StringView("hue")).toDouble(fallback_); }
+    double temperatureOr(double fallback_ = 0) const { return has(Field::Temperature) ? double(temperature) : extras.value(QLatin1StringView("temperature")).toDouble(fallback_); }
+    double tintOr(double fallback_ = 0) const { return has(Field::Tint) ? double(tint) : extras.value(QLatin1StringView("tint")).toDouble(fallback_); }
+    double shadowsOr(double fallback_ = 0) const { return has(Field::Shadows) ? double(shadows) : extras.value(QLatin1StringView("shadows")).toDouble(fallback_); }
+    double highlightsOr(double fallback_ = 0) const { return has(Field::Highlights) ? double(highlights) : extras.value(QLatin1StringView("highlights")).toDouble(fallback_); }
 };
 
 struct TrackVideoBlurEffect {
@@ -1667,21 +1699,25 @@ struct TrackVideoBlurEffect {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Radius = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TrackVideoBlurEffect&) const = default;
-    TrackVideoBlurEffect withId(QString value) const { TrackVideoBlurEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TrackVideoBlurEffect withType(QString value) const { TrackVideoBlurEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TrackVideoBlurEffect withEnabled(bool value) const { TrackVideoBlurEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TrackVideoBlurEffect withRadius(double value) const { TrackVideoBlurEffect copy = *this; copy.radius = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    TrackVideoBlurEffect withId(QString value) const { TrackVideoBlurEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TrackVideoBlurEffect withType(QString value) const { TrackVideoBlurEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    TrackVideoBlurEffect withEnabled(bool value) const { TrackVideoBlurEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    TrackVideoBlurEffect withRadius(double value) const { TrackVideoBlurEffect copy = *this; copy.radius = std::move(value); copy.setOmitted(Field::Radius, false); dropExtrasKey(copy.extras, QStringLiteral("radius")); return copy; }
 
     static TrackVideoBlurEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double radiusOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double radiusOr(double fallback_ = 0) const { return has(Field::Radius) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
 };
 
 struct TrackSharpenEffect {
@@ -1693,23 +1729,27 @@ struct TrackSharpenEffect {
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Amount = 3, Threshold = 4 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TrackSharpenEffect&) const = default;
-    TrackSharpenEffect withId(QString value) const { TrackSharpenEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TrackSharpenEffect withType(QString value) const { TrackSharpenEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TrackSharpenEffect withEnabled(bool value) const { TrackSharpenEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TrackSharpenEffect withAmount(double value) const { TrackSharpenEffect copy = *this; copy.amount = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    TrackSharpenEffect withThreshold(double value) const { TrackSharpenEffect copy = *this; copy.threshold = std::move(value); copy.omittedFields_.reset(4); return copy; }
+    TrackSharpenEffect withId(QString value) const { TrackSharpenEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TrackSharpenEffect withType(QString value) const { TrackSharpenEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    TrackSharpenEffect withEnabled(bool value) const { TrackSharpenEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    TrackSharpenEffect withAmount(double value) const { TrackSharpenEffect copy = *this; copy.amount = std::move(value); copy.setOmitted(Field::Amount, false); dropExtrasKey(copy.extras, QStringLiteral("amount")); return copy; }
+    TrackSharpenEffect withThreshold(double value) const { TrackSharpenEffect copy = *this; copy.threshold = std::move(value); copy.setOmitted(Field::Threshold, false); dropExtrasKey(copy.extras, QStringLiteral("threshold")); return copy; }
 
     static TrackSharpenEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double amountOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
-    double thresholdOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(threshold) : extras.value(QLatin1StringView("threshold")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double amountOr(double fallback_ = 0) const { return has(Field::Amount) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
+    double thresholdOr(double fallback_ = 0) const { return has(Field::Threshold) ? double(threshold) : extras.value(QLatin1StringView("threshold")).toDouble(fallback_); }
 };
 
 struct TrackVignetteEffect {
@@ -1725,25 +1765,29 @@ struct TrackVignetteEffect {
     QJsonObject extras;
     std::bitset<6> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Intensity = 3, Radius = 4, Softness = 5 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TrackVignetteEffect&) const = default;
-    TrackVignetteEffect withId(QString value) const { TrackVignetteEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TrackVignetteEffect withType(QString value) const { TrackVignetteEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TrackVignetteEffect withEnabled(bool value) const { TrackVignetteEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TrackVignetteEffect withIntensity(double value) const { TrackVignetteEffect copy = *this; copy.intensity = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    TrackVignetteEffect withRadius(double value) const { TrackVignetteEffect copy = *this; copy.radius = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    TrackVignetteEffect withSoftness(double value) const { TrackVignetteEffect copy = *this; copy.softness = std::move(value); copy.omittedFields_.reset(5); return copy; }
+    TrackVignetteEffect withId(QString value) const { TrackVignetteEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TrackVignetteEffect withType(QString value) const { TrackVignetteEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    TrackVignetteEffect withEnabled(bool value) const { TrackVignetteEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    TrackVignetteEffect withIntensity(double value) const { TrackVignetteEffect copy = *this; copy.intensity = std::move(value); copy.setOmitted(Field::Intensity, false); dropExtrasKey(copy.extras, QStringLiteral("intensity")); return copy; }
+    TrackVignetteEffect withRadius(double value) const { TrackVignetteEffect copy = *this; copy.radius = std::move(value); copy.setOmitted(Field::Radius, false); dropExtrasKey(copy.extras, QStringLiteral("radius")); return copy; }
+    TrackVignetteEffect withSoftness(double value) const { TrackVignetteEffect copy = *this; copy.softness = std::move(value); copy.setOmitted(Field::Softness, false); dropExtrasKey(copy.extras, QStringLiteral("softness")); return copy; }
 
     static TrackVignetteEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double intensityOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(intensity) : extras.value(QLatin1StringView("intensity")).toDouble(fallback_); }
-    double radiusOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
-    double softnessOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double intensityOr(double fallback_ = 0) const { return has(Field::Intensity) ? double(intensity) : extras.value(QLatin1StringView("intensity")).toDouble(fallback_); }
+    double radiusOr(double fallback_ = 0) const { return has(Field::Radius) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return has(Field::Softness) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
     double centerXOr(double fallback_ = 0) const { return centerX.has_value() ? double(*centerX) : extras.value(QLatin1StringView("centerX")).toDouble(fallback_); }
     double centerYOr(double fallback_ = 0) const { return centerY.has_value() ? double(*centerY) : extras.value(QLatin1StringView("centerY")).toDouble(fallback_); }
     double roundnessOr(double fallback_ = 0) const { return roundness.has_value() ? double(*roundness) : extras.value(QLatin1StringView("roundness")).toDouble(fallback_); }
@@ -1760,27 +1804,31 @@ struct TrackChromaKeyEffect {
     QJsonObject extras;
     std::bitset<7> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, KeyColor = 3, Tolerance = 4, Softness = 5, Spill = 6 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TrackChromaKeyEffect&) const = default;
-    TrackChromaKeyEffect withId(QString value) const { TrackChromaKeyEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TrackChromaKeyEffect withType(QString value) const { TrackChromaKeyEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TrackChromaKeyEffect withEnabled(bool value) const { TrackChromaKeyEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TrackChromaKeyEffect withKeyColor(QString value) const { TrackChromaKeyEffect copy = *this; copy.keyColor = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    TrackChromaKeyEffect withTolerance(double value) const { TrackChromaKeyEffect copy = *this; copy.tolerance = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    TrackChromaKeyEffect withSoftness(double value) const { TrackChromaKeyEffect copy = *this; copy.softness = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    TrackChromaKeyEffect withSpill(double value) const { TrackChromaKeyEffect copy = *this; copy.spill = std::move(value); copy.omittedFields_.reset(6); return copy; }
+    TrackChromaKeyEffect withId(QString value) const { TrackChromaKeyEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TrackChromaKeyEffect withType(QString value) const { TrackChromaKeyEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    TrackChromaKeyEffect withEnabled(bool value) const { TrackChromaKeyEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    TrackChromaKeyEffect withKeyColor(QString value) const { TrackChromaKeyEffect copy = *this; copy.keyColor = std::move(value); copy.setOmitted(Field::KeyColor, false); dropExtrasKey(copy.extras, QStringLiteral("keyColor")); return copy; }
+    TrackChromaKeyEffect withTolerance(double value) const { TrackChromaKeyEffect copy = *this; copy.tolerance = std::move(value); copy.setOmitted(Field::Tolerance, false); dropExtrasKey(copy.extras, QStringLiteral("tolerance")); return copy; }
+    TrackChromaKeyEffect withSoftness(double value) const { TrackChromaKeyEffect copy = *this; copy.softness = std::move(value); copy.setOmitted(Field::Softness, false); dropExtrasKey(copy.extras, QStringLiteral("softness")); return copy; }
+    TrackChromaKeyEffect withSpill(double value) const { TrackChromaKeyEffect copy = *this; copy.spill = std::move(value); copy.setOmitted(Field::Spill, false); dropExtrasKey(copy.extras, QStringLiteral("spill")); return copy; }
 
     static TrackChromaKeyEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    QString keyColorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(keyColor) : extras.value(QLatin1StringView("keyColor")).toString(fallback_); }
-    double toleranceOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(tolerance) : extras.value(QLatin1StringView("tolerance")).toDouble(fallback_); }
-    double softnessOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
-    double spillOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(spill) : extras.value(QLatin1StringView("spill")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString keyColorOr(const QString& fallback_ = {}) const { return has(Field::KeyColor) ? QString(keyColor) : extras.value(QLatin1StringView("keyColor")).toString(fallback_); }
+    double toleranceOr(double fallback_ = 0) const { return has(Field::Tolerance) ? double(tolerance) : extras.value(QLatin1StringView("tolerance")).toDouble(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return has(Field::Softness) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
+    double spillOr(double fallback_ = 0) const { return has(Field::Spill) ? double(spill) : extras.value(QLatin1StringView("spill")).toDouble(fallback_); }
 };
 
 using TrackEffect = std::variant<TrackGainEffect, TrackEq3Effect, TrackFilterEffect, TrackCompressorEffect, TrackFableEffect, TrackVstEffect, TrackColorCorrectionEffect, TrackVideoBlurEffect, TrackSharpenEffect, TrackVignetteEffect, TrackChromaKeyEffect, QJsonValue>;
@@ -1795,22 +1843,26 @@ struct JuceMidiInstrument {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Device = 1, State = 2, GainDb = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const JuceMidiInstrument&) const = default;
-    JuceMidiInstrument withType(QString value) const { JuceMidiInstrument copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    JuceMidiInstrument withDevice(JuceMidiInstrumentDevice value) const { JuceMidiInstrument copy = *this; copy.device = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    JuceMidiInstrument withState(QString value) const { JuceMidiInstrument copy = *this; if (copy.state.get() != value) { copy.state = Box<QString>(std::move(value)); } copy.omittedFields_.reset(2); return copy; }
-    JuceMidiInstrument withState(const Box<QString>& value) const { JuceMidiInstrument copy = *this; if (copy.state.get() != value.get()) { copy.state = value; } copy.omittedFields_.reset(2); return copy; }
-    JuceMidiInstrument withGainDb(double value) const { JuceMidiInstrument copy = *this; copy.gainDb = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    JuceMidiInstrument withType(QString value) const { JuceMidiInstrument copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    JuceMidiInstrument withDevice(JuceMidiInstrumentDevice value) const { JuceMidiInstrument copy = *this; copy.device = std::move(value); copy.setOmitted(Field::Device, false); dropExtrasKey(copy.extras, QStringLiteral("device")); return copy; }
+    JuceMidiInstrument withState(QString value) const { JuceMidiInstrument copy = *this; if (copy.state.get() != value) { copy.state = Box<QString>(std::move(value)); } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
+    JuceMidiInstrument withState(const Box<QString>& value) const { JuceMidiInstrument copy = *this; if (copy.state.get() != value.get()) { copy.state = value; } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
+    JuceMidiInstrument withGainDb(double value) const { JuceMidiInstrument copy = *this; copy.gainDb = std::move(value); copy.setOmitted(Field::GainDb, false); dropExtrasKey(copy.extras, QStringLiteral("gainDb")); return copy; }
 
     static JuceMidiInstrument fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    QString deviceOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(device)) : extras.value(QLatin1StringView("device")).toString(fallback_); }
-    QString stateOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString((state).get()) : extras.value(QLatin1StringView("state")).toString(fallback_); }
-    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString deviceOr(const QString& fallback_ = {}) const { return has(Field::Device) ? QString(toJsonString(device)) : extras.value(QLatin1StringView("device")).toString(fallback_); }
+    QString stateOr(const QString& fallback_ = {}) const { return has(Field::State) ? QString((state).get()) : extras.value(QLatin1StringView("state")).toString(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return has(Field::GainDb) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 struct SamplerZone {
@@ -1836,30 +1888,34 @@ struct SamplerZone {
     QJsonObject extras;
     std::bitset<7> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Name = 1, AssetId = 2, RootNote = 3, LowNote = 4, HighNote = 5, GainDb = 6 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const SamplerZone&) const = default;
-    SamplerZone withId(QString value) const { SamplerZone copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    SamplerZone withName(QString value) const { SamplerZone copy = *this; copy.name = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    SamplerZone withAssetId(QString value) const { SamplerZone copy = *this; copy.assetId = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    SamplerZone withRootNote(int64_t value) const { SamplerZone copy = *this; copy.rootNote = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    SamplerZone withLowNote(int64_t value) const { SamplerZone copy = *this; copy.lowNote = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    SamplerZone withHighNote(int64_t value) const { SamplerZone copy = *this; copy.highNote = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    SamplerZone withGainDb(double value) const { SamplerZone copy = *this; copy.gainDb = std::move(value); copy.omittedFields_.reset(6); return copy; }
+    SamplerZone withId(QString value) const { SamplerZone copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    SamplerZone withName(QString value) const { SamplerZone copy = *this; copy.name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
+    SamplerZone withAssetId(QString value) const { SamplerZone copy = *this; copy.assetId = std::move(value); copy.setOmitted(Field::AssetId, false); dropExtrasKey(copy.extras, QStringLiteral("assetId")); return copy; }
+    SamplerZone withRootNote(int64_t value) const { SamplerZone copy = *this; copy.rootNote = std::move(value); copy.setOmitted(Field::RootNote, false); dropExtrasKey(copy.extras, QStringLiteral("rootNote")); return copy; }
+    SamplerZone withLowNote(int64_t value) const { SamplerZone copy = *this; copy.lowNote = std::move(value); copy.setOmitted(Field::LowNote, false); dropExtrasKey(copy.extras, QStringLiteral("lowNote")); return copy; }
+    SamplerZone withHighNote(int64_t value) const { SamplerZone copy = *this; copy.highNote = std::move(value); copy.setOmitted(Field::HighNote, false); dropExtrasKey(copy.extras, QStringLiteral("highNote")); return copy; }
+    SamplerZone withGainDb(double value) const { SamplerZone copy = *this; copy.gainDb = std::move(value); copy.setOmitted(Field::GainDb, false); dropExtrasKey(copy.extras, QStringLiteral("gainDb")); return copy; }
 
     static SamplerZone fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
-    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return has(Field::Name) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return has(Field::AssetId) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
     QString mediaPathOr(const QString& fallback_ = {}) const { return mediaPath.has_value() ? QString(*mediaPath) : extras.value(QLatin1StringView("mediaPath")).toString(fallback_); }
-    int64_t rootNoteOr(int64_t fallback_ = 0) const { return !omittedFields_.test(3) ? int64_t(rootNote) : static_cast<int64_t>(extras.value(QLatin1StringView("rootNote")).toInteger(fallback_)); }
-    int64_t lowNoteOr(int64_t fallback_ = 0) const { return !omittedFields_.test(4) ? int64_t(lowNote) : static_cast<int64_t>(extras.value(QLatin1StringView("lowNote")).toInteger(fallback_)); }
-    int64_t highNoteOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(highNote) : static_cast<int64_t>(extras.value(QLatin1StringView("highNote")).toInteger(fallback_)); }
+    int64_t rootNoteOr(int64_t fallback_ = 0) const { return has(Field::RootNote) ? int64_t(rootNote) : static_cast<int64_t>(extras.value(QLatin1StringView("rootNote")).toInteger(fallback_)); }
+    int64_t lowNoteOr(int64_t fallback_ = 0) const { return has(Field::LowNote) ? int64_t(lowNote) : static_cast<int64_t>(extras.value(QLatin1StringView("lowNote")).toInteger(fallback_)); }
+    int64_t highNoteOr(int64_t fallback_ = 0) const { return has(Field::HighNote) ? int64_t(highNote) : static_cast<int64_t>(extras.value(QLatin1StringView("highNote")).toInteger(fallback_)); }
     int64_t lowVelocityOr(int64_t fallback_ = 0) const { return lowVelocity.has_value() ? int64_t(*lowVelocity) : static_cast<int64_t>(extras.value(QLatin1StringView("lowVelocity")).toInteger(fallback_)); }
     int64_t highVelocityOr(int64_t fallback_ = 0) const { return highVelocity.has_value() ? int64_t(*highVelocity) : static_cast<int64_t>(extras.value(QLatin1StringView("highVelocity")).toInteger(fallback_)); }
-    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return has(Field::GainDb) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
     double panOr(double fallback_ = 0) const { return pan.has_value() ? double(*pan) : extras.value(QLatin1StringView("pan")).toDouble(fallback_); }
     double tuneCentsOr(double fallback_ = 0) const { return tuneCents.has_value() ? double(*tuneCents) : extras.value(QLatin1StringView("tuneCents")).toDouble(fallback_); }
     QString loopModeOr(const QString& fallback_ = {}) const { return loopMode.has_value() ? QString(toJsonString(*loopMode)) : extras.value(QLatin1StringView("loopMode")).toString(fallback_); }
@@ -1887,30 +1943,34 @@ struct SamplerMidiInstrument {
     QJsonObject extras;
     std::bitset<6> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Zones = 1, OneShot = 2, AttackMs = 3, ReleaseMs = 4, GainDb = 5 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const SamplerMidiInstrument&) const = default;
-    SamplerMidiInstrument withType(QString value) const { SamplerMidiInstrument copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    SamplerMidiInstrument withZones(List<SamplerZone> value) const { SamplerMidiInstrument copy = *this; copy.zones = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    SamplerMidiInstrument withOneShot(bool value) const { SamplerMidiInstrument copy = *this; copy.oneShot = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    SamplerMidiInstrument withAttackMs(double value) const { SamplerMidiInstrument copy = *this; copy.attackMs = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    SamplerMidiInstrument withReleaseMs(double value) const { SamplerMidiInstrument copy = *this; copy.releaseMs = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    SamplerMidiInstrument withGainDb(double value) const { SamplerMidiInstrument copy = *this; copy.gainDb = std::move(value); copy.omittedFields_.reset(5); return copy; }
+    SamplerMidiInstrument withType(QString value) const { SamplerMidiInstrument copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    SamplerMidiInstrument withZones(List<SamplerZone> value) const { SamplerMidiInstrument copy = *this; copy.zones = std::move(value); copy.setOmitted(Field::Zones, false); dropExtrasKey(copy.extras, QStringLiteral("zones")); return copy; }
+    SamplerMidiInstrument withOneShot(bool value) const { SamplerMidiInstrument copy = *this; copy.oneShot = std::move(value); copy.setOmitted(Field::OneShot, false); dropExtrasKey(copy.extras, QStringLiteral("oneShot")); return copy; }
+    SamplerMidiInstrument withAttackMs(double value) const { SamplerMidiInstrument copy = *this; copy.attackMs = std::move(value); copy.setOmitted(Field::AttackMs, false); dropExtrasKey(copy.extras, QStringLiteral("attackMs")); return copy; }
+    SamplerMidiInstrument withReleaseMs(double value) const { SamplerMidiInstrument copy = *this; copy.releaseMs = std::move(value); copy.setOmitted(Field::ReleaseMs, false); dropExtrasKey(copy.extras, QStringLiteral("releaseMs")); return copy; }
+    SamplerMidiInstrument withGainDb(double value) const { SamplerMidiInstrument copy = *this; copy.gainDb = std::move(value); copy.setOmitted(Field::GainDb, false); dropExtrasKey(copy.extras, QStringLiteral("gainDb")); return copy; }
 
     static SamplerMidiInstrument fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool oneShotOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(oneShot) : extras.value(QLatin1StringView("oneShot")).toBool(fallback_); }
-    double attackMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool oneShotOr(bool fallback_ = false) const { return has(Field::OneShot) ? bool(oneShot) : extras.value(QLatin1StringView("oneShot")).toBool(fallback_); }
+    double attackMsOr(double fallback_ = 0) const { return has(Field::AttackMs) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
     double decayMsOr(double fallback_ = 0) const { return decayMs.has_value() ? double(*decayMs) : extras.value(QLatin1StringView("decayMs")).toDouble(fallback_); }
     double sustainOr(double fallback_ = 0) const { return sustain.has_value() ? double(*sustain) : extras.value(QLatin1StringView("sustain")).toDouble(fallback_); }
-    double releaseMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(releaseMs) : extras.value(QLatin1StringView("releaseMs")).toDouble(fallback_); }
+    double releaseMsOr(double fallback_ = 0) const { return has(Field::ReleaseMs) ? double(releaseMs) : extras.value(QLatin1StringView("releaseMs")).toDouble(fallback_); }
     double velocityCurveOr(double fallback_ = 0) const { return velocityCurve.has_value() ? double(*velocityCurve) : extras.value(QLatin1StringView("velocityCurve")).toDouble(fallback_); }
     double glideMsOr(double fallback_ = 0) const { return glideMs.has_value() ? double(*glideMs) : extras.value(QLatin1StringView("glideMs")).toDouble(fallback_); }
     int64_t voiceLimitOr(int64_t fallback_ = 0) const { return voiceLimit.has_value() ? int64_t(*voiceLimit) : static_cast<int64_t>(extras.value(QLatin1StringView("voiceLimit")).toInteger(fallback_)); }
     double pitchBendRangeOr(double fallback_ = 0) const { return pitchBendRange.has_value() ? double(*pitchBendRange) : extras.value(QLatin1StringView("pitchBendRange")).toDouble(fallback_); }
-    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return has(Field::GainDb) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 struct ModalMidiInstrument {
@@ -1993,15 +2053,19 @@ struct ModalMidiInstrument {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ModalMidiInstrument&) const = default;
-    ModalMidiInstrument withType(QString value) const { ModalMidiInstrument copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    ModalMidiInstrument withType(QString value) const { ModalMidiInstrument copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
 
     static ModalMidiInstrument fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
     QString presetOr(const QString& fallback_ = {}) const { return preset.has_value() ? QString(toJsonString(*preset)) : extras.value(QLatin1StringView("preset")).toString(fallback_); }
     double malletMixOr(double fallback_ = 0) const { return malletMix.has_value() ? double(*malletMix) : extras.value(QLatin1StringView("malletMix")).toDouble(fallback_); }
     double malletResOr(double fallback_ = 0) const { return malletRes.has_value() ? double(*malletRes) : extras.value(QLatin1StringView("malletRes")).toDouble(fallback_); }
@@ -2087,21 +2151,25 @@ struct VstMidiInstrument {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Plugin = 1, State = 2, GainDb = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const VstMidiInstrument&) const = default;
-    VstMidiInstrument withType(QString value) const { VstMidiInstrument copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    VstMidiInstrument withPlugin(std::optional<Box<VstPluginRef>> value) const { VstMidiInstrument copy = *this; copy.plugin = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    VstMidiInstrument withState(std::optional<QString> value) const { VstMidiInstrument copy = *this; if (!value.has_value()) { copy.state = std::nullopt; } else if (!copy.state.has_value() || copy.state->get() != *value) { copy.state = Box<QString>(std::move(*value)); } copy.omittedFields_.reset(2); return copy; }
-    VstMidiInstrument withState(const Box<QString>& value) const { VstMidiInstrument copy = *this; if (!copy.state.has_value() || copy.state->get() != value.get()) { copy.state = value; } copy.omittedFields_.reset(2); return copy; }
-    VstMidiInstrument withGainDb(double value) const { VstMidiInstrument copy = *this; copy.gainDb = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    VstMidiInstrument withType(QString value) const { VstMidiInstrument copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    VstMidiInstrument withPlugin(std::optional<Box<VstPluginRef>> value) const { VstMidiInstrument copy = *this; copy.plugin = std::move(value); copy.setOmitted(Field::Plugin, false); dropExtrasKey(copy.extras, QStringLiteral("plugin")); return copy; }
+    VstMidiInstrument withState(std::optional<QString> value) const { VstMidiInstrument copy = *this; if (!value.has_value()) { copy.state = std::nullopt; } else if (!copy.state.has_value() || copy.state->get() != *value) { copy.state = Box<QString>(std::move(*value)); } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
+    VstMidiInstrument withState(const Box<QString>& value) const { VstMidiInstrument copy = *this; if (!copy.state.has_value() || copy.state->get() != value.get()) { copy.state = value; } copy.setOmitted(Field::State, false); dropExtrasKey(copy.extras, QStringLiteral("state")); return copy; }
+    VstMidiInstrument withGainDb(double value) const { VstMidiInstrument copy = *this; copy.gainDb = std::move(value); copy.setOmitted(Field::GainDb, false); dropExtrasKey(copy.extras, QStringLiteral("gainDb")); return copy; }
 
     static VstMidiInstrument fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    QString stateOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) && state.has_value() ? QString((*state).get()) : extras.value(QLatin1StringView("state")).toString(fallback_); }
-    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString stateOr(const QString& fallback_ = {}) const { return has(Field::State) && state.has_value() ? QString((*state).get()) : extras.value(QLatin1StringView("state")).toString(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return has(Field::GainDb) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 struct MidiInstrumentSubtractive {
@@ -2117,31 +2185,35 @@ struct MidiInstrumentSubtractive {
     QJsonObject extras;
     std::bitset<9> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Waveform = 1, AttackMs = 2, DecayMs = 3, Sustain = 4, ReleaseMs = 5, CutoffHz = 6, Resonance = 7, GainDb = 8 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MidiInstrumentSubtractive&) const = default;
-    MidiInstrumentSubtractive withType(QString value) const { MidiInstrumentSubtractive copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MidiInstrumentSubtractive withWaveform(MidiInstrumentSubtractiveWaveform value) const { MidiInstrumentSubtractive copy = *this; copy.waveform = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    MidiInstrumentSubtractive withAttackMs(double value) const { MidiInstrumentSubtractive copy = *this; copy.attackMs = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    MidiInstrumentSubtractive withDecayMs(double value) const { MidiInstrumentSubtractive copy = *this; copy.decayMs = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    MidiInstrumentSubtractive withSustain(double value) const { MidiInstrumentSubtractive copy = *this; copy.sustain = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    MidiInstrumentSubtractive withReleaseMs(double value) const { MidiInstrumentSubtractive copy = *this; copy.releaseMs = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    MidiInstrumentSubtractive withCutoffHz(double value) const { MidiInstrumentSubtractive copy = *this; copy.cutoffHz = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    MidiInstrumentSubtractive withResonance(double value) const { MidiInstrumentSubtractive copy = *this; copy.resonance = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    MidiInstrumentSubtractive withGainDb(double value) const { MidiInstrumentSubtractive copy = *this; copy.gainDb = std::move(value); copy.omittedFields_.reset(8); return copy; }
+    MidiInstrumentSubtractive withType(QString value) const { MidiInstrumentSubtractive copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    MidiInstrumentSubtractive withWaveform(MidiInstrumentSubtractiveWaveform value) const { MidiInstrumentSubtractive copy = *this; copy.waveform = std::move(value); copy.setOmitted(Field::Waveform, false); dropExtrasKey(copy.extras, QStringLiteral("waveform")); return copy; }
+    MidiInstrumentSubtractive withAttackMs(double value) const { MidiInstrumentSubtractive copy = *this; copy.attackMs = std::move(value); copy.setOmitted(Field::AttackMs, false); dropExtrasKey(copy.extras, QStringLiteral("attackMs")); return copy; }
+    MidiInstrumentSubtractive withDecayMs(double value) const { MidiInstrumentSubtractive copy = *this; copy.decayMs = std::move(value); copy.setOmitted(Field::DecayMs, false); dropExtrasKey(copy.extras, QStringLiteral("decayMs")); return copy; }
+    MidiInstrumentSubtractive withSustain(double value) const { MidiInstrumentSubtractive copy = *this; copy.sustain = std::move(value); copy.setOmitted(Field::Sustain, false); dropExtrasKey(copy.extras, QStringLiteral("sustain")); return copy; }
+    MidiInstrumentSubtractive withReleaseMs(double value) const { MidiInstrumentSubtractive copy = *this; copy.releaseMs = std::move(value); copy.setOmitted(Field::ReleaseMs, false); dropExtrasKey(copy.extras, QStringLiteral("releaseMs")); return copy; }
+    MidiInstrumentSubtractive withCutoffHz(double value) const { MidiInstrumentSubtractive copy = *this; copy.cutoffHz = std::move(value); copy.setOmitted(Field::CutoffHz, false); dropExtrasKey(copy.extras, QStringLiteral("cutoffHz")); return copy; }
+    MidiInstrumentSubtractive withResonance(double value) const { MidiInstrumentSubtractive copy = *this; copy.resonance = std::move(value); copy.setOmitted(Field::Resonance, false); dropExtrasKey(copy.extras, QStringLiteral("resonance")); return copy; }
+    MidiInstrumentSubtractive withGainDb(double value) const { MidiInstrumentSubtractive copy = *this; copy.gainDb = std::move(value); copy.setOmitted(Field::GainDb, false); dropExtrasKey(copy.extras, QStringLiteral("gainDb")); return copy; }
 
     static MidiInstrumentSubtractive fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    QString waveformOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(waveform)) : extras.value(QLatin1StringView("waveform")).toString(fallback_); }
-    double attackMsOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
-    double decayMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(decayMs) : extras.value(QLatin1StringView("decayMs")).toDouble(fallback_); }
-    double sustainOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(sustain) : extras.value(QLatin1StringView("sustain")).toDouble(fallback_); }
-    double releaseMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(releaseMs) : extras.value(QLatin1StringView("releaseMs")).toDouble(fallback_); }
-    double cutoffHzOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(cutoffHz) : extras.value(QLatin1StringView("cutoffHz")).toDouble(fallback_); }
-    double resonanceOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(resonance) : extras.value(QLatin1StringView("resonance")).toDouble(fallback_); }
-    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(8) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString waveformOr(const QString& fallback_ = {}) const { return has(Field::Waveform) ? QString(toJsonString(waveform)) : extras.value(QLatin1StringView("waveform")).toString(fallback_); }
+    double attackMsOr(double fallback_ = 0) const { return has(Field::AttackMs) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
+    double decayMsOr(double fallback_ = 0) const { return has(Field::DecayMs) ? double(decayMs) : extras.value(QLatin1StringView("decayMs")).toDouble(fallback_); }
+    double sustainOr(double fallback_ = 0) const { return has(Field::Sustain) ? double(sustain) : extras.value(QLatin1StringView("sustain")).toDouble(fallback_); }
+    double releaseMsOr(double fallback_ = 0) const { return has(Field::ReleaseMs) ? double(releaseMs) : extras.value(QLatin1StringView("releaseMs")).toDouble(fallback_); }
+    double cutoffHzOr(double fallback_ = 0) const { return has(Field::CutoffHz) ? double(cutoffHz) : extras.value(QLatin1StringView("cutoffHz")).toDouble(fallback_); }
+    double resonanceOr(double fallback_ = 0) const { return has(Field::Resonance) ? double(resonance) : extras.value(QLatin1StringView("resonance")).toDouble(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return has(Field::GainDb) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 struct MidiInstrumentWavetableLfo {
@@ -2161,8 +2233,6 @@ struct MidiInstrumentWavetableLfo {
 
     static MidiInstrumentWavetableLfo fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     QString shapeOr(const QString& fallback_ = {}) const { return shape.has_value() ? QString(toJsonString(*shape)) : extras.value(QLatin1StringView("shape")).toString(fallback_); }
     double rateHzOr(double fallback_ = 0) const { return rateHz.has_value() ? double(*rateHz) : extras.value(QLatin1StringView("rateHz")).toDouble(fallback_); }
@@ -2192,32 +2262,36 @@ struct WavetableOscillator {
     QJsonObject extras;
     std::bitset<7> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Table = 0, Position = 1, Semitones = 2, Fine = 3, Level = 4, Unison = 5, Detune = 6 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const WavetableOscillator&) const = default;
-    WavetableOscillator withTable(MidiWavetableName value) const { WavetableOscillator copy = *this; copy.table = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    WavetableOscillator withPosition(double value) const { WavetableOscillator copy = *this; copy.position = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    WavetableOscillator withSemitones(double value) const { WavetableOscillator copy = *this; copy.semitones = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    WavetableOscillator withFine(double value) const { WavetableOscillator copy = *this; copy.fine = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    WavetableOscillator withLevel(double value) const { WavetableOscillator copy = *this; copy.level = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    WavetableOscillator withUnison(int64_t value) const { WavetableOscillator copy = *this; copy.unison = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    WavetableOscillator withDetune(double value) const { WavetableOscillator copy = *this; copy.detune = std::move(value); copy.omittedFields_.reset(6); return copy; }
+    WavetableOscillator withTable(MidiWavetableName value) const { WavetableOscillator copy = *this; copy.table = std::move(value); copy.setOmitted(Field::Table, false); dropExtrasKey(copy.extras, QStringLiteral("table")); return copy; }
+    WavetableOscillator withPosition(double value) const { WavetableOscillator copy = *this; copy.position = std::move(value); copy.setOmitted(Field::Position, false); dropExtrasKey(copy.extras, QStringLiteral("position")); return copy; }
+    WavetableOscillator withSemitones(double value) const { WavetableOscillator copy = *this; copy.semitones = std::move(value); copy.setOmitted(Field::Semitones, false); dropExtrasKey(copy.extras, QStringLiteral("semitones")); return copy; }
+    WavetableOscillator withFine(double value) const { WavetableOscillator copy = *this; copy.fine = std::move(value); copy.setOmitted(Field::Fine, false); dropExtrasKey(copy.extras, QStringLiteral("fine")); return copy; }
+    WavetableOscillator withLevel(double value) const { WavetableOscillator copy = *this; copy.level = std::move(value); copy.setOmitted(Field::Level, false); dropExtrasKey(copy.extras, QStringLiteral("level")); return copy; }
+    WavetableOscillator withUnison(int64_t value) const { WavetableOscillator copy = *this; copy.unison = std::move(value); copy.setOmitted(Field::Unison, false); dropExtrasKey(copy.extras, QStringLiteral("unison")); return copy; }
+    WavetableOscillator withDetune(double value) const { WavetableOscillator copy = *this; copy.detune = std::move(value); copy.setOmitted(Field::Detune, false); dropExtrasKey(copy.extras, QStringLiteral("detune")); return copy; }
 
     static WavetableOscillator fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     bool onOr(bool fallback_ = false) const { return on.has_value() ? bool(*on) : extras.value(QLatin1StringView("on")).toBool(fallback_); }
     int64_t octaveOr(int64_t fallback_ = 0) const { return octave.has_value() ? int64_t(*octave) : static_cast<int64_t>(extras.value(QLatin1StringView("octave")).toInteger(fallback_)); }
     double spreadOr(double fallback_ = 0) const { return spread.has_value() ? double(*spread) : extras.value(QLatin1StringView("spread")).toDouble(fallback_); }
     double blendOr(double fallback_ = 0) const { return blend.has_value() ? double(*blend) : extras.value(QLatin1StringView("blend")).toDouble(fallback_); }
     double panOr(double fallback_ = 0) const { return pan.has_value() ? double(*pan) : extras.value(QLatin1StringView("pan")).toDouble(fallback_); }
-    QString tableOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(table)) : extras.value(QLatin1StringView("table")).toString(fallback_); }
-    double positionOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(position) : extras.value(QLatin1StringView("position")).toDouble(fallback_); }
-    double semitonesOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(semitones) : extras.value(QLatin1StringView("semitones")).toDouble(fallback_); }
-    double fineOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(fine) : extras.value(QLatin1StringView("fine")).toDouble(fallback_); }
-    double levelOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(level) : extras.value(QLatin1StringView("level")).toDouble(fallback_); }
-    int64_t unisonOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(unison) : static_cast<int64_t>(extras.value(QLatin1StringView("unison")).toInteger(fallback_)); }
-    double detuneOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(detune) : extras.value(QLatin1StringView("detune")).toDouble(fallback_); }
+    QString tableOr(const QString& fallback_ = {}) const { return has(Field::Table) ? QString(toJsonString(table)) : extras.value(QLatin1StringView("table")).toString(fallback_); }
+    double positionOr(double fallback_ = 0) const { return has(Field::Position) ? double(position) : extras.value(QLatin1StringView("position")).toDouble(fallback_); }
+    double semitonesOr(double fallback_ = 0) const { return has(Field::Semitones) ? double(semitones) : extras.value(QLatin1StringView("semitones")).toDouble(fallback_); }
+    double fineOr(double fallback_ = 0) const { return has(Field::Fine) ? double(fine) : extras.value(QLatin1StringView("fine")).toDouble(fallback_); }
+    double levelOr(double fallback_ = 0) const { return has(Field::Level) ? double(level) : extras.value(QLatin1StringView("level")).toDouble(fallback_); }
+    int64_t unisonOr(int64_t fallback_ = 0) const { return has(Field::Unison) ? int64_t(unison) : static_cast<int64_t>(extras.value(QLatin1StringView("unison")).toInteger(fallback_)); }
+    double detuneOr(double fallback_ = 0) const { return has(Field::Detune) ? double(detune) : extras.value(QLatin1StringView("detune")).toDouble(fallback_); }
 };
 
 struct MidiEnvelope {
@@ -2228,21 +2302,25 @@ struct MidiEnvelope {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { AttackMs = 0, DecayMs = 1, Sustain = 2, ReleaseMs = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MidiEnvelope&) const = default;
-    MidiEnvelope withAttackMs(double value) const { MidiEnvelope copy = *this; copy.attackMs = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MidiEnvelope withDecayMs(double value) const { MidiEnvelope copy = *this; copy.decayMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    MidiEnvelope withSustain(double value) const { MidiEnvelope copy = *this; copy.sustain = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    MidiEnvelope withReleaseMs(double value) const { MidiEnvelope copy = *this; copy.releaseMs = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    MidiEnvelope withAttackMs(double value) const { MidiEnvelope copy = *this; copy.attackMs = std::move(value); copy.setOmitted(Field::AttackMs, false); dropExtrasKey(copy.extras, QStringLiteral("attackMs")); return copy; }
+    MidiEnvelope withDecayMs(double value) const { MidiEnvelope copy = *this; copy.decayMs = std::move(value); copy.setOmitted(Field::DecayMs, false); dropExtrasKey(copy.extras, QStringLiteral("decayMs")); return copy; }
+    MidiEnvelope withSustain(double value) const { MidiEnvelope copy = *this; copy.sustain = std::move(value); copy.setOmitted(Field::Sustain, false); dropExtrasKey(copy.extras, QStringLiteral("sustain")); return copy; }
+    MidiEnvelope withReleaseMs(double value) const { MidiEnvelope copy = *this; copy.releaseMs = std::move(value); copy.setOmitted(Field::ReleaseMs, false); dropExtrasKey(copy.extras, QStringLiteral("releaseMs")); return copy; }
 
     static MidiEnvelope fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double attackMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
-    double decayMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(decayMs) : extras.value(QLatin1StringView("decayMs")).toDouble(fallback_); }
-    double sustainOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(sustain) : extras.value(QLatin1StringView("sustain")).toDouble(fallback_); }
-    double releaseMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(releaseMs) : extras.value(QLatin1StringView("releaseMs")).toDouble(fallback_); }
+    double attackMsOr(double fallback_ = 0) const { return has(Field::AttackMs) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
+    double decayMsOr(double fallback_ = 0) const { return has(Field::DecayMs) ? double(decayMs) : extras.value(QLatin1StringView("decayMs")).toDouble(fallback_); }
+    double sustainOr(double fallback_ = 0) const { return has(Field::Sustain) ? double(sustain) : extras.value(QLatin1StringView("sustain")).toDouble(fallback_); }
+    double releaseMsOr(double fallback_ = 0) const { return has(Field::ReleaseMs) ? double(releaseMs) : extras.value(QLatin1StringView("releaseMs")).toDouble(fallback_); }
 };
 
 struct MidiInstrumentWavetable {
@@ -2280,29 +2358,33 @@ struct MidiInstrumentWavetable {
     QJsonObject extras;
     std::bitset<15> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, OscA = 1, OscB = 2, SubLevel = 3, SubOctave = 4, NoiseLevel = 5, FilterType = 6, CutoffHz = 7, Resonance = 8, Drive = 9, FilterEnvAmount = 10, KeyTrack = 11, AmpEnv = 12, ModEnv = 13, GainDb = 14 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MidiInstrumentWavetable&) const = default;
-    MidiInstrumentWavetable withType(QString value) const { MidiInstrumentWavetable copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MidiInstrumentWavetable withOscA(WavetableOscillator value) const { MidiInstrumentWavetable copy = *this; copy.oscA = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    MidiInstrumentWavetable withOscB(WavetableOscillator value) const { MidiInstrumentWavetable copy = *this; copy.oscB = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    MidiInstrumentWavetable withSubLevel(double value) const { MidiInstrumentWavetable copy = *this; copy.subLevel = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    MidiInstrumentWavetable withSubOctave(int64_t value) const { MidiInstrumentWavetable copy = *this; copy.subOctave = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    MidiInstrumentWavetable withNoiseLevel(double value) const { MidiInstrumentWavetable copy = *this; copy.noiseLevel = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    MidiInstrumentWavetable withFilterType(MidiFilterType value) const { MidiInstrumentWavetable copy = *this; copy.filterType = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    MidiInstrumentWavetable withCutoffHz(double value) const { MidiInstrumentWavetable copy = *this; copy.cutoffHz = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    MidiInstrumentWavetable withResonance(double value) const { MidiInstrumentWavetable copy = *this; copy.resonance = std::move(value); copy.omittedFields_.reset(8); return copy; }
-    MidiInstrumentWavetable withDrive(double value) const { MidiInstrumentWavetable copy = *this; copy.drive = std::move(value); copy.omittedFields_.reset(9); return copy; }
-    MidiInstrumentWavetable withFilterEnvAmount(double value) const { MidiInstrumentWavetable copy = *this; copy.filterEnvAmount = std::move(value); copy.omittedFields_.reset(10); return copy; }
-    MidiInstrumentWavetable withKeyTrack(double value) const { MidiInstrumentWavetable copy = *this; copy.keyTrack = std::move(value); copy.omittedFields_.reset(11); return copy; }
-    MidiInstrumentWavetable withAmpEnv(MidiEnvelope value) const { MidiInstrumentWavetable copy = *this; copy.ampEnv = std::move(value); copy.omittedFields_.reset(12); return copy; }
-    MidiInstrumentWavetable withModEnv(MidiEnvelope value) const { MidiInstrumentWavetable copy = *this; copy.modEnv = std::move(value); copy.omittedFields_.reset(13); return copy; }
-    MidiInstrumentWavetable withGainDb(double value) const { MidiInstrumentWavetable copy = *this; copy.gainDb = std::move(value); copy.omittedFields_.reset(14); return copy; }
+    MidiInstrumentWavetable withType(QString value) const { MidiInstrumentWavetable copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    MidiInstrumentWavetable withOscA(WavetableOscillator value) const { MidiInstrumentWavetable copy = *this; copy.oscA = std::move(value); copy.setOmitted(Field::OscA, false); dropExtrasKey(copy.extras, QStringLiteral("oscA")); return copy; }
+    MidiInstrumentWavetable withOscB(WavetableOscillator value) const { MidiInstrumentWavetable copy = *this; copy.oscB = std::move(value); copy.setOmitted(Field::OscB, false); dropExtrasKey(copy.extras, QStringLiteral("oscB")); return copy; }
+    MidiInstrumentWavetable withSubLevel(double value) const { MidiInstrumentWavetable copy = *this; copy.subLevel = std::move(value); copy.setOmitted(Field::SubLevel, false); dropExtrasKey(copy.extras, QStringLiteral("subLevel")); return copy; }
+    MidiInstrumentWavetable withSubOctave(int64_t value) const { MidiInstrumentWavetable copy = *this; copy.subOctave = std::move(value); copy.setOmitted(Field::SubOctave, false); dropExtrasKey(copy.extras, QStringLiteral("subOctave")); return copy; }
+    MidiInstrumentWavetable withNoiseLevel(double value) const { MidiInstrumentWavetable copy = *this; copy.noiseLevel = std::move(value); copy.setOmitted(Field::NoiseLevel, false); dropExtrasKey(copy.extras, QStringLiteral("noiseLevel")); return copy; }
+    MidiInstrumentWavetable withFilterType(MidiFilterType value) const { MidiInstrumentWavetable copy = *this; copy.filterType = std::move(value); copy.setOmitted(Field::FilterType, false); dropExtrasKey(copy.extras, QStringLiteral("filterType")); return copy; }
+    MidiInstrumentWavetable withCutoffHz(double value) const { MidiInstrumentWavetable copy = *this; copy.cutoffHz = std::move(value); copy.setOmitted(Field::CutoffHz, false); dropExtrasKey(copy.extras, QStringLiteral("cutoffHz")); return copy; }
+    MidiInstrumentWavetable withResonance(double value) const { MidiInstrumentWavetable copy = *this; copy.resonance = std::move(value); copy.setOmitted(Field::Resonance, false); dropExtrasKey(copy.extras, QStringLiteral("resonance")); return copy; }
+    MidiInstrumentWavetable withDrive(double value) const { MidiInstrumentWavetable copy = *this; copy.drive = std::move(value); copy.setOmitted(Field::Drive, false); dropExtrasKey(copy.extras, QStringLiteral("drive")); return copy; }
+    MidiInstrumentWavetable withFilterEnvAmount(double value) const { MidiInstrumentWavetable copy = *this; copy.filterEnvAmount = std::move(value); copy.setOmitted(Field::FilterEnvAmount, false); dropExtrasKey(copy.extras, QStringLiteral("filterEnvAmount")); return copy; }
+    MidiInstrumentWavetable withKeyTrack(double value) const { MidiInstrumentWavetable copy = *this; copy.keyTrack = std::move(value); copy.setOmitted(Field::KeyTrack, false); dropExtrasKey(copy.extras, QStringLiteral("keyTrack")); return copy; }
+    MidiInstrumentWavetable withAmpEnv(MidiEnvelope value) const { MidiInstrumentWavetable copy = *this; copy.ampEnv = std::move(value); copy.setOmitted(Field::AmpEnv, false); dropExtrasKey(copy.extras, QStringLiteral("ampEnv")); return copy; }
+    MidiInstrumentWavetable withModEnv(MidiEnvelope value) const { MidiInstrumentWavetable copy = *this; copy.modEnv = std::move(value); copy.setOmitted(Field::ModEnv, false); dropExtrasKey(copy.extras, QStringLiteral("modEnv")); return copy; }
+    MidiInstrumentWavetable withGainDb(double value) const { MidiInstrumentWavetable copy = *this; copy.gainDb = std::move(value); copy.setOmitted(Field::GainDb, false); dropExtrasKey(copy.extras, QStringLiteral("gainDb")); return copy; }
 
     static MidiInstrumentWavetable fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
     QString presetOr(const QString& fallback_ = {}) const { return preset.has_value() ? QString(*preset) : extras.value(QLatin1StringView("preset")).toString(fallback_); }
     bool subOnOr(bool fallback_ = false) const { return subOn.has_value() ? bool(*subOn) : extras.value(QLatin1StringView("subOn")).toBool(fallback_); }
     QString subShapeOr(const QString& fallback_ = {}) const { return subShape.has_value() ? QString(toJsonString(*subShape)) : extras.value(QLatin1StringView("subShape")).toString(fallback_); }
@@ -2317,16 +2399,16 @@ struct MidiInstrumentWavetable {
     double pitchBendRangeOr(double fallback_ = 0) const { return pitchBendRange.has_value() ? double(*pitchBendRange) : extras.value(QLatin1StringView("pitchBendRange")).toDouble(fallback_); }
     double modWheelOr(double fallback_ = 0) const { return modWheel.has_value() ? double(*modWheel) : extras.value(QLatin1StringView("modWheel")).toDouble(fallback_); }
     double masterVolumeOr(double fallback_ = 0) const { return masterVolume.has_value() ? double(*masterVolume) : extras.value(QLatin1StringView("masterVolume")).toDouble(fallback_); }
-    double subLevelOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(subLevel) : extras.value(QLatin1StringView("subLevel")).toDouble(fallback_); }
-    int64_t subOctaveOr(int64_t fallback_ = 0) const { return !omittedFields_.test(4) ? int64_t(subOctave) : static_cast<int64_t>(extras.value(QLatin1StringView("subOctave")).toInteger(fallback_)); }
-    double noiseLevelOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(noiseLevel) : extras.value(QLatin1StringView("noiseLevel")).toDouble(fallback_); }
-    QString filterTypeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(6) ? QString(toJsonString(filterType)) : extras.value(QLatin1StringView("filterType")).toString(fallback_); }
-    double cutoffHzOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(cutoffHz) : extras.value(QLatin1StringView("cutoffHz")).toDouble(fallback_); }
-    double resonanceOr(double fallback_ = 0) const { return !omittedFields_.test(8) ? double(resonance) : extras.value(QLatin1StringView("resonance")).toDouble(fallback_); }
-    double driveOr(double fallback_ = 0) const { return !omittedFields_.test(9) ? double(drive) : extras.value(QLatin1StringView("drive")).toDouble(fallback_); }
-    double filterEnvAmountOr(double fallback_ = 0) const { return !omittedFields_.test(10) ? double(filterEnvAmount) : extras.value(QLatin1StringView("filterEnvAmount")).toDouble(fallback_); }
-    double keyTrackOr(double fallback_ = 0) const { return !omittedFields_.test(11) ? double(keyTrack) : extras.value(QLatin1StringView("keyTrack")).toDouble(fallback_); }
-    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(14) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
+    double subLevelOr(double fallback_ = 0) const { return has(Field::SubLevel) ? double(subLevel) : extras.value(QLatin1StringView("subLevel")).toDouble(fallback_); }
+    int64_t subOctaveOr(int64_t fallback_ = 0) const { return has(Field::SubOctave) ? int64_t(subOctave) : static_cast<int64_t>(extras.value(QLatin1StringView("subOctave")).toInteger(fallback_)); }
+    double noiseLevelOr(double fallback_ = 0) const { return has(Field::NoiseLevel) ? double(noiseLevel) : extras.value(QLatin1StringView("noiseLevel")).toDouble(fallback_); }
+    QString filterTypeOr(const QString& fallback_ = {}) const { return has(Field::FilterType) ? QString(toJsonString(filterType)) : extras.value(QLatin1StringView("filterType")).toString(fallback_); }
+    double cutoffHzOr(double fallback_ = 0) const { return has(Field::CutoffHz) ? double(cutoffHz) : extras.value(QLatin1StringView("cutoffHz")).toDouble(fallback_); }
+    double resonanceOr(double fallback_ = 0) const { return has(Field::Resonance) ? double(resonance) : extras.value(QLatin1StringView("resonance")).toDouble(fallback_); }
+    double driveOr(double fallback_ = 0) const { return has(Field::Drive) ? double(drive) : extras.value(QLatin1StringView("drive")).toDouble(fallback_); }
+    double filterEnvAmountOr(double fallback_ = 0) const { return has(Field::FilterEnvAmount) ? double(filterEnvAmount) : extras.value(QLatin1StringView("filterEnvAmount")).toDouble(fallback_); }
+    double keyTrackOr(double fallback_ = 0) const { return has(Field::KeyTrack) ? double(keyTrack) : extras.value(QLatin1StringView("keyTrack")).toDouble(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return has(Field::GainDb) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 struct MidiInstrumentBass {
@@ -2366,34 +2448,38 @@ struct MidiInstrumentBass {
     QJsonObject extras;
     std::bitset<20> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Table = 1, Position = 2, Semitones = 3, SubShape = 4, SubOctave = 5, SubLevel = 6, FilterType = 7, CutoffHz = 8, Resonance = 9, Drive = 10, FilterEnvAmount = 11, KeyTrack = 12, FilterAttackMs = 13, FilterDecayMs = 14, AmpEnv = 15, AccentAmount = 16, AccentVelocity = 17, SlideMs = 18, GainDb = 19 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MidiInstrumentBass&) const = default;
-    MidiInstrumentBass withType(QString value) const { MidiInstrumentBass copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MidiInstrumentBass withTable(MidiWavetableName value) const { MidiInstrumentBass copy = *this; copy.table = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    MidiInstrumentBass withPosition(double value) const { MidiInstrumentBass copy = *this; copy.position = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    MidiInstrumentBass withSemitones(double value) const { MidiInstrumentBass copy = *this; copy.semitones = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    MidiInstrumentBass withSubShape(MidiInstrumentBassSubShape value) const { MidiInstrumentBass copy = *this; copy.subShape = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    MidiInstrumentBass withSubOctave(int64_t value) const { MidiInstrumentBass copy = *this; copy.subOctave = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    MidiInstrumentBass withSubLevel(double value) const { MidiInstrumentBass copy = *this; copy.subLevel = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    MidiInstrumentBass withFilterType(MidiFilterType value) const { MidiInstrumentBass copy = *this; copy.filterType = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    MidiInstrumentBass withCutoffHz(double value) const { MidiInstrumentBass copy = *this; copy.cutoffHz = std::move(value); copy.omittedFields_.reset(8); return copy; }
-    MidiInstrumentBass withResonance(double value) const { MidiInstrumentBass copy = *this; copy.resonance = std::move(value); copy.omittedFields_.reset(9); return copy; }
-    MidiInstrumentBass withDrive(double value) const { MidiInstrumentBass copy = *this; copy.drive = std::move(value); copy.omittedFields_.reset(10); return copy; }
-    MidiInstrumentBass withFilterEnvAmount(double value) const { MidiInstrumentBass copy = *this; copy.filterEnvAmount = std::move(value); copy.omittedFields_.reset(11); return copy; }
-    MidiInstrumentBass withKeyTrack(double value) const { MidiInstrumentBass copy = *this; copy.keyTrack = std::move(value); copy.omittedFields_.reset(12); return copy; }
-    MidiInstrumentBass withFilterAttackMs(double value) const { MidiInstrumentBass copy = *this; copy.filterAttackMs = std::move(value); copy.omittedFields_.reset(13); return copy; }
-    MidiInstrumentBass withFilterDecayMs(double value) const { MidiInstrumentBass copy = *this; copy.filterDecayMs = std::move(value); copy.omittedFields_.reset(14); return copy; }
-    MidiInstrumentBass withAmpEnv(MidiEnvelope value) const { MidiInstrumentBass copy = *this; copy.ampEnv = std::move(value); copy.omittedFields_.reset(15); return copy; }
-    MidiInstrumentBass withAccentAmount(double value) const { MidiInstrumentBass copy = *this; copy.accentAmount = std::move(value); copy.omittedFields_.reset(16); return copy; }
-    MidiInstrumentBass withAccentVelocity(int64_t value) const { MidiInstrumentBass copy = *this; copy.accentVelocity = std::move(value); copy.omittedFields_.reset(17); return copy; }
-    MidiInstrumentBass withSlideMs(double value) const { MidiInstrumentBass copy = *this; copy.slideMs = std::move(value); copy.omittedFields_.reset(18); return copy; }
-    MidiInstrumentBass withGainDb(double value) const { MidiInstrumentBass copy = *this; copy.gainDb = std::move(value); copy.omittedFields_.reset(19); return copy; }
+    MidiInstrumentBass withType(QString value) const { MidiInstrumentBass copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    MidiInstrumentBass withTable(MidiWavetableName value) const { MidiInstrumentBass copy = *this; copy.table = std::move(value); copy.setOmitted(Field::Table, false); dropExtrasKey(copy.extras, QStringLiteral("table")); return copy; }
+    MidiInstrumentBass withPosition(double value) const { MidiInstrumentBass copy = *this; copy.position = std::move(value); copy.setOmitted(Field::Position, false); dropExtrasKey(copy.extras, QStringLiteral("position")); return copy; }
+    MidiInstrumentBass withSemitones(double value) const { MidiInstrumentBass copy = *this; copy.semitones = std::move(value); copy.setOmitted(Field::Semitones, false); dropExtrasKey(copy.extras, QStringLiteral("semitones")); return copy; }
+    MidiInstrumentBass withSubShape(MidiInstrumentBassSubShape value) const { MidiInstrumentBass copy = *this; copy.subShape = std::move(value); copy.setOmitted(Field::SubShape, false); dropExtrasKey(copy.extras, QStringLiteral("subShape")); return copy; }
+    MidiInstrumentBass withSubOctave(int64_t value) const { MidiInstrumentBass copy = *this; copy.subOctave = std::move(value); copy.setOmitted(Field::SubOctave, false); dropExtrasKey(copy.extras, QStringLiteral("subOctave")); return copy; }
+    MidiInstrumentBass withSubLevel(double value) const { MidiInstrumentBass copy = *this; copy.subLevel = std::move(value); copy.setOmitted(Field::SubLevel, false); dropExtrasKey(copy.extras, QStringLiteral("subLevel")); return copy; }
+    MidiInstrumentBass withFilterType(MidiFilterType value) const { MidiInstrumentBass copy = *this; copy.filterType = std::move(value); copy.setOmitted(Field::FilterType, false); dropExtrasKey(copy.extras, QStringLiteral("filterType")); return copy; }
+    MidiInstrumentBass withCutoffHz(double value) const { MidiInstrumentBass copy = *this; copy.cutoffHz = std::move(value); copy.setOmitted(Field::CutoffHz, false); dropExtrasKey(copy.extras, QStringLiteral("cutoffHz")); return copy; }
+    MidiInstrumentBass withResonance(double value) const { MidiInstrumentBass copy = *this; copy.resonance = std::move(value); copy.setOmitted(Field::Resonance, false); dropExtrasKey(copy.extras, QStringLiteral("resonance")); return copy; }
+    MidiInstrumentBass withDrive(double value) const { MidiInstrumentBass copy = *this; copy.drive = std::move(value); copy.setOmitted(Field::Drive, false); dropExtrasKey(copy.extras, QStringLiteral("drive")); return copy; }
+    MidiInstrumentBass withFilterEnvAmount(double value) const { MidiInstrumentBass copy = *this; copy.filterEnvAmount = std::move(value); copy.setOmitted(Field::FilterEnvAmount, false); dropExtrasKey(copy.extras, QStringLiteral("filterEnvAmount")); return copy; }
+    MidiInstrumentBass withKeyTrack(double value) const { MidiInstrumentBass copy = *this; copy.keyTrack = std::move(value); copy.setOmitted(Field::KeyTrack, false); dropExtrasKey(copy.extras, QStringLiteral("keyTrack")); return copy; }
+    MidiInstrumentBass withFilterAttackMs(double value) const { MidiInstrumentBass copy = *this; copy.filterAttackMs = std::move(value); copy.setOmitted(Field::FilterAttackMs, false); dropExtrasKey(copy.extras, QStringLiteral("filterAttackMs")); return copy; }
+    MidiInstrumentBass withFilterDecayMs(double value) const { MidiInstrumentBass copy = *this; copy.filterDecayMs = std::move(value); copy.setOmitted(Field::FilterDecayMs, false); dropExtrasKey(copy.extras, QStringLiteral("filterDecayMs")); return copy; }
+    MidiInstrumentBass withAmpEnv(MidiEnvelope value) const { MidiInstrumentBass copy = *this; copy.ampEnv = std::move(value); copy.setOmitted(Field::AmpEnv, false); dropExtrasKey(copy.extras, QStringLiteral("ampEnv")); return copy; }
+    MidiInstrumentBass withAccentAmount(double value) const { MidiInstrumentBass copy = *this; copy.accentAmount = std::move(value); copy.setOmitted(Field::AccentAmount, false); dropExtrasKey(copy.extras, QStringLiteral("accentAmount")); return copy; }
+    MidiInstrumentBass withAccentVelocity(int64_t value) const { MidiInstrumentBass copy = *this; copy.accentVelocity = std::move(value); copy.setOmitted(Field::AccentVelocity, false); dropExtrasKey(copy.extras, QStringLiteral("accentVelocity")); return copy; }
+    MidiInstrumentBass withSlideMs(double value) const { MidiInstrumentBass copy = *this; copy.slideMs = std::move(value); copy.setOmitted(Field::SlideMs, false); dropExtrasKey(copy.extras, QStringLiteral("slideMs")); return copy; }
+    MidiInstrumentBass withGainDb(double value) const { MidiInstrumentBass copy = *this; copy.gainDb = std::move(value); copy.setOmitted(Field::GainDb, false); dropExtrasKey(copy.extras, QStringLiteral("gainDb")); return copy; }
 
     static MidiInstrumentBass fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
     QString presetOr(const QString& fallback_ = {}) const { return preset.has_value() ? QString(*preset) : extras.value(QLatin1StringView("preset")).toString(fallback_); }
     QString waveformOr(const QString& fallback_ = {}) const { return waveform.has_value() ? QString(toJsonString(*waveform)) : extras.value(QLatin1StringView("waveform")).toString(fallback_); }
     double pulseWidthOr(double fallback_ = 0) const { return pulseWidth.has_value() ? double(*pulseWidth) : extras.value(QLatin1StringView("pulseWidth")).toDouble(fallback_); }
@@ -2406,24 +2492,24 @@ struct MidiInstrumentBass {
     double filterReleaseMsOr(double fallback_ = 0) const { return filterReleaseMs.has_value() ? double(*filterReleaseMs) : extras.value(QLatin1StringView("filterReleaseMs")).toDouble(fallback_); }
     bool retriggerOr(bool fallback_ = false) const { return retrigger.has_value() ? bool(*retrigger) : extras.value(QLatin1StringView("retrigger")).toBool(fallback_); }
     double saturationOr(double fallback_ = 0) const { return saturation.has_value() ? double(*saturation) : extras.value(QLatin1StringView("saturation")).toDouble(fallback_); }
-    QString tableOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(table)) : extras.value(QLatin1StringView("table")).toString(fallback_); }
-    double positionOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(position) : extras.value(QLatin1StringView("position")).toDouble(fallback_); }
-    double semitonesOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(semitones) : extras.value(QLatin1StringView("semitones")).toDouble(fallback_); }
-    QString subShapeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(toJsonString(subShape)) : extras.value(QLatin1StringView("subShape")).toString(fallback_); }
-    int64_t subOctaveOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(subOctave) : static_cast<int64_t>(extras.value(QLatin1StringView("subOctave")).toInteger(fallback_)); }
-    double subLevelOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(subLevel) : extras.value(QLatin1StringView("subLevel")).toDouble(fallback_); }
-    QString filterTypeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(7) ? QString(toJsonString(filterType)) : extras.value(QLatin1StringView("filterType")).toString(fallback_); }
-    double cutoffHzOr(double fallback_ = 0) const { return !omittedFields_.test(8) ? double(cutoffHz) : extras.value(QLatin1StringView("cutoffHz")).toDouble(fallback_); }
-    double resonanceOr(double fallback_ = 0) const { return !omittedFields_.test(9) ? double(resonance) : extras.value(QLatin1StringView("resonance")).toDouble(fallback_); }
-    double driveOr(double fallback_ = 0) const { return !omittedFields_.test(10) ? double(drive) : extras.value(QLatin1StringView("drive")).toDouble(fallback_); }
-    double filterEnvAmountOr(double fallback_ = 0) const { return !omittedFields_.test(11) ? double(filterEnvAmount) : extras.value(QLatin1StringView("filterEnvAmount")).toDouble(fallback_); }
-    double keyTrackOr(double fallback_ = 0) const { return !omittedFields_.test(12) ? double(keyTrack) : extras.value(QLatin1StringView("keyTrack")).toDouble(fallback_); }
-    double filterAttackMsOr(double fallback_ = 0) const { return !omittedFields_.test(13) ? double(filterAttackMs) : extras.value(QLatin1StringView("filterAttackMs")).toDouble(fallback_); }
-    double filterDecayMsOr(double fallback_ = 0) const { return !omittedFields_.test(14) ? double(filterDecayMs) : extras.value(QLatin1StringView("filterDecayMs")).toDouble(fallback_); }
-    double accentAmountOr(double fallback_ = 0) const { return !omittedFields_.test(16) ? double(accentAmount) : extras.value(QLatin1StringView("accentAmount")).toDouble(fallback_); }
-    int64_t accentVelocityOr(int64_t fallback_ = 0) const { return !omittedFields_.test(17) ? int64_t(accentVelocity) : static_cast<int64_t>(extras.value(QLatin1StringView("accentVelocity")).toInteger(fallback_)); }
-    double slideMsOr(double fallback_ = 0) const { return !omittedFields_.test(18) ? double(slideMs) : extras.value(QLatin1StringView("slideMs")).toDouble(fallback_); }
-    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(19) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
+    QString tableOr(const QString& fallback_ = {}) const { return has(Field::Table) ? QString(toJsonString(table)) : extras.value(QLatin1StringView("table")).toString(fallback_); }
+    double positionOr(double fallback_ = 0) const { return has(Field::Position) ? double(position) : extras.value(QLatin1StringView("position")).toDouble(fallback_); }
+    double semitonesOr(double fallback_ = 0) const { return has(Field::Semitones) ? double(semitones) : extras.value(QLatin1StringView("semitones")).toDouble(fallback_); }
+    QString subShapeOr(const QString& fallback_ = {}) const { return has(Field::SubShape) ? QString(toJsonString(subShape)) : extras.value(QLatin1StringView("subShape")).toString(fallback_); }
+    int64_t subOctaveOr(int64_t fallback_ = 0) const { return has(Field::SubOctave) ? int64_t(subOctave) : static_cast<int64_t>(extras.value(QLatin1StringView("subOctave")).toInteger(fallback_)); }
+    double subLevelOr(double fallback_ = 0) const { return has(Field::SubLevel) ? double(subLevel) : extras.value(QLatin1StringView("subLevel")).toDouble(fallback_); }
+    QString filterTypeOr(const QString& fallback_ = {}) const { return has(Field::FilterType) ? QString(toJsonString(filterType)) : extras.value(QLatin1StringView("filterType")).toString(fallback_); }
+    double cutoffHzOr(double fallback_ = 0) const { return has(Field::CutoffHz) ? double(cutoffHz) : extras.value(QLatin1StringView("cutoffHz")).toDouble(fallback_); }
+    double resonanceOr(double fallback_ = 0) const { return has(Field::Resonance) ? double(resonance) : extras.value(QLatin1StringView("resonance")).toDouble(fallback_); }
+    double driveOr(double fallback_ = 0) const { return has(Field::Drive) ? double(drive) : extras.value(QLatin1StringView("drive")).toDouble(fallback_); }
+    double filterEnvAmountOr(double fallback_ = 0) const { return has(Field::FilterEnvAmount) ? double(filterEnvAmount) : extras.value(QLatin1StringView("filterEnvAmount")).toDouble(fallback_); }
+    double keyTrackOr(double fallback_ = 0) const { return has(Field::KeyTrack) ? double(keyTrack) : extras.value(QLatin1StringView("keyTrack")).toDouble(fallback_); }
+    double filterAttackMsOr(double fallback_ = 0) const { return has(Field::FilterAttackMs) ? double(filterAttackMs) : extras.value(QLatin1StringView("filterAttackMs")).toDouble(fallback_); }
+    double filterDecayMsOr(double fallback_ = 0) const { return has(Field::FilterDecayMs) ? double(filterDecayMs) : extras.value(QLatin1StringView("filterDecayMs")).toDouble(fallback_); }
+    double accentAmountOr(double fallback_ = 0) const { return has(Field::AccentAmount) ? double(accentAmount) : extras.value(QLatin1StringView("accentAmount")).toDouble(fallback_); }
+    int64_t accentVelocityOr(int64_t fallback_ = 0) const { return has(Field::AccentVelocity) ? int64_t(accentVelocity) : static_cast<int64_t>(extras.value(QLatin1StringView("accentVelocity")).toInteger(fallback_)); }
+    double slideMsOr(double fallback_ = 0) const { return has(Field::SlideMs) ? double(slideMs) : extras.value(QLatin1StringView("slideMs")).toDouble(fallback_); }
+    double gainDbOr(double fallback_ = 0) const { return has(Field::GainDb) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 using DrumPadTable = std::variant<MidiWavetableName, MidiDrumTableName, QJsonValue>;
@@ -2437,19 +2523,23 @@ struct DrumPadFilter {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, CutoffHz = 1, Resonance = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const DrumPadFilter&) const = default;
-    DrumPadFilter withType(MidiFilterType value) const { DrumPadFilter copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    DrumPadFilter withCutoffHz(double value) const { DrumPadFilter copy = *this; copy.cutoffHz = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    DrumPadFilter withResonance(double value) const { DrumPadFilter copy = *this; copy.resonance = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    DrumPadFilter withType(MidiFilterType value) const { DrumPadFilter copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    DrumPadFilter withCutoffHz(double value) const { DrumPadFilter copy = *this; copy.cutoffHz = std::move(value); copy.setOmitted(Field::CutoffHz, false); dropExtrasKey(copy.extras, QStringLiteral("cutoffHz")); return copy; }
+    DrumPadFilter withResonance(double value) const { DrumPadFilter copy = *this; copy.resonance = std::move(value); copy.setOmitted(Field::Resonance, false); dropExtrasKey(copy.extras, QStringLiteral("resonance")); return copy; }
 
     static DrumPadFilter fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(type)) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double cutoffHzOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(cutoffHz) : extras.value(QLatin1StringView("cutoffHz")).toDouble(fallback_); }
-    double resonanceOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(resonance) : extras.value(QLatin1StringView("resonance")).toDouble(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(toJsonString(type)) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double cutoffHzOr(double fallback_ = 0) const { return has(Field::CutoffHz) ? double(cutoffHz) : extras.value(QLatin1StringView("cutoffHz")).toDouble(fallback_); }
+    double resonanceOr(double fallback_ = 0) const { return has(Field::Resonance) ? double(resonance) : extras.value(QLatin1StringView("resonance")).toDouble(fallback_); }
 };
 
 struct DrumPad {
@@ -2477,49 +2567,53 @@ struct DrumPad {
     QJsonObject extras;
     std::bitset<17> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Name = 0, Table = 1, Position = 2, Semitones = 3, PitchEnvAmount = 4, PitchEnvDecayMs = 5, NoiseLevel = 6, NoiseColor = 7, RingHz = 8, RingMix = 9, AttackMs = 10, HoldMs = 11, DecayMs = 12, Curve = 13, Filter = 14, Level = 15, VelocityToLevel = 16 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const DrumPad&) const = default;
-    DrumPad withName(QString value) const { DrumPad copy = *this; copy.name = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    DrumPad withTable(DrumPadTable value) const { DrumPad copy = *this; copy.table = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    DrumPad withPosition(double value) const { DrumPad copy = *this; copy.position = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    DrumPad withSemitones(double value) const { DrumPad copy = *this; copy.semitones = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    DrumPad withPitchEnvAmount(double value) const { DrumPad copy = *this; copy.pitchEnvAmount = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    DrumPad withPitchEnvDecayMs(double value) const { DrumPad copy = *this; copy.pitchEnvDecayMs = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    DrumPad withNoiseLevel(double value) const { DrumPad copy = *this; copy.noiseLevel = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    DrumPad withNoiseColor(double value) const { DrumPad copy = *this; copy.noiseColor = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    DrumPad withRingHz(double value) const { DrumPad copy = *this; copy.ringHz = std::move(value); copy.omittedFields_.reset(8); return copy; }
-    DrumPad withRingMix(double value) const { DrumPad copy = *this; copy.ringMix = std::move(value); copy.omittedFields_.reset(9); return copy; }
-    DrumPad withAttackMs(double value) const { DrumPad copy = *this; copy.attackMs = std::move(value); copy.omittedFields_.reset(10); return copy; }
-    DrumPad withHoldMs(double value) const { DrumPad copy = *this; copy.holdMs = std::move(value); copy.omittedFields_.reset(11); return copy; }
-    DrumPad withDecayMs(double value) const { DrumPad copy = *this; copy.decayMs = std::move(value); copy.omittedFields_.reset(12); return copy; }
-    DrumPad withCurve(double value) const { DrumPad copy = *this; copy.curve = std::move(value); copy.omittedFields_.reset(13); return copy; }
-    DrumPad withFilter(std::optional<Box<DrumPadFilter>> value) const { DrumPad copy = *this; copy.filter = std::move(value); copy.omittedFields_.reset(14); return copy; }
-    DrumPad withLevel(double value) const { DrumPad copy = *this; copy.level = std::move(value); copy.omittedFields_.reset(15); return copy; }
-    DrumPad withVelocityToLevel(double value) const { DrumPad copy = *this; copy.velocityToLevel = std::move(value); copy.omittedFields_.reset(16); return copy; }
+    DrumPad withName(QString value) const { DrumPad copy = *this; copy.name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
+    DrumPad withTable(DrumPadTable value) const { DrumPad copy = *this; copy.table = std::move(value); copy.setOmitted(Field::Table, false); dropExtrasKey(copy.extras, QStringLiteral("table")); return copy; }
+    DrumPad withPosition(double value) const { DrumPad copy = *this; copy.position = std::move(value); copy.setOmitted(Field::Position, false); dropExtrasKey(copy.extras, QStringLiteral("position")); return copy; }
+    DrumPad withSemitones(double value) const { DrumPad copy = *this; copy.semitones = std::move(value); copy.setOmitted(Field::Semitones, false); dropExtrasKey(copy.extras, QStringLiteral("semitones")); return copy; }
+    DrumPad withPitchEnvAmount(double value) const { DrumPad copy = *this; copy.pitchEnvAmount = std::move(value); copy.setOmitted(Field::PitchEnvAmount, false); dropExtrasKey(copy.extras, QStringLiteral("pitchEnvAmount")); return copy; }
+    DrumPad withPitchEnvDecayMs(double value) const { DrumPad copy = *this; copy.pitchEnvDecayMs = std::move(value); copy.setOmitted(Field::PitchEnvDecayMs, false); dropExtrasKey(copy.extras, QStringLiteral("pitchEnvDecayMs")); return copy; }
+    DrumPad withNoiseLevel(double value) const { DrumPad copy = *this; copy.noiseLevel = std::move(value); copy.setOmitted(Field::NoiseLevel, false); dropExtrasKey(copy.extras, QStringLiteral("noiseLevel")); return copy; }
+    DrumPad withNoiseColor(double value) const { DrumPad copy = *this; copy.noiseColor = std::move(value); copy.setOmitted(Field::NoiseColor, false); dropExtrasKey(copy.extras, QStringLiteral("noiseColor")); return copy; }
+    DrumPad withRingHz(double value) const { DrumPad copy = *this; copy.ringHz = std::move(value); copy.setOmitted(Field::RingHz, false); dropExtrasKey(copy.extras, QStringLiteral("ringHz")); return copy; }
+    DrumPad withRingMix(double value) const { DrumPad copy = *this; copy.ringMix = std::move(value); copy.setOmitted(Field::RingMix, false); dropExtrasKey(copy.extras, QStringLiteral("ringMix")); return copy; }
+    DrumPad withAttackMs(double value) const { DrumPad copy = *this; copy.attackMs = std::move(value); copy.setOmitted(Field::AttackMs, false); dropExtrasKey(copy.extras, QStringLiteral("attackMs")); return copy; }
+    DrumPad withHoldMs(double value) const { DrumPad copy = *this; copy.holdMs = std::move(value); copy.setOmitted(Field::HoldMs, false); dropExtrasKey(copy.extras, QStringLiteral("holdMs")); return copy; }
+    DrumPad withDecayMs(double value) const { DrumPad copy = *this; copy.decayMs = std::move(value); copy.setOmitted(Field::DecayMs, false); dropExtrasKey(copy.extras, QStringLiteral("decayMs")); return copy; }
+    DrumPad withCurve(double value) const { DrumPad copy = *this; copy.curve = std::move(value); copy.setOmitted(Field::Curve, false); dropExtrasKey(copy.extras, QStringLiteral("curve")); return copy; }
+    DrumPad withFilter(std::optional<Box<DrumPadFilter>> value) const { DrumPad copy = *this; copy.filter = std::move(value); copy.setOmitted(Field::Filter, false); dropExtrasKey(copy.extras, QStringLiteral("filter")); return copy; }
+    DrumPad withLevel(double value) const { DrumPad copy = *this; copy.level = std::move(value); copy.setOmitted(Field::Level, false); dropExtrasKey(copy.extras, QStringLiteral("level")); return copy; }
+    DrumPad withVelocityToLevel(double value) const { DrumPad copy = *this; copy.velocityToLevel = std::move(value); copy.setOmitted(Field::VelocityToLevel, false); dropExtrasKey(copy.extras, QStringLiteral("velocityToLevel")); return copy; }
 
     static DrumPad fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     double panOr(double fallback_ = 0) const { return pan.has_value() ? double(*pan) : extras.value(QLatin1StringView("pan")).toDouble(fallback_); }
     double tuneOr(double fallback_ = 0) const { return tune.has_value() ? double(*tune) : extras.value(QLatin1StringView("tune")).toDouble(fallback_); }
     int64_t chokeGroupOr(int64_t fallback_ = 0) const { return chokeGroup.has_value() ? int64_t(*chokeGroup) : static_cast<int64_t>(extras.value(QLatin1StringView("chokeGroup")).toInteger(fallback_)); }
     int64_t chokeOr(int64_t fallback_ = 0) const { return choke.has_value() ? int64_t(*choke) : static_cast<int64_t>(extras.value(QLatin1StringView("choke")).toInteger(fallback_)); }
-    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
-    double positionOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(position) : extras.value(QLatin1StringView("position")).toDouble(fallback_); }
-    double semitonesOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(semitones) : extras.value(QLatin1StringView("semitones")).toDouble(fallback_); }
-    double pitchEnvAmountOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(pitchEnvAmount) : extras.value(QLatin1StringView("pitchEnvAmount")).toDouble(fallback_); }
-    double pitchEnvDecayMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(pitchEnvDecayMs) : extras.value(QLatin1StringView("pitchEnvDecayMs")).toDouble(fallback_); }
-    double noiseLevelOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(noiseLevel) : extras.value(QLatin1StringView("noiseLevel")).toDouble(fallback_); }
-    double noiseColorOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(noiseColor) : extras.value(QLatin1StringView("noiseColor")).toDouble(fallback_); }
-    double ringHzOr(double fallback_ = 0) const { return !omittedFields_.test(8) ? double(ringHz) : extras.value(QLatin1StringView("ringHz")).toDouble(fallback_); }
-    double ringMixOr(double fallback_ = 0) const { return !omittedFields_.test(9) ? double(ringMix) : extras.value(QLatin1StringView("ringMix")).toDouble(fallback_); }
-    double attackMsOr(double fallback_ = 0) const { return !omittedFields_.test(10) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
-    double holdMsOr(double fallback_ = 0) const { return !omittedFields_.test(11) ? double(holdMs) : extras.value(QLatin1StringView("holdMs")).toDouble(fallback_); }
-    double decayMsOr(double fallback_ = 0) const { return !omittedFields_.test(12) ? double(decayMs) : extras.value(QLatin1StringView("decayMs")).toDouble(fallback_); }
-    double curveOr(double fallback_ = 0) const { return !omittedFields_.test(13) ? double(curve) : extras.value(QLatin1StringView("curve")).toDouble(fallback_); }
-    double levelOr(double fallback_ = 0) const { return !omittedFields_.test(15) ? double(level) : extras.value(QLatin1StringView("level")).toDouble(fallback_); }
-    double velocityToLevelOr(double fallback_ = 0) const { return !omittedFields_.test(16) ? double(velocityToLevel) : extras.value(QLatin1StringView("velocityToLevel")).toDouble(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return has(Field::Name) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    double positionOr(double fallback_ = 0) const { return has(Field::Position) ? double(position) : extras.value(QLatin1StringView("position")).toDouble(fallback_); }
+    double semitonesOr(double fallback_ = 0) const { return has(Field::Semitones) ? double(semitones) : extras.value(QLatin1StringView("semitones")).toDouble(fallback_); }
+    double pitchEnvAmountOr(double fallback_ = 0) const { return has(Field::PitchEnvAmount) ? double(pitchEnvAmount) : extras.value(QLatin1StringView("pitchEnvAmount")).toDouble(fallback_); }
+    double pitchEnvDecayMsOr(double fallback_ = 0) const { return has(Field::PitchEnvDecayMs) ? double(pitchEnvDecayMs) : extras.value(QLatin1StringView("pitchEnvDecayMs")).toDouble(fallback_); }
+    double noiseLevelOr(double fallback_ = 0) const { return has(Field::NoiseLevel) ? double(noiseLevel) : extras.value(QLatin1StringView("noiseLevel")).toDouble(fallback_); }
+    double noiseColorOr(double fallback_ = 0) const { return has(Field::NoiseColor) ? double(noiseColor) : extras.value(QLatin1StringView("noiseColor")).toDouble(fallback_); }
+    double ringHzOr(double fallback_ = 0) const { return has(Field::RingHz) ? double(ringHz) : extras.value(QLatin1StringView("ringHz")).toDouble(fallback_); }
+    double ringMixOr(double fallback_ = 0) const { return has(Field::RingMix) ? double(ringMix) : extras.value(QLatin1StringView("ringMix")).toDouble(fallback_); }
+    double attackMsOr(double fallback_ = 0) const { return has(Field::AttackMs) ? double(attackMs) : extras.value(QLatin1StringView("attackMs")).toDouble(fallback_); }
+    double holdMsOr(double fallback_ = 0) const { return has(Field::HoldMs) ? double(holdMs) : extras.value(QLatin1StringView("holdMs")).toDouble(fallback_); }
+    double decayMsOr(double fallback_ = 0) const { return has(Field::DecayMs) ? double(decayMs) : extras.value(QLatin1StringView("decayMs")).toDouble(fallback_); }
+    double curveOr(double fallback_ = 0) const { return has(Field::Curve) ? double(curve) : extras.value(QLatin1StringView("curve")).toDouble(fallback_); }
+    double levelOr(double fallback_ = 0) const { return has(Field::Level) ? double(level) : extras.value(QLatin1StringView("level")).toDouble(fallback_); }
+    double velocityToLevelOr(double fallback_ = 0) const { return has(Field::VelocityToLevel) ? double(velocityToLevel) : extras.value(QLatin1StringView("velocityToLevel")).toDouble(fallback_); }
 };
 
 struct MidiInstrumentDrum {
@@ -2535,24 +2629,28 @@ struct MidiInstrumentDrum {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, BaseNote = 1, Pads = 2, GainDb = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MidiInstrumentDrum&) const = default;
-    MidiInstrumentDrum withType(QString value) const { MidiInstrumentDrum copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MidiInstrumentDrum withBaseNote(int64_t value) const { MidiInstrumentDrum copy = *this; copy.baseNote = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    MidiInstrumentDrum withPads(List<DrumPad> value) const { MidiInstrumentDrum copy = *this; copy.pads = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    MidiInstrumentDrum withGainDb(double value) const { MidiInstrumentDrum copy = *this; copy.gainDb = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    MidiInstrumentDrum withType(QString value) const { MidiInstrumentDrum copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    MidiInstrumentDrum withBaseNote(int64_t value) const { MidiInstrumentDrum copy = *this; copy.baseNote = std::move(value); copy.setOmitted(Field::BaseNote, false); dropExtrasKey(copy.extras, QStringLiteral("baseNote")); return copy; }
+    MidiInstrumentDrum withPads(List<DrumPad> value) const { MidiInstrumentDrum copy = *this; copy.pads = std::move(value); copy.setOmitted(Field::Pads, false); dropExtrasKey(copy.extras, QStringLiteral("pads")); return copy; }
+    MidiInstrumentDrum withGainDb(double value) const { MidiInstrumentDrum copy = *this; copy.gainDb = std::move(value); copy.setOmitted(Field::GainDb, false); dropExtrasKey(copy.extras, QStringLiteral("gainDb")); return copy; }
 
     static MidiInstrumentDrum fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
     QString kitOr(const QString& fallback_ = {}) const { return kit.has_value() ? QString(toJsonString(*kit)) : extras.value(QLatin1StringView("kit")).toString(fallback_); }
     QString presetOr(const QString& fallback_ = {}) const { return preset.has_value() ? QString(*preset) : extras.value(QLatin1StringView("preset")).toString(fallback_); }
     QString noteMapOr(const QString& fallback_ = {}) const { return noteMap.has_value() ? QString(toJsonString(*noteMap)) : extras.value(QLatin1StringView("noteMap")).toString(fallback_); }
     int64_t voiceLimitOr(int64_t fallback_ = 0) const { return voiceLimit.has_value() ? int64_t(*voiceLimit) : static_cast<int64_t>(extras.value(QLatin1StringView("voiceLimit")).toInteger(fallback_)); }
-    int64_t baseNoteOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(baseNote) : static_cast<int64_t>(extras.value(QLatin1StringView("baseNote")).toInteger(fallback_)); }
-    double gainDbOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
+    int64_t baseNoteOr(int64_t fallback_ = 0) const { return has(Field::BaseNote) ? int64_t(baseNote) : static_cast<int64_t>(extras.value(QLatin1StringView("baseNote")).toInteger(fallback_)); }
+    double gainDbOr(double fallback_ = 0) const { return has(Field::GainDb) ? double(gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
 using MidiInstrument = std::variant<JuceMidiInstrument, SamplerMidiInstrument, ModalMidiInstrument, VstMidiInstrument, MidiInstrumentSubtractive, MidiInstrumentWavetable, MidiInstrumentBass, MidiInstrumentDrum, QJsonValue>;
@@ -2569,25 +2667,29 @@ struct TimelineChord {
     QJsonObject extras;
     std::bitset<6> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, StartTick = 1, DurationTick = 2, Root = 3, Quality = 4, Inversion = 5 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineChord&) const = default;
-    TimelineChord withId(QString value) const { TimelineChord copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineChord withStartTick(int64_t value) const { TimelineChord copy = *this; copy.startTick = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineChord withDurationTick(int64_t value) const { TimelineChord copy = *this; copy.durationTick = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TimelineChord withRoot(int64_t value) const { TimelineChord copy = *this; copy.root = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    TimelineChord withQuality(ChordQuality value) const { TimelineChord copy = *this; copy.quality = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    TimelineChord withInversion(int64_t value) const { TimelineChord copy = *this; copy.inversion = std::move(value); copy.omittedFields_.reset(5); return copy; }
+    TimelineChord withId(QString value) const { TimelineChord copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TimelineChord withStartTick(int64_t value) const { TimelineChord copy = *this; copy.startTick = std::move(value); copy.setOmitted(Field::StartTick, false); dropExtrasKey(copy.extras, QStringLiteral("startTick")); return copy; }
+    TimelineChord withDurationTick(int64_t value) const { TimelineChord copy = *this; copy.durationTick = std::move(value); copy.setOmitted(Field::DurationTick, false); dropExtrasKey(copy.extras, QStringLiteral("durationTick")); return copy; }
+    TimelineChord withRoot(int64_t value) const { TimelineChord copy = *this; copy.root = std::move(value); copy.setOmitted(Field::Root, false); dropExtrasKey(copy.extras, QStringLiteral("root")); return copy; }
+    TimelineChord withQuality(ChordQuality value) const { TimelineChord copy = *this; copy.quality = std::move(value); copy.setOmitted(Field::Quality, false); dropExtrasKey(copy.extras, QStringLiteral("quality")); return copy; }
+    TimelineChord withInversion(int64_t value) const { TimelineChord copy = *this; copy.inversion = std::move(value); copy.setOmitted(Field::Inversion, false); dropExtrasKey(copy.extras, QStringLiteral("inversion")); return copy; }
 
     static TimelineChord fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    int64_t startTickOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(startTick) : static_cast<int64_t>(extras.value(QLatin1StringView("startTick")).toInteger(fallback_)); }
-    int64_t durationTickOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(durationTick) : static_cast<int64_t>(extras.value(QLatin1StringView("durationTick")).toInteger(fallback_)); }
-    int64_t rootOr(int64_t fallback_ = 0) const { return !omittedFields_.test(3) ? int64_t(root) : static_cast<int64_t>(extras.value(QLatin1StringView("root")).toInteger(fallback_)); }
-    QString qualityOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(toJsonString(quality)) : extras.value(QLatin1StringView("quality")).toString(fallback_); }
-    int64_t inversionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(inversion) : static_cast<int64_t>(extras.value(QLatin1StringView("inversion")).toInteger(fallback_)); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    int64_t startTickOr(int64_t fallback_ = 0) const { return has(Field::StartTick) ? int64_t(startTick) : static_cast<int64_t>(extras.value(QLatin1StringView("startTick")).toInteger(fallback_)); }
+    int64_t durationTickOr(int64_t fallback_ = 0) const { return has(Field::DurationTick) ? int64_t(durationTick) : static_cast<int64_t>(extras.value(QLatin1StringView("durationTick")).toInteger(fallback_)); }
+    int64_t rootOr(int64_t fallback_ = 0) const { return has(Field::Root) ? int64_t(root) : static_cast<int64_t>(extras.value(QLatin1StringView("root")).toInteger(fallback_)); }
+    QString qualityOr(const QString& fallback_ = {}) const { return has(Field::Quality) ? QString(toJsonString(quality)) : extras.value(QLatin1StringView("quality")).toString(fallback_); }
+    int64_t inversionOr(int64_t fallback_ = 0) const { return has(Field::Inversion) ? int64_t(inversion) : static_cast<int64_t>(extras.value(QLatin1StringView("inversion")).toInteger(fallback_)); }
 };
 
 struct AutomationTargetMixer {
@@ -2596,17 +2698,21 @@ struct AutomationTargetMixer {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0, Param = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const AutomationTargetMixer&) const = default;
-    AutomationTargetMixer withKind(QString value) const { AutomationTargetMixer copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    AutomationTargetMixer withParam(AutomationTargetMixerParam value) const { AutomationTargetMixer copy = *this; copy.param = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    AutomationTargetMixer withKind(QString value) const { AutomationTargetMixer copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    AutomationTargetMixer withParam(AutomationTargetMixerParam value) const { AutomationTargetMixer copy = *this; copy.param = std::move(value); copy.setOmitted(Field::Param, false); dropExtrasKey(copy.extras, QStringLiteral("param")); return copy; }
 
     static AutomationTargetMixer fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
-    QString paramOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(param)) : extras.value(QLatin1StringView("param")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString paramOr(const QString& fallback_ = {}) const { return has(Field::Param) ? QString(toJsonString(param)) : extras.value(QLatin1StringView("param")).toString(fallback_); }
 };
 
 struct AutomationTargetDevice {
@@ -2616,19 +2722,23 @@ struct AutomationTargetDevice {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0, DeviceId = 1, Param = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const AutomationTargetDevice&) const = default;
-    AutomationTargetDevice withKind(QString value) const { AutomationTargetDevice copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    AutomationTargetDevice withDeviceId(QString value) const { AutomationTargetDevice copy = *this; copy.deviceId = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    AutomationTargetDevice withParam(QString value) const { AutomationTargetDevice copy = *this; copy.param = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    AutomationTargetDevice withKind(QString value) const { AutomationTargetDevice copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    AutomationTargetDevice withDeviceId(QString value) const { AutomationTargetDevice copy = *this; copy.deviceId = std::move(value); copy.setOmitted(Field::DeviceId, false); dropExtrasKey(copy.extras, QStringLiteral("deviceId")); return copy; }
+    AutomationTargetDevice withParam(QString value) const { AutomationTargetDevice copy = *this; copy.param = std::move(value); copy.setOmitted(Field::Param, false); dropExtrasKey(copy.extras, QStringLiteral("param")); return copy; }
 
     static AutomationTargetDevice fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
-    QString deviceIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(deviceId) : extras.value(QLatin1StringView("deviceId")).toString(fallback_); }
-    QString paramOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(param) : extras.value(QLatin1StringView("param")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString deviceIdOr(const QString& fallback_ = {}) const { return has(Field::DeviceId) ? QString(deviceId) : extras.value(QLatin1StringView("deviceId")).toString(fallback_); }
+    QString paramOr(const QString& fallback_ = {}) const { return has(Field::Param) ? QString(param) : extras.value(QLatin1StringView("param")).toString(fallback_); }
 };
 
 struct AutomationTargetClip {
@@ -2637,17 +2747,21 @@ struct AutomationTargetClip {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0, Property = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const AutomationTargetClip&) const = default;
-    AutomationTargetClip withKind(QString value) const { AutomationTargetClip copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    AutomationTargetClip withProperty(QString value) const { AutomationTargetClip copy = *this; copy.property = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    AutomationTargetClip withKind(QString value) const { AutomationTargetClip copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    AutomationTargetClip withProperty(QString value) const { AutomationTargetClip copy = *this; copy.property = std::move(value); copy.setOmitted(Field::Property, false); dropExtrasKey(copy.extras, QStringLiteral("property")); return copy; }
 
     static AutomationTargetClip fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
-    QString propertyOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(property) : extras.value(QLatin1StringView("property")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString propertyOr(const QString& fallback_ = {}) const { return has(Field::Property) ? QString(property) : extras.value(QLatin1StringView("property")).toString(fallback_); }
 };
 
 using AutomationTarget = std::variant<AutomationTargetMixer, AutomationTargetDevice, AutomationTargetClip, QJsonValue>;
@@ -2661,17 +2775,21 @@ struct AutomationLanePointsItem {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { TimeMs = 0, Value = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const AutomationLanePointsItem&) const = default;
-    AutomationLanePointsItem withTimeMs(double value) const { AutomationLanePointsItem copy = *this; copy.timeMs = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    AutomationLanePointsItem withValue(double value) const { AutomationLanePointsItem copy = *this; copy.value = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    AutomationLanePointsItem withTimeMs(double value) const { AutomationLanePointsItem copy = *this; copy.timeMs = std::move(value); copy.setOmitted(Field::TimeMs, false); dropExtrasKey(copy.extras, QStringLiteral("timeMs")); return copy; }
+    AutomationLanePointsItem withValue(double value) const { AutomationLanePointsItem copy = *this; copy.value = std::move(value); copy.setOmitted(Field::Value, false); dropExtrasKey(copy.extras, QStringLiteral("value")); return copy; }
 
     static AutomationLanePointsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double timeMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
-    double valueOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(value) : extras.value(QLatin1StringView("value")).toDouble(fallback_); }
+    double timeMsOr(double fallback_ = 0) const { return has(Field::TimeMs) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
+    double valueOr(double fallback_ = 0) const { return has(Field::Value) ? double(value) : extras.value(QLatin1StringView("value")).toDouble(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
@@ -2683,17 +2801,21 @@ struct AutomationLane {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Target = 1, Points = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const AutomationLane&) const = default;
-    AutomationLane withId(QString value) const { AutomationLane copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    AutomationLane withTarget(AutomationTarget value) const { AutomationLane copy = *this; copy.target = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    AutomationLane withPoints(List<AutomationLanePointsItem> value) const { AutomationLane copy = *this; copy.points = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    AutomationLane withId(QString value) const { AutomationLane copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    AutomationLane withTarget(AutomationTarget value) const { AutomationLane copy = *this; copy.target = std::move(value); copy.setOmitted(Field::Target, false); dropExtrasKey(copy.extras, QStringLiteral("target")); return copy; }
+    AutomationLane withPoints(List<AutomationLanePointsItem> value) const { AutomationLane copy = *this; copy.points = std::move(value); copy.setOmitted(Field::Points, false); dropExtrasKey(copy.extras, QStringLiteral("points")); return copy; }
 
     static AutomationLane fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
     bool enabledOr(bool fallback_ = false) const { return enabled.has_value() ? bool(*enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
 };
 
@@ -2703,17 +2825,21 @@ struct StepKey {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Tonic = 0, Mode = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepKey&) const = default;
-    StepKey withTonic(int64_t value) const { StepKey copy = *this; copy.tonic = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    StepKey withMode(StepKeyMode value) const { StepKey copy = *this; copy.mode = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    StepKey withTonic(int64_t value) const { StepKey copy = *this; copy.tonic = std::move(value); copy.setOmitted(Field::Tonic, false); dropExtrasKey(copy.extras, QStringLiteral("tonic")); return copy; }
+    StepKey withMode(StepKeyMode value) const { StepKey copy = *this; copy.mode = std::move(value); copy.setOmitted(Field::Mode, false); dropExtrasKey(copy.extras, QStringLiteral("mode")); return copy; }
 
     static StepKey fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t tonicOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(tonic) : static_cast<int64_t>(extras.value(QLatin1StringView("tonic")).toInteger(fallback_)); }
-    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    int64_t tonicOr(int64_t fallback_ = 0) const { return has(Field::Tonic) ? int64_t(tonic) : static_cast<int64_t>(extras.value(QLatin1StringView("tonic")).toInteger(fallback_)); }
+    QString modeOr(const QString& fallback_ = {}) const { return has(Field::Mode) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
 };
 
 struct StepRowAssignmentNote {
@@ -2722,17 +2848,21 @@ struct StepRowAssignmentNote {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Pitch = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepRowAssignmentNote&) const = default;
-    StepRowAssignmentNote withType(QString value) const { StepRowAssignmentNote copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    StepRowAssignmentNote withPitch(int64_t value) const { StepRowAssignmentNote copy = *this; copy.pitch = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    StepRowAssignmentNote withType(QString value) const { StepRowAssignmentNote copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    StepRowAssignmentNote withPitch(int64_t value) const { StepRowAssignmentNote copy = *this; copy.pitch = std::move(value); copy.setOmitted(Field::Pitch, false); dropExtrasKey(copy.extras, QStringLiteral("pitch")); return copy; }
 
     static StepRowAssignmentNote fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    int64_t pitchOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(pitch) : static_cast<int64_t>(extras.value(QLatin1StringView("pitch")).toInteger(fallback_)); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    int64_t pitchOr(int64_t fallback_ = 0) const { return has(Field::Pitch) ? int64_t(pitch) : static_cast<int64_t>(extras.value(QLatin1StringView("pitch")).toInteger(fallback_)); }
 };
 
 struct StepRowAssignmentMelodic {
@@ -2741,17 +2871,21 @@ struct StepRowAssignmentMelodic {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Pitch = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepRowAssignmentMelodic&) const = default;
-    StepRowAssignmentMelodic withType(QString value) const { StepRowAssignmentMelodic copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    StepRowAssignmentMelodic withPitch(int64_t value) const { StepRowAssignmentMelodic copy = *this; copy.pitch = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    StepRowAssignmentMelodic withType(QString value) const { StepRowAssignmentMelodic copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    StepRowAssignmentMelodic withPitch(int64_t value) const { StepRowAssignmentMelodic copy = *this; copy.pitch = std::move(value); copy.setOmitted(Field::Pitch, false); dropExtrasKey(copy.extras, QStringLiteral("pitch")); return copy; }
 
     static StepRowAssignmentMelodic fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    int64_t pitchOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(pitch) : static_cast<int64_t>(extras.value(QLatin1StringView("pitch")).toInteger(fallback_)); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    int64_t pitchOr(int64_t fallback_ = 0) const { return has(Field::Pitch) ? int64_t(pitch) : static_cast<int64_t>(extras.value(QLatin1StringView("pitch")).toInteger(fallback_)); }
 };
 
 struct StepRowAssignmentKit {
@@ -2760,17 +2894,21 @@ struct StepRowAssignmentKit {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Pad = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepRowAssignmentKit&) const = default;
-    StepRowAssignmentKit withType(QString value) const { StepRowAssignmentKit copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    StepRowAssignmentKit withPad(int64_t value) const { StepRowAssignmentKit copy = *this; copy.pad = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    StepRowAssignmentKit withType(QString value) const { StepRowAssignmentKit copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    StepRowAssignmentKit withPad(int64_t value) const { StepRowAssignmentKit copy = *this; copy.pad = std::move(value); copy.setOmitted(Field::Pad, false); dropExtrasKey(copy.extras, QStringLiteral("pad")); return copy; }
 
     static StepRowAssignmentKit fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    int64_t padOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(pad) : static_cast<int64_t>(extras.value(QLatin1StringView("pad")).toInteger(fallback_)); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    int64_t padOr(int64_t fallback_ = 0) const { return has(Field::Pad) ? int64_t(pad) : static_cast<int64_t>(extras.value(QLatin1StringView("pad")).toInteger(fallback_)); }
 };
 
 struct StepRowAssignmentDegree {
@@ -2780,19 +2918,23 @@ struct StepRowAssignmentDegree {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Degree = 1, Octave = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepRowAssignmentDegree&) const = default;
-    StepRowAssignmentDegree withType(QString value) const { StepRowAssignmentDegree copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    StepRowAssignmentDegree withDegree(StepDegree value) const { StepRowAssignmentDegree copy = *this; copy.degree = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    StepRowAssignmentDegree withOctave(int64_t value) const { StepRowAssignmentDegree copy = *this; copy.octave = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    StepRowAssignmentDegree withType(QString value) const { StepRowAssignmentDegree copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    StepRowAssignmentDegree withDegree(StepDegree value) const { StepRowAssignmentDegree copy = *this; copy.degree = std::move(value); copy.setOmitted(Field::Degree, false); dropExtrasKey(copy.extras, QStringLiteral("degree")); return copy; }
+    StepRowAssignmentDegree withOctave(int64_t value) const { StepRowAssignmentDegree copy = *this; copy.octave = std::move(value); copy.setOmitted(Field::Octave, false); dropExtrasKey(copy.extras, QStringLiteral("octave")); return copy; }
 
     static StepRowAssignmentDegree fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    QString degreeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(degree)) : extras.value(QLatin1StringView("degree")).toString(fallback_); }
-    int64_t octaveOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(octave) : static_cast<int64_t>(extras.value(QLatin1StringView("octave")).toInteger(fallback_)); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString degreeOr(const QString& fallback_ = {}) const { return has(Field::Degree) ? QString(toJsonString(degree)) : extras.value(QLatin1StringView("degree")).toString(fallback_); }
+    int64_t octaveOr(int64_t fallback_ = 0) const { return has(Field::Octave) ? int64_t(octave) : static_cast<int64_t>(extras.value(QLatin1StringView("octave")).toInteger(fallback_)); }
 };
 
 struct StepAutomationTargetCc {
@@ -2801,17 +2943,21 @@ struct StepAutomationTargetCc {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0, Cc = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepAutomationTargetCc&) const = default;
-    StepAutomationTargetCc withKind(QString value) const { StepAutomationTargetCc copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    StepAutomationTargetCc withCc(int64_t value) const { StepAutomationTargetCc copy = *this; copy.cc = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    StepAutomationTargetCc withKind(QString value) const { StepAutomationTargetCc copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    StepAutomationTargetCc withCc(int64_t value) const { StepAutomationTargetCc copy = *this; copy.cc = std::move(value); copy.setOmitted(Field::Cc, false); dropExtrasKey(copy.extras, QStringLiteral("cc")); return copy; }
 
     static StepAutomationTargetCc fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
-    int64_t ccOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(cc) : static_cast<int64_t>(extras.value(QLatin1StringView("cc")).toInteger(fallback_)); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    int64_t ccOr(int64_t fallback_ = 0) const { return has(Field::Cc) ? int64_t(cc) : static_cast<int64_t>(extras.value(QLatin1StringView("cc")).toInteger(fallback_)); }
 };
 
 struct StepAutomationTargetPitchBend {
@@ -2819,15 +2965,19 @@ struct StepAutomationTargetPitchBend {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepAutomationTargetPitchBend&) const = default;
-    StepAutomationTargetPitchBend withKind(QString value) const { StepAutomationTargetPitchBend copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    StepAutomationTargetPitchBend withKind(QString value) const { StepAutomationTargetPitchBend copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
 
     static StepAutomationTargetPitchBend fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
 };
 
 struct StepAutomationTargetChannelPressure {
@@ -2835,15 +2985,19 @@ struct StepAutomationTargetChannelPressure {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepAutomationTargetChannelPressure&) const = default;
-    StepAutomationTargetChannelPressure withKind(QString value) const { StepAutomationTargetChannelPressure copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    StepAutomationTargetChannelPressure withKind(QString value) const { StepAutomationTargetChannelPressure copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
 
     static StepAutomationTargetChannelPressure fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
 };
 
 struct StepAutomationTargetDevice {
@@ -2853,19 +3007,23 @@ struct StepAutomationTargetDevice {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0, DeviceId = 1, Param = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepAutomationTargetDevice&) const = default;
-    StepAutomationTargetDevice withKind(QString value) const { StepAutomationTargetDevice copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    StepAutomationTargetDevice withDeviceId(QString value) const { StepAutomationTargetDevice copy = *this; copy.deviceId = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    StepAutomationTargetDevice withParam(QString value) const { StepAutomationTargetDevice copy = *this; copy.param = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    StepAutomationTargetDevice withKind(QString value) const { StepAutomationTargetDevice copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    StepAutomationTargetDevice withDeviceId(QString value) const { StepAutomationTargetDevice copy = *this; copy.deviceId = std::move(value); copy.setOmitted(Field::DeviceId, false); dropExtrasKey(copy.extras, QStringLiteral("deviceId")); return copy; }
+    StepAutomationTargetDevice withParam(QString value) const { StepAutomationTargetDevice copy = *this; copy.param = std::move(value); copy.setOmitted(Field::Param, false); dropExtrasKey(copy.extras, QStringLiteral("param")); return copy; }
 
     static StepAutomationTargetDevice fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
-    QString deviceIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(deviceId) : extras.value(QLatin1StringView("deviceId")).toString(fallback_); }
-    QString paramOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(param) : extras.value(QLatin1StringView("param")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString deviceIdOr(const QString& fallback_ = {}) const { return has(Field::DeviceId) ? QString(deviceId) : extras.value(QLatin1StringView("deviceId")).toString(fallback_); }
+    QString paramOr(const QString& fallback_ = {}) const { return has(Field::Param) ? QString(param) : extras.value(QLatin1StringView("param")).toString(fallback_); }
 };
 
 using StepAutomationTarget = std::variant<StepAutomationTargetCc, StepAutomationTargetPitchBend, StepAutomationTargetChannelPressure, StepAutomationTargetDevice, QJsonValue>;
@@ -2878,16 +3036,20 @@ struct StepRowAssignmentAutomation {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Target = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepRowAssignmentAutomation&) const = default;
-    StepRowAssignmentAutomation withType(QString value) const { StepRowAssignmentAutomation copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    StepRowAssignmentAutomation withTarget(StepAutomationTarget value) const { StepRowAssignmentAutomation copy = *this; copy.target = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    StepRowAssignmentAutomation withType(QString value) const { StepRowAssignmentAutomation copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    StepRowAssignmentAutomation withTarget(StepAutomationTarget value) const { StepRowAssignmentAutomation copy = *this; copy.target = std::move(value); copy.setOmitted(Field::Target, false); dropExtrasKey(copy.extras, QStringLiteral("target")); return copy; }
 
     static StepRowAssignmentAutomation fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
 };
 
 using StepRowAssignment = std::variant<StepRowAssignmentNote, StepRowAssignmentMelodic, StepRowAssignmentKit, StepRowAssignmentDegree, StepRowAssignmentAutomation, QJsonValue>;
@@ -2899,15 +3061,19 @@ struct StepConditionAlways {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepConditionAlways&) const = default;
-    StepConditionAlways withType(QString value) const { StepConditionAlways copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    StepConditionAlways withType(QString value) const { StepConditionAlways copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
 
     static StepConditionAlways fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
 };
 
 struct StepConditionRecurrence {
@@ -2917,19 +3083,23 @@ struct StepConditionRecurrence {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Iteration = 1, Cycles = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepConditionRecurrence&) const = default;
-    StepConditionRecurrence withType(QString value) const { StepConditionRecurrence copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    StepConditionRecurrence withIteration(int64_t value) const { StepConditionRecurrence copy = *this; copy.iteration = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    StepConditionRecurrence withCycles(int64_t value) const { StepConditionRecurrence copy = *this; copy.cycles = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    StepConditionRecurrence withType(QString value) const { StepConditionRecurrence copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    StepConditionRecurrence withIteration(int64_t value) const { StepConditionRecurrence copy = *this; copy.iteration = std::move(value); copy.setOmitted(Field::Iteration, false); dropExtrasKey(copy.extras, QStringLiteral("iteration")); return copy; }
+    StepConditionRecurrence withCycles(int64_t value) const { StepConditionRecurrence copy = *this; copy.cycles = std::move(value); copy.setOmitted(Field::Cycles, false); dropExtrasKey(copy.extras, QStringLiteral("cycles")); return copy; }
 
     static StepConditionRecurrence fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    int64_t iterationOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(iteration) : static_cast<int64_t>(extras.value(QLatin1StringView("iteration")).toInteger(fallback_)); }
-    int64_t cyclesOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(cycles) : static_cast<int64_t>(extras.value(QLatin1StringView("cycles")).toInteger(fallback_)); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    int64_t iterationOr(int64_t fallback_ = 0) const { return has(Field::Iteration) ? int64_t(iteration) : static_cast<int64_t>(extras.value(QLatin1StringView("iteration")).toInteger(fallback_)); }
+    int64_t cyclesOr(int64_t fallback_ = 0) const { return has(Field::Cycles) ? int64_t(cycles) : static_cast<int64_t>(extras.value(QLatin1StringView("cycles")).toInteger(fallback_)); }
 };
 
 struct StepConditionFirst {
@@ -2937,15 +3107,19 @@ struct StepConditionFirst {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepConditionFirst&) const = default;
-    StepConditionFirst withType(QString value) const { StepConditionFirst copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    StepConditionFirst withType(QString value) const { StepConditionFirst copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
 
     static StepConditionFirst fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
 };
 
 struct StepConditionLast {
@@ -2953,15 +3127,19 @@ struct StepConditionLast {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepConditionLast&) const = default;
-    StepConditionLast withType(QString value) const { StepConditionLast copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    StepConditionLast withType(QString value) const { StepConditionLast copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
 
     static StepConditionLast fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
 };
 
 using StepCondition = std::variant<StepConditionAlways, StepConditionRecurrence, StepConditionFirst, StepConditionLast, QJsonValue>;
@@ -2993,8 +3171,6 @@ struct StepCell {
 
     static StepCell fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     bool onOr(bool fallback_ = false) const { return on.has_value() ? bool(*on) : extras.value(QLatin1StringView("on")).toBool(fallback_); }
     int64_t velocityOr(int64_t fallback_ = 0) const { return velocity.has_value() ? int64_t(*velocity) : static_cast<int64_t>(extras.value(QLatin1StringView("velocity")).toInteger(fallback_)); }
@@ -3035,38 +3211,42 @@ struct StepRow {
     QJsonObject extras;
     std::bitset<13> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Assignment = 1, Mute = 2, Solo = 3, LengthSteps = 4, LoopStart = 5, LoopEnd = 6, StepRate = 7, Playback = 8, MidiChannel = 9, AutomationMode = 10, Subrows = 11, Steps = 12 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepRow&) const = default;
-    StepRow withId(QString value) const { StepRow copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    StepRow withAssignment(StepRowAssignment value) const { StepRow copy = *this; copy.assignment = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    StepRow withMute(bool value) const { StepRow copy = *this; copy.mute = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    StepRow withSolo(bool value) const { StepRow copy = *this; copy.solo = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    StepRow withLengthSteps(int64_t value) const { StepRow copy = *this; copy.lengthSteps = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    StepRow withLoopStart(int64_t value) const { StepRow copy = *this; copy.loopStart = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    StepRow withLoopEnd(int64_t value) const { StepRow copy = *this; copy.loopEnd = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    StepRow withStepRate(StepRate value) const { StepRow copy = *this; copy.stepRate = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    StepRow withPlayback(StepPlaybackMode value) const { StepRow copy = *this; copy.playback = std::move(value); copy.omittedFields_.reset(8); return copy; }
-    StepRow withMidiChannel(int64_t value) const { StepRow copy = *this; copy.midiChannel = std::move(value); copy.omittedFields_.reset(9); return copy; }
-    StepRow withAutomationMode(StepAutomationMode value) const { StepRow copy = *this; copy.automationMode = std::move(value); copy.omittedFields_.reset(10); return copy; }
-    StepRow withSubrows(std::vector<StepEditMode> value) const { StepRow copy = *this; copy.subrows = std::move(value); copy.omittedFields_.reset(11); return copy; }
-    StepRow withSteps(List<StepCell> value) const { StepRow copy = *this; copy.steps = std::move(value); copy.omittedFields_.reset(12); return copy; }
+    StepRow withId(QString value) const { StepRow copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    StepRow withAssignment(StepRowAssignment value) const { StepRow copy = *this; copy.assignment = std::move(value); copy.setOmitted(Field::Assignment, false); dropExtrasKey(copy.extras, QStringLiteral("assignment")); return copy; }
+    StepRow withMute(bool value) const { StepRow copy = *this; copy.mute = std::move(value); copy.setOmitted(Field::Mute, false); dropExtrasKey(copy.extras, QStringLiteral("mute")); return copy; }
+    StepRow withSolo(bool value) const { StepRow copy = *this; copy.solo = std::move(value); copy.setOmitted(Field::Solo, false); dropExtrasKey(copy.extras, QStringLiteral("solo")); return copy; }
+    StepRow withLengthSteps(int64_t value) const { StepRow copy = *this; copy.lengthSteps = std::move(value); copy.setOmitted(Field::LengthSteps, false); dropExtrasKey(copy.extras, QStringLiteral("lengthSteps")); return copy; }
+    StepRow withLoopStart(int64_t value) const { StepRow copy = *this; copy.loopStart = std::move(value); copy.setOmitted(Field::LoopStart, false); dropExtrasKey(copy.extras, QStringLiteral("loopStart")); return copy; }
+    StepRow withLoopEnd(int64_t value) const { StepRow copy = *this; copy.loopEnd = std::move(value); copy.setOmitted(Field::LoopEnd, false); dropExtrasKey(copy.extras, QStringLiteral("loopEnd")); return copy; }
+    StepRow withStepRate(StepRate value) const { StepRow copy = *this; copy.stepRate = std::move(value); copy.setOmitted(Field::StepRate, false); dropExtrasKey(copy.extras, QStringLiteral("stepRate")); return copy; }
+    StepRow withPlayback(StepPlaybackMode value) const { StepRow copy = *this; copy.playback = std::move(value); copy.setOmitted(Field::Playback, false); dropExtrasKey(copy.extras, QStringLiteral("playback")); return copy; }
+    StepRow withMidiChannel(int64_t value) const { StepRow copy = *this; copy.midiChannel = std::move(value); copy.setOmitted(Field::MidiChannel, false); dropExtrasKey(copy.extras, QStringLiteral("midiChannel")); return copy; }
+    StepRow withAutomationMode(StepAutomationMode value) const { StepRow copy = *this; copy.automationMode = std::move(value); copy.setOmitted(Field::AutomationMode, false); dropExtrasKey(copy.extras, QStringLiteral("automationMode")); return copy; }
+    StepRow withSubrows(std::vector<StepEditMode> value) const { StepRow copy = *this; copy.subrows = std::move(value); copy.setOmitted(Field::Subrows, false); dropExtrasKey(copy.extras, QStringLiteral("subrows")); return copy; }
+    StepRow withSteps(List<StepCell> value) const { StepRow copy = *this; copy.steps = std::move(value); copy.setOmitted(Field::Steps, false); dropExtrasKey(copy.extras, QStringLiteral("steps")); return copy; }
 
     static StepRow fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
     QString nameOr(const QString& fallback_ = {}) const { return name.has_value() ? QString(*name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
     QString colorOr(const QString& fallback_ = {}) const { return color.has_value() ? QString(*color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
-    bool muteOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(mute) : extras.value(QLatin1StringView("mute")).toBool(fallback_); }
-    bool soloOr(bool fallback_ = false) const { return !omittedFields_.test(3) ? bool(solo) : extras.value(QLatin1StringView("solo")).toBool(fallback_); }
-    int64_t lengthStepsOr(int64_t fallback_ = 0) const { return !omittedFields_.test(4) ? int64_t(lengthSteps) : static_cast<int64_t>(extras.value(QLatin1StringView("lengthSteps")).toInteger(fallback_)); }
-    int64_t loopStartOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(loopStart) : static_cast<int64_t>(extras.value(QLatin1StringView("loopStart")).toInteger(fallback_)); }
-    int64_t loopEndOr(int64_t fallback_ = 0) const { return !omittedFields_.test(6) ? int64_t(loopEnd) : static_cast<int64_t>(extras.value(QLatin1StringView("loopEnd")).toInteger(fallback_)); }
-    QString stepRateOr(const QString& fallback_ = {}) const { return !omittedFields_.test(7) ? QString(toJsonString(stepRate)) : extras.value(QLatin1StringView("stepRate")).toString(fallback_); }
-    QString playbackOr(const QString& fallback_ = {}) const { return !omittedFields_.test(8) ? QString(toJsonString(playback)) : extras.value(QLatin1StringView("playback")).toString(fallback_); }
-    int64_t midiChannelOr(int64_t fallback_ = 0) const { return !omittedFields_.test(9) ? int64_t(midiChannel) : static_cast<int64_t>(extras.value(QLatin1StringView("midiChannel")).toInteger(fallback_)); }
-    QString automationModeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(10) ? QString(toJsonString(automationMode)) : extras.value(QLatin1StringView("automationMode")).toString(fallback_); }
+    bool muteOr(bool fallback_ = false) const { return has(Field::Mute) ? bool(mute) : extras.value(QLatin1StringView("mute")).toBool(fallback_); }
+    bool soloOr(bool fallback_ = false) const { return has(Field::Solo) ? bool(solo) : extras.value(QLatin1StringView("solo")).toBool(fallback_); }
+    int64_t lengthStepsOr(int64_t fallback_ = 0) const { return has(Field::LengthSteps) ? int64_t(lengthSteps) : static_cast<int64_t>(extras.value(QLatin1StringView("lengthSteps")).toInteger(fallback_)); }
+    int64_t loopStartOr(int64_t fallback_ = 0) const { return has(Field::LoopStart) ? int64_t(loopStart) : static_cast<int64_t>(extras.value(QLatin1StringView("loopStart")).toInteger(fallback_)); }
+    int64_t loopEndOr(int64_t fallback_ = 0) const { return has(Field::LoopEnd) ? int64_t(loopEnd) : static_cast<int64_t>(extras.value(QLatin1StringView("loopEnd")).toInteger(fallback_)); }
+    QString stepRateOr(const QString& fallback_ = {}) const { return has(Field::StepRate) ? QString(toJsonString(stepRate)) : extras.value(QLatin1StringView("stepRate")).toString(fallback_); }
+    QString playbackOr(const QString& fallback_ = {}) const { return has(Field::Playback) ? QString(toJsonString(playback)) : extras.value(QLatin1StringView("playback")).toString(fallback_); }
+    int64_t midiChannelOr(int64_t fallback_ = 0) const { return has(Field::MidiChannel) ? int64_t(midiChannel) : static_cast<int64_t>(extras.value(QLatin1StringView("midiChannel")).toInteger(fallback_)); }
+    QString automationModeOr(const QString& fallback_ = {}) const { return has(Field::AutomationMode) ? QString(toJsonString(automationMode)) : extras.value(QLatin1StringView("automationMode")).toString(fallback_); }
     bool subrowsExpandedOr(bool fallback_ = false) const { return subrowsExpanded.has_value() ? bool(*subrowsExpanded) : extras.value(QLatin1StringView("subrowsExpanded")).toBool(fallback_); }
 };
 
@@ -3093,46 +3273,50 @@ struct StepPattern {
     QJsonObject extras;
     std::bitset<17> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Version = 0, Seed = 1, LengthSteps = 2, StepRate = 3, Playback = 4, Legato = 5, Swing = 6, SwingDivision = 7, PitchSource = 8, Scale = 9, NoTranspose = 10, ScaleQuantize = 11, MidiChannel = 12, AutomationMode = 13, Mono = 14, Name = 15, Rows = 16 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const StepPattern&) const = default;
-    StepPattern withVersion(int64_t value) const { StepPattern copy = *this; copy.version = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    StepPattern withSeed(int64_t value) const { StepPattern copy = *this; copy.seed = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    StepPattern withLengthSteps(int64_t value) const { StepPattern copy = *this; copy.lengthSteps = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    StepPattern withStepRate(StepRate value) const { StepPattern copy = *this; copy.stepRate = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    StepPattern withPlayback(StepPlaybackMode value) const { StepPattern copy = *this; copy.playback = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    StepPattern withLegato(bool value) const { StepPattern copy = *this; copy.legato = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    StepPattern withSwing(int64_t value) const { StepPattern copy = *this; copy.swing = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    StepPattern withSwingDivision(StepSwingDivision value) const { StepPattern copy = *this; copy.swingDivision = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    StepPattern withPitchSource(StepPitchSource value) const { StepPattern copy = *this; copy.pitchSource = std::move(value); copy.omittedFields_.reset(8); return copy; }
-    StepPattern withScale(StepScaleId value) const { StepPattern copy = *this; copy.scale = std::move(value); copy.omittedFields_.reset(9); return copy; }
-    StepPattern withNoTranspose(bool value) const { StepPattern copy = *this; copy.noTranspose = std::move(value); copy.omittedFields_.reset(10); return copy; }
-    StepPattern withScaleQuantize(bool value) const { StepPattern copy = *this; copy.scaleQuantize = std::move(value); copy.omittedFields_.reset(11); return copy; }
-    StepPattern withMidiChannel(int64_t value) const { StepPattern copy = *this; copy.midiChannel = std::move(value); copy.omittedFields_.reset(12); return copy; }
-    StepPattern withAutomationMode(StepAutomationMode value) const { StepPattern copy = *this; copy.automationMode = std::move(value); copy.omittedFields_.reset(13); return copy; }
-    StepPattern withMono(bool value) const { StepPattern copy = *this; copy.mono = std::move(value); copy.omittedFields_.reset(14); return copy; }
-    StepPattern withName(QString value) const { StepPattern copy = *this; copy.name = std::move(value); copy.omittedFields_.reset(15); return copy; }
-    StepPattern withRows(List<StepRow> value) const { StepPattern copy = *this; copy.rows = std::move(value); copy.omittedFields_.reset(16); return copy; }
+    StepPattern withVersion(int64_t value) const { StepPattern copy = *this; copy.version = std::move(value); copy.setOmitted(Field::Version, false); dropExtrasKey(copy.extras, QStringLiteral("version")); return copy; }
+    StepPattern withSeed(int64_t value) const { StepPattern copy = *this; copy.seed = std::move(value); copy.setOmitted(Field::Seed, false); dropExtrasKey(copy.extras, QStringLiteral("seed")); return copy; }
+    StepPattern withLengthSteps(int64_t value) const { StepPattern copy = *this; copy.lengthSteps = std::move(value); copy.setOmitted(Field::LengthSteps, false); dropExtrasKey(copy.extras, QStringLiteral("lengthSteps")); return copy; }
+    StepPattern withStepRate(StepRate value) const { StepPattern copy = *this; copy.stepRate = std::move(value); copy.setOmitted(Field::StepRate, false); dropExtrasKey(copy.extras, QStringLiteral("stepRate")); return copy; }
+    StepPattern withPlayback(StepPlaybackMode value) const { StepPattern copy = *this; copy.playback = std::move(value); copy.setOmitted(Field::Playback, false); dropExtrasKey(copy.extras, QStringLiteral("playback")); return copy; }
+    StepPattern withLegato(bool value) const { StepPattern copy = *this; copy.legato = std::move(value); copy.setOmitted(Field::Legato, false); dropExtrasKey(copy.extras, QStringLiteral("legato")); return copy; }
+    StepPattern withSwing(int64_t value) const { StepPattern copy = *this; copy.swing = std::move(value); copy.setOmitted(Field::Swing, false); dropExtrasKey(copy.extras, QStringLiteral("swing")); return copy; }
+    StepPattern withSwingDivision(StepSwingDivision value) const { StepPattern copy = *this; copy.swingDivision = std::move(value); copy.setOmitted(Field::SwingDivision, false); dropExtrasKey(copy.extras, QStringLiteral("swingDivision")); return copy; }
+    StepPattern withPitchSource(StepPitchSource value) const { StepPattern copy = *this; copy.pitchSource = std::move(value); copy.setOmitted(Field::PitchSource, false); dropExtrasKey(copy.extras, QStringLiteral("pitchSource")); return copy; }
+    StepPattern withScale(StepScaleId value) const { StepPattern copy = *this; copy.scale = std::move(value); copy.setOmitted(Field::Scale, false); dropExtrasKey(copy.extras, QStringLiteral("scale")); return copy; }
+    StepPattern withNoTranspose(bool value) const { StepPattern copy = *this; copy.noTranspose = std::move(value); copy.setOmitted(Field::NoTranspose, false); dropExtrasKey(copy.extras, QStringLiteral("noTranspose")); return copy; }
+    StepPattern withScaleQuantize(bool value) const { StepPattern copy = *this; copy.scaleQuantize = std::move(value); copy.setOmitted(Field::ScaleQuantize, false); dropExtrasKey(copy.extras, QStringLiteral("scaleQuantize")); return copy; }
+    StepPattern withMidiChannel(int64_t value) const { StepPattern copy = *this; copy.midiChannel = std::move(value); copy.setOmitted(Field::MidiChannel, false); dropExtrasKey(copy.extras, QStringLiteral("midiChannel")); return copy; }
+    StepPattern withAutomationMode(StepAutomationMode value) const { StepPattern copy = *this; copy.automationMode = std::move(value); copy.setOmitted(Field::AutomationMode, false); dropExtrasKey(copy.extras, QStringLiteral("automationMode")); return copy; }
+    StepPattern withMono(bool value) const { StepPattern copy = *this; copy.mono = std::move(value); copy.setOmitted(Field::Mono, false); dropExtrasKey(copy.extras, QStringLiteral("mono")); return copy; }
+    StepPattern withName(QString value) const { StepPattern copy = *this; copy.name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
+    StepPattern withRows(List<StepRow> value) const { StepPattern copy = *this; copy.rows = std::move(value); copy.setOmitted(Field::Rows, false); dropExtrasKey(copy.extras, QStringLiteral("rows")); return copy; }
 
     static StepPattern fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t versionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(version) : static_cast<int64_t>(extras.value(QLatin1StringView("version")).toInteger(fallback_)); }
-    int64_t seedOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(seed) : static_cast<int64_t>(extras.value(QLatin1StringView("seed")).toInteger(fallback_)); }
-    int64_t lengthStepsOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(lengthSteps) : static_cast<int64_t>(extras.value(QLatin1StringView("lengthSteps")).toInteger(fallback_)); }
-    QString stepRateOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(toJsonString(stepRate)) : extras.value(QLatin1StringView("stepRate")).toString(fallback_); }
-    QString playbackOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(toJsonString(playback)) : extras.value(QLatin1StringView("playback")).toString(fallback_); }
-    bool legatoOr(bool fallback_ = false) const { return !omittedFields_.test(5) ? bool(legato) : extras.value(QLatin1StringView("legato")).toBool(fallback_); }
-    int64_t swingOr(int64_t fallback_ = 0) const { return !omittedFields_.test(6) ? int64_t(swing) : static_cast<int64_t>(extras.value(QLatin1StringView("swing")).toInteger(fallback_)); }
-    QString swingDivisionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(7) ? QString(toJsonString(swingDivision)) : extras.value(QLatin1StringView("swingDivision")).toString(fallback_); }
-    QString pitchSourceOr(const QString& fallback_ = {}) const { return !omittedFields_.test(8) ? QString(toJsonString(pitchSource)) : extras.value(QLatin1StringView("pitchSource")).toString(fallback_); }
-    QString scaleOr(const QString& fallback_ = {}) const { return !omittedFields_.test(9) ? QString(toJsonString(scale)) : extras.value(QLatin1StringView("scale")).toString(fallback_); }
-    bool noTransposeOr(bool fallback_ = false) const { return !omittedFields_.test(10) ? bool(noTranspose) : extras.value(QLatin1StringView("noTranspose")).toBool(fallback_); }
-    bool scaleQuantizeOr(bool fallback_ = false) const { return !omittedFields_.test(11) ? bool(scaleQuantize) : extras.value(QLatin1StringView("scaleQuantize")).toBool(fallback_); }
-    int64_t midiChannelOr(int64_t fallback_ = 0) const { return !omittedFields_.test(12) ? int64_t(midiChannel) : static_cast<int64_t>(extras.value(QLatin1StringView("midiChannel")).toInteger(fallback_)); }
-    QString automationModeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(13) ? QString(toJsonString(automationMode)) : extras.value(QLatin1StringView("automationMode")).toString(fallback_); }
-    bool monoOr(bool fallback_ = false) const { return !omittedFields_.test(14) ? bool(mono) : extras.value(QLatin1StringView("mono")).toBool(fallback_); }
-    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(15) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    int64_t versionOr(int64_t fallback_ = 0) const { return has(Field::Version) ? int64_t(version) : static_cast<int64_t>(extras.value(QLatin1StringView("version")).toInteger(fallback_)); }
+    int64_t seedOr(int64_t fallback_ = 0) const { return has(Field::Seed) ? int64_t(seed) : static_cast<int64_t>(extras.value(QLatin1StringView("seed")).toInteger(fallback_)); }
+    int64_t lengthStepsOr(int64_t fallback_ = 0) const { return has(Field::LengthSteps) ? int64_t(lengthSteps) : static_cast<int64_t>(extras.value(QLatin1StringView("lengthSteps")).toInteger(fallback_)); }
+    QString stepRateOr(const QString& fallback_ = {}) const { return has(Field::StepRate) ? QString(toJsonString(stepRate)) : extras.value(QLatin1StringView("stepRate")).toString(fallback_); }
+    QString playbackOr(const QString& fallback_ = {}) const { return has(Field::Playback) ? QString(toJsonString(playback)) : extras.value(QLatin1StringView("playback")).toString(fallback_); }
+    bool legatoOr(bool fallback_ = false) const { return has(Field::Legato) ? bool(legato) : extras.value(QLatin1StringView("legato")).toBool(fallback_); }
+    int64_t swingOr(int64_t fallback_ = 0) const { return has(Field::Swing) ? int64_t(swing) : static_cast<int64_t>(extras.value(QLatin1StringView("swing")).toInteger(fallback_)); }
+    QString swingDivisionOr(const QString& fallback_ = {}) const { return has(Field::SwingDivision) ? QString(toJsonString(swingDivision)) : extras.value(QLatin1StringView("swingDivision")).toString(fallback_); }
+    QString pitchSourceOr(const QString& fallback_ = {}) const { return has(Field::PitchSource) ? QString(toJsonString(pitchSource)) : extras.value(QLatin1StringView("pitchSource")).toString(fallback_); }
+    QString scaleOr(const QString& fallback_ = {}) const { return has(Field::Scale) ? QString(toJsonString(scale)) : extras.value(QLatin1StringView("scale")).toString(fallback_); }
+    bool noTransposeOr(bool fallback_ = false) const { return has(Field::NoTranspose) ? bool(noTranspose) : extras.value(QLatin1StringView("noTranspose")).toBool(fallback_); }
+    bool scaleQuantizeOr(bool fallback_ = false) const { return has(Field::ScaleQuantize) ? bool(scaleQuantize) : extras.value(QLatin1StringView("scaleQuantize")).toBool(fallback_); }
+    int64_t midiChannelOr(int64_t fallback_ = 0) const { return has(Field::MidiChannel) ? int64_t(midiChannel) : static_cast<int64_t>(extras.value(QLatin1StringView("midiChannel")).toInteger(fallback_)); }
+    QString automationModeOr(const QString& fallback_ = {}) const { return has(Field::AutomationMode) ? QString(toJsonString(automationMode)) : extras.value(QLatin1StringView("automationMode")).toString(fallback_); }
+    bool monoOr(bool fallback_ = false) const { return has(Field::Mono) ? bool(mono) : extras.value(QLatin1StringView("mono")).toBool(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return has(Field::Name) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
     QString rowSortOr(const QString& fallback_ = {}) const { return rowSort.has_value() ? QString(toJsonString(*rowSort)) : extras.value(QLatin1StringView("rowSort")).toString(fallback_); }
 };
 
@@ -3159,26 +3343,30 @@ struct TimelineTrack {
     QJsonObject extras;
     std::bitset<6> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Name = 1, Type = 2, Index = 3, Visible = 4, Locked = 5 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineTrack&) const = default;
-    TimelineTrack withId(QString value) const { TimelineTrack copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineTrack withName(QString value) const { TimelineTrack copy = *this; copy.name = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineTrack withType(TimelineTrackType value) const { TimelineTrack copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TimelineTrack withIndex(int64_t value) const { TimelineTrack copy = *this; copy.index = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    TimelineTrack withVisible(bool value) const { TimelineTrack copy = *this; copy.visible = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    TimelineTrack withLocked(bool value) const { TimelineTrack copy = *this; copy.locked = std::move(value); copy.omittedFields_.reset(5); return copy; }
+    TimelineTrack withId(QString value) const { TimelineTrack copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TimelineTrack withName(QString value) const { TimelineTrack copy = *this; copy.name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
+    TimelineTrack withType(TimelineTrackType value) const { TimelineTrack copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    TimelineTrack withIndex(int64_t value) const { TimelineTrack copy = *this; copy.index = std::move(value); copy.setOmitted(Field::Index, false); dropExtrasKey(copy.extras, QStringLiteral("index")); return copy; }
+    TimelineTrack withVisible(bool value) const { TimelineTrack copy = *this; copy.visible = std::move(value); copy.setOmitted(Field::Visible, false); dropExtrasKey(copy.extras, QStringLiteral("visible")); return copy; }
+    TimelineTrack withLocked(bool value) const { TimelineTrack copy = *this; copy.locked = std::move(value); copy.setOmitted(Field::Locked, false); dropExtrasKey(copy.extras, QStringLiteral("locked")); return copy; }
 
     static TimelineTrack fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(type)) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    int64_t indexOr(int64_t fallback_ = 0) const { return !omittedFields_.test(3) ? int64_t(index) : static_cast<int64_t>(extras.value(QLatin1StringView("index")).toInteger(fallback_)); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return has(Field::Name) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(toJsonString(type)) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    int64_t indexOr(int64_t fallback_ = 0) const { return has(Field::Index) ? int64_t(index) : static_cast<int64_t>(extras.value(QLatin1StringView("index")).toInteger(fallback_)); }
     QString folderIdOr(const QString& fallback_ = {}) const { return folderId.has_value() ? QString(*folderId) : extras.value(QLatin1StringView("folderId")).toString(fallback_); }
-    bool visibleOr(bool fallback_ = false) const { return !omittedFields_.test(4) ? bool(visible) : extras.value(QLatin1StringView("visible")).toBool(fallback_); }
-    bool lockedOr(bool fallback_ = false) const { return !omittedFields_.test(5) ? bool(locked) : extras.value(QLatin1StringView("locked")).toBool(fallback_); }
+    bool visibleOr(bool fallback_ = false) const { return has(Field::Visible) ? bool(visible) : extras.value(QLatin1StringView("visible")).toBool(fallback_); }
+    bool lockedOr(bool fallback_ = false) const { return has(Field::Locked) ? bool(locked) : extras.value(QLatin1StringView("locked")).toBool(fallback_); }
     bool mutedOr(bool fallback_ = false) const { return muted.has_value() ? bool(*muted) : extras.value(QLatin1StringView("muted")).toBool(fallback_); }
     bool soloOr(bool fallback_ = false) const { return solo.has_value() ? bool(*solo) : extras.value(QLatin1StringView("solo")).toBool(fallback_); }
     double heightPxOr(double fallback_ = 0) const { return heightPx.has_value() ? double(*heightPx) : extras.value(QLatin1StringView("heightPx")).toDouble(fallback_); }
@@ -3194,17 +3382,21 @@ struct TimelineTrackFolder {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Name = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineTrackFolder&) const = default;
-    TimelineTrackFolder withId(QString value) const { TimelineTrackFolder copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineTrackFolder withName(QString value) const { TimelineTrackFolder copy = *this; copy.name = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TimelineTrackFolder withId(QString value) const { TimelineTrackFolder copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TimelineTrackFolder withName(QString value) const { TimelineTrackFolder copy = *this; copy.name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
 
     static TimelineTrackFolder fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return has(Field::Name) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
 };
 
 struct TimelineClipQuantize {
@@ -3213,17 +3405,21 @@ struct TimelineClipQuantize {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Grid = 0, Strength = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineClipQuantize&) const = default;
-    TimelineClipQuantize withGrid(TimelineClipQuantizeGrid value) const { TimelineClipQuantize copy = *this; copy.grid = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineClipQuantize withStrength(double value) const { TimelineClipQuantize copy = *this; copy.strength = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TimelineClipQuantize withGrid(TimelineClipQuantizeGrid value) const { TimelineClipQuantize copy = *this; copy.grid = std::move(value); copy.setOmitted(Field::Grid, false); dropExtrasKey(copy.extras, QStringLiteral("grid")); return copy; }
+    TimelineClipQuantize withStrength(double value) const { TimelineClipQuantize copy = *this; copy.strength = std::move(value); copy.setOmitted(Field::Strength, false); dropExtrasKey(copy.extras, QStringLiteral("strength")); return copy; }
 
     static TimelineClipQuantize fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString gridOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(grid)) : extras.value(QLatin1StringView("grid")).toString(fallback_); }
-    double strengthOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
+    QString gridOr(const QString& fallback_ = {}) const { return has(Field::Grid) ? QString(toJsonString(grid)) : extras.value(QLatin1StringView("grid")).toString(fallback_); }
+    double strengthOr(double fallback_ = 0) const { return has(Field::Strength) ? double(strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
 };
 
 struct ProductionGenerationSnapshotReferencesItem {
@@ -3235,20 +3431,24 @@ struct ProductionGenerationSnapshotReferencesItem {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0, AssetId = 1, Descriptor = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ProductionGenerationSnapshotReferencesItem&) const = default;
-    ProductionGenerationSnapshotReferencesItem withKind(ProductionReferenceKind value) const { ProductionGenerationSnapshotReferencesItem copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ProductionGenerationSnapshotReferencesItem withAssetId(QString value) const { ProductionGenerationSnapshotReferencesItem copy = *this; copy.assetId = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ProductionGenerationSnapshotReferencesItem withDescriptor(QString value) const { ProductionGenerationSnapshotReferencesItem copy = *this; copy.descriptor = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ProductionGenerationSnapshotReferencesItem withKind(ProductionReferenceKind value) const { ProductionGenerationSnapshotReferencesItem copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    ProductionGenerationSnapshotReferencesItem withAssetId(QString value) const { ProductionGenerationSnapshotReferencesItem copy = *this; copy.assetId = std::move(value); copy.setOmitted(Field::AssetId, false); dropExtrasKey(copy.extras, QStringLiteral("assetId")); return copy; }
+    ProductionGenerationSnapshotReferencesItem withDescriptor(QString value) const { ProductionGenerationSnapshotReferencesItem copy = *this; copy.descriptor = std::move(value); copy.setOmitted(Field::Descriptor, false); dropExtrasKey(copy.extras, QStringLiteral("descriptor")); return copy; }
 
     static ProductionGenerationSnapshotReferencesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
-    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return has(Field::AssetId) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
     QString entityIdOr(const QString& fallback_ = {}) const { return entityId.has_value() ? QString(*entityId) : extras.value(QLatin1StringView("entityId")).toString(fallback_); }
-    QString descriptorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(descriptor) : extras.value(QLatin1StringView("descriptor")).toString(fallback_); }
+    QString descriptorOr(const QString& fallback_ = {}) const { return has(Field::Descriptor) ? QString(descriptor) : extras.value(QLatin1StringView("descriptor")).toString(fallback_); }
     QString revisionOr(const QString& fallback_ = {}) const { return revision.has_value() ? QString(*revision) : extras.value(QLatin1StringView("revision")).toString(fallback_); }
 };
 
@@ -3268,8 +3468,6 @@ struct ProductionGenerationSnapshotSpeech {
 
     static ProductionGenerationSnapshotSpeech fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     QString textOr(const QString& fallback_ = {}) const { return text.has_value() ? QString(*text) : extras.value(QLatin1StringView("text")).toString(fallback_); }
     QString directionOr(const QString& fallback_ = {}) const { return direction.has_value() ? QString(*direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
@@ -3287,17 +3485,21 @@ struct ProductionPlayableWindow {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { StartMs = 0, EndMs = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ProductionPlayableWindow&) const = default;
-    ProductionPlayableWindow withStartMs(double value) const { ProductionPlayableWindow copy = *this; copy.startMs = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ProductionPlayableWindow withEndMs(double value) const { ProductionPlayableWindow copy = *this; copy.endMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ProductionPlayableWindow withStartMs(double value) const { ProductionPlayableWindow copy = *this; copy.startMs = std::move(value); copy.setOmitted(Field::StartMs, false); dropExtrasKey(copy.extras, QStringLiteral("startMs")); return copy; }
+    ProductionPlayableWindow withEndMs(double value) const { ProductionPlayableWindow copy = *this; copy.endMs = std::move(value); copy.setOmitted(Field::EndMs, false); dropExtrasKey(copy.extras, QStringLiteral("endMs")); return copy; }
 
     static ProductionPlayableWindow fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double startMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(startMs) : extras.value(QLatin1StringView("startMs")).toDouble(fallback_); }
-    double endMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(endMs) : extras.value(QLatin1StringView("endMs")).toDouble(fallback_); }
+    double startMsOr(double fallback_ = 0) const { return has(Field::StartMs) ? double(startMs) : extras.value(QLatin1StringView("startMs")).toDouble(fallback_); }
+    double endMsOr(double fallback_ = 0) const { return has(Field::EndMs) ? double(endMs) : extras.value(QLatin1StringView("endMs")).toDouble(fallback_); }
 };
 
 struct ProductionGenerationSnapshotSourceContext {
@@ -3313,30 +3515,34 @@ struct ProductionGenerationSnapshotSourceContext {
     QJsonObject extras;
     std::bitset<8> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { SequenceId = 0, ClipId = 1, SourceAssetId = 2, SourceStartMs = 3, SourceEndMs = 4, TimelineStartMs = 5, TimelineDurationMs = 6, SpeedMultiplier = 7 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ProductionGenerationSnapshotSourceContext&) const = default;
-    ProductionGenerationSnapshotSourceContext withSequenceId(QString value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.sequenceId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ProductionGenerationSnapshotSourceContext withClipId(QString value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.clipId = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ProductionGenerationSnapshotSourceContext withSourceAssetId(QString value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.sourceAssetId = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ProductionGenerationSnapshotSourceContext withSourceStartMs(double value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.sourceStartMs = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ProductionGenerationSnapshotSourceContext withSourceEndMs(double value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.sourceEndMs = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    ProductionGenerationSnapshotSourceContext withTimelineStartMs(double value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.timelineStartMs = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    ProductionGenerationSnapshotSourceContext withTimelineDurationMs(double value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.timelineDurationMs = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    ProductionGenerationSnapshotSourceContext withSpeedMultiplier(double value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.speedMultiplier = std::move(value); copy.omittedFields_.reset(7); return copy; }
+    ProductionGenerationSnapshotSourceContext withSequenceId(QString value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.sequenceId = std::move(value); copy.setOmitted(Field::SequenceId, false); dropExtrasKey(copy.extras, QStringLiteral("sequenceId")); return copy; }
+    ProductionGenerationSnapshotSourceContext withClipId(QString value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.clipId = std::move(value); copy.setOmitted(Field::ClipId, false); dropExtrasKey(copy.extras, QStringLiteral("clipId")); return copy; }
+    ProductionGenerationSnapshotSourceContext withSourceAssetId(QString value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.sourceAssetId = std::move(value); copy.setOmitted(Field::SourceAssetId, false); dropExtrasKey(copy.extras, QStringLiteral("sourceAssetId")); return copy; }
+    ProductionGenerationSnapshotSourceContext withSourceStartMs(double value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.sourceStartMs = std::move(value); copy.setOmitted(Field::SourceStartMs, false); dropExtrasKey(copy.extras, QStringLiteral("sourceStartMs")); return copy; }
+    ProductionGenerationSnapshotSourceContext withSourceEndMs(double value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.sourceEndMs = std::move(value); copy.setOmitted(Field::SourceEndMs, false); dropExtrasKey(copy.extras, QStringLiteral("sourceEndMs")); return copy; }
+    ProductionGenerationSnapshotSourceContext withTimelineStartMs(double value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.timelineStartMs = std::move(value); copy.setOmitted(Field::TimelineStartMs, false); dropExtrasKey(copy.extras, QStringLiteral("timelineStartMs")); return copy; }
+    ProductionGenerationSnapshotSourceContext withTimelineDurationMs(double value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.timelineDurationMs = std::move(value); copy.setOmitted(Field::TimelineDurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("timelineDurationMs")); return copy; }
+    ProductionGenerationSnapshotSourceContext withSpeedMultiplier(double value) const { ProductionGenerationSnapshotSourceContext copy = *this; copy.speedMultiplier = std::move(value); copy.setOmitted(Field::SpeedMultiplier, false); dropExtrasKey(copy.extras, QStringLiteral("speedMultiplier")); return copy; }
 
     static ProductionGenerationSnapshotSourceContext fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString sequenceIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(sequenceId) : extras.value(QLatin1StringView("sequenceId")).toString(fallback_); }
-    QString clipIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(clipId) : extras.value(QLatin1StringView("clipId")).toString(fallback_); }
-    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
+    QString sequenceIdOr(const QString& fallback_ = {}) const { return has(Field::SequenceId) ? QString(sequenceId) : extras.value(QLatin1StringView("sequenceId")).toString(fallback_); }
+    QString clipIdOr(const QString& fallback_ = {}) const { return has(Field::ClipId) ? QString(clipId) : extras.value(QLatin1StringView("clipId")).toString(fallback_); }
+    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return has(Field::SourceAssetId) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
     QString sourceTakeIdOr(const QString& fallback_ = {}) const { return sourceTakeId.has_value() ? QString(*sourceTakeId) : extras.value(QLatin1StringView("sourceTakeId")).toString(fallback_); }
-    double sourceStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(sourceStartMs) : extras.value(QLatin1StringView("sourceStartMs")).toDouble(fallback_); }
-    double sourceEndMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(sourceEndMs) : extras.value(QLatin1StringView("sourceEndMs")).toDouble(fallback_); }
-    double timelineStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(timelineStartMs) : extras.value(QLatin1StringView("timelineStartMs")).toDouble(fallback_); }
-    double timelineDurationMsOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(timelineDurationMs) : extras.value(QLatin1StringView("timelineDurationMs")).toDouble(fallback_); }
-    double speedMultiplierOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(speedMultiplier) : extras.value(QLatin1StringView("speedMultiplier")).toDouble(fallback_); }
+    double sourceStartMsOr(double fallback_ = 0) const { return has(Field::SourceStartMs) ? double(sourceStartMs) : extras.value(QLatin1StringView("sourceStartMs")).toDouble(fallback_); }
+    double sourceEndMsOr(double fallback_ = 0) const { return has(Field::SourceEndMs) ? double(sourceEndMs) : extras.value(QLatin1StringView("sourceEndMs")).toDouble(fallback_); }
+    double timelineStartMsOr(double fallback_ = 0) const { return has(Field::TimelineStartMs) ? double(timelineStartMs) : extras.value(QLatin1StringView("timelineStartMs")).toDouble(fallback_); }
+    double timelineDurationMsOr(double fallback_ = 0) const { return has(Field::TimelineDurationMs) ? double(timelineDurationMs) : extras.value(QLatin1StringView("timelineDurationMs")).toDouble(fallback_); }
+    double speedMultiplierOr(double fallback_ = 0) const { return has(Field::SpeedMultiplier) ? double(speedMultiplier) : extras.value(QLatin1StringView("speedMultiplier")).toDouble(fallback_); }
 };
 
 struct ProductionGenerationSnapshot {
@@ -3374,37 +3580,41 @@ struct ProductionGenerationSnapshot {
     QJsonObject extras;
     std::bitset<9> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { SchemaVersion = 0, BatchId = 1, RequestId = 2, CandidateId = 3, VariationId = 4, VariationIndex = 5, DestinationKind = 6, DestinationId = 7, Operation = 8 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ProductionGenerationSnapshot&) const = default;
-    ProductionGenerationSnapshot withSchemaVersion(int64_t value) const { ProductionGenerationSnapshot copy = *this; copy.schemaVersion = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ProductionGenerationSnapshot withBatchId(QString value) const { ProductionGenerationSnapshot copy = *this; copy.batchId = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ProductionGenerationSnapshot withRequestId(QString value) const { ProductionGenerationSnapshot copy = *this; copy.requestId = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ProductionGenerationSnapshot withCandidateId(QString value) const { ProductionGenerationSnapshot copy = *this; copy.candidateId = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ProductionGenerationSnapshot withVariationId(QString value) const { ProductionGenerationSnapshot copy = *this; copy.variationId = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    ProductionGenerationSnapshot withVariationIndex(int64_t value) const { ProductionGenerationSnapshot copy = *this; copy.variationIndex = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    ProductionGenerationSnapshot withDestinationKind(ProductionDestinationKind value) const { ProductionGenerationSnapshot copy = *this; copy.destinationKind = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    ProductionGenerationSnapshot withDestinationId(QString value) const { ProductionGenerationSnapshot copy = *this; copy.destinationId = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    ProductionGenerationSnapshot withOperation(ProductionOperation value) const { ProductionGenerationSnapshot copy = *this; copy.operation = std::move(value); copy.omittedFields_.reset(8); return copy; }
+    ProductionGenerationSnapshot withSchemaVersion(int64_t value) const { ProductionGenerationSnapshot copy = *this; copy.schemaVersion = std::move(value); copy.setOmitted(Field::SchemaVersion, false); dropExtrasKey(copy.extras, QStringLiteral("schemaVersion")); return copy; }
+    ProductionGenerationSnapshot withBatchId(QString value) const { ProductionGenerationSnapshot copy = *this; copy.batchId = std::move(value); copy.setOmitted(Field::BatchId, false); dropExtrasKey(copy.extras, QStringLiteral("batchId")); return copy; }
+    ProductionGenerationSnapshot withRequestId(QString value) const { ProductionGenerationSnapshot copy = *this; copy.requestId = std::move(value); copy.setOmitted(Field::RequestId, false); dropExtrasKey(copy.extras, QStringLiteral("requestId")); return copy; }
+    ProductionGenerationSnapshot withCandidateId(QString value) const { ProductionGenerationSnapshot copy = *this; copy.candidateId = std::move(value); copy.setOmitted(Field::CandidateId, false); dropExtrasKey(copy.extras, QStringLiteral("candidateId")); return copy; }
+    ProductionGenerationSnapshot withVariationId(QString value) const { ProductionGenerationSnapshot copy = *this; copy.variationId = std::move(value); copy.setOmitted(Field::VariationId, false); dropExtrasKey(copy.extras, QStringLiteral("variationId")); return copy; }
+    ProductionGenerationSnapshot withVariationIndex(int64_t value) const { ProductionGenerationSnapshot copy = *this; copy.variationIndex = std::move(value); copy.setOmitted(Field::VariationIndex, false); dropExtrasKey(copy.extras, QStringLiteral("variationIndex")); return copy; }
+    ProductionGenerationSnapshot withDestinationKind(ProductionDestinationKind value) const { ProductionGenerationSnapshot copy = *this; copy.destinationKind = std::move(value); copy.setOmitted(Field::DestinationKind, false); dropExtrasKey(copy.extras, QStringLiteral("destinationKind")); return copy; }
+    ProductionGenerationSnapshot withDestinationId(QString value) const { ProductionGenerationSnapshot copy = *this; copy.destinationId = std::move(value); copy.setOmitted(Field::DestinationId, false); dropExtrasKey(copy.extras, QStringLiteral("destinationId")); return copy; }
+    ProductionGenerationSnapshot withOperation(ProductionOperation value) const { ProductionGenerationSnapshot copy = *this; copy.operation = std::move(value); copy.setOmitted(Field::Operation, false); dropExtrasKey(copy.extras, QStringLiteral("operation")); return copy; }
 
     static ProductionGenerationSnapshot fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t schemaVersionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(schemaVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("schemaVersion")).toInteger(fallback_)); }
-    QString batchIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(batchId) : extras.value(QLatin1StringView("batchId")).toString(fallback_); }
-    QString requestIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(requestId) : extras.value(QLatin1StringView("requestId")).toString(fallback_); }
-    QString candidateIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(candidateId) : extras.value(QLatin1StringView("candidateId")).toString(fallback_); }
-    QString variationIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(variationId) : extras.value(QLatin1StringView("variationId")).toString(fallback_); }
-    int64_t variationIndexOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(variationIndex) : static_cast<int64_t>(extras.value(QLatin1StringView("variationIndex")).toInteger(fallback_)); }
-    QString destinationKindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(6) ? QString(toJsonString(destinationKind)) : extras.value(QLatin1StringView("destinationKind")).toString(fallback_); }
-    QString destinationIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(7) ? QString(destinationId) : extras.value(QLatin1StringView("destinationId")).toString(fallback_); }
+    int64_t schemaVersionOr(int64_t fallback_ = 0) const { return has(Field::SchemaVersion) ? int64_t(schemaVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("schemaVersion")).toInteger(fallback_)); }
+    QString batchIdOr(const QString& fallback_ = {}) const { return has(Field::BatchId) ? QString(batchId) : extras.value(QLatin1StringView("batchId")).toString(fallback_); }
+    QString requestIdOr(const QString& fallback_ = {}) const { return has(Field::RequestId) ? QString(requestId) : extras.value(QLatin1StringView("requestId")).toString(fallback_); }
+    QString candidateIdOr(const QString& fallback_ = {}) const { return has(Field::CandidateId) ? QString(candidateId) : extras.value(QLatin1StringView("candidateId")).toString(fallback_); }
+    QString variationIdOr(const QString& fallback_ = {}) const { return has(Field::VariationId) ? QString(variationId) : extras.value(QLatin1StringView("variationId")).toString(fallback_); }
+    int64_t variationIndexOr(int64_t fallback_ = 0) const { return has(Field::VariationIndex) ? int64_t(variationIndex) : static_cast<int64_t>(extras.value(QLatin1StringView("variationIndex")).toInteger(fallback_)); }
+    QString destinationKindOr(const QString& fallback_ = {}) const { return has(Field::DestinationKind) ? QString(toJsonString(destinationKind)) : extras.value(QLatin1StringView("destinationKind")).toString(fallback_); }
+    QString destinationIdOr(const QString& fallback_ = {}) const { return has(Field::DestinationId) ? QString(destinationId) : extras.value(QLatin1StringView("destinationId")).toString(fallback_); }
     QString ownerIdOr(const QString& fallback_ = {}) const { return ownerId.has_value() ? QString(*ownerId) : extras.value(QLatin1StringView("ownerId")).toString(fallback_); }
     QString projectIdOr(const QString& fallback_ = {}) const { return projectId.has_value() ? QString(*projectId) : extras.value(QLatin1StringView("projectId")).toString(fallback_); }
     QString documentIdOr(const QString& fallback_ = {}) const { return documentId.has_value() ? QString(*documentId) : extras.value(QLatin1StringView("documentId")).toString(fallback_); }
     int64_t targetVersionOr(int64_t fallback_ = 0) const { return targetVersion.has_value() ? int64_t(*targetVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("targetVersion")).toInteger(fallback_)); }
     QString originatingBeatIdOr(const QString& fallback_ = {}) const { return originatingBeatId.has_value() ? QString(*originatingBeatId) : extras.value(QLatin1StringView("originatingBeatId")).toString(fallback_); }
     QString originatingShotIdOr(const QString& fallback_ = {}) const { return originatingShotId.has_value() ? QString(*originatingShotId) : extras.value(QLatin1StringView("originatingShotId")).toString(fallback_); }
-    QString operationOr(const QString& fallback_ = {}) const { return !omittedFields_.test(8) ? QString(toJsonString(operation)) : extras.value(QLatin1StringView("operation")).toString(fallback_); }
+    QString operationOr(const QString& fallback_ = {}) const { return has(Field::Operation) ? QString(toJsonString(operation)) : extras.value(QLatin1StringView("operation")).toString(fallback_); }
     QString authoringFingerprintOr(const QString& fallback_ = {}) const { return authoringFingerprint.has_value() ? QString(*authoringFingerprint) : extras.value(QLatin1StringView("authoringFingerprint")).toString(fallback_); }
     QString executionRouteOr(const QString& fallback_ = {}) const { return executionRoute.has_value() ? QString(*executionRoute) : extras.value(QLatin1StringView("executionRoute")).toString(fallback_); }
     QString promptOr(const QString& fallback_ = {}) const { return prompt.has_value() ? QString(*prompt) : extras.value(QLatin1StringView("prompt")).toString(fallback_); }
@@ -3425,19 +3635,23 @@ struct CaptionWord {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Word = 0, StartMs = 1, EndMs = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const CaptionWord&) const = default;
-    CaptionWord withWord(QString value) const { CaptionWord copy = *this; copy.word = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    CaptionWord withStartMs(double value) const { CaptionWord copy = *this; copy.startMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    CaptionWord withEndMs(double value) const { CaptionWord copy = *this; copy.endMs = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    CaptionWord withWord(QString value) const { CaptionWord copy = *this; copy.word = std::move(value); copy.setOmitted(Field::Word, false); dropExtrasKey(copy.extras, QStringLiteral("word")); return copy; }
+    CaptionWord withStartMs(double value) const { CaptionWord copy = *this; copy.startMs = std::move(value); copy.setOmitted(Field::StartMs, false); dropExtrasKey(copy.extras, QStringLiteral("startMs")); return copy; }
+    CaptionWord withEndMs(double value) const { CaptionWord copy = *this; copy.endMs = std::move(value); copy.setOmitted(Field::EndMs, false); dropExtrasKey(copy.extras, QStringLiteral("endMs")); return copy; }
 
     static CaptionWord fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString wordOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(word) : extras.value(QLatin1StringView("word")).toString(fallback_); }
-    double startMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(startMs) : extras.value(QLatin1StringView("startMs")).toDouble(fallback_); }
-    double endMsOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(endMs) : extras.value(QLatin1StringView("endMs")).toDouble(fallback_); }
+    QString wordOr(const QString& fallback_ = {}) const { return has(Field::Word) ? QString(word) : extras.value(QLatin1StringView("word")).toString(fallback_); }
+    double startMsOr(double fallback_ = 0) const { return has(Field::StartMs) ? double(startMs) : extras.value(QLatin1StringView("startMs")).toDouble(fallback_); }
+    double endMsOr(double fallback_ = 0) const { return has(Field::EndMs) ? double(endMs) : extras.value(QLatin1StringView("endMs")).toDouble(fallback_); }
     QString kindOr(const QString& fallback_ = {}) const { return kind.has_value() ? QString(toJsonString(*kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
     double confidenceOr(double fallback_ = 0) const { return confidence.has_value() ? double(*confidence) : extras.value(QLatin1StringView("confidence")).toDouble(fallback_); }
     QString cueOr(const QString& fallback_ = {}) const { return cue.has_value() ? QString(toJsonString(*cue)) : extras.value(QLatin1StringView("cue")).toString(fallback_); }
@@ -3451,20 +3665,24 @@ struct ProductionCandidateResultAudio {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { AssetId = 0, DurationMs = 1, Playback = 2, Words = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ProductionCandidateResultAudio&) const = default;
-    ProductionCandidateResultAudio withAssetId(QString value) const { ProductionCandidateResultAudio copy = *this; copy.assetId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ProductionCandidateResultAudio withDurationMs(double value) const { ProductionCandidateResultAudio copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ProductionCandidateResultAudio withPlayback(ProductionCandidateResultAudioPlayback value) const { ProductionCandidateResultAudio copy = *this; copy.playback = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ProductionCandidateResultAudio withWords(List<CaptionWord> value) const { ProductionCandidateResultAudio copy = *this; copy.words = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ProductionCandidateResultAudio withAssetId(QString value) const { ProductionCandidateResultAudio copy = *this; copy.assetId = std::move(value); copy.setOmitted(Field::AssetId, false); dropExtrasKey(copy.extras, QStringLiteral("assetId")); return copy; }
+    ProductionCandidateResultAudio withDurationMs(double value) const { ProductionCandidateResultAudio copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
+    ProductionCandidateResultAudio withPlayback(ProductionCandidateResultAudioPlayback value) const { ProductionCandidateResultAudio copy = *this; copy.playback = std::move(value); copy.setOmitted(Field::Playback, false); dropExtrasKey(copy.extras, QStringLiteral("playback")); return copy; }
+    ProductionCandidateResultAudio withWords(List<CaptionWord> value) const { ProductionCandidateResultAudio copy = *this; copy.words = std::move(value); copy.setOmitted(Field::Words, false); dropExtrasKey(copy.extras, QStringLiteral("words")); return copy; }
 
     static ProductionCandidateResultAudio fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
-    QString playbackOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(playback)) : extras.value(QLatin1StringView("playback")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return has(Field::AssetId) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString playbackOr(const QString& fallback_ = {}) const { return has(Field::Playback) ? QString(toJsonString(playback)) : extras.value(QLatin1StringView("playback")).toString(fallback_); }
 };
 
 struct ProductionCandidateResult {
@@ -3474,16 +3692,20 @@ struct ProductionCandidateResult {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { SourceDurationMs = 0, PlayableWindow = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ProductionCandidateResult&) const = default;
-    ProductionCandidateResult withSourceDurationMs(double value) const { ProductionCandidateResult copy = *this; copy.sourceDurationMs = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ProductionCandidateResult withPlayableWindow(ProductionPlayableWindow value) const { ProductionCandidateResult copy = *this; copy.playableWindow = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ProductionCandidateResult withSourceDurationMs(double value) const { ProductionCandidateResult copy = *this; copy.sourceDurationMs = std::move(value); copy.setOmitted(Field::SourceDurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("sourceDurationMs")); return copy; }
+    ProductionCandidateResult withPlayableWindow(ProductionPlayableWindow value) const { ProductionCandidateResult copy = *this; copy.playableWindow = std::move(value); copy.setOmitted(Field::PlayableWindow, false); dropExtrasKey(copy.extras, QStringLiteral("playableWindow")); return copy; }
 
     static ProductionCandidateResult fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double sourceDurationMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(sourceDurationMs) : extras.value(QLatin1StringView("sourceDurationMs")).toDouble(fallback_); }
+    double sourceDurationMsOr(double fallback_ = 0) const { return has(Field::SourceDurationMs) ? double(sourceDurationMs) : extras.value(QLatin1StringView("sourceDurationMs")).toDouble(fallback_); }
 };
 
 struct ClipVersionGenerationRecipe {
@@ -3505,25 +3727,29 @@ struct ClipVersionGenerationRecipe {
     QJsonObject extras;
     std::bitset<6> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { SchemaVersion = 0, Task = 1, Prompt = 2, Provider = 3, Model = 4, DurationMs = 5 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipVersionGenerationRecipe&) const = default;
-    ClipVersionGenerationRecipe withSchemaVersion(int64_t value) const { ClipVersionGenerationRecipe copy = *this; copy.schemaVersion = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipVersionGenerationRecipe withTask(QString value) const { ClipVersionGenerationRecipe copy = *this; copy.task = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipVersionGenerationRecipe withPrompt(QString value) const { ClipVersionGenerationRecipe copy = *this; copy.prompt = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipVersionGenerationRecipe withProvider(QString value) const { ClipVersionGenerationRecipe copy = *this; copy.provider = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipVersionGenerationRecipe withModel(QString value) const { ClipVersionGenerationRecipe copy = *this; copy.model = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    ClipVersionGenerationRecipe withDurationMs(double value) const { ClipVersionGenerationRecipe copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(5); return copy; }
+    ClipVersionGenerationRecipe withSchemaVersion(int64_t value) const { ClipVersionGenerationRecipe copy = *this; copy.schemaVersion = std::move(value); copy.setOmitted(Field::SchemaVersion, false); dropExtrasKey(copy.extras, QStringLiteral("schemaVersion")); return copy; }
+    ClipVersionGenerationRecipe withTask(QString value) const { ClipVersionGenerationRecipe copy = *this; copy.task = std::move(value); copy.setOmitted(Field::Task, false); dropExtrasKey(copy.extras, QStringLiteral("task")); return copy; }
+    ClipVersionGenerationRecipe withPrompt(QString value) const { ClipVersionGenerationRecipe copy = *this; copy.prompt = std::move(value); copy.setOmitted(Field::Prompt, false); dropExtrasKey(copy.extras, QStringLiteral("prompt")); return copy; }
+    ClipVersionGenerationRecipe withProvider(QString value) const { ClipVersionGenerationRecipe copy = *this; copy.provider = std::move(value); copy.setOmitted(Field::Provider, false); dropExtrasKey(copy.extras, QStringLiteral("provider")); return copy; }
+    ClipVersionGenerationRecipe withModel(QString value) const { ClipVersionGenerationRecipe copy = *this; copy.model = std::move(value); copy.setOmitted(Field::Model, false); dropExtrasKey(copy.extras, QStringLiteral("model")); return copy; }
+    ClipVersionGenerationRecipe withDurationMs(double value) const { ClipVersionGenerationRecipe copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
 
     static ClipVersionGenerationRecipe fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t schemaVersionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(schemaVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("schemaVersion")).toInteger(fallback_)); }
-    QString taskOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(task) : extras.value(QLatin1StringView("task")).toString(fallback_); }
-    QString promptOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(prompt) : extras.value(QLatin1StringView("prompt")).toString(fallback_); }
-    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
-    QString modelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    int64_t schemaVersionOr(int64_t fallback_ = 0) const { return has(Field::SchemaVersion) ? int64_t(schemaVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("schemaVersion")).toInteger(fallback_)); }
+    QString taskOr(const QString& fallback_ = {}) const { return has(Field::Task) ? QString(task) : extras.value(QLatin1StringView("task")).toString(fallback_); }
+    QString promptOr(const QString& fallback_ = {}) const { return has(Field::Prompt) ? QString(prompt) : extras.value(QLatin1StringView("prompt")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return has(Field::Provider) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return has(Field::Model) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
     QString negativePromptOr(const QString& fallback_ = {}) const { return negativePrompt.has_value() ? QString(*negativePrompt) : extras.value(QLatin1StringView("negativePrompt")).toString(fallback_); }
     QString aspectRatioOr(const QString& fallback_ = {}) const { return aspectRatio.has_value() ? QString(*aspectRatio) : extras.value(QLatin1StringView("aspectRatio")).toString(fallback_); }
     QString resolutionOr(const QString& fallback_ = {}) const { return resolution.has_value() ? QString(*resolution) : extras.value(QLatin1StringView("resolution")).toString(fallback_); }
@@ -3541,19 +3767,23 @@ struct ClipVersionLineDeliverySourceContextVoice {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Provider = 0, Model = 1, Voice = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipVersionLineDeliverySourceContextVoice&) const = default;
-    ClipVersionLineDeliverySourceContextVoice withProvider(QString value) const { ClipVersionLineDeliverySourceContextVoice copy = *this; copy.provider = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipVersionLineDeliverySourceContextVoice withModel(QString value) const { ClipVersionLineDeliverySourceContextVoice copy = *this; copy.model = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipVersionLineDeliverySourceContextVoice withVoice(QString value) const { ClipVersionLineDeliverySourceContextVoice copy = *this; copy.voice = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipVersionLineDeliverySourceContextVoice withProvider(QString value) const { ClipVersionLineDeliverySourceContextVoice copy = *this; copy.provider = std::move(value); copy.setOmitted(Field::Provider, false); dropExtrasKey(copy.extras, QStringLiteral("provider")); return copy; }
+    ClipVersionLineDeliverySourceContextVoice withModel(QString value) const { ClipVersionLineDeliverySourceContextVoice copy = *this; copy.model = std::move(value); copy.setOmitted(Field::Model, false); dropExtrasKey(copy.extras, QStringLiteral("model")); return copy; }
+    ClipVersionLineDeliverySourceContextVoice withVoice(QString value) const { ClipVersionLineDeliverySourceContextVoice copy = *this; copy.voice = std::move(value); copy.setOmitted(Field::Voice, false); dropExtrasKey(copy.extras, QStringLiteral("voice")); return copy; }
 
     static ClipVersionLineDeliverySourceContextVoice fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
-    QString modelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
-    QString voiceOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(voice) : extras.value(QLatin1StringView("voice")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return has(Field::Provider) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return has(Field::Model) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    QString voiceOr(const QString& fallback_ = {}) const { return has(Field::Voice) ? QString(voice) : extras.value(QLatin1StringView("voice")).toString(fallback_); }
 };
 
 struct ClipVersionLineDeliverySourceContext {
@@ -3569,21 +3799,25 @@ struct ClipVersionLineDeliverySourceContext {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { ScriptId = 0, LineId = 1, Text = 2, Voice = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipVersionLineDeliverySourceContext&) const = default;
-    ClipVersionLineDeliverySourceContext withScriptId(QString value) const { ClipVersionLineDeliverySourceContext copy = *this; copy.scriptId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipVersionLineDeliverySourceContext withLineId(QString value) const { ClipVersionLineDeliverySourceContext copy = *this; copy.lineId = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipVersionLineDeliverySourceContext withText(QString value) const { ClipVersionLineDeliverySourceContext copy = *this; copy.text = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipVersionLineDeliverySourceContext withVoice(ClipVersionLineDeliverySourceContextVoice value) const { ClipVersionLineDeliverySourceContext copy = *this; copy.voice = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipVersionLineDeliverySourceContext withScriptId(QString value) const { ClipVersionLineDeliverySourceContext copy = *this; copy.scriptId = std::move(value); copy.setOmitted(Field::ScriptId, false); dropExtrasKey(copy.extras, QStringLiteral("scriptId")); return copy; }
+    ClipVersionLineDeliverySourceContext withLineId(QString value) const { ClipVersionLineDeliverySourceContext copy = *this; copy.lineId = std::move(value); copy.setOmitted(Field::LineId, false); dropExtrasKey(copy.extras, QStringLiteral("lineId")); return copy; }
+    ClipVersionLineDeliverySourceContext withText(QString value) const { ClipVersionLineDeliverySourceContext copy = *this; copy.text = std::move(value); copy.setOmitted(Field::Text, false); dropExtrasKey(copy.extras, QStringLiteral("text")); return copy; }
+    ClipVersionLineDeliverySourceContext withVoice(ClipVersionLineDeliverySourceContextVoice value) const { ClipVersionLineDeliverySourceContext copy = *this; copy.voice = std::move(value); copy.setOmitted(Field::Voice, false); dropExtrasKey(copy.extras, QStringLiteral("voice")); return copy; }
 
     static ClipVersionLineDeliverySourceContext fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString scriptIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(scriptId) : extras.value(QLatin1StringView("scriptId")).toString(fallback_); }
-    QString lineIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(lineId) : extras.value(QLatin1StringView("lineId")).toString(fallback_); }
+    QString scriptIdOr(const QString& fallback_ = {}) const { return has(Field::ScriptId) ? QString(scriptId) : extras.value(QLatin1StringView("scriptId")).toString(fallback_); }
+    QString lineIdOr(const QString& fallback_ = {}) const { return has(Field::LineId) ? QString(lineId) : extras.value(QLatin1StringView("lineId")).toString(fallback_); }
     QString speakerIdOr(const QString& fallback_ = {}) const { return speakerId.has_value() ? QString(*speakerId) : extras.value(QLatin1StringView("speakerId")).toString(fallback_); }
-    QString textOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(text) : extras.value(QLatin1StringView("text")).toString(fallback_); }
+    QString textOr(const QString& fallback_ = {}) const { return has(Field::Text) ? QString(text) : extras.value(QLatin1StringView("text")).toString(fallback_); }
     QString directionOr(const QString& fallback_ = {}) const { return direction.has_value() ? QString(*direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
     QString languageOr(const QString& fallback_ = {}) const { return language.has_value() ? QString(*language) : extras.value(QLatin1StringView("language")).toString(fallback_); }
     QString paceOr(const QString& fallback_ = {}) const { return pace.has_value() ? QString(toJsonString(*pace)) : extras.value(QLatin1StringView("pace")).toString(fallback_); }
@@ -3600,20 +3834,24 @@ struct ClipVersionLineDelivery {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Action = 0, ModelTask = 1, RequestId = 2, SourceContext = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipVersionLineDelivery&) const = default;
-    ClipVersionLineDelivery withAction(QString value) const { ClipVersionLineDelivery copy = *this; copy.action = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipVersionLineDelivery withModelTask(QString value) const { ClipVersionLineDelivery copy = *this; copy.modelTask = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipVersionLineDelivery withRequestId(QString value) const { ClipVersionLineDelivery copy = *this; copy.requestId = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipVersionLineDelivery withSourceContext(ClipVersionLineDeliverySourceContext value) const { ClipVersionLineDelivery copy = *this; copy.sourceContext = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipVersionLineDelivery withAction(QString value) const { ClipVersionLineDelivery copy = *this; copy.action = std::move(value); copy.setOmitted(Field::Action, false); dropExtrasKey(copy.extras, QStringLiteral("action")); return copy; }
+    ClipVersionLineDelivery withModelTask(QString value) const { ClipVersionLineDelivery copy = *this; copy.modelTask = std::move(value); copy.setOmitted(Field::ModelTask, false); dropExtrasKey(copy.extras, QStringLiteral("modelTask")); return copy; }
+    ClipVersionLineDelivery withRequestId(QString value) const { ClipVersionLineDelivery copy = *this; copy.requestId = std::move(value); copy.setOmitted(Field::RequestId, false); dropExtrasKey(copy.extras, QStringLiteral("requestId")); return copy; }
+    ClipVersionLineDelivery withSourceContext(ClipVersionLineDeliverySourceContext value) const { ClipVersionLineDelivery copy = *this; copy.sourceContext = std::move(value); copy.setOmitted(Field::SourceContext, false); dropExtrasKey(copy.extras, QStringLiteral("sourceContext")); return copy; }
 
     static ClipVersionLineDelivery fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString actionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(action) : extras.value(QLatin1StringView("action")).toString(fallback_); }
-    QString modelTaskOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(modelTask) : extras.value(QLatin1StringView("modelTask")).toString(fallback_); }
-    QString requestIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(requestId) : extras.value(QLatin1StringView("requestId")).toString(fallback_); }
+    QString actionOr(const QString& fallback_ = {}) const { return has(Field::Action) ? QString(action) : extras.value(QLatin1StringView("action")).toString(fallback_); }
+    QString modelTaskOr(const QString& fallback_ = {}) const { return has(Field::ModelTask) ? QString(modelTask) : extras.value(QLatin1StringView("modelTask")).toString(fallback_); }
+    QString requestIdOr(const QString& fallback_ = {}) const { return has(Field::RequestId) ? QString(requestId) : extras.value(QLatin1StringView("requestId")).toString(fallback_); }
     QString instructionsOr(const QString& fallback_ = {}) const { return instructions.has_value() ? QString(*instructions) : extras.value(QLatin1StringView("instructions")).toString(fallback_); }
     double speedOr(double fallback_ = 0) const { return speed.has_value() ? double(*speed) : extras.value(QLatin1StringView("speed")).toDouble(fallback_); }
 };
@@ -3629,8 +3867,6 @@ struct ClipVersionSourceMapping {
 
     static ClipVersionSourceMapping fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     double inPointMsOr(double fallback_ = 0) const { return inPointMs.has_value() ? double(*inPointMs) : extras.value(QLatin1StringView("inPointMs")).toDouble(fallback_); }
     double outPointMsOr(double fallback_ = 0) const { return outPointMs.has_value() ? double(*outPointMs) : extras.value(QLatin1StringView("outPointMs")).toDouble(fallback_); }
@@ -3651,30 +3887,34 @@ struct ClipVersionMediaEditSourceContext {
     QJsonObject extras;
     std::bitset<8> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { SequenceId = 0, ClipId = 1, SourceAssetId = 2, SourceStartMs = 3, SourceEndMs = 4, TimelineStartMs = 5, TimelineDurationMs = 6, SpeedMultiplier = 7 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipVersionMediaEditSourceContext&) const = default;
-    ClipVersionMediaEditSourceContext withSequenceId(QString value) const { ClipVersionMediaEditSourceContext copy = *this; copy.sequenceId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipVersionMediaEditSourceContext withClipId(QString value) const { ClipVersionMediaEditSourceContext copy = *this; copy.clipId = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipVersionMediaEditSourceContext withSourceAssetId(QString value) const { ClipVersionMediaEditSourceContext copy = *this; copy.sourceAssetId = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipVersionMediaEditSourceContext withSourceStartMs(double value) const { ClipVersionMediaEditSourceContext copy = *this; copy.sourceStartMs = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipVersionMediaEditSourceContext withSourceEndMs(double value) const { ClipVersionMediaEditSourceContext copy = *this; copy.sourceEndMs = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    ClipVersionMediaEditSourceContext withTimelineStartMs(double value) const { ClipVersionMediaEditSourceContext copy = *this; copy.timelineStartMs = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    ClipVersionMediaEditSourceContext withTimelineDurationMs(double value) const { ClipVersionMediaEditSourceContext copy = *this; copy.timelineDurationMs = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    ClipVersionMediaEditSourceContext withSpeedMultiplier(double value) const { ClipVersionMediaEditSourceContext copy = *this; copy.speedMultiplier = std::move(value); copy.omittedFields_.reset(7); return copy; }
+    ClipVersionMediaEditSourceContext withSequenceId(QString value) const { ClipVersionMediaEditSourceContext copy = *this; copy.sequenceId = std::move(value); copy.setOmitted(Field::SequenceId, false); dropExtrasKey(copy.extras, QStringLiteral("sequenceId")); return copy; }
+    ClipVersionMediaEditSourceContext withClipId(QString value) const { ClipVersionMediaEditSourceContext copy = *this; copy.clipId = std::move(value); copy.setOmitted(Field::ClipId, false); dropExtrasKey(copy.extras, QStringLiteral("clipId")); return copy; }
+    ClipVersionMediaEditSourceContext withSourceAssetId(QString value) const { ClipVersionMediaEditSourceContext copy = *this; copy.sourceAssetId = std::move(value); copy.setOmitted(Field::SourceAssetId, false); dropExtrasKey(copy.extras, QStringLiteral("sourceAssetId")); return copy; }
+    ClipVersionMediaEditSourceContext withSourceStartMs(double value) const { ClipVersionMediaEditSourceContext copy = *this; copy.sourceStartMs = std::move(value); copy.setOmitted(Field::SourceStartMs, false); dropExtrasKey(copy.extras, QStringLiteral("sourceStartMs")); return copy; }
+    ClipVersionMediaEditSourceContext withSourceEndMs(double value) const { ClipVersionMediaEditSourceContext copy = *this; copy.sourceEndMs = std::move(value); copy.setOmitted(Field::SourceEndMs, false); dropExtrasKey(copy.extras, QStringLiteral("sourceEndMs")); return copy; }
+    ClipVersionMediaEditSourceContext withTimelineStartMs(double value) const { ClipVersionMediaEditSourceContext copy = *this; copy.timelineStartMs = std::move(value); copy.setOmitted(Field::TimelineStartMs, false); dropExtrasKey(copy.extras, QStringLiteral("timelineStartMs")); return copy; }
+    ClipVersionMediaEditSourceContext withTimelineDurationMs(double value) const { ClipVersionMediaEditSourceContext copy = *this; copy.timelineDurationMs = std::move(value); copy.setOmitted(Field::TimelineDurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("timelineDurationMs")); return copy; }
+    ClipVersionMediaEditSourceContext withSpeedMultiplier(double value) const { ClipVersionMediaEditSourceContext copy = *this; copy.speedMultiplier = std::move(value); copy.setOmitted(Field::SpeedMultiplier, false); dropExtrasKey(copy.extras, QStringLiteral("speedMultiplier")); return copy; }
 
     static ClipVersionMediaEditSourceContext fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString sequenceIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(sequenceId) : extras.value(QLatin1StringView("sequenceId")).toString(fallback_); }
-    QString clipIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(clipId) : extras.value(QLatin1StringView("clipId")).toString(fallback_); }
-    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
+    QString sequenceIdOr(const QString& fallback_ = {}) const { return has(Field::SequenceId) ? QString(sequenceId) : extras.value(QLatin1StringView("sequenceId")).toString(fallback_); }
+    QString clipIdOr(const QString& fallback_ = {}) const { return has(Field::ClipId) ? QString(clipId) : extras.value(QLatin1StringView("clipId")).toString(fallback_); }
+    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return has(Field::SourceAssetId) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
     QString sourceTakeIdOr(const QString& fallback_ = {}) const { return sourceTakeId.has_value() ? QString(*sourceTakeId) : extras.value(QLatin1StringView("sourceTakeId")).toString(fallback_); }
-    double sourceStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(sourceStartMs) : extras.value(QLatin1StringView("sourceStartMs")).toDouble(fallback_); }
-    double sourceEndMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(sourceEndMs) : extras.value(QLatin1StringView("sourceEndMs")).toDouble(fallback_); }
-    double timelineStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(timelineStartMs) : extras.value(QLatin1StringView("timelineStartMs")).toDouble(fallback_); }
-    double timelineDurationMsOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(timelineDurationMs) : extras.value(QLatin1StringView("timelineDurationMs")).toDouble(fallback_); }
-    double speedMultiplierOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(speedMultiplier) : extras.value(QLatin1StringView("speedMultiplier")).toDouble(fallback_); }
+    double sourceStartMsOr(double fallback_ = 0) const { return has(Field::SourceStartMs) ? double(sourceStartMs) : extras.value(QLatin1StringView("sourceStartMs")).toDouble(fallback_); }
+    double sourceEndMsOr(double fallback_ = 0) const { return has(Field::SourceEndMs) ? double(sourceEndMs) : extras.value(QLatin1StringView("sourceEndMs")).toDouble(fallback_); }
+    double timelineStartMsOr(double fallback_ = 0) const { return has(Field::TimelineStartMs) ? double(timelineStartMs) : extras.value(QLatin1StringView("timelineStartMs")).toDouble(fallback_); }
+    double timelineDurationMsOr(double fallback_ = 0) const { return has(Field::TimelineDurationMs) ? double(timelineDurationMs) : extras.value(QLatin1StringView("timelineDurationMs")).toDouble(fallback_); }
+    double speedMultiplierOr(double fallback_ = 0) const { return has(Field::SpeedMultiplier) ? double(speedMultiplier) : extras.value(QLatin1StringView("speedMultiplier")).toDouble(fallback_); }
 };
 
 struct ClipVersionMediaEdit {
@@ -3692,26 +3932,30 @@ struct ClipVersionMediaEdit {
     QJsonObject extras;
     std::bitset<7> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Action = 0, ModelTask = 1, RequestId = 2, Instruction = 3, Provider = 4, Model = 5, SourceContext = 6 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipVersionMediaEdit&) const = default;
-    ClipVersionMediaEdit withAction(QString value) const { ClipVersionMediaEdit copy = *this; copy.action = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipVersionMediaEdit withModelTask(QString value) const { ClipVersionMediaEdit copy = *this; copy.modelTask = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipVersionMediaEdit withRequestId(QString value) const { ClipVersionMediaEdit copy = *this; copy.requestId = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipVersionMediaEdit withInstruction(QString value) const { ClipVersionMediaEdit copy = *this; copy.instruction = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipVersionMediaEdit withProvider(QString value) const { ClipVersionMediaEdit copy = *this; copy.provider = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    ClipVersionMediaEdit withModel(QString value) const { ClipVersionMediaEdit copy = *this; copy.model = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    ClipVersionMediaEdit withSourceContext(ClipVersionMediaEditSourceContext value) const { ClipVersionMediaEdit copy = *this; copy.sourceContext = std::move(value); copy.omittedFields_.reset(6); return copy; }
+    ClipVersionMediaEdit withAction(QString value) const { ClipVersionMediaEdit copy = *this; copy.action = std::move(value); copy.setOmitted(Field::Action, false); dropExtrasKey(copy.extras, QStringLiteral("action")); return copy; }
+    ClipVersionMediaEdit withModelTask(QString value) const { ClipVersionMediaEdit copy = *this; copy.modelTask = std::move(value); copy.setOmitted(Field::ModelTask, false); dropExtrasKey(copy.extras, QStringLiteral("modelTask")); return copy; }
+    ClipVersionMediaEdit withRequestId(QString value) const { ClipVersionMediaEdit copy = *this; copy.requestId = std::move(value); copy.setOmitted(Field::RequestId, false); dropExtrasKey(copy.extras, QStringLiteral("requestId")); return copy; }
+    ClipVersionMediaEdit withInstruction(QString value) const { ClipVersionMediaEdit copy = *this; copy.instruction = std::move(value); copy.setOmitted(Field::Instruction, false); dropExtrasKey(copy.extras, QStringLiteral("instruction")); return copy; }
+    ClipVersionMediaEdit withProvider(QString value) const { ClipVersionMediaEdit copy = *this; copy.provider = std::move(value); copy.setOmitted(Field::Provider, false); dropExtrasKey(copy.extras, QStringLiteral("provider")); return copy; }
+    ClipVersionMediaEdit withModel(QString value) const { ClipVersionMediaEdit copy = *this; copy.model = std::move(value); copy.setOmitted(Field::Model, false); dropExtrasKey(copy.extras, QStringLiteral("model")); return copy; }
+    ClipVersionMediaEdit withSourceContext(ClipVersionMediaEditSourceContext value) const { ClipVersionMediaEdit copy = *this; copy.sourceContext = std::move(value); copy.setOmitted(Field::SourceContext, false); dropExtrasKey(copy.extras, QStringLiteral("sourceContext")); return copy; }
 
     static ClipVersionMediaEdit fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString actionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(action) : extras.value(QLatin1StringView("action")).toString(fallback_); }
-    QString modelTaskOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(modelTask) : extras.value(QLatin1StringView("modelTask")).toString(fallback_); }
-    QString requestIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(requestId) : extras.value(QLatin1StringView("requestId")).toString(fallback_); }
-    QString instructionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(instruction) : extras.value(QLatin1StringView("instruction")).toString(fallback_); }
-    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
-    QString modelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(5) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    QString actionOr(const QString& fallback_ = {}) const { return has(Field::Action) ? QString(action) : extras.value(QLatin1StringView("action")).toString(fallback_); }
+    QString modelTaskOr(const QString& fallback_ = {}) const { return has(Field::ModelTask) ? QString(modelTask) : extras.value(QLatin1StringView("modelTask")).toString(fallback_); }
+    QString requestIdOr(const QString& fallback_ = {}) const { return has(Field::RequestId) ? QString(requestId) : extras.value(QLatin1StringView("requestId")).toString(fallback_); }
+    QString instructionOr(const QString& fallback_ = {}) const { return has(Field::Instruction) ? QString(instruction) : extras.value(QLatin1StringView("instruction")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return has(Field::Provider) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return has(Field::Model) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
     double strengthOr(double fallback_ = 0) const { return strength.has_value() ? double(*strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
     QString resolutionOr(const QString& fallback_ = {}) const { return resolution.has_value() ? QString(*resolution) : extras.value(QLatin1StringView("resolution")).toString(fallback_); }
 };
@@ -3722,17 +3966,21 @@ struct MusicKey {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Tonic = 0, Mode = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MusicKey&) const = default;
-    MusicKey withTonic(MusicKeyTonic value) const { MusicKey copy = *this; copy.tonic = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MusicKey withMode(MusicKeyMode value) const { MusicKey copy = *this; copy.mode = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    MusicKey withTonic(MusicKeyTonic value) const { MusicKey copy = *this; copy.tonic = std::move(value); copy.setOmitted(Field::Tonic, false); dropExtrasKey(copy.extras, QStringLiteral("tonic")); return copy; }
+    MusicKey withMode(MusicKeyMode value) const { MusicKey copy = *this; copy.mode = std::move(value); copy.setOmitted(Field::Mode, false); dropExtrasKey(copy.extras, QStringLiteral("mode")); return copy; }
 
     static MusicKey fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString tonicOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(tonic)) : extras.value(QLatin1StringView("tonic")).toString(fallback_); }
-    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    QString tonicOr(const QString& fallback_ = {}) const { return has(Field::Tonic) ? QString(toJsonString(tonic)) : extras.value(QLatin1StringView("tonic")).toString(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return has(Field::Mode) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
 };
 
 struct MusicGenerationRecordSplice {
@@ -3744,21 +3992,25 @@ struct MusicGenerationRecordSplice {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { ParentAssetId = 0, StartFrame = 1, EndFrame = 2, CrossfadeFrames = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MusicGenerationRecordSplice&) const = default;
-    MusicGenerationRecordSplice withParentAssetId(QString value) const { MusicGenerationRecordSplice copy = *this; copy.parentAssetId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MusicGenerationRecordSplice withStartFrame(int64_t value) const { MusicGenerationRecordSplice copy = *this; copy.startFrame = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    MusicGenerationRecordSplice withEndFrame(int64_t value) const { MusicGenerationRecordSplice copy = *this; copy.endFrame = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    MusicGenerationRecordSplice withCrossfadeFrames(int64_t value) const { MusicGenerationRecordSplice copy = *this; copy.crossfadeFrames = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    MusicGenerationRecordSplice withParentAssetId(QString value) const { MusicGenerationRecordSplice copy = *this; copy.parentAssetId = std::move(value); copy.setOmitted(Field::ParentAssetId, false); dropExtrasKey(copy.extras, QStringLiteral("parentAssetId")); return copy; }
+    MusicGenerationRecordSplice withStartFrame(int64_t value) const { MusicGenerationRecordSplice copy = *this; copy.startFrame = std::move(value); copy.setOmitted(Field::StartFrame, false); dropExtrasKey(copy.extras, QStringLiteral("startFrame")); return copy; }
+    MusicGenerationRecordSplice withEndFrame(int64_t value) const { MusicGenerationRecordSplice copy = *this; copy.endFrame = std::move(value); copy.setOmitted(Field::EndFrame, false); dropExtrasKey(copy.extras, QStringLiteral("endFrame")); return copy; }
+    MusicGenerationRecordSplice withCrossfadeFrames(int64_t value) const { MusicGenerationRecordSplice copy = *this; copy.crossfadeFrames = std::move(value); copy.setOmitted(Field::CrossfadeFrames, false); dropExtrasKey(copy.extras, QStringLiteral("crossfadeFrames")); return copy; }
 
     static MusicGenerationRecordSplice fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString parentAssetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(parentAssetId) : extras.value(QLatin1StringView("parentAssetId")).toString(fallback_); }
-    int64_t startFrameOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(startFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("startFrame")).toInteger(fallback_)); }
-    int64_t endFrameOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(endFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("endFrame")).toInteger(fallback_)); }
-    int64_t crossfadeFramesOr(int64_t fallback_ = 0) const { return !omittedFields_.test(3) ? int64_t(crossfadeFrames) : static_cast<int64_t>(extras.value(QLatin1StringView("crossfadeFrames")).toInteger(fallback_)); }
+    QString parentAssetIdOr(const QString& fallback_ = {}) const { return has(Field::ParentAssetId) ? QString(parentAssetId) : extras.value(QLatin1StringView("parentAssetId")).toString(fallback_); }
+    int64_t startFrameOr(int64_t fallback_ = 0) const { return has(Field::StartFrame) ? int64_t(startFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("startFrame")).toInteger(fallback_)); }
+    int64_t endFrameOr(int64_t fallback_ = 0) const { return has(Field::EndFrame) ? int64_t(endFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("endFrame")).toInteger(fallback_)); }
+    int64_t crossfadeFramesOr(int64_t fallback_ = 0) const { return has(Field::CrossfadeFrames) ? int64_t(crossfadeFrames) : static_cast<int64_t>(extras.value(QLatin1StringView("crossfadeFrames")).toInteger(fallback_)); }
     bool parentResampledOr(bool fallback_ = false) const { return parentResampled.has_value() ? bool(*parentResampled) : extras.value(QLatin1StringView("parentResampled")).toBool(fallback_); }
 };
 
@@ -3772,23 +4024,27 @@ struct MusicGenerationRecordAlignment {
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { OffsetFrames = 0, Corrected = 1, Confidence = 2, TempoRatio = 3, LastBeatErrorMs = 4 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MusicGenerationRecordAlignment&) const = default;
-    MusicGenerationRecordAlignment withOffsetFrames(int64_t value) const { MusicGenerationRecordAlignment copy = *this; copy.offsetFrames = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MusicGenerationRecordAlignment withCorrected(bool value) const { MusicGenerationRecordAlignment copy = *this; copy.corrected = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    MusicGenerationRecordAlignment withConfidence(double value) const { MusicGenerationRecordAlignment copy = *this; copy.confidence = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    MusicGenerationRecordAlignment withTempoRatio(double value) const { MusicGenerationRecordAlignment copy = *this; copy.tempoRatio = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    MusicGenerationRecordAlignment withLastBeatErrorMs(double value) const { MusicGenerationRecordAlignment copy = *this; copy.lastBeatErrorMs = std::move(value); copy.omittedFields_.reset(4); return copy; }
+    MusicGenerationRecordAlignment withOffsetFrames(int64_t value) const { MusicGenerationRecordAlignment copy = *this; copy.offsetFrames = std::move(value); copy.setOmitted(Field::OffsetFrames, false); dropExtrasKey(copy.extras, QStringLiteral("offsetFrames")); return copy; }
+    MusicGenerationRecordAlignment withCorrected(bool value) const { MusicGenerationRecordAlignment copy = *this; copy.corrected = std::move(value); copy.setOmitted(Field::Corrected, false); dropExtrasKey(copy.extras, QStringLiteral("corrected")); return copy; }
+    MusicGenerationRecordAlignment withConfidence(double value) const { MusicGenerationRecordAlignment copy = *this; copy.confidence = std::move(value); copy.setOmitted(Field::Confidence, false); dropExtrasKey(copy.extras, QStringLiteral("confidence")); return copy; }
+    MusicGenerationRecordAlignment withTempoRatio(double value) const { MusicGenerationRecordAlignment copy = *this; copy.tempoRatio = std::move(value); copy.setOmitted(Field::TempoRatio, false); dropExtrasKey(copy.extras, QStringLiteral("tempoRatio")); return copy; }
+    MusicGenerationRecordAlignment withLastBeatErrorMs(double value) const { MusicGenerationRecordAlignment copy = *this; copy.lastBeatErrorMs = std::move(value); copy.setOmitted(Field::LastBeatErrorMs, false); dropExtrasKey(copy.extras, QStringLiteral("lastBeatErrorMs")); return copy; }
 
     static MusicGenerationRecordAlignment fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t offsetFramesOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(offsetFrames) : static_cast<int64_t>(extras.value(QLatin1StringView("offsetFrames")).toInteger(fallback_)); }
-    bool correctedOr(bool fallback_ = false) const { return !omittedFields_.test(1) ? bool(corrected) : extras.value(QLatin1StringView("corrected")).toBool(fallback_); }
-    double confidenceOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(confidence) : extras.value(QLatin1StringView("confidence")).toDouble(fallback_); }
-    double tempoRatioOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(tempoRatio) : extras.value(QLatin1StringView("tempoRatio")).toDouble(fallback_); }
-    double lastBeatErrorMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(lastBeatErrorMs) : extras.value(QLatin1StringView("lastBeatErrorMs")).toDouble(fallback_); }
+    int64_t offsetFramesOr(int64_t fallback_ = 0) const { return has(Field::OffsetFrames) ? int64_t(offsetFrames) : static_cast<int64_t>(extras.value(QLatin1StringView("offsetFrames")).toInteger(fallback_)); }
+    bool correctedOr(bool fallback_ = false) const { return has(Field::Corrected) ? bool(corrected) : extras.value(QLatin1StringView("corrected")).toBool(fallback_); }
+    double confidenceOr(double fallback_ = 0) const { return has(Field::Confidence) ? double(confidence) : extras.value(QLatin1StringView("confidence")).toDouble(fallback_); }
+    double tempoRatioOr(double fallback_ = 0) const { return has(Field::TempoRatio) ? double(tempoRatio) : extras.value(QLatin1StringView("tempoRatio")).toDouble(fallback_); }
+    double lastBeatErrorMsOr(double fallback_ = 0) const { return has(Field::LastBeatErrorMs) ? double(lastBeatErrorMs) : extras.value(QLatin1StringView("lastBeatErrorMs")).toDouble(fallback_); }
     bool driftingOr(bool fallback_ = false) const { return drifting.has_value() ? bool(*drifting) : extras.value(QLatin1StringView("drifting")).toBool(fallback_); }
 };
 
@@ -3819,44 +4075,48 @@ struct MusicGenerationRecord {
     QJsonObject extras;
     std::bitset<12> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Task = 0, Backend = 1, Steps = 2, Bpm = 3, BeatsPerBar = 4, BeatUnit = 5, Seed = 6, CandidateIndex = 7, SegmentIndex = 8, TargetStartFrame = 9, TargetEndFrame = 10, RequestFrames = 11 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MusicGenerationRecord&) const = default;
-    MusicGenerationRecord withTask(MusicTask value) const { MusicGenerationRecord copy = *this; copy.task = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MusicGenerationRecord withBackend(QString value) const { MusicGenerationRecord copy = *this; copy.backend = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    MusicGenerationRecord withSteps(int64_t value) const { MusicGenerationRecord copy = *this; copy.steps = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    MusicGenerationRecord withBpm(double value) const { MusicGenerationRecord copy = *this; copy.bpm = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    MusicGenerationRecord withBeatsPerBar(int64_t value) const { MusicGenerationRecord copy = *this; copy.beatsPerBar = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    MusicGenerationRecord withBeatUnit(int64_t value) const { MusicGenerationRecord copy = *this; copy.beatUnit = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    MusicGenerationRecord withSeed(int64_t value) const { MusicGenerationRecord copy = *this; copy.seed = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    MusicGenerationRecord withCandidateIndex(int64_t value) const { MusicGenerationRecord copy = *this; copy.candidateIndex = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    MusicGenerationRecord withSegmentIndex(int64_t value) const { MusicGenerationRecord copy = *this; copy.segmentIndex = std::move(value); copy.omittedFields_.reset(8); return copy; }
-    MusicGenerationRecord withTargetStartFrame(int64_t value) const { MusicGenerationRecord copy = *this; copy.targetStartFrame = std::move(value); copy.omittedFields_.reset(9); return copy; }
-    MusicGenerationRecord withTargetEndFrame(int64_t value) const { MusicGenerationRecord copy = *this; copy.targetEndFrame = std::move(value); copy.omittedFields_.reset(10); return copy; }
-    MusicGenerationRecord withRequestFrames(int64_t value) const { MusicGenerationRecord copy = *this; copy.requestFrames = std::move(value); copy.omittedFields_.reset(11); return copy; }
+    MusicGenerationRecord withTask(MusicTask value) const { MusicGenerationRecord copy = *this; copy.task = std::move(value); copy.setOmitted(Field::Task, false); dropExtrasKey(copy.extras, QStringLiteral("task")); return copy; }
+    MusicGenerationRecord withBackend(QString value) const { MusicGenerationRecord copy = *this; copy.backend = std::move(value); copy.setOmitted(Field::Backend, false); dropExtrasKey(copy.extras, QStringLiteral("backend")); return copy; }
+    MusicGenerationRecord withSteps(int64_t value) const { MusicGenerationRecord copy = *this; copy.steps = std::move(value); copy.setOmitted(Field::Steps, false); dropExtrasKey(copy.extras, QStringLiteral("steps")); return copy; }
+    MusicGenerationRecord withBpm(double value) const { MusicGenerationRecord copy = *this; copy.bpm = std::move(value); copy.setOmitted(Field::Bpm, false); dropExtrasKey(copy.extras, QStringLiteral("bpm")); return copy; }
+    MusicGenerationRecord withBeatsPerBar(int64_t value) const { MusicGenerationRecord copy = *this; copy.beatsPerBar = std::move(value); copy.setOmitted(Field::BeatsPerBar, false); dropExtrasKey(copy.extras, QStringLiteral("beatsPerBar")); return copy; }
+    MusicGenerationRecord withBeatUnit(int64_t value) const { MusicGenerationRecord copy = *this; copy.beatUnit = std::move(value); copy.setOmitted(Field::BeatUnit, false); dropExtrasKey(copy.extras, QStringLiteral("beatUnit")); return copy; }
+    MusicGenerationRecord withSeed(int64_t value) const { MusicGenerationRecord copy = *this; copy.seed = std::move(value); copy.setOmitted(Field::Seed, false); dropExtrasKey(copy.extras, QStringLiteral("seed")); return copy; }
+    MusicGenerationRecord withCandidateIndex(int64_t value) const { MusicGenerationRecord copy = *this; copy.candidateIndex = std::move(value); copy.setOmitted(Field::CandidateIndex, false); dropExtrasKey(copy.extras, QStringLiteral("candidateIndex")); return copy; }
+    MusicGenerationRecord withSegmentIndex(int64_t value) const { MusicGenerationRecord copy = *this; copy.segmentIndex = std::move(value); copy.setOmitted(Field::SegmentIndex, false); dropExtrasKey(copy.extras, QStringLiteral("segmentIndex")); return copy; }
+    MusicGenerationRecord withTargetStartFrame(int64_t value) const { MusicGenerationRecord copy = *this; copy.targetStartFrame = std::move(value); copy.setOmitted(Field::TargetStartFrame, false); dropExtrasKey(copy.extras, QStringLiteral("targetStartFrame")); return copy; }
+    MusicGenerationRecord withTargetEndFrame(int64_t value) const { MusicGenerationRecord copy = *this; copy.targetEndFrame = std::move(value); copy.setOmitted(Field::TargetEndFrame, false); dropExtrasKey(copy.extras, QStringLiteral("targetEndFrame")); return copy; }
+    MusicGenerationRecord withRequestFrames(int64_t value) const { MusicGenerationRecord copy = *this; copy.requestFrames = std::move(value); copy.setOmitted(Field::RequestFrames, false); dropExtrasKey(copy.extras, QStringLiteral("requestFrames")); return copy; }
 
     static MusicGenerationRecord fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString taskOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(task)) : extras.value(QLatin1StringView("task")).toString(fallback_); }
-    QString backendOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(backend) : extras.value(QLatin1StringView("backend")).toString(fallback_); }
+    QString taskOr(const QString& fallback_ = {}) const { return has(Field::Task) ? QString(toJsonString(task)) : extras.value(QLatin1StringView("task")).toString(fallback_); }
+    QString backendOr(const QString& fallback_ = {}) const { return has(Field::Backend) ? QString(backend) : extras.value(QLatin1StringView("backend")).toString(fallback_); }
     QString lmModelOr(const QString& fallback_ = {}) const { return lmModel.has_value() ? QString(*lmModel) : extras.value(QLatin1StringView("lmModel")).toString(fallback_); }
-    int64_t stepsOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(steps) : static_cast<int64_t>(extras.value(QLatin1StringView("steps")).toInteger(fallback_)); }
+    int64_t stepsOr(int64_t fallback_ = 0) const { return has(Field::Steps) ? int64_t(steps) : static_cast<int64_t>(extras.value(QLatin1StringView("steps")).toInteger(fallback_)); }
     QString instructionOr(const QString& fallback_ = {}) const { return instruction.has_value() ? QString(*instruction) : extras.value(QLatin1StringView("instruction")).toString(fallback_); }
     QString trackRoleOr(const QString& fallback_ = {}) const { return trackRole.has_value() ? QString(toJsonString(*trackRole)) : extras.value(QLatin1StringView("trackRole")).toString(fallback_); }
-    double bpmOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(bpm) : extras.value(QLatin1StringView("bpm")).toDouble(fallback_); }
-    int64_t beatsPerBarOr(int64_t fallback_ = 0) const { return !omittedFields_.test(4) ? int64_t(beatsPerBar) : static_cast<int64_t>(extras.value(QLatin1StringView("beatsPerBar")).toInteger(fallback_)); }
-    int64_t beatUnitOr(int64_t fallback_ = 0) const { return !omittedFields_.test(5) ? int64_t(beatUnit) : static_cast<int64_t>(extras.value(QLatin1StringView("beatUnit")).toInteger(fallback_)); }
-    int64_t seedOr(int64_t fallback_ = 0) const { return !omittedFields_.test(6) ? int64_t(seed) : static_cast<int64_t>(extras.value(QLatin1StringView("seed")).toInteger(fallback_)); }
+    double bpmOr(double fallback_ = 0) const { return has(Field::Bpm) ? double(bpm) : extras.value(QLatin1StringView("bpm")).toDouble(fallback_); }
+    int64_t beatsPerBarOr(int64_t fallback_ = 0) const { return has(Field::BeatsPerBar) ? int64_t(beatsPerBar) : static_cast<int64_t>(extras.value(QLatin1StringView("beatsPerBar")).toInteger(fallback_)); }
+    int64_t beatUnitOr(int64_t fallback_ = 0) const { return has(Field::BeatUnit) ? int64_t(beatUnit) : static_cast<int64_t>(extras.value(QLatin1StringView("beatUnit")).toInteger(fallback_)); }
+    int64_t seedOr(int64_t fallback_ = 0) const { return has(Field::Seed) ? int64_t(seed) : static_cast<int64_t>(extras.value(QLatin1StringView("seed")).toInteger(fallback_)); }
     QString audioCodesOr(const QString& fallback_ = {}) const { return audioCodes.has_value() ? QString(*audioCodes) : extras.value(QLatin1StringView("audioCodes")).toString(fallback_); }
-    int64_t candidateIndexOr(int64_t fallback_ = 0) const { return !omittedFields_.test(7) ? int64_t(candidateIndex) : static_cast<int64_t>(extras.value(QLatin1StringView("candidateIndex")).toInteger(fallback_)); }
-    int64_t segmentIndexOr(int64_t fallback_ = 0) const { return !omittedFields_.test(8) ? int64_t(segmentIndex) : static_cast<int64_t>(extras.value(QLatin1StringView("segmentIndex")).toInteger(fallback_)); }
-    int64_t targetStartFrameOr(int64_t fallback_ = 0) const { return !omittedFields_.test(9) ? int64_t(targetStartFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("targetStartFrame")).toInteger(fallback_)); }
-    int64_t targetEndFrameOr(int64_t fallback_ = 0) const { return !omittedFields_.test(10) ? int64_t(targetEndFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("targetEndFrame")).toInteger(fallback_)); }
+    int64_t candidateIndexOr(int64_t fallback_ = 0) const { return has(Field::CandidateIndex) ? int64_t(candidateIndex) : static_cast<int64_t>(extras.value(QLatin1StringView("candidateIndex")).toInteger(fallback_)); }
+    int64_t segmentIndexOr(int64_t fallback_ = 0) const { return has(Field::SegmentIndex) ? int64_t(segmentIndex) : static_cast<int64_t>(extras.value(QLatin1StringView("segmentIndex")).toInteger(fallback_)); }
+    int64_t targetStartFrameOr(int64_t fallback_ = 0) const { return has(Field::TargetStartFrame) ? int64_t(targetStartFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("targetStartFrame")).toInteger(fallback_)); }
+    int64_t targetEndFrameOr(int64_t fallback_ = 0) const { return has(Field::TargetEndFrame) ? int64_t(targetEndFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("targetEndFrame")).toInteger(fallback_)); }
     QString contextAssetIdOr(const QString& fallback_ = {}) const { return contextAssetId.has_value() ? QString(*contextAssetId) : extras.value(QLatin1StringView("contextAssetId")).toString(fallback_); }
     int64_t contextStartFrameOr(int64_t fallback_ = 0) const { return contextStartFrame.has_value() ? int64_t(*contextStartFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("contextStartFrame")).toInteger(fallback_)); }
     int64_t contextEndFrameOr(int64_t fallback_ = 0) const { return contextEndFrame.has_value() ? int64_t(*contextEndFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("contextEndFrame")).toInteger(fallback_)); }
-    int64_t requestFramesOr(int64_t fallback_ = 0) const { return !omittedFields_.test(11) ? int64_t(requestFrames) : static_cast<int64_t>(extras.value(QLatin1StringView("requestFrames")).toInteger(fallback_)); }
+    int64_t requestFramesOr(int64_t fallback_ = 0) const { return has(Field::RequestFrames) ? int64_t(requestFrames) : static_cast<int64_t>(extras.value(QLatin1StringView("requestFrames")).toInteger(fallback_)); }
     double gainDbOr(double fallback_ = 0) const { return gainDb.has_value() ? double(*gainDb) : extras.value(QLatin1StringView("gainDb")).toDouble(fallback_); }
 };
 
@@ -3894,30 +4154,34 @@ struct ClipVersion {
     QJsonObject extras;
     std::bitset<8> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, CreatedAt = 1, JobId = 2, AssetId = 3, WorkflowUpdatedAt = 4, DependencyHash = 5, ParamOverridesSnapshot = 6, Status = 7 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipVersion&) const = default;
-    ClipVersion withId(QString value) const { ClipVersion copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipVersion withCreatedAt(QString value) const { ClipVersion copy = *this; copy.createdAt = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipVersion withJobId(QString value) const { ClipVersion copy = *this; copy.jobId = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipVersion withAssetId(QString value) const { ClipVersion copy = *this; copy.assetId = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipVersion withWorkflowUpdatedAt(QString value) const { ClipVersion copy = *this; copy.workflowUpdatedAt = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    ClipVersion withDependencyHash(QString value) const { ClipVersion copy = *this; copy.dependencyHash = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    ClipVersion withParamOverridesSnapshot(QJsonValue value) const { ClipVersion copy = *this; copy.paramOverridesSnapshot = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    ClipVersion withStatus(ClipVersionStatus value) const { ClipVersion copy = *this; copy.status = std::move(value); copy.omittedFields_.reset(7); return copy; }
+    ClipVersion withId(QString value) const { ClipVersion copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipVersion withCreatedAt(QString value) const { ClipVersion copy = *this; copy.createdAt = std::move(value); copy.setOmitted(Field::CreatedAt, false); dropExtrasKey(copy.extras, QStringLiteral("createdAt")); return copy; }
+    ClipVersion withJobId(QString value) const { ClipVersion copy = *this; copy.jobId = std::move(value); copy.setOmitted(Field::JobId, false); dropExtrasKey(copy.extras, QStringLiteral("jobId")); return copy; }
+    ClipVersion withAssetId(QString value) const { ClipVersion copy = *this; copy.assetId = std::move(value); copy.setOmitted(Field::AssetId, false); dropExtrasKey(copy.extras, QStringLiteral("assetId")); return copy; }
+    ClipVersion withWorkflowUpdatedAt(QString value) const { ClipVersion copy = *this; copy.workflowUpdatedAt = std::move(value); copy.setOmitted(Field::WorkflowUpdatedAt, false); dropExtrasKey(copy.extras, QStringLiteral("workflowUpdatedAt")); return copy; }
+    ClipVersion withDependencyHash(QString value) const { ClipVersion copy = *this; copy.dependencyHash = std::move(value); copy.setOmitted(Field::DependencyHash, false); dropExtrasKey(copy.extras, QStringLiteral("dependencyHash")); return copy; }
+    ClipVersion withParamOverridesSnapshot(QJsonValue value) const { ClipVersion copy = *this; copy.paramOverridesSnapshot = std::move(value); copy.setOmitted(Field::ParamOverridesSnapshot, false); dropExtrasKey(copy.extras, QStringLiteral("paramOverridesSnapshot")); return copy; }
+    ClipVersion withStatus(ClipVersionStatus value) const { ClipVersion copy = *this; copy.status = std::move(value); copy.setOmitted(Field::Status, false); dropExtrasKey(copy.extras, QStringLiteral("status")); return copy; }
 
     static ClipVersion fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString createdAtOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(createdAt) : extras.value(QLatin1StringView("createdAt")).toString(fallback_); }
-    QString jobIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(jobId) : extras.value(QLatin1StringView("jobId")).toString(fallback_); }
-    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
-    QString workflowUpdatedAtOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(workflowUpdatedAt) : extras.value(QLatin1StringView("workflowUpdatedAt")).toString(fallback_); }
-    QString dependencyHashOr(const QString& fallback_ = {}) const { return !omittedFields_.test(5) ? QString(dependencyHash) : extras.value(QLatin1StringView("dependencyHash")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString createdAtOr(const QString& fallback_ = {}) const { return has(Field::CreatedAt) ? QString(createdAt) : extras.value(QLatin1StringView("createdAt")).toString(fallback_); }
+    QString jobIdOr(const QString& fallback_ = {}) const { return has(Field::JobId) ? QString(jobId) : extras.value(QLatin1StringView("jobId")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return has(Field::AssetId) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString workflowUpdatedAtOr(const QString& fallback_ = {}) const { return has(Field::WorkflowUpdatedAt) ? QString(workflowUpdatedAt) : extras.value(QLatin1StringView("workflowUpdatedAt")).toString(fallback_); }
+    QString dependencyHashOr(const QString& fallback_ = {}) const { return has(Field::DependencyHash) ? QString(dependencyHash) : extras.value(QLatin1StringView("dependencyHash")).toString(fallback_); }
     double costCreditsOr(double fallback_ = 0) const { return costCredits.has_value() ? double(*costCredits) : extras.value(QLatin1StringView("costCredits")).toDouble(fallback_); }
     double durationMsOr(double fallback_ = 0) const { return durationMs.has_value() ? double(*durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
-    QString statusOr(const QString& fallback_ = {}) const { return !omittedFields_.test(7) ? QString(toJsonString(status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
+    QString statusOr(const QString& fallback_ = {}) const { return has(Field::Status) ? QString(toJsonString(status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
     bool favoriteOr(bool fallback_ = false) const { return favorite.has_value() ? bool(*favorite) : extras.value(QLatin1StringView("favorite")).toBool(fallback_); }
     QString labelOr(const QString& fallback_ = {}) const { return label.has_value() ? QString(*label) : extras.value(QLatin1StringView("label")).toString(fallback_); }
     QString sourceOr(const QString& fallback_ = {}) const { return source.has_value() ? QString(toJsonString(*source)) : extras.value(QLatin1StringView("source")).toString(fallback_); }
@@ -3943,25 +4207,29 @@ struct ClipEchoEffect {
     QJsonObject extras;
     std::bitset<6> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, DelayMs = 3, Feedback = 4, Mix = 5 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipEchoEffect&) const = default;
-    ClipEchoEffect withId(QString value) const { ClipEchoEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipEchoEffect withType(QString value) const { ClipEchoEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipEchoEffect withEnabled(bool value) const { ClipEchoEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipEchoEffect withDelayMs(double value) const { ClipEchoEffect copy = *this; copy.delayMs = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipEchoEffect withFeedback(double value) const { ClipEchoEffect copy = *this; copy.feedback = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    ClipEchoEffect withMix(double value) const { ClipEchoEffect copy = *this; copy.mix = std::move(value); copy.omittedFields_.reset(5); return copy; }
+    ClipEchoEffect withId(QString value) const { ClipEchoEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipEchoEffect withType(QString value) const { ClipEchoEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipEchoEffect withEnabled(bool value) const { ClipEchoEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipEchoEffect withDelayMs(double value) const { ClipEchoEffect copy = *this; copy.delayMs = std::move(value); copy.setOmitted(Field::DelayMs, false); dropExtrasKey(copy.extras, QStringLiteral("delayMs")); return copy; }
+    ClipEchoEffect withFeedback(double value) const { ClipEchoEffect copy = *this; copy.feedback = std::move(value); copy.setOmitted(Field::Feedback, false); dropExtrasKey(copy.extras, QStringLiteral("feedback")); return copy; }
+    ClipEchoEffect withMix(double value) const { ClipEchoEffect copy = *this; copy.mix = std::move(value); copy.setOmitted(Field::Mix, false); dropExtrasKey(copy.extras, QStringLiteral("mix")); return copy; }
 
     static ClipEchoEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double delayMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(delayMs) : extras.value(QLatin1StringView("delayMs")).toDouble(fallback_); }
-    double feedbackOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(feedback) : extras.value(QLatin1StringView("feedback")).toDouble(fallback_); }
-    double mixOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(mix) : extras.value(QLatin1StringView("mix")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double delayMsOr(double fallback_ = 0) const { return has(Field::DelayMs) ? double(delayMs) : extras.value(QLatin1StringView("delayMs")).toDouble(fallback_); }
+    double feedbackOr(double fallback_ = 0) const { return has(Field::Feedback) ? double(feedback) : extras.value(QLatin1StringView("feedback")).toDouble(fallback_); }
+    double mixOr(double fallback_ = 0) const { return has(Field::Mix) ? double(mix) : extras.value(QLatin1StringView("mix")).toDouble(fallback_); }
 };
 
 struct ClipReverbEffect {
@@ -3973,23 +4241,27 @@ struct ClipReverbEffect {
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, DecaySec = 3, Mix = 4 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipReverbEffect&) const = default;
-    ClipReverbEffect withId(QString value) const { ClipReverbEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipReverbEffect withType(QString value) const { ClipReverbEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipReverbEffect withEnabled(bool value) const { ClipReverbEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipReverbEffect withDecaySec(double value) const { ClipReverbEffect copy = *this; copy.decaySec = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipReverbEffect withMix(double value) const { ClipReverbEffect copy = *this; copy.mix = std::move(value); copy.omittedFields_.reset(4); return copy; }
+    ClipReverbEffect withId(QString value) const { ClipReverbEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipReverbEffect withType(QString value) const { ClipReverbEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipReverbEffect withEnabled(bool value) const { ClipReverbEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipReverbEffect withDecaySec(double value) const { ClipReverbEffect copy = *this; copy.decaySec = std::move(value); copy.setOmitted(Field::DecaySec, false); dropExtrasKey(copy.extras, QStringLiteral("decaySec")); return copy; }
+    ClipReverbEffect withMix(double value) const { ClipReverbEffect copy = *this; copy.mix = std::move(value); copy.setOmitted(Field::Mix, false); dropExtrasKey(copy.extras, QStringLiteral("mix")); return copy; }
 
     static ClipReverbEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double decaySecOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(decaySec) : extras.value(QLatin1StringView("decaySec")).toDouble(fallback_); }
-    double mixOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(mix) : extras.value(QLatin1StringView("mix")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double decaySecOr(double fallback_ = 0) const { return has(Field::DecaySec) ? double(decaySec) : extras.value(QLatin1StringView("decaySec")).toDouble(fallback_); }
+    double mixOr(double fallback_ = 0) const { return has(Field::Mix) ? double(mix) : extras.value(QLatin1StringView("mix")).toDouble(fallback_); }
 };
 
 struct ClipDistortionEffect {
@@ -4001,23 +4273,27 @@ struct ClipDistortionEffect {
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, DriveDb = 3, OutputDb = 4 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipDistortionEffect&) const = default;
-    ClipDistortionEffect withId(QString value) const { ClipDistortionEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipDistortionEffect withType(QString value) const { ClipDistortionEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipDistortionEffect withEnabled(bool value) const { ClipDistortionEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipDistortionEffect withDriveDb(double value) const { ClipDistortionEffect copy = *this; copy.driveDb = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipDistortionEffect withOutputDb(double value) const { ClipDistortionEffect copy = *this; copy.outputDb = std::move(value); copy.omittedFields_.reset(4); return copy; }
+    ClipDistortionEffect withId(QString value) const { ClipDistortionEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipDistortionEffect withType(QString value) const { ClipDistortionEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipDistortionEffect withEnabled(bool value) const { ClipDistortionEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipDistortionEffect withDriveDb(double value) const { ClipDistortionEffect copy = *this; copy.driveDb = std::move(value); copy.setOmitted(Field::DriveDb, false); dropExtrasKey(copy.extras, QStringLiteral("driveDb")); return copy; }
+    ClipDistortionEffect withOutputDb(double value) const { ClipDistortionEffect copy = *this; copy.outputDb = std::move(value); copy.setOmitted(Field::OutputDb, false); dropExtrasKey(copy.extras, QStringLiteral("outputDb")); return copy; }
 
     static ClipDistortionEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double driveDbOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(driveDb) : extras.value(QLatin1StringView("driveDb")).toDouble(fallback_); }
-    double outputDbOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(outputDb) : extras.value(QLatin1StringView("outputDb")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double driveDbOr(double fallback_ = 0) const { return has(Field::DriveDb) ? double(driveDb) : extras.value(QLatin1StringView("driveDb")).toDouble(fallback_); }
+    double outputDbOr(double fallback_ = 0) const { return has(Field::OutputDb) ? double(outputDb) : extras.value(QLatin1StringView("outputDb")).toDouble(fallback_); }
 };
 
 using ClipAudioEffect = std::variant<TrackGainEffect, TrackEq3Effect, TrackFilterEffect, TrackCompressorEffect, ClipEchoEffect, ClipReverbEffect, ClipDistortionEffect, QJsonValue>;
@@ -4030,17 +4306,21 @@ struct ClipTransformPosition {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { X = 0, Y = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransformPosition&) const = default;
-    ClipTransformPosition withX(double value) const { ClipTransformPosition copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransformPosition withY(double value) const { ClipTransformPosition copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipTransformPosition withX(double value) const { ClipTransformPosition copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    ClipTransformPosition withY(double value) const { ClipTransformPosition copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
 
     static ClipTransformPosition fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipTransformScale {
@@ -4049,17 +4329,21 @@ struct ClipTransformScale {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { X = 0, Y = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransformScale&) const = default;
-    ClipTransformScale withX(double value) const { ClipTransformScale copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransformScale withY(double value) const { ClipTransformScale copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipTransformScale withX(double value) const { ClipTransformScale copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    ClipTransformScale withY(double value) const { ClipTransformScale copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
 
     static ClipTransformScale fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipTransformAnchor {
@@ -4068,17 +4352,21 @@ struct ClipTransformAnchor {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { X = 0, Y = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransformAnchor&) const = default;
-    ClipTransformAnchor withX(double value) const { ClipTransformAnchor copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransformAnchor withY(double value) const { ClipTransformAnchor copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipTransformAnchor withX(double value) const { ClipTransformAnchor copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    ClipTransformAnchor withY(double value) const { ClipTransformAnchor copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
 
     static ClipTransformAnchor fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipTransform {
@@ -4093,18 +4381,22 @@ struct ClipTransform {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Position = 0, Scale = 1, Rotation = 2, Anchor = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransform&) const = default;
-    ClipTransform withPosition(ClipTransformPosition value) const { ClipTransform copy = *this; copy.position = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransform withScale(ClipTransformScale value) const { ClipTransform copy = *this; copy.scale = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipTransform withRotation(double value) const { ClipTransform copy = *this; copy.rotation = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipTransform withAnchor(ClipTransformAnchor value) const { ClipTransform copy = *this; copy.anchor = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipTransform withPosition(ClipTransformPosition value) const { ClipTransform copy = *this; copy.position = std::move(value); copy.setOmitted(Field::Position, false); dropExtrasKey(copy.extras, QStringLiteral("position")); return copy; }
+    ClipTransform withScale(ClipTransformScale value) const { ClipTransform copy = *this; copy.scale = std::move(value); copy.setOmitted(Field::Scale, false); dropExtrasKey(copy.extras, QStringLiteral("scale")); return copy; }
+    ClipTransform withRotation(double value) const { ClipTransform copy = *this; copy.rotation = std::move(value); copy.setOmitted(Field::Rotation, false); dropExtrasKey(copy.extras, QStringLiteral("rotation")); return copy; }
+    ClipTransform withAnchor(ClipTransformAnchor value) const { ClipTransform copy = *this; copy.anchor = std::move(value); copy.setOmitted(Field::Anchor, false); dropExtrasKey(copy.extras, QStringLiteral("anchor")); return copy; }
 
     static ClipTransform fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double rotationOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(rotation) : extras.value(QLatin1StringView("rotation")).toDouble(fallback_); }
+    double rotationOr(double fallback_ = 0) const { return has(Field::Rotation) ? double(rotation) : extras.value(QLatin1StringView("rotation")).toDouble(fallback_); }
     double rotationXOr(double fallback_ = 0) const { return rotationX.has_value() ? double(*rotationX) : extras.value(QLatin1StringView("rotationX")).toDouble(fallback_); }
     double rotationYOr(double fallback_ = 0) const { return rotationY.has_value() ? double(*rotationY) : extras.value(QLatin1StringView("rotationY")).toDouble(fallback_); }
     double perspectiveOr(double fallback_ = 0) const { return perspective.has_value() ? double(*perspective) : extras.value(QLatin1StringView("perspective")).toDouble(fallback_); }
@@ -4119,17 +4411,21 @@ struct AnimationKeyframe {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { T = 0, Value = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const AnimationKeyframe&) const = default;
-    AnimationKeyframe withT(double value) const { AnimationKeyframe copy = *this; copy.t = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    AnimationKeyframe withValue(double value) const { AnimationKeyframe copy = *this; copy.value = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    AnimationKeyframe withT(double value) const { AnimationKeyframe copy = *this; copy.t = std::move(value); copy.setOmitted(Field::T, false); dropExtrasKey(copy.extras, QStringLiteral("t")); return copy; }
+    AnimationKeyframe withValue(double value) const { AnimationKeyframe copy = *this; copy.value = std::move(value); copy.setOmitted(Field::Value, false); dropExtrasKey(copy.extras, QStringLiteral("value")); return copy; }
 
     static AnimationKeyframe fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double tOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(t) : extras.value(QLatin1StringView("t")).toDouble(fallback_); }
-    double valueOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(value) : extras.value(QLatin1StringView("value")).toDouble(fallback_); }
+    double tOr(double fallback_ = 0) const { return has(Field::T) ? double(t) : extras.value(QLatin1StringView("t")).toDouble(fallback_); }
+    double valueOr(double fallback_ = 0) const { return has(Field::Value) ? double(value) : extras.value(QLatin1StringView("value")).toDouble(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
     double sourceMsOr(double fallback_ = 0) const { return sourceMs.has_value() ? double(*sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
 };
@@ -4140,16 +4436,20 @@ struct AnimationPropertyCurve {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Property = 0, Keyframes = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const AnimationPropertyCurve&) const = default;
-    AnimationPropertyCurve withProperty(QString value) const { AnimationPropertyCurve copy = *this; copy.property = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    AnimationPropertyCurve withKeyframes(List<AnimationKeyframe> value) const { AnimationPropertyCurve copy = *this; copy.keyframes = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    AnimationPropertyCurve withProperty(QString value) const { AnimationPropertyCurve copy = *this; copy.property = std::move(value); copy.setOmitted(Field::Property, false); dropExtrasKey(copy.extras, QStringLiteral("property")); return copy; }
+    AnimationPropertyCurve withKeyframes(List<AnimationKeyframe> value) const { AnimationPropertyCurve copy = *this; copy.keyframes = std::move(value); copy.setOmitted(Field::Keyframes, false); dropExtrasKey(copy.extras, QStringLiteral("keyframes")); return copy; }
 
     static AnimationPropertyCurve fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString propertyOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(property) : extras.value(QLatin1StringView("property")).toString(fallback_); }
+    QString propertyOr(const QString& fallback_ = {}) const { return has(Field::Property) ? QString(property) : extras.value(QLatin1StringView("property")).toString(fallback_); }
 };
 
 struct ClipBypassedFixedEffectsMotion {
@@ -4161,8 +4461,6 @@ struct ClipBypassedFixedEffectsMotion {
 
     static ClipBypassedFixedEffectsMotion fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
 };
 
 struct ClipBypassedFixedEffectsOpacity {
@@ -4174,8 +4472,6 @@ struct ClipBypassedFixedEffectsOpacity {
 
     static ClipBypassedFixedEffectsOpacity fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     double opacityOr(double fallback_ = 0) const { return opacity.has_value() ? double(*opacity) : extras.value(QLatin1StringView("opacity")).toDouble(fallback_); }
 };
@@ -4189,8 +4485,6 @@ struct ClipBypassedFixedEffectsVolume {
 
     static ClipBypassedFixedEffectsVolume fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     double volumeDbOr(double fallback_ = 0) const { return volumeDb.has_value() ? double(*volumeDb) : extras.value(QLatin1StringView("volumeDb")).toDouble(fallback_); }
 };
@@ -4205,8 +4499,6 @@ struct ClipBypassedFixedEffects {
 
     static ClipBypassedFixedEffects fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
 };
 
 struct ClipLayoutPaddingOption1 {
@@ -4220,8 +4512,6 @@ struct ClipLayoutPaddingOption1 {
 
     static ClipLayoutPaddingOption1 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     double topOr(double fallback_ = 0) const { return top.has_value() ? double(*top) : extras.value(QLatin1StringView("top")).toDouble(fallback_); }
     double rightOr(double fallback_ = 0) const { return right.has_value() ? double(*right) : extras.value(QLatin1StringView("right")).toDouble(fallback_); }
@@ -4257,15 +4547,19 @@ struct ClipLayout {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Display = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipLayout&) const = default;
-    ClipLayout withDisplay(QString value) const { ClipLayout copy = *this; copy.display = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    ClipLayout withDisplay(QString value) const { ClipLayout copy = *this; copy.display = std::move(value); copy.setOmitted(Field::Display, false); dropExtrasKey(copy.extras, QStringLiteral("display")); return copy; }
 
     static ClipLayout fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString displayOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(display) : extras.value(QLatin1StringView("display")).toString(fallback_); }
+    QString displayOr(const QString& fallback_ = {}) const { return has(Field::Display) ? QString(display) : extras.value(QLatin1StringView("display")).toString(fallback_); }
     QString flexDirectionOr(const QString& fallback_ = {}) const { return flexDirection.has_value() ? QString(toJsonString(*flexDirection)) : extras.value(QLatin1StringView("flexDirection")).toString(fallback_); }
     QString justifyContentOr(const QString& fallback_ = {}) const { return justifyContent.has_value() ? QString(toJsonString(*justifyContent)) : extras.value(QLatin1StringView("justifyContent")).toString(fallback_); }
     QString alignItemsOr(const QString& fallback_ = {}) const { return alignItems.has_value() ? QString(toJsonString(*alignItems)) : extras.value(QLatin1StringView("alignItems")).toString(fallback_); }
@@ -4300,8 +4594,6 @@ struct ClipFlexItem {
 
     static ClipFlexItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     double growOr(double fallback_ = 0) const { return grow.has_value() ? double(*grow) : extras.value(QLatin1StringView("grow")).toDouble(fallback_); }
     double shrinkOr(double fallback_ = 0) const { return shrink.has_value() ? double(*shrink) : extras.value(QLatin1StringView("shrink")).toDouble(fallback_); }
@@ -4315,17 +4607,21 @@ struct ClipRepeaterPositionStep {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { X = 0, Y = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipRepeaterPositionStep&) const = default;
-    ClipRepeaterPositionStep withX(double value) const { ClipRepeaterPositionStep copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipRepeaterPositionStep withY(double value) const { ClipRepeaterPositionStep copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipRepeaterPositionStep withX(double value) const { ClipRepeaterPositionStep copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    ClipRepeaterPositionStep withY(double value) const { ClipRepeaterPositionStep copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
 
     static ClipRepeaterPositionStep fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipRepeaterRowStep {
@@ -4334,17 +4630,21 @@ struct ClipRepeaterRowStep {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { X = 0, Y = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipRepeaterRowStep&) const = default;
-    ClipRepeaterRowStep withX(double value) const { ClipRepeaterRowStep copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipRepeaterRowStep withY(double value) const { ClipRepeaterRowStep copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipRepeaterRowStep withX(double value) const { ClipRepeaterRowStep copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    ClipRepeaterRowStep withY(double value) const { ClipRepeaterRowStep copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
 
     static ClipRepeaterRowStep fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipRepeaterColorStep {
@@ -4353,15 +4653,19 @@ struct ClipRepeaterColorStep {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { HueDegrees = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipRepeaterColorStep&) const = default;
-    ClipRepeaterColorStep withHueDegrees(double value) const { ClipRepeaterColorStep copy = *this; copy.hueDegrees = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    ClipRepeaterColorStep withHueDegrees(double value) const { ClipRepeaterColorStep copy = *this; copy.hueDegrees = std::move(value); copy.setOmitted(Field::HueDegrees, false); dropExtrasKey(copy.extras, QStringLiteral("hueDegrees")); return copy; }
 
     static ClipRepeaterColorStep fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double hueDegreesOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(hueDegrees) : extras.value(QLatin1StringView("hueDegrees")).toDouble(fallback_); }
+    double hueDegreesOr(double fallback_ = 0) const { return has(Field::HueDegrees) ? double(hueDegrees) : extras.value(QLatin1StringView("hueDegrees")).toDouble(fallback_); }
     double brightnessOr(double fallback_ = 0) const { return brightness.has_value() ? double(*brightness) : extras.value(QLatin1StringView("brightness")).toDouble(fallback_); }
 };
 
@@ -4375,19 +4679,23 @@ struct ClipRepeater {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Count = 0, PositionStep = 1, TimeStepMs = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipRepeater&) const = default;
-    ClipRepeater withCount(int64_t value) const { ClipRepeater copy = *this; copy.count = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipRepeater withPositionStep(ClipRepeaterPositionStep value) const { ClipRepeater copy = *this; copy.positionStep = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipRepeater withTimeStepMs(double value) const { ClipRepeater copy = *this; copy.timeStepMs = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipRepeater withCount(int64_t value) const { ClipRepeater copy = *this; copy.count = std::move(value); copy.setOmitted(Field::Count, false); dropExtrasKey(copy.extras, QStringLiteral("count")); return copy; }
+    ClipRepeater withPositionStep(ClipRepeaterPositionStep value) const { ClipRepeater copy = *this; copy.positionStep = std::move(value); copy.setOmitted(Field::PositionStep, false); dropExtrasKey(copy.extras, QStringLiteral("positionStep")); return copy; }
+    ClipRepeater withTimeStepMs(double value) const { ClipRepeater copy = *this; copy.timeStepMs = std::move(value); copy.setOmitted(Field::TimeStepMs, false); dropExtrasKey(copy.extras, QStringLiteral("timeStepMs")); return copy; }
 
     static ClipRepeater fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t countOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(count) : static_cast<int64_t>(extras.value(QLatin1StringView("count")).toInteger(fallback_)); }
+    int64_t countOr(int64_t fallback_ = 0) const { return has(Field::Count) ? int64_t(count) : static_cast<int64_t>(extras.value(QLatin1StringView("count")).toInteger(fallback_)); }
     int64_t columnsOr(int64_t fallback_ = 0) const { return columns.has_value() ? int64_t(*columns) : static_cast<int64_t>(extras.value(QLatin1StringView("columns")).toInteger(fallback_)); }
-    double timeStepMsOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(timeStepMs) : extras.value(QLatin1StringView("timeStepMs")).toDouble(fallback_); }
+    double timeStepMsOr(double fallback_ = 0) const { return has(Field::TimeStepMs) ? double(timeStepMs) : extras.value(QLatin1StringView("timeStepMs")).toDouble(fallback_); }
 };
 
 struct TimelineClipMotionBlur {
@@ -4396,17 +4704,21 @@ struct TimelineClipMotionBlur {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { SamplesPerFrame = 0, ShutterAngle = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineClipMotionBlur&) const = default;
-    TimelineClipMotionBlur withSamplesPerFrame(int64_t value) const { TimelineClipMotionBlur copy = *this; copy.samplesPerFrame = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineClipMotionBlur withShutterAngle(double value) const { TimelineClipMotionBlur copy = *this; copy.shutterAngle = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TimelineClipMotionBlur withSamplesPerFrame(int64_t value) const { TimelineClipMotionBlur copy = *this; copy.samplesPerFrame = std::move(value); copy.setOmitted(Field::SamplesPerFrame, false); dropExtrasKey(copy.extras, QStringLiteral("samplesPerFrame")); return copy; }
+    TimelineClipMotionBlur withShutterAngle(double value) const { TimelineClipMotionBlur copy = *this; copy.shutterAngle = std::move(value); copy.setOmitted(Field::ShutterAngle, false); dropExtrasKey(copy.extras, QStringLiteral("shutterAngle")); return copy; }
 
     static TimelineClipMotionBlur fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t samplesPerFrameOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(samplesPerFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("samplesPerFrame")).toInteger(fallback_)); }
-    double shutterAngleOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(shutterAngle) : extras.value(QLatin1StringView("shutterAngle")).toDouble(fallback_); }
+    int64_t samplesPerFrameOr(int64_t fallback_ = 0) const { return has(Field::SamplesPerFrame) ? int64_t(samplesPerFrame) : static_cast<int64_t>(extras.value(QLatin1StringView("samplesPerFrame")).toInteger(fallback_)); }
+    double shutterAngleOr(double fallback_ = 0) const { return has(Field::ShutterAngle) ? double(shutterAngle) : extras.value(QLatin1StringView("shutterAngle")).toDouble(fallback_); }
 };
 
 struct TimelineClipSteppedTime {
@@ -4414,15 +4726,19 @@ struct TimelineClipSteppedTime {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Fps = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineClipSteppedTime&) const = default;
-    TimelineClipSteppedTime withFps(double value) const { TimelineClipSteppedTime copy = *this; copy.fps = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    TimelineClipSteppedTime withFps(double value) const { TimelineClipSteppedTime copy = *this; copy.fps = std::move(value); copy.setOmitted(Field::Fps, false); dropExtrasKey(copy.extras, QStringLiteral("fps")); return copy; }
 
     static TimelineClipSteppedTime fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double fpsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(fps) : extras.value(QLatin1StringView("fps")).toDouble(fallback_); }
+    double fpsOr(double fallback_ = 0) const { return has(Field::Fps) ? double(fps) : extras.value(QLatin1StringView("fps")).toDouble(fallback_); }
 };
 
 struct TimelineClipTemporalEcho {
@@ -4432,19 +4748,23 @@ struct TimelineClipTemporalEcho {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Copies = 0, IntervalMs = 1, OpacityDecay = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineClipTemporalEcho&) const = default;
-    TimelineClipTemporalEcho withCopies(int64_t value) const { TimelineClipTemporalEcho copy = *this; copy.copies = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineClipTemporalEcho withIntervalMs(double value) const { TimelineClipTemporalEcho copy = *this; copy.intervalMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineClipTemporalEcho withOpacityDecay(double value) const { TimelineClipTemporalEcho copy = *this; copy.opacityDecay = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    TimelineClipTemporalEcho withCopies(int64_t value) const { TimelineClipTemporalEcho copy = *this; copy.copies = std::move(value); copy.setOmitted(Field::Copies, false); dropExtrasKey(copy.extras, QStringLiteral("copies")); return copy; }
+    TimelineClipTemporalEcho withIntervalMs(double value) const { TimelineClipTemporalEcho copy = *this; copy.intervalMs = std::move(value); copy.setOmitted(Field::IntervalMs, false); dropExtrasKey(copy.extras, QStringLiteral("intervalMs")); return copy; }
+    TimelineClipTemporalEcho withOpacityDecay(double value) const { TimelineClipTemporalEcho copy = *this; copy.opacityDecay = std::move(value); copy.setOmitted(Field::OpacityDecay, false); dropExtrasKey(copy.extras, QStringLiteral("opacityDecay")); return copy; }
 
     static TimelineClipTemporalEcho fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t copiesOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(copies) : static_cast<int64_t>(extras.value(QLatin1StringView("copies")).toInteger(fallback_)); }
-    double intervalMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(intervalMs) : extras.value(QLatin1StringView("intervalMs")).toDouble(fallback_); }
-    double opacityDecayOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(opacityDecay) : extras.value(QLatin1StringView("opacityDecay")).toDouble(fallback_); }
+    int64_t copiesOr(int64_t fallback_ = 0) const { return has(Field::Copies) ? int64_t(copies) : static_cast<int64_t>(extras.value(QLatin1StringView("copies")).toInteger(fallback_)); }
+    double intervalMsOr(double fallback_ = 0) const { return has(Field::IntervalMs) ? double(intervalMs) : extras.value(QLatin1StringView("intervalMs")).toDouble(fallback_); }
+    double opacityDecayOr(double fallback_ = 0) const { return has(Field::OpacityDecay) ? double(opacityDecay) : extras.value(QLatin1StringView("opacityDecay")).toDouble(fallback_); }
 };
 
 struct ClipCrop {
@@ -4455,21 +4775,25 @@ struct ClipCrop {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Left = 0, Right = 1, Top = 2, Bottom = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipCrop&) const = default;
-    ClipCrop withLeft(double value) const { ClipCrop copy = *this; copy.left = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipCrop withRight(double value) const { ClipCrop copy = *this; copy.right = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipCrop withTop(double value) const { ClipCrop copy = *this; copy.top = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipCrop withBottom(double value) const { ClipCrop copy = *this; copy.bottom = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipCrop withLeft(double value) const { ClipCrop copy = *this; copy.left = std::move(value); copy.setOmitted(Field::Left, false); dropExtrasKey(copy.extras, QStringLiteral("left")); return copy; }
+    ClipCrop withRight(double value) const { ClipCrop copy = *this; copy.right = std::move(value); copy.setOmitted(Field::Right, false); dropExtrasKey(copy.extras, QStringLiteral("right")); return copy; }
+    ClipCrop withTop(double value) const { ClipCrop copy = *this; copy.top = std::move(value); copy.setOmitted(Field::Top, false); dropExtrasKey(copy.extras, QStringLiteral("top")); return copy; }
+    ClipCrop withBottom(double value) const { ClipCrop copy = *this; copy.bottom = std::move(value); copy.setOmitted(Field::Bottom, false); dropExtrasKey(copy.extras, QStringLiteral("bottom")); return copy; }
 
     static ClipCrop fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double leftOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(left) : extras.value(QLatin1StringView("left")).toDouble(fallback_); }
-    double rightOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(right) : extras.value(QLatin1StringView("right")).toDouble(fallback_); }
-    double topOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(top) : extras.value(QLatin1StringView("top")).toDouble(fallback_); }
-    double bottomOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(bottom) : extras.value(QLatin1StringView("bottom")).toDouble(fallback_); }
+    double leftOr(double fallback_ = 0) const { return has(Field::Left) ? double(left) : extras.value(QLatin1StringView("left")).toDouble(fallback_); }
+    double rightOr(double fallback_ = 0) const { return has(Field::Right) ? double(right) : extras.value(QLatin1StringView("right")).toDouble(fallback_); }
+    double topOr(double fallback_ = 0) const { return has(Field::Top) ? double(top) : extras.value(QLatin1StringView("top")).toDouble(fallback_); }
+    double bottomOr(double fallback_ = 0) const { return has(Field::Bottom) ? double(bottom) : extras.value(QLatin1StringView("bottom")).toDouble(fallback_); }
 };
 
 struct ClipDenoiseEffect {
@@ -4483,19 +4807,23 @@ struct ClipDenoiseEffect {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipDenoiseEffect&) const = default;
-    ClipDenoiseEffect withId(QString value) const { ClipDenoiseEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipDenoiseEffect withType(QString value) const { ClipDenoiseEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipDenoiseEffect withEnabled(bool value) const { ClipDenoiseEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipDenoiseEffect withId(QString value) const { ClipDenoiseEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipDenoiseEffect withType(QString value) const { ClipDenoiseEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipDenoiseEffect withEnabled(bool value) const { ClipDenoiseEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
 
     static ClipDenoiseEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
     double lumaStrengthOr(double fallback_ = 0) const { return lumaStrength.has_value() ? double(*lumaStrength) : extras.value(QLatin1StringView("lumaStrength")).toDouble(fallback_); }
     double chromaStrengthOr(double fallback_ = 0) const { return chromaStrength.has_value() ? double(*chromaStrength) : extras.value(QLatin1StringView("chromaStrength")).toDouble(fallback_); }
     double temporalStrengthOr(double fallback_ = 0) const { return temporalStrength.has_value() ? double(*temporalStrength) : extras.value(QLatin1StringView("temporalStrength")).toDouble(fallback_); }
@@ -4508,17 +4836,21 @@ struct ClipStabilizeAnalysisSource {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { AssetId = 0, MediaPath = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipStabilizeAnalysisSource&) const = default;
-    ClipStabilizeAnalysisSource withAssetId(QString value) const { ClipStabilizeAnalysisSource copy = *this; copy.assetId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipStabilizeAnalysisSource withMediaPath(QString value) const { ClipStabilizeAnalysisSource copy = *this; copy.mediaPath = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipStabilizeAnalysisSource withAssetId(QString value) const { ClipStabilizeAnalysisSource copy = *this; copy.assetId = std::move(value); copy.setOmitted(Field::AssetId, false); dropExtrasKey(copy.extras, QStringLiteral("assetId")); return copy; }
+    ClipStabilizeAnalysisSource withMediaPath(QString value) const { ClipStabilizeAnalysisSource copy = *this; copy.mediaPath = std::move(value); copy.setOmitted(Field::MediaPath, false); dropExtrasKey(copy.extras, QStringLiteral("mediaPath")); return copy; }
 
     static ClipStabilizeAnalysisSource fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
-    QString mediaPathOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(mediaPath) : extras.value(QLatin1StringView("mediaPath")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return has(Field::AssetId) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString mediaPathOr(const QString& fallback_ = {}) const { return has(Field::MediaPath) ? QString(mediaPath) : extras.value(QLatin1StringView("mediaPath")).toString(fallback_); }
 };
 
 struct ClipStabilizeAnalysisSamplesItem {
@@ -4530,23 +4862,27 @@ struct ClipStabilizeAnalysisSamplesItem {
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { TimeMs = 0, X = 1, Y = 2, Angle = 3, Scale = 4 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipStabilizeAnalysisSamplesItem&) const = default;
-    ClipStabilizeAnalysisSamplesItem withTimeMs(double value) const { ClipStabilizeAnalysisSamplesItem copy = *this; copy.timeMs = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipStabilizeAnalysisSamplesItem withX(double value) const { ClipStabilizeAnalysisSamplesItem copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipStabilizeAnalysisSamplesItem withY(double value) const { ClipStabilizeAnalysisSamplesItem copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipStabilizeAnalysisSamplesItem withAngle(double value) const { ClipStabilizeAnalysisSamplesItem copy = *this; copy.angle = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipStabilizeAnalysisSamplesItem withScale(double value) const { ClipStabilizeAnalysisSamplesItem copy = *this; copy.scale = std::move(value); copy.omittedFields_.reset(4); return copy; }
+    ClipStabilizeAnalysisSamplesItem withTimeMs(double value) const { ClipStabilizeAnalysisSamplesItem copy = *this; copy.timeMs = std::move(value); copy.setOmitted(Field::TimeMs, false); dropExtrasKey(copy.extras, QStringLiteral("timeMs")); return copy; }
+    ClipStabilizeAnalysisSamplesItem withX(double value) const { ClipStabilizeAnalysisSamplesItem copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    ClipStabilizeAnalysisSamplesItem withY(double value) const { ClipStabilizeAnalysisSamplesItem copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
+    ClipStabilizeAnalysisSamplesItem withAngle(double value) const { ClipStabilizeAnalysisSamplesItem copy = *this; copy.angle = std::move(value); copy.setOmitted(Field::Angle, false); dropExtrasKey(copy.extras, QStringLiteral("angle")); return copy; }
+    ClipStabilizeAnalysisSamplesItem withScale(double value) const { ClipStabilizeAnalysisSamplesItem copy = *this; copy.scale = std::move(value); copy.setOmitted(Field::Scale, false); dropExtrasKey(copy.extras, QStringLiteral("scale")); return copy; }
 
     static ClipStabilizeAnalysisSamplesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double timeMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
-    double angleOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(angle) : extras.value(QLatin1StringView("angle")).toDouble(fallback_); }
-    double scaleOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
+    double timeMsOr(double fallback_ = 0) const { return has(Field::TimeMs) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double angleOr(double fallback_ = 0) const { return has(Field::Angle) ? double(angle) : extras.value(QLatin1StringView("angle")).toDouble(fallback_); }
+    double scaleOr(double fallback_ = 0) const { return has(Field::Scale) ? double(scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
 };
 
 struct ClipStabilizeAnalysis {
@@ -4565,35 +4901,39 @@ struct ClipStabilizeAnalysis {
     QJsonObject extras;
     std::bitset<12> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Version = 0, Kind = 1, Source = 2, RangeStartMs = 3, RangeEndMs = 4, WindowMs = 5, FrameRate = 6, Width = 7, Height = 8, RequiredZoom = 9, TrackedFrames = 10, Samples = 11 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipStabilizeAnalysis&) const = default;
-    ClipStabilizeAnalysis withVersion(int64_t value) const { ClipStabilizeAnalysis copy = *this; copy.version = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipStabilizeAnalysis withKind(QString value) const { ClipStabilizeAnalysis copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipStabilizeAnalysis withSource(ClipStabilizeAnalysisSource value) const { ClipStabilizeAnalysis copy = *this; copy.source = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipStabilizeAnalysis withRangeStartMs(double value) const { ClipStabilizeAnalysis copy = *this; copy.rangeStartMs = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipStabilizeAnalysis withRangeEndMs(double value) const { ClipStabilizeAnalysis copy = *this; copy.rangeEndMs = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    ClipStabilizeAnalysis withWindowMs(double value) const { ClipStabilizeAnalysis copy = *this; copy.windowMs = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    ClipStabilizeAnalysis withFrameRate(double value) const { ClipStabilizeAnalysis copy = *this; copy.frameRate = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    ClipStabilizeAnalysis withWidth(int64_t value) const { ClipStabilizeAnalysis copy = *this; copy.width = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    ClipStabilizeAnalysis withHeight(int64_t value) const { ClipStabilizeAnalysis copy = *this; copy.height = std::move(value); copy.omittedFields_.reset(8); return copy; }
-    ClipStabilizeAnalysis withRequiredZoom(double value) const { ClipStabilizeAnalysis copy = *this; copy.requiredZoom = std::move(value); copy.omittedFields_.reset(9); return copy; }
-    ClipStabilizeAnalysis withTrackedFrames(int64_t value) const { ClipStabilizeAnalysis copy = *this; copy.trackedFrames = std::move(value); copy.omittedFields_.reset(10); return copy; }
-    ClipStabilizeAnalysis withSamples(List<ClipStabilizeAnalysisSamplesItem> value) const { ClipStabilizeAnalysis copy = *this; copy.samples = std::move(value); copy.omittedFields_.reset(11); return copy; }
+    ClipStabilizeAnalysis withVersion(int64_t value) const { ClipStabilizeAnalysis copy = *this; copy.version = std::move(value); copy.setOmitted(Field::Version, false); dropExtrasKey(copy.extras, QStringLiteral("version")); return copy; }
+    ClipStabilizeAnalysis withKind(QString value) const { ClipStabilizeAnalysis copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    ClipStabilizeAnalysis withSource(ClipStabilizeAnalysisSource value) const { ClipStabilizeAnalysis copy = *this; copy.source = std::move(value); copy.setOmitted(Field::Source, false); dropExtrasKey(copy.extras, QStringLiteral("source")); return copy; }
+    ClipStabilizeAnalysis withRangeStartMs(double value) const { ClipStabilizeAnalysis copy = *this; copy.rangeStartMs = std::move(value); copy.setOmitted(Field::RangeStartMs, false); dropExtrasKey(copy.extras, QStringLiteral("rangeStartMs")); return copy; }
+    ClipStabilizeAnalysis withRangeEndMs(double value) const { ClipStabilizeAnalysis copy = *this; copy.rangeEndMs = std::move(value); copy.setOmitted(Field::RangeEndMs, false); dropExtrasKey(copy.extras, QStringLiteral("rangeEndMs")); return copy; }
+    ClipStabilizeAnalysis withWindowMs(double value) const { ClipStabilizeAnalysis copy = *this; copy.windowMs = std::move(value); copy.setOmitted(Field::WindowMs, false); dropExtrasKey(copy.extras, QStringLiteral("windowMs")); return copy; }
+    ClipStabilizeAnalysis withFrameRate(double value) const { ClipStabilizeAnalysis copy = *this; copy.frameRate = std::move(value); copy.setOmitted(Field::FrameRate, false); dropExtrasKey(copy.extras, QStringLiteral("frameRate")); return copy; }
+    ClipStabilizeAnalysis withWidth(int64_t value) const { ClipStabilizeAnalysis copy = *this; copy.width = std::move(value); copy.setOmitted(Field::Width, false); dropExtrasKey(copy.extras, QStringLiteral("width")); return copy; }
+    ClipStabilizeAnalysis withHeight(int64_t value) const { ClipStabilizeAnalysis copy = *this; copy.height = std::move(value); copy.setOmitted(Field::Height, false); dropExtrasKey(copy.extras, QStringLiteral("height")); return copy; }
+    ClipStabilizeAnalysis withRequiredZoom(double value) const { ClipStabilizeAnalysis copy = *this; copy.requiredZoom = std::move(value); copy.setOmitted(Field::RequiredZoom, false); dropExtrasKey(copy.extras, QStringLiteral("requiredZoom")); return copy; }
+    ClipStabilizeAnalysis withTrackedFrames(int64_t value) const { ClipStabilizeAnalysis copy = *this; copy.trackedFrames = std::move(value); copy.setOmitted(Field::TrackedFrames, false); dropExtrasKey(copy.extras, QStringLiteral("trackedFrames")); return copy; }
+    ClipStabilizeAnalysis withSamples(List<ClipStabilizeAnalysisSamplesItem> value) const { ClipStabilizeAnalysis copy = *this; copy.samples = std::move(value); copy.setOmitted(Field::Samples, false); dropExtrasKey(copy.extras, QStringLiteral("samples")); return copy; }
 
     static ClipStabilizeAnalysis fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t versionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(version) : static_cast<int64_t>(extras.value(QLatin1StringView("version")).toInteger(fallback_)); }
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
-    double rangeStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(rangeStartMs) : extras.value(QLatin1StringView("rangeStartMs")).toDouble(fallback_); }
-    double rangeEndMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(rangeEndMs) : extras.value(QLatin1StringView("rangeEndMs")).toDouble(fallback_); }
-    double windowMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(windowMs) : extras.value(QLatin1StringView("windowMs")).toDouble(fallback_); }
-    double frameRateOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(frameRate) : extras.value(QLatin1StringView("frameRate")).toDouble(fallback_); }
-    int64_t widthOr(int64_t fallback_ = 0) const { return !omittedFields_.test(7) ? int64_t(width) : static_cast<int64_t>(extras.value(QLatin1StringView("width")).toInteger(fallback_)); }
-    int64_t heightOr(int64_t fallback_ = 0) const { return !omittedFields_.test(8) ? int64_t(height) : static_cast<int64_t>(extras.value(QLatin1StringView("height")).toInteger(fallback_)); }
-    double requiredZoomOr(double fallback_ = 0) const { return !omittedFields_.test(9) ? double(requiredZoom) : extras.value(QLatin1StringView("requiredZoom")).toDouble(fallback_); }
-    int64_t trackedFramesOr(int64_t fallback_ = 0) const { return !omittedFields_.test(10) ? int64_t(trackedFrames) : static_cast<int64_t>(extras.value(QLatin1StringView("trackedFrames")).toInteger(fallback_)); }
+    int64_t versionOr(int64_t fallback_ = 0) const { return has(Field::Version) ? int64_t(version) : static_cast<int64_t>(extras.value(QLatin1StringView("version")).toInteger(fallback_)); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    double rangeStartMsOr(double fallback_ = 0) const { return has(Field::RangeStartMs) ? double(rangeStartMs) : extras.value(QLatin1StringView("rangeStartMs")).toDouble(fallback_); }
+    double rangeEndMsOr(double fallback_ = 0) const { return has(Field::RangeEndMs) ? double(rangeEndMs) : extras.value(QLatin1StringView("rangeEndMs")).toDouble(fallback_); }
+    double windowMsOr(double fallback_ = 0) const { return has(Field::WindowMs) ? double(windowMs) : extras.value(QLatin1StringView("windowMs")).toDouble(fallback_); }
+    double frameRateOr(double fallback_ = 0) const { return has(Field::FrameRate) ? double(frameRate) : extras.value(QLatin1StringView("frameRate")).toDouble(fallback_); }
+    int64_t widthOr(int64_t fallback_ = 0) const { return has(Field::Width) ? int64_t(width) : static_cast<int64_t>(extras.value(QLatin1StringView("width")).toInteger(fallback_)); }
+    int64_t heightOr(int64_t fallback_ = 0) const { return has(Field::Height) ? int64_t(height) : static_cast<int64_t>(extras.value(QLatin1StringView("height")).toInteger(fallback_)); }
+    double requiredZoomOr(double fallback_ = 0) const { return has(Field::RequiredZoom) ? double(requiredZoom) : extras.value(QLatin1StringView("requiredZoom")).toDouble(fallback_); }
+    int64_t trackedFramesOr(int64_t fallback_ = 0) const { return has(Field::TrackedFrames) ? int64_t(trackedFrames) : static_cast<int64_t>(extras.value(QLatin1StringView("trackedFrames")).toInteger(fallback_)); }
 };
 
 struct ClipStabilizeEffect {
@@ -4607,19 +4947,23 @@ struct ClipStabilizeEffect {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipStabilizeEffect&) const = default;
-    ClipStabilizeEffect withId(QString value) const { ClipStabilizeEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipStabilizeEffect withType(QString value) const { ClipStabilizeEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipStabilizeEffect withEnabled(bool value) const { ClipStabilizeEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipStabilizeEffect withId(QString value) const { ClipStabilizeEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipStabilizeEffect withType(QString value) const { ClipStabilizeEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipStabilizeEffect withEnabled(bool value) const { ClipStabilizeEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
 
     static ClipStabilizeEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
     double strengthOr(double fallback_ = 0) const { return strength.has_value() ? double(*strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
     double windowMsOr(double fallback_ = 0) const { return windowMs.has_value() ? double(*windowMs) : extras.value(QLatin1StringView("windowMs")).toDouble(fallback_); }
     double maxZoomOr(double fallback_ = 0) const { return maxZoom.has_value() ? double(*maxZoom) : extras.value(QLatin1StringView("maxZoom")).toDouble(fallback_); }
@@ -4631,17 +4975,21 @@ struct ClipDeflickerAnalysisSource {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { AssetId = 0, MediaPath = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipDeflickerAnalysisSource&) const = default;
-    ClipDeflickerAnalysisSource withAssetId(QString value) const { ClipDeflickerAnalysisSource copy = *this; copy.assetId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipDeflickerAnalysisSource withMediaPath(QString value) const { ClipDeflickerAnalysisSource copy = *this; copy.mediaPath = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipDeflickerAnalysisSource withAssetId(QString value) const { ClipDeflickerAnalysisSource copy = *this; copy.assetId = std::move(value); copy.setOmitted(Field::AssetId, false); dropExtrasKey(copy.extras, QStringLiteral("assetId")); return copy; }
+    ClipDeflickerAnalysisSource withMediaPath(QString value) const { ClipDeflickerAnalysisSource copy = *this; copy.mediaPath = std::move(value); copy.setOmitted(Field::MediaPath, false); dropExtrasKey(copy.extras, QStringLiteral("mediaPath")); return copy; }
 
     static ClipDeflickerAnalysisSource fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
-    QString mediaPathOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(mediaPath) : extras.value(QLatin1StringView("mediaPath")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return has(Field::AssetId) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString mediaPathOr(const QString& fallback_ = {}) const { return has(Field::MediaPath) ? QString(mediaPath) : extras.value(QLatin1StringView("mediaPath")).toString(fallback_); }
 };
 
 struct ClipDeflickerAnalysisSamplesItem {
@@ -4650,17 +4998,21 @@ struct ClipDeflickerAnalysisSamplesItem {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { TimeMs = 0, Stops = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipDeflickerAnalysisSamplesItem&) const = default;
-    ClipDeflickerAnalysisSamplesItem withTimeMs(double value) const { ClipDeflickerAnalysisSamplesItem copy = *this; copy.timeMs = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipDeflickerAnalysisSamplesItem withStops(double value) const { ClipDeflickerAnalysisSamplesItem copy = *this; copy.stops = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipDeflickerAnalysisSamplesItem withTimeMs(double value) const { ClipDeflickerAnalysisSamplesItem copy = *this; copy.timeMs = std::move(value); copy.setOmitted(Field::TimeMs, false); dropExtrasKey(copy.extras, QStringLiteral("timeMs")); return copy; }
+    ClipDeflickerAnalysisSamplesItem withStops(double value) const { ClipDeflickerAnalysisSamplesItem copy = *this; copy.stops = std::move(value); copy.setOmitted(Field::Stops, false); dropExtrasKey(copy.extras, QStringLiteral("stops")); return copy; }
 
     static ClipDeflickerAnalysisSamplesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double timeMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
-    double stopsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(stops) : extras.value(QLatin1StringView("stops")).toDouble(fallback_); }
+    double timeMsOr(double fallback_ = 0) const { return has(Field::TimeMs) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
+    double stopsOr(double fallback_ = 0) const { return has(Field::Stops) ? double(stops) : extras.value(QLatin1StringView("stops")).toDouble(fallback_); }
 };
 
 struct ClipDeflickerAnalysis {
@@ -4675,27 +5027,31 @@ struct ClipDeflickerAnalysis {
     QJsonObject extras;
     std::bitset<8> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Version = 0, Source = 1, RangeStartMs = 2, RangeEndMs = 3, WindowMs = 4, MaxCorrection = 5, FrameRate = 6, Samples = 7 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipDeflickerAnalysis&) const = default;
-    ClipDeflickerAnalysis withVersion(int64_t value) const { ClipDeflickerAnalysis copy = *this; copy.version = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipDeflickerAnalysis withSource(ClipDeflickerAnalysisSource value) const { ClipDeflickerAnalysis copy = *this; copy.source = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipDeflickerAnalysis withRangeStartMs(double value) const { ClipDeflickerAnalysis copy = *this; copy.rangeStartMs = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipDeflickerAnalysis withRangeEndMs(double value) const { ClipDeflickerAnalysis copy = *this; copy.rangeEndMs = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipDeflickerAnalysis withWindowMs(double value) const { ClipDeflickerAnalysis copy = *this; copy.windowMs = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    ClipDeflickerAnalysis withMaxCorrection(double value) const { ClipDeflickerAnalysis copy = *this; copy.maxCorrection = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    ClipDeflickerAnalysis withFrameRate(double value) const { ClipDeflickerAnalysis copy = *this; copy.frameRate = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    ClipDeflickerAnalysis withSamples(List<ClipDeflickerAnalysisSamplesItem> value) const { ClipDeflickerAnalysis copy = *this; copy.samples = std::move(value); copy.omittedFields_.reset(7); return copy; }
+    ClipDeflickerAnalysis withVersion(int64_t value) const { ClipDeflickerAnalysis copy = *this; copy.version = std::move(value); copy.setOmitted(Field::Version, false); dropExtrasKey(copy.extras, QStringLiteral("version")); return copy; }
+    ClipDeflickerAnalysis withSource(ClipDeflickerAnalysisSource value) const { ClipDeflickerAnalysis copy = *this; copy.source = std::move(value); copy.setOmitted(Field::Source, false); dropExtrasKey(copy.extras, QStringLiteral("source")); return copy; }
+    ClipDeflickerAnalysis withRangeStartMs(double value) const { ClipDeflickerAnalysis copy = *this; copy.rangeStartMs = std::move(value); copy.setOmitted(Field::RangeStartMs, false); dropExtrasKey(copy.extras, QStringLiteral("rangeStartMs")); return copy; }
+    ClipDeflickerAnalysis withRangeEndMs(double value) const { ClipDeflickerAnalysis copy = *this; copy.rangeEndMs = std::move(value); copy.setOmitted(Field::RangeEndMs, false); dropExtrasKey(copy.extras, QStringLiteral("rangeEndMs")); return copy; }
+    ClipDeflickerAnalysis withWindowMs(double value) const { ClipDeflickerAnalysis copy = *this; copy.windowMs = std::move(value); copy.setOmitted(Field::WindowMs, false); dropExtrasKey(copy.extras, QStringLiteral("windowMs")); return copy; }
+    ClipDeflickerAnalysis withMaxCorrection(double value) const { ClipDeflickerAnalysis copy = *this; copy.maxCorrection = std::move(value); copy.setOmitted(Field::MaxCorrection, false); dropExtrasKey(copy.extras, QStringLiteral("maxCorrection")); return copy; }
+    ClipDeflickerAnalysis withFrameRate(double value) const { ClipDeflickerAnalysis copy = *this; copy.frameRate = std::move(value); copy.setOmitted(Field::FrameRate, false); dropExtrasKey(copy.extras, QStringLiteral("frameRate")); return copy; }
+    ClipDeflickerAnalysis withSamples(List<ClipDeflickerAnalysisSamplesItem> value) const { ClipDeflickerAnalysis copy = *this; copy.samples = std::move(value); copy.setOmitted(Field::Samples, false); dropExtrasKey(copy.extras, QStringLiteral("samples")); return copy; }
 
     static ClipDeflickerAnalysis fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t versionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(version) : static_cast<int64_t>(extras.value(QLatin1StringView("version")).toInteger(fallback_)); }
-    double rangeStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(rangeStartMs) : extras.value(QLatin1StringView("rangeStartMs")).toDouble(fallback_); }
-    double rangeEndMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(rangeEndMs) : extras.value(QLatin1StringView("rangeEndMs")).toDouble(fallback_); }
-    double windowMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(windowMs) : extras.value(QLatin1StringView("windowMs")).toDouble(fallback_); }
-    double maxCorrectionOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(maxCorrection) : extras.value(QLatin1StringView("maxCorrection")).toDouble(fallback_); }
-    double frameRateOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(frameRate) : extras.value(QLatin1StringView("frameRate")).toDouble(fallback_); }
+    int64_t versionOr(int64_t fallback_ = 0) const { return has(Field::Version) ? int64_t(version) : static_cast<int64_t>(extras.value(QLatin1StringView("version")).toInteger(fallback_)); }
+    double rangeStartMsOr(double fallback_ = 0) const { return has(Field::RangeStartMs) ? double(rangeStartMs) : extras.value(QLatin1StringView("rangeStartMs")).toDouble(fallback_); }
+    double rangeEndMsOr(double fallback_ = 0) const { return has(Field::RangeEndMs) ? double(rangeEndMs) : extras.value(QLatin1StringView("rangeEndMs")).toDouble(fallback_); }
+    double windowMsOr(double fallback_ = 0) const { return has(Field::WindowMs) ? double(windowMs) : extras.value(QLatin1StringView("windowMs")).toDouble(fallback_); }
+    double maxCorrectionOr(double fallback_ = 0) const { return has(Field::MaxCorrection) ? double(maxCorrection) : extras.value(QLatin1StringView("maxCorrection")).toDouble(fallback_); }
+    double frameRateOr(double fallback_ = 0) const { return has(Field::FrameRate) ? double(frameRate) : extras.value(QLatin1StringView("frameRate")).toDouble(fallback_); }
 };
 
 struct ClipDeflickerEffect {
@@ -4709,19 +5065,23 @@ struct ClipDeflickerEffect {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipDeflickerEffect&) const = default;
-    ClipDeflickerEffect withId(QString value) const { ClipDeflickerEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipDeflickerEffect withType(QString value) const { ClipDeflickerEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipDeflickerEffect withEnabled(bool value) const { ClipDeflickerEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipDeflickerEffect withId(QString value) const { ClipDeflickerEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipDeflickerEffect withType(QString value) const { ClipDeflickerEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipDeflickerEffect withEnabled(bool value) const { ClipDeflickerEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
 
     static ClipDeflickerEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
     double strengthOr(double fallback_ = 0) const { return strength.has_value() ? double(*strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
     double windowMsOr(double fallback_ = 0) const { return windowMs.has_value() ? double(*windowMs) : extras.value(QLatin1StringView("windowMs")).toDouble(fallback_); }
     double maxCorrectionOr(double fallback_ = 0) const { return maxCorrection.has_value() ? double(*maxCorrection) : extras.value(QLatin1StringView("maxCorrection")).toDouble(fallback_); }
@@ -4738,19 +5098,23 @@ struct ClipDebandEffect {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipDebandEffect&) const = default;
-    ClipDebandEffect withId(QString value) const { ClipDebandEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipDebandEffect withType(QString value) const { ClipDebandEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipDebandEffect withEnabled(bool value) const { ClipDebandEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipDebandEffect withId(QString value) const { ClipDebandEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipDebandEffect withType(QString value) const { ClipDebandEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipDebandEffect withEnabled(bool value) const { ClipDebandEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
 
     static ClipDebandEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
     double strengthOr(double fallback_ = 0) const { return strength.has_value() ? double(*strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
     int64_t rangeOr(int64_t fallback_ = 0) const { return range.has_value() ? int64_t(*range) : static_cast<int64_t>(extras.value(QLatin1StringView("range")).toInteger(fallback_)); }
     double thresholdOr(double fallback_ = 0) const { return threshold.has_value() ? double(*threshold) : extras.value(QLatin1StringView("threshold")).toDouble(fallback_); }
@@ -4767,17 +5131,21 @@ struct EffectMaskVertex {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { X = 0, Y = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const EffectMaskVertex&) const = default;
-    EffectMaskVertex withX(double value) const { EffectMaskVertex copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    EffectMaskVertex withY(double value) const { EffectMaskVertex copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    EffectMaskVertex withX(double value) const { EffectMaskVertex copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    EffectMaskVertex withY(double value) const { EffectMaskVertex copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
 
     static EffectMaskVertex fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
     double inXOr(double fallback_ = 0) const { return inX.has_value() ? double(*inX) : extras.value(QLatin1StringView("inX")).toDouble(fallback_); }
     double inYOr(double fallback_ = 0) const { return inY.has_value() ? double(*inY) : extras.value(QLatin1StringView("inY")).toDouble(fallback_); }
     double outXOr(double fallback_ = 0) const { return outX.has_value() ? double(*outX) : extras.value(QLatin1StringView("outX")).toDouble(fallback_); }
@@ -4798,18 +5166,22 @@ struct EffectMask {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Shape = 1, Vertices = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const EffectMask&) const = default;
-    EffectMask withId(QString value) const { EffectMask copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    EffectMask withShape(QString value) const { EffectMask copy = *this; copy.shape = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    EffectMask withVertices(List<EffectMaskVertex> value) const { EffectMask copy = *this; copy.vertices = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    EffectMask withId(QString value) const { EffectMask copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    EffectMask withShape(QString value) const { EffectMask copy = *this; copy.shape = std::move(value); copy.setOmitted(Field::Shape, false); dropExtrasKey(copy.extras, QStringLiteral("shape")); return copy; }
+    EffectMask withVertices(List<EffectMaskVertex> value) const { EffectMask copy = *this; copy.vertices = std::move(value); copy.setOmitted(Field::Vertices, false); dropExtrasKey(copy.extras, QStringLiteral("vertices")); return copy; }
 
     static EffectMask fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString shapeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(shape) : extras.value(QLatin1StringView("shape")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString shapeOr(const QString& fallback_ = {}) const { return has(Field::Shape) ? QString(shape) : extras.value(QLatin1StringView("shape")).toString(fallback_); }
     double featherOr(double fallback_ = 0) const { return feather.has_value() ? double(*feather) : extras.value(QLatin1StringView("feather")).toDouble(fallback_); }
     double opacityOr(double fallback_ = 0) const { return opacity.has_value() ? double(*opacity) : extras.value(QLatin1StringView("opacity")).toDouble(fallback_); }
     double expansionOr(double fallback_ = 0) const { return expansion.has_value() ? double(*expansion) : extras.value(QLatin1StringView("expansion")).toDouble(fallback_); }
@@ -4825,17 +5197,21 @@ struct ClipSecondaryColorEffectHueCurveItem {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { X = 0, Y = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipSecondaryColorEffectHueCurveItem&) const = default;
-    ClipSecondaryColorEffectHueCurveItem withX(double value) const { ClipSecondaryColorEffectHueCurveItem copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipSecondaryColorEffectHueCurveItem withY(double value) const { ClipSecondaryColorEffectHueCurveItem copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipSecondaryColorEffectHueCurveItem withX(double value) const { ClipSecondaryColorEffectHueCurveItem copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    ClipSecondaryColorEffectHueCurveItem withY(double value) const { ClipSecondaryColorEffectHueCurveItem copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
 
     static ClipSecondaryColorEffectHueCurveItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipSecondaryColorEffect {
@@ -4859,19 +5235,23 @@ struct ClipSecondaryColorEffect {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipSecondaryColorEffect&) const = default;
-    ClipSecondaryColorEffect withId(QString value) const { ClipSecondaryColorEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipSecondaryColorEffect withType(QString value) const { ClipSecondaryColorEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipSecondaryColorEffect withEnabled(bool value) const { ClipSecondaryColorEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipSecondaryColorEffect withId(QString value) const { ClipSecondaryColorEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipSecondaryColorEffect withType(QString value) const { ClipSecondaryColorEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipSecondaryColorEffect withEnabled(bool value) const { ClipSecondaryColorEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
 
     static ClipSecondaryColorEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
     double hueCenterOr(double fallback_ = 0) const { return hueCenter.has_value() ? double(*hueCenter) : extras.value(QLatin1StringView("hueCenter")).toDouble(fallback_); }
     double hueWidthOr(double fallback_ = 0) const { return hueWidth.has_value() ? double(*hueWidth) : extras.value(QLatin1StringView("hueWidth")).toDouble(fallback_); }
     double hueSoftnessOr(double fallback_ = 0) const { return hueSoftness.has_value() ? double(*hueSoftness) : extras.value(QLatin1StringView("hueSoftness")).toDouble(fallback_); }
@@ -4897,19 +5277,23 @@ struct ClipExposureEffect {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipExposureEffect&) const = default;
-    ClipExposureEffect withId(QString value) const { ClipExposureEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipExposureEffect withType(QString value) const { ClipExposureEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipExposureEffect withEnabled(bool value) const { ClipExposureEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipExposureEffect withId(QString value) const { ClipExposureEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipExposureEffect withType(QString value) const { ClipExposureEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipExposureEffect withEnabled(bool value) const { ClipExposureEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
 
     static ClipExposureEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
     double exposureOr(double fallback_ = 0) const { return exposure.has_value() ? double(*exposure) : extras.value(QLatin1StringView("exposure")).toDouble(fallback_); }
     double rolloffOr(double fallback_ = 0) const { return rolloff.has_value() ? double(*rolloff) : extras.value(QLatin1StringView("rolloff")).toDouble(fallback_); }
     double whitesOr(double fallback_ = 0) const { return whites.has_value() ? double(*whites) : extras.value(QLatin1StringView("whites")).toDouble(fallback_); }
@@ -4929,19 +5313,23 @@ struct ClipHueSatCurvesEffect {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipHueSatCurvesEffect&) const = default;
-    ClipHueSatCurvesEffect withId(QString value) const { ClipHueSatCurvesEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipHueSatCurvesEffect withType(QString value) const { ClipHueSatCurvesEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipHueSatCurvesEffect withEnabled(bool value) const { ClipHueSatCurvesEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipHueSatCurvesEffect withId(QString value) const { ClipHueSatCurvesEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipHueSatCurvesEffect withType(QString value) const { ClipHueSatCurvesEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipHueSatCurvesEffect withEnabled(bool value) const { ClipHueSatCurvesEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
 
     static ClipHueSatCurvesEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
 };
 
 struct ClipColorEffect {
@@ -4960,19 +5348,23 @@ struct ClipColorEffect {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipColorEffect&) const = default;
-    ClipColorEffect withId(QString value) const { ClipColorEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipColorEffect withType(QString value) const { ClipColorEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipColorEffect withEnabled(bool value) const { ClipColorEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipColorEffect withId(QString value) const { ClipColorEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipColorEffect withType(QString value) const { ClipColorEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipColorEffect withEnabled(bool value) const { ClipColorEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
 
     static ClipColorEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
     double brightnessOr(double fallback_ = 0) const { return brightness.has_value() ? double(*brightness) : extras.value(QLatin1StringView("brightness")).toDouble(fallback_); }
     double contrastOr(double fallback_ = 0) const { return contrast.has_value() ? double(*contrast) : extras.value(QLatin1StringView("contrast")).toDouble(fallback_); }
     double saturationOr(double fallback_ = 0) const { return saturation.has_value() ? double(*saturation) : extras.value(QLatin1StringView("saturation")).toDouble(fallback_); }
@@ -4993,21 +5385,25 @@ struct ClipBlurEffect {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Radius = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipBlurEffect&) const = default;
-    ClipBlurEffect withId(QString value) const { ClipBlurEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipBlurEffect withType(QString value) const { ClipBlurEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipBlurEffect withEnabled(bool value) const { ClipBlurEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipBlurEffect withRadius(double value) const { ClipBlurEffect copy = *this; copy.radius = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipBlurEffect withId(QString value) const { ClipBlurEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipBlurEffect withType(QString value) const { ClipBlurEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipBlurEffect withEnabled(bool value) const { ClipBlurEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipBlurEffect withRadius(double value) const { ClipBlurEffect copy = *this; copy.radius = std::move(value); copy.setOmitted(Field::Radius, false); dropExtrasKey(copy.extras, QStringLiteral("radius")); return copy; }
 
     static ClipBlurEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double radiusOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double radiusOr(double fallback_ = 0) const { return has(Field::Radius) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
     double sigmaOr(double fallback_ = 0) const { return sigma.has_value() ? double(*sigma) : extras.value(QLatin1StringView("sigma")).toDouble(fallback_); }
 };
 
@@ -5019,21 +5415,25 @@ struct ClipPixelateEffect {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, CellSize = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipPixelateEffect&) const = default;
-    ClipPixelateEffect withId(QString value) const { ClipPixelateEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipPixelateEffect withType(QString value) const { ClipPixelateEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipPixelateEffect withEnabled(bool value) const { ClipPixelateEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipPixelateEffect withCellSize(double value) const { ClipPixelateEffect copy = *this; copy.cellSize = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipPixelateEffect withId(QString value) const { ClipPixelateEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipPixelateEffect withType(QString value) const { ClipPixelateEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipPixelateEffect withEnabled(bool value) const { ClipPixelateEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipPixelateEffect withCellSize(double value) const { ClipPixelateEffect copy = *this; copy.cellSize = std::move(value); copy.setOmitted(Field::CellSize, false); dropExtrasKey(copy.extras, QStringLiteral("cellSize")); return copy; }
 
     static ClipPixelateEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double cellSizeOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(cellSize) : extras.value(QLatin1StringView("cellSize")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double cellSizeOr(double fallback_ = 0) const { return has(Field::CellSize) ? double(cellSize) : extras.value(QLatin1StringView("cellSize")).toDouble(fallback_); }
 };
 
 struct ClipPosterizeEffect {
@@ -5044,21 +5444,25 @@ struct ClipPosterizeEffect {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Levels = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipPosterizeEffect&) const = default;
-    ClipPosterizeEffect withId(QString value) const { ClipPosterizeEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipPosterizeEffect withType(QString value) const { ClipPosterizeEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipPosterizeEffect withEnabled(bool value) const { ClipPosterizeEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipPosterizeEffect withLevels(double value) const { ClipPosterizeEffect copy = *this; copy.levels = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipPosterizeEffect withId(QString value) const { ClipPosterizeEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipPosterizeEffect withType(QString value) const { ClipPosterizeEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipPosterizeEffect withEnabled(bool value) const { ClipPosterizeEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipPosterizeEffect withLevels(double value) const { ClipPosterizeEffect copy = *this; copy.levels = std::move(value); copy.setOmitted(Field::Levels, false); dropExtrasKey(copy.extras, QStringLiteral("levels")); return copy; }
 
     static ClipPosterizeEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double levelsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(levels) : extras.value(QLatin1StringView("levels")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double levelsOr(double fallback_ = 0) const { return has(Field::Levels) ? double(levels) : extras.value(QLatin1StringView("levels")).toDouble(fallback_); }
 };
 
 struct ClipDirectionalBlurEffect {
@@ -5070,23 +5474,27 @@ struct ClipDirectionalBlurEffect {
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Radius = 3, Angle = 4 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipDirectionalBlurEffect&) const = default;
-    ClipDirectionalBlurEffect withId(QString value) const { ClipDirectionalBlurEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipDirectionalBlurEffect withType(QString value) const { ClipDirectionalBlurEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipDirectionalBlurEffect withEnabled(bool value) const { ClipDirectionalBlurEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipDirectionalBlurEffect withRadius(double value) const { ClipDirectionalBlurEffect copy = *this; copy.radius = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipDirectionalBlurEffect withAngle(double value) const { ClipDirectionalBlurEffect copy = *this; copy.angle = std::move(value); copy.omittedFields_.reset(4); return copy; }
+    ClipDirectionalBlurEffect withId(QString value) const { ClipDirectionalBlurEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipDirectionalBlurEffect withType(QString value) const { ClipDirectionalBlurEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipDirectionalBlurEffect withEnabled(bool value) const { ClipDirectionalBlurEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipDirectionalBlurEffect withRadius(double value) const { ClipDirectionalBlurEffect copy = *this; copy.radius = std::move(value); copy.setOmitted(Field::Radius, false); dropExtrasKey(copy.extras, QStringLiteral("radius")); return copy; }
+    ClipDirectionalBlurEffect withAngle(double value) const { ClipDirectionalBlurEffect copy = *this; copy.angle = std::move(value); copy.setOmitted(Field::Angle, false); dropExtrasKey(copy.extras, QStringLiteral("angle")); return copy; }
 
     static ClipDirectionalBlurEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double radiusOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
-    double angleOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(angle) : extras.value(QLatin1StringView("angle")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double radiusOr(double fallback_ = 0) const { return has(Field::Radius) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
+    double angleOr(double fallback_ = 0) const { return has(Field::Angle) ? double(angle) : extras.value(QLatin1StringView("angle")).toDouble(fallback_); }
 };
 
 struct ClipLensDistortionEffect {
@@ -5097,21 +5505,25 @@ struct ClipLensDistortionEffect {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Amount = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipLensDistortionEffect&) const = default;
-    ClipLensDistortionEffect withId(QString value) const { ClipLensDistortionEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipLensDistortionEffect withType(QString value) const { ClipLensDistortionEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipLensDistortionEffect withEnabled(bool value) const { ClipLensDistortionEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipLensDistortionEffect withAmount(double value) const { ClipLensDistortionEffect copy = *this; copy.amount = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipLensDistortionEffect withId(QString value) const { ClipLensDistortionEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipLensDistortionEffect withType(QString value) const { ClipLensDistortionEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipLensDistortionEffect withEnabled(bool value) const { ClipLensDistortionEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipLensDistortionEffect withAmount(double value) const { ClipLensDistortionEffect copy = *this; copy.amount = std::move(value); copy.setOmitted(Field::Amount, false); dropExtrasKey(copy.extras, QStringLiteral("amount")); return copy; }
 
     static ClipLensDistortionEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double amountOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double amountOr(double fallback_ = 0) const { return has(Field::Amount) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
 };
 
 struct ClipStylizeEffect {
@@ -5130,23 +5542,27 @@ struct ClipStylizeEffect {
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Mode = 3, Amount = 4 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipStylizeEffect&) const = default;
-    ClipStylizeEffect withId(QString value) const { ClipStylizeEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipStylizeEffect withType(QString value) const { ClipStylizeEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipStylizeEffect withEnabled(bool value) const { ClipStylizeEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipStylizeEffect withMode(ClipStylizeEffectMode value) const { ClipStylizeEffect copy = *this; copy.mode = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipStylizeEffect withAmount(double value) const { ClipStylizeEffect copy = *this; copy.amount = std::move(value); copy.omittedFields_.reset(4); return copy; }
+    ClipStylizeEffect withId(QString value) const { ClipStylizeEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipStylizeEffect withType(QString value) const { ClipStylizeEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipStylizeEffect withEnabled(bool value) const { ClipStylizeEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipStylizeEffect withMode(ClipStylizeEffectMode value) const { ClipStylizeEffect copy = *this; copy.mode = std::move(value); copy.setOmitted(Field::Mode, false); dropExtrasKey(copy.extras, QStringLiteral("mode")); return copy; }
+    ClipStylizeEffect withAmount(double value) const { ClipStylizeEffect copy = *this; copy.amount = std::move(value); copy.setOmitted(Field::Amount, false); dropExtrasKey(copy.extras, QStringLiteral("amount")); return copy; }
 
     static ClipStylizeEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
-    double amountOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return has(Field::Mode) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    double amountOr(double fallback_ = 0) const { return has(Field::Amount) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
     double scaleOr(double fallback_ = 0) const { return scale.has_value() ? double(*scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
     double angleOr(double fallback_ = 0) const { return angle.has_value() ? double(*angle) : extras.value(QLatin1StringView("angle")).toDouble(fallback_); }
     double timeOr(double fallback_ = 0) const { return time.has_value() ? double(*time) : extras.value(QLatin1StringView("time")).toDouble(fallback_); }
@@ -5172,21 +5588,25 @@ struct ClipGeneratorEffect {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Mode = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipGeneratorEffect&) const = default;
-    ClipGeneratorEffect withId(QString value) const { ClipGeneratorEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipGeneratorEffect withType(QString value) const { ClipGeneratorEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipGeneratorEffect withEnabled(bool value) const { ClipGeneratorEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipGeneratorEffect withMode(ClipGeneratorEffectMode value) const { ClipGeneratorEffect copy = *this; copy.mode = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipGeneratorEffect withId(QString value) const { ClipGeneratorEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipGeneratorEffect withType(QString value) const { ClipGeneratorEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipGeneratorEffect withEnabled(bool value) const { ClipGeneratorEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipGeneratorEffect withMode(ClipGeneratorEffectMode value) const { ClipGeneratorEffect copy = *this; copy.mode = std::move(value); copy.setOmitted(Field::Mode, false); dropExtrasKey(copy.extras, QStringLiteral("mode")); return copy; }
 
     static ClipGeneratorEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return has(Field::Mode) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
     double amountOr(double fallback_ = 0) const { return amount.has_value() ? double(*amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
     double scaleOr(double fallback_ = 0) const { return scale.has_value() ? double(*scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
     double angleOr(double fallback_ = 0) const { return angle.has_value() ? double(*angle) : extras.value(QLatin1StringView("angle")).toDouble(fallback_); }
@@ -5206,21 +5626,25 @@ struct ClipLutEffect {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Cube = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipLutEffect&) const = default;
-    ClipLutEffect withId(QString value) const { ClipLutEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipLutEffect withType(QString value) const { ClipLutEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipLutEffect withEnabled(bool value) const { ClipLutEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipLutEffect withCube(QString value) const { ClipLutEffect copy = *this; copy.cube = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipLutEffect withId(QString value) const { ClipLutEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipLutEffect withType(QString value) const { ClipLutEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipLutEffect withEnabled(bool value) const { ClipLutEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipLutEffect withCube(QString value) const { ClipLutEffect copy = *this; copy.cube = std::move(value); copy.setOmitted(Field::Cube, false); dropExtrasKey(copy.extras, QStringLiteral("cube")); return copy; }
 
     static ClipLutEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    QString cubeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(cube) : extras.value(QLatin1StringView("cube")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString cubeOr(const QString& fallback_ = {}) const { return has(Field::Cube) ? QString(cube) : extras.value(QLatin1StringView("cube")).toString(fallback_); }
     double intensityOr(double fallback_ = 0) const { return intensity.has_value() ? double(*intensity) : extras.value(QLatin1StringView("intensity")).toDouble(fallback_); }
 };
 
@@ -5234,23 +5658,27 @@ struct ClipGlowEffect {
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Radius = 3, Intensity = 4 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipGlowEffect&) const = default;
-    ClipGlowEffect withId(QString value) const { ClipGlowEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipGlowEffect withType(QString value) const { ClipGlowEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipGlowEffect withEnabled(bool value) const { ClipGlowEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipGlowEffect withRadius(double value) const { ClipGlowEffect copy = *this; copy.radius = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipGlowEffect withIntensity(double value) const { ClipGlowEffect copy = *this; copy.intensity = std::move(value); copy.omittedFields_.reset(4); return copy; }
+    ClipGlowEffect withId(QString value) const { ClipGlowEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipGlowEffect withType(QString value) const { ClipGlowEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipGlowEffect withEnabled(bool value) const { ClipGlowEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipGlowEffect withRadius(double value) const { ClipGlowEffect copy = *this; copy.radius = std::move(value); copy.setOmitted(Field::Radius, false); dropExtrasKey(copy.extras, QStringLiteral("radius")); return copy; }
+    ClipGlowEffect withIntensity(double value) const { ClipGlowEffect copy = *this; copy.intensity = std::move(value); copy.setOmitted(Field::Intensity, false); dropExtrasKey(copy.extras, QStringLiteral("intensity")); return copy; }
 
     static ClipGlowEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double radiusOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
-    double intensityOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(intensity) : extras.value(QLatin1StringView("intensity")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double radiusOr(double fallback_ = 0) const { return has(Field::Radius) ? double(radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
+    double intensityOr(double fallback_ = 0) const { return has(Field::Intensity) ? double(intensity) : extras.value(QLatin1StringView("intensity")).toDouble(fallback_); }
     QString colorOr(const QString& fallback_ = {}) const { return color.has_value() ? QString(*color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
 };
 
@@ -5266,27 +5694,31 @@ struct ClipDropShadowEffect {
     QJsonObject extras;
     std::bitset<7> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, OffsetX = 3, OffsetY = 4, Blur = 5, Color = 6 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipDropShadowEffect&) const = default;
-    ClipDropShadowEffect withId(QString value) const { ClipDropShadowEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipDropShadowEffect withType(QString value) const { ClipDropShadowEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipDropShadowEffect withEnabled(bool value) const { ClipDropShadowEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipDropShadowEffect withOffsetX(double value) const { ClipDropShadowEffect copy = *this; copy.offsetX = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipDropShadowEffect withOffsetY(double value) const { ClipDropShadowEffect copy = *this; copy.offsetY = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    ClipDropShadowEffect withBlur(double value) const { ClipDropShadowEffect copy = *this; copy.blur = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    ClipDropShadowEffect withColor(QString value) const { ClipDropShadowEffect copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(6); return copy; }
+    ClipDropShadowEffect withId(QString value) const { ClipDropShadowEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipDropShadowEffect withType(QString value) const { ClipDropShadowEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipDropShadowEffect withEnabled(bool value) const { ClipDropShadowEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipDropShadowEffect withOffsetX(double value) const { ClipDropShadowEffect copy = *this; copy.offsetX = std::move(value); copy.setOmitted(Field::OffsetX, false); dropExtrasKey(copy.extras, QStringLiteral("offsetX")); return copy; }
+    ClipDropShadowEffect withOffsetY(double value) const { ClipDropShadowEffect copy = *this; copy.offsetY = std::move(value); copy.setOmitted(Field::OffsetY, false); dropExtrasKey(copy.extras, QStringLiteral("offsetY")); return copy; }
+    ClipDropShadowEffect withBlur(double value) const { ClipDropShadowEffect copy = *this; copy.blur = std::move(value); copy.setOmitted(Field::Blur, false); dropExtrasKey(copy.extras, QStringLiteral("blur")); return copy; }
+    ClipDropShadowEffect withColor(QString value) const { ClipDropShadowEffect copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
 
     static ClipDropShadowEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double offsetXOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(offsetX) : extras.value(QLatin1StringView("offsetX")).toDouble(fallback_); }
-    double offsetYOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(offsetY) : extras.value(QLatin1StringView("offsetY")).toDouble(fallback_); }
-    double blurOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(blur) : extras.value(QLatin1StringView("blur")).toDouble(fallback_); }
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(6) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double offsetXOr(double fallback_ = 0) const { return has(Field::OffsetX) ? double(offsetX) : extras.value(QLatin1StringView("offsetX")).toDouble(fallback_); }
+    double offsetYOr(double fallback_ = 0) const { return has(Field::OffsetY) ? double(offsetY) : extras.value(QLatin1StringView("offsetY")).toDouble(fallback_); }
+    double blurOr(double fallback_ = 0) const { return has(Field::Blur) ? double(blur) : extras.value(QLatin1StringView("blur")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
     double opacityOr(double fallback_ = 0) const { return opacity.has_value() ? double(*opacity) : extras.value(QLatin1StringView("opacity")).toDouble(fallback_); }
 };
 
@@ -5304,23 +5736,27 @@ struct ClipVignetteEffect {
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Amount = 3, Softness = 4 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipVignetteEffect&) const = default;
-    ClipVignetteEffect withId(QString value) const { ClipVignetteEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipVignetteEffect withType(QString value) const { ClipVignetteEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipVignetteEffect withEnabled(bool value) const { ClipVignetteEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipVignetteEffect withAmount(double value) const { ClipVignetteEffect copy = *this; copy.amount = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipVignetteEffect withSoftness(double value) const { ClipVignetteEffect copy = *this; copy.softness = std::move(value); copy.omittedFields_.reset(4); return copy; }
+    ClipVignetteEffect withId(QString value) const { ClipVignetteEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipVignetteEffect withType(QString value) const { ClipVignetteEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipVignetteEffect withEnabled(bool value) const { ClipVignetteEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipVignetteEffect withAmount(double value) const { ClipVignetteEffect copy = *this; copy.amount = std::move(value); copy.setOmitted(Field::Amount, false); dropExtrasKey(copy.extras, QStringLiteral("amount")); return copy; }
+    ClipVignetteEffect withSoftness(double value) const { ClipVignetteEffect copy = *this; copy.softness = std::move(value); copy.setOmitted(Field::Softness, false); dropExtrasKey(copy.extras, QStringLiteral("softness")); return copy; }
 
     static ClipVignetteEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double amountOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
-    double softnessOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double amountOr(double fallback_ = 0) const { return has(Field::Amount) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return has(Field::Softness) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
     double radiusOr(double fallback_ = 0) const { return radius.has_value() ? double(*radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
     double centerXOr(double fallback_ = 0) const { return centerX.has_value() ? double(*centerX) : extras.value(QLatin1StringView("centerX")).toDouble(fallback_); }
     double centerYOr(double fallback_ = 0) const { return centerY.has_value() ? double(*centerY) : extras.value(QLatin1StringView("centerY")).toDouble(fallback_); }
@@ -5338,21 +5774,25 @@ struct ClipSharpenEffect {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Amount = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipSharpenEffect&) const = default;
-    ClipSharpenEffect withId(QString value) const { ClipSharpenEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipSharpenEffect withType(QString value) const { ClipSharpenEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipSharpenEffect withEnabled(bool value) const { ClipSharpenEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipSharpenEffect withAmount(double value) const { ClipSharpenEffect copy = *this; copy.amount = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipSharpenEffect withId(QString value) const { ClipSharpenEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipSharpenEffect withType(QString value) const { ClipSharpenEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipSharpenEffect withEnabled(bool value) const { ClipSharpenEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipSharpenEffect withAmount(double value) const { ClipSharpenEffect copy = *this; copy.amount = std::move(value); copy.setOmitted(Field::Amount, false); dropExtrasKey(copy.extras, QStringLiteral("amount")); return copy; }
 
     static ClipSharpenEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double amountOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double amountOr(double fallback_ = 0) const { return has(Field::Amount) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
     double radiusOr(double fallback_ = 0) const { return radius.has_value() ? double(*radius) : extras.value(QLatin1StringView("radius")).toDouble(fallback_); }
     double thresholdOr(double fallback_ = 0) const { return threshold.has_value() ? double(*threshold) : extras.value(QLatin1StringView("threshold")).toDouble(fallback_); }
 };
@@ -5368,25 +5808,29 @@ struct ClipChromaKeyEffect {
     QJsonObject extras;
     std::bitset<6> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Color = 3, Tolerance = 4, Softness = 5 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipChromaKeyEffect&) const = default;
-    ClipChromaKeyEffect withId(QString value) const { ClipChromaKeyEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipChromaKeyEffect withType(QString value) const { ClipChromaKeyEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipChromaKeyEffect withEnabled(bool value) const { ClipChromaKeyEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipChromaKeyEffect withColor(QString value) const { ClipChromaKeyEffect copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipChromaKeyEffect withTolerance(double value) const { ClipChromaKeyEffect copy = *this; copy.tolerance = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    ClipChromaKeyEffect withSoftness(double value) const { ClipChromaKeyEffect copy = *this; copy.softness = std::move(value); copy.omittedFields_.reset(5); return copy; }
+    ClipChromaKeyEffect withId(QString value) const { ClipChromaKeyEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipChromaKeyEffect withType(QString value) const { ClipChromaKeyEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipChromaKeyEffect withEnabled(bool value) const { ClipChromaKeyEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipChromaKeyEffect withColor(QString value) const { ClipChromaKeyEffect copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
+    ClipChromaKeyEffect withTolerance(double value) const { ClipChromaKeyEffect copy = *this; copy.tolerance = std::move(value); copy.setOmitted(Field::Tolerance, false); dropExtrasKey(copy.extras, QStringLiteral("tolerance")); return copy; }
+    ClipChromaKeyEffect withSoftness(double value) const { ClipChromaKeyEffect copy = *this; copy.softness = std::move(value); copy.setOmitted(Field::Softness, false); dropExtrasKey(copy.extras, QStringLiteral("softness")); return copy; }
 
     static ClipChromaKeyEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
-    double toleranceOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(tolerance) : extras.value(QLatin1StringView("tolerance")).toDouble(fallback_); }
-    double softnessOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double toleranceOr(double fallback_ = 0) const { return has(Field::Tolerance) ? double(tolerance) : extras.value(QLatin1StringView("tolerance")).toDouble(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return has(Field::Softness) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
     double spillOr(double fallback_ = 0) const { return spill.has_value() ? double(*spill) : extras.value(QLatin1StringView("spill")).toDouble(fallback_); }
 };
 
@@ -5396,17 +5840,21 @@ struct CurvePoint {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { X = 0, Y = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const CurvePoint&) const = default;
-    CurvePoint withX(double value) const { CurvePoint copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    CurvePoint withY(double value) const { CurvePoint copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    CurvePoint withX(double value) const { CurvePoint copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    CurvePoint withY(double value) const { CurvePoint copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
 
     static CurvePoint fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct ClipCurvesEffect {
@@ -5421,20 +5869,24 @@ struct ClipCurvesEffect {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Master = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipCurvesEffect&) const = default;
-    ClipCurvesEffect withId(QString value) const { ClipCurvesEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipCurvesEffect withType(QString value) const { ClipCurvesEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipCurvesEffect withEnabled(bool value) const { ClipCurvesEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipCurvesEffect withMaster(List<CurvePoint> value) const { ClipCurvesEffect copy = *this; copy.master = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipCurvesEffect withId(QString value) const { ClipCurvesEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipCurvesEffect withType(QString value) const { ClipCurvesEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipCurvesEffect withEnabled(bool value) const { ClipCurvesEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipCurvesEffect withMaster(List<CurvePoint> value) const { ClipCurvesEffect copy = *this; copy.master = std::move(value); copy.setOmitted(Field::Master, false); dropExtrasKey(copy.extras, QStringLiteral("master")); return copy; }
 
     static ClipCurvesEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
 };
 
 struct ClipLevelsEffect {
@@ -5449,29 +5901,33 @@ struct ClipLevelsEffect {
     QJsonObject extras;
     std::bitset<8> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, InBlack = 3, InWhite = 4, Gamma = 5, OutBlack = 6, OutWhite = 7 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipLevelsEffect&) const = default;
-    ClipLevelsEffect withId(QString value) const { ClipLevelsEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipLevelsEffect withType(QString value) const { ClipLevelsEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipLevelsEffect withEnabled(bool value) const { ClipLevelsEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipLevelsEffect withInBlack(double value) const { ClipLevelsEffect copy = *this; copy.inBlack = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipLevelsEffect withInWhite(double value) const { ClipLevelsEffect copy = *this; copy.inWhite = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    ClipLevelsEffect withGamma(double value) const { ClipLevelsEffect copy = *this; copy.gamma = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    ClipLevelsEffect withOutBlack(double value) const { ClipLevelsEffect copy = *this; copy.outBlack = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    ClipLevelsEffect withOutWhite(double value) const { ClipLevelsEffect copy = *this; copy.outWhite = std::move(value); copy.omittedFields_.reset(7); return copy; }
+    ClipLevelsEffect withId(QString value) const { ClipLevelsEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipLevelsEffect withType(QString value) const { ClipLevelsEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipLevelsEffect withEnabled(bool value) const { ClipLevelsEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipLevelsEffect withInBlack(double value) const { ClipLevelsEffect copy = *this; copy.inBlack = std::move(value); copy.setOmitted(Field::InBlack, false); dropExtrasKey(copy.extras, QStringLiteral("inBlack")); return copy; }
+    ClipLevelsEffect withInWhite(double value) const { ClipLevelsEffect copy = *this; copy.inWhite = std::move(value); copy.setOmitted(Field::InWhite, false); dropExtrasKey(copy.extras, QStringLiteral("inWhite")); return copy; }
+    ClipLevelsEffect withGamma(double value) const { ClipLevelsEffect copy = *this; copy.gamma = std::move(value); copy.setOmitted(Field::Gamma, false); dropExtrasKey(copy.extras, QStringLiteral("gamma")); return copy; }
+    ClipLevelsEffect withOutBlack(double value) const { ClipLevelsEffect copy = *this; copy.outBlack = std::move(value); copy.setOmitted(Field::OutBlack, false); dropExtrasKey(copy.extras, QStringLiteral("outBlack")); return copy; }
+    ClipLevelsEffect withOutWhite(double value) const { ClipLevelsEffect copy = *this; copy.outWhite = std::move(value); copy.setOmitted(Field::OutWhite, false); dropExtrasKey(copy.extras, QStringLiteral("outWhite")); return copy; }
 
     static ClipLevelsEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double inBlackOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(inBlack) : extras.value(QLatin1StringView("inBlack")).toDouble(fallback_); }
-    double inWhiteOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(inWhite) : extras.value(QLatin1StringView("inWhite")).toDouble(fallback_); }
-    double gammaOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(gamma) : extras.value(QLatin1StringView("gamma")).toDouble(fallback_); }
-    double outBlackOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(outBlack) : extras.value(QLatin1StringView("outBlack")).toDouble(fallback_); }
-    double outWhiteOr(double fallback_ = 0) const { return !omittedFields_.test(7) ? double(outWhite) : extras.value(QLatin1StringView("outWhite")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double inBlackOr(double fallback_ = 0) const { return has(Field::InBlack) ? double(inBlack) : extras.value(QLatin1StringView("inBlack")).toDouble(fallback_); }
+    double inWhiteOr(double fallback_ = 0) const { return has(Field::InWhite) ? double(inWhite) : extras.value(QLatin1StringView("inWhite")).toDouble(fallback_); }
+    double gammaOr(double fallback_ = 0) const { return has(Field::Gamma) ? double(gamma) : extras.value(QLatin1StringView("gamma")).toDouble(fallback_); }
+    double outBlackOr(double fallback_ = 0) const { return has(Field::OutBlack) ? double(outBlack) : extras.value(QLatin1StringView("outBlack")).toDouble(fallback_); }
+    double outWhiteOr(double fallback_ = 0) const { return has(Field::OutWhite) ? double(outWhite) : extras.value(QLatin1StringView("outWhite")).toDouble(fallback_); }
 };
 
 struct ClipLiftGammaGainEffect {
@@ -5485,22 +5941,26 @@ struct ClipLiftGammaGainEffect {
     QJsonObject extras;
     std::bitset<6> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Lift = 3, Gamma = 4, Gain = 5 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipLiftGammaGainEffect&) const = default;
-    ClipLiftGammaGainEffect withId(QString value) const { ClipLiftGammaGainEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipLiftGammaGainEffect withType(QString value) const { ClipLiftGammaGainEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipLiftGammaGainEffect withEnabled(bool value) const { ClipLiftGammaGainEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipLiftGammaGainEffect withLift(std::array<double, 3> value) const { ClipLiftGammaGainEffect copy = *this; copy.lift = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipLiftGammaGainEffect withGamma(std::array<double, 3> value) const { ClipLiftGammaGainEffect copy = *this; copy.gamma = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    ClipLiftGammaGainEffect withGain(std::array<double, 3> value) const { ClipLiftGammaGainEffect copy = *this; copy.gain = std::move(value); copy.omittedFields_.reset(5); return copy; }
+    ClipLiftGammaGainEffect withId(QString value) const { ClipLiftGammaGainEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipLiftGammaGainEffect withType(QString value) const { ClipLiftGammaGainEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipLiftGammaGainEffect withEnabled(bool value) const { ClipLiftGammaGainEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipLiftGammaGainEffect withLift(std::array<double, 3> value) const { ClipLiftGammaGainEffect copy = *this; copy.lift = std::move(value); copy.setOmitted(Field::Lift, false); dropExtrasKey(copy.extras, QStringLiteral("lift")); return copy; }
+    ClipLiftGammaGainEffect withGamma(std::array<double, 3> value) const { ClipLiftGammaGainEffect copy = *this; copy.gamma = std::move(value); copy.setOmitted(Field::Gamma, false); dropExtrasKey(copy.extras, QStringLiteral("gamma")); return copy; }
+    ClipLiftGammaGainEffect withGain(std::array<double, 3> value) const { ClipLiftGammaGainEffect copy = *this; copy.gain = std::move(value); copy.setOmitted(Field::Gain, false); dropExtrasKey(copy.extras, QStringLiteral("gain")); return copy; }
 
     static ClipLiftGammaGainEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
 };
 
 struct ClipGrainEffect {
@@ -5517,21 +5977,25 @@ struct ClipGrainEffect {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2, Amount = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipGrainEffect&) const = default;
-    ClipGrainEffect withId(QString value) const { ClipGrainEffect copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipGrainEffect withType(QString value) const { ClipGrainEffect copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipGrainEffect withEnabled(bool value) const { ClipGrainEffect copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipGrainEffect withAmount(double value) const { ClipGrainEffect copy = *this; copy.amount = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipGrainEffect withId(QString value) const { ClipGrainEffect copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipGrainEffect withType(QString value) const { ClipGrainEffect copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipGrainEffect withEnabled(bool value) const { ClipGrainEffect copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
+    ClipGrainEffect withAmount(double value) const { ClipGrainEffect copy = *this; copy.amount = std::move(value); copy.setOmitted(Field::Amount, false); dropExtrasKey(copy.extras, QStringLiteral("amount")); return copy; }
 
     static ClipGrainEffect fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
-    double amountOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    double amountOr(double fallback_ = 0) const { return has(Field::Amount) ? double(amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
     double sizeOr(double fallback_ = 0) const { return size.has_value() ? double(*size) : extras.value(QLatin1StringView("size")).toDouble(fallback_); }
     double colorAmountOr(double fallback_ = 0) const { return colorAmount.has_value() ? double(*colorAmount) : extras.value(QLatin1StringView("colorAmount")).toDouble(fallback_); }
     double roughnessOr(double fallback_ = 0) const { return roughness.has_value() ? double(*roughness) : extras.value(QLatin1StringView("roughness")).toDouble(fallback_); }
@@ -5551,19 +6015,23 @@ struct ClipEffectOption1 {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Type = 1, Enabled = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipEffectOption1&) const = default;
-    ClipEffectOption1 withId(QString value) const { ClipEffectOption1 copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipEffectOption1 withType(QString value) const { ClipEffectOption1 copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipEffectOption1 withEnabled(bool value) const { ClipEffectOption1 copy = *this; copy.enabled = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipEffectOption1 withId(QString value) const { ClipEffectOption1 copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipEffectOption1 withType(QString value) const { ClipEffectOption1 copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipEffectOption1 withEnabled(bool value) const { ClipEffectOption1 copy = *this; copy.enabled = std::move(value); copy.setOmitted(Field::Enabled, false); dropExtrasKey(copy.extras, QStringLiteral("enabled")); return copy; }
 
     static ClipEffectOption1 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    bool enabledOr(bool fallback_ = false) const { return !omittedFields_.test(2) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    bool enabledOr(bool fallback_ = false) const { return has(Field::Enabled) ? bool(enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
 };
 
 using ClipEffect = std::variant<ClipEffectOption0, ClipEffectOption1, QJsonValue>;
@@ -5577,17 +6045,21 @@ struct ClipTransitionOption0Crossfade {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, DurationMs = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransitionOption0Crossfade&) const = default;
-    ClipTransitionOption0Crossfade withType(QString value) const { ClipTransitionOption0Crossfade copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransitionOption0Crossfade withDurationMs(double value) const { ClipTransitionOption0Crossfade copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipTransitionOption0Crossfade withType(QString value) const { ClipTransitionOption0Crossfade copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipTransitionOption0Crossfade withDurationMs(double value) const { ClipTransitionOption0Crossfade copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
 
     static ClipTransitionOption0Crossfade fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
@@ -5599,19 +6071,23 @@ struct ClipTransitionOption0DipToColor {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, DurationMs = 1, Color = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransitionOption0DipToColor&) const = default;
-    ClipTransitionOption0DipToColor withType(QString value) const { ClipTransitionOption0DipToColor copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransitionOption0DipToColor withDurationMs(double value) const { ClipTransitionOption0DipToColor copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipTransitionOption0DipToColor withColor(QString value) const { ClipTransitionOption0DipToColor copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipTransitionOption0DipToColor withType(QString value) const { ClipTransitionOption0DipToColor copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipTransitionOption0DipToColor withDurationMs(double value) const { ClipTransitionOption0DipToColor copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
+    ClipTransitionOption0DipToColor withColor(QString value) const { ClipTransitionOption0DipToColor copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
 
     static ClipTransitionOption0DipToColor fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
@@ -5624,19 +6100,23 @@ struct ClipTransitionOption0Wipe {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, DurationMs = 1, Direction = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransitionOption0Wipe&) const = default;
-    ClipTransitionOption0Wipe withType(QString value) const { ClipTransitionOption0Wipe copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransitionOption0Wipe withDurationMs(double value) const { ClipTransitionOption0Wipe copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipTransitionOption0Wipe withDirection(QString value) const { ClipTransitionOption0Wipe copy = *this; copy.direction = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipTransitionOption0Wipe withType(QString value) const { ClipTransitionOption0Wipe copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipTransitionOption0Wipe withDurationMs(double value) const { ClipTransitionOption0Wipe copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
+    ClipTransitionOption0Wipe withDirection(QString value) const { ClipTransitionOption0Wipe copy = *this; copy.direction = std::move(value); copy.setOmitted(Field::Direction, false); dropExtrasKey(copy.extras, QStringLiteral("direction")); return copy; }
 
     static ClipTransitionOption0Wipe fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
-    QString directionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return has(Field::Direction) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
     double softnessOr(double fallback_ = 0) const { return softness.has_value() ? double(*softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
@@ -5649,19 +6129,23 @@ struct ClipTransitionOption0Push {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, DurationMs = 1, Direction = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransitionOption0Push&) const = default;
-    ClipTransitionOption0Push withType(QString value) const { ClipTransitionOption0Push copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransitionOption0Push withDurationMs(double value) const { ClipTransitionOption0Push copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipTransitionOption0Push withDirection(QString value) const { ClipTransitionOption0Push copy = *this; copy.direction = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipTransitionOption0Push withType(QString value) const { ClipTransitionOption0Push copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipTransitionOption0Push withDurationMs(double value) const { ClipTransitionOption0Push copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
+    ClipTransitionOption0Push withDirection(QString value) const { ClipTransitionOption0Push copy = *this; copy.direction = std::move(value); copy.setOmitted(Field::Direction, false); dropExtrasKey(copy.extras, QStringLiteral("direction")); return copy; }
 
     static ClipTransitionOption0Push fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
-    QString directionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return has(Field::Direction) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
@@ -5673,19 +6157,23 @@ struct ClipTransitionOption0Slide {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, DurationMs = 1, Direction = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransitionOption0Slide&) const = default;
-    ClipTransitionOption0Slide withType(QString value) const { ClipTransitionOption0Slide copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransitionOption0Slide withDurationMs(double value) const { ClipTransitionOption0Slide copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipTransitionOption0Slide withDirection(QString value) const { ClipTransitionOption0Slide copy = *this; copy.direction = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipTransitionOption0Slide withType(QString value) const { ClipTransitionOption0Slide copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipTransitionOption0Slide withDurationMs(double value) const { ClipTransitionOption0Slide copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
+    ClipTransitionOption0Slide withDirection(QString value) const { ClipTransitionOption0Slide copy = *this; copy.direction = std::move(value); copy.setOmitted(Field::Direction, false); dropExtrasKey(copy.extras, QStringLiteral("direction")); return copy; }
 
     static ClipTransitionOption0Slide fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
-    QString directionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return has(Field::Direction) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
@@ -5696,17 +6184,21 @@ struct ClipTransitionOption0Zoom {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, DurationMs = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransitionOption0Zoom&) const = default;
-    ClipTransitionOption0Zoom withType(QString value) const { ClipTransitionOption0Zoom copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransitionOption0Zoom withDurationMs(double value) const { ClipTransitionOption0Zoom copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipTransitionOption0Zoom withType(QString value) const { ClipTransitionOption0Zoom copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipTransitionOption0Zoom withDurationMs(double value) const { ClipTransitionOption0Zoom copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
 
     static ClipTransitionOption0Zoom fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
@@ -5719,19 +6211,23 @@ struct ClipTransitionOption0Whip {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, DurationMs = 1, Direction = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransitionOption0Whip&) const = default;
-    ClipTransitionOption0Whip withType(QString value) const { ClipTransitionOption0Whip copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransitionOption0Whip withDurationMs(double value) const { ClipTransitionOption0Whip copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipTransitionOption0Whip withDirection(QString value) const { ClipTransitionOption0Whip copy = *this; copy.direction = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipTransitionOption0Whip withType(QString value) const { ClipTransitionOption0Whip copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipTransitionOption0Whip withDurationMs(double value) const { ClipTransitionOption0Whip copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
+    ClipTransitionOption0Whip withDirection(QString value) const { ClipTransitionOption0Whip copy = *this; copy.direction = std::move(value); copy.setOmitted(Field::Direction, false); dropExtrasKey(copy.extras, QStringLiteral("direction")); return copy; }
 
     static ClipTransitionOption0Whip fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
-    QString directionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return has(Field::Direction) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
     double blurOr(double fallback_ = 0) const { return blur.has_value() ? double(*blur) : extras.value(QLatin1StringView("blur")).toDouble(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
@@ -5744,17 +6240,21 @@ struct ClipTransitionOption0ZoomBlur {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, DurationMs = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransitionOption0ZoomBlur&) const = default;
-    ClipTransitionOption0ZoomBlur withType(QString value) const { ClipTransitionOption0ZoomBlur copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransitionOption0ZoomBlur withDurationMs(double value) const { ClipTransitionOption0ZoomBlur copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipTransitionOption0ZoomBlur withType(QString value) const { ClipTransitionOption0ZoomBlur copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipTransitionOption0ZoomBlur withDurationMs(double value) const { ClipTransitionOption0ZoomBlur copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
 
     static ClipTransitionOption0ZoomBlur fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
     double blurOr(double fallback_ = 0) const { return blur.has_value() ? double(*blur) : extras.value(QLatin1StringView("blur")).toDouble(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
@@ -5767,17 +6267,21 @@ struct ClipTransitionOption0Glitch {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, DurationMs = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransitionOption0Glitch&) const = default;
-    ClipTransitionOption0Glitch withType(QString value) const { ClipTransitionOption0Glitch copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransitionOption0Glitch withDurationMs(double value) const { ClipTransitionOption0Glitch copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipTransitionOption0Glitch withType(QString value) const { ClipTransitionOption0Glitch copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipTransitionOption0Glitch withDurationMs(double value) const { ClipTransitionOption0Glitch copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
 
     static ClipTransitionOption0Glitch fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
     double amountOr(double fallback_ = 0) const { return amount.has_value() ? double(*amount) : extras.value(QLatin1StringView("amount")).toDouble(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
@@ -5794,19 +6298,23 @@ struct ClipTransitionOption0GradientWipe {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, DurationMs = 1, Direction = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransitionOption0GradientWipe&) const = default;
-    ClipTransitionOption0GradientWipe withType(QString value) const { ClipTransitionOption0GradientWipe copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransitionOption0GradientWipe withDurationMs(double value) const { ClipTransitionOption0GradientWipe copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipTransitionOption0GradientWipe withDirection(QString value) const { ClipTransitionOption0GradientWipe copy = *this; copy.direction = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipTransitionOption0GradientWipe withType(QString value) const { ClipTransitionOption0GradientWipe copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipTransitionOption0GradientWipe withDurationMs(double value) const { ClipTransitionOption0GradientWipe copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
+    ClipTransitionOption0GradientWipe withDirection(QString value) const { ClipTransitionOption0GradientWipe copy = *this; copy.direction = std::move(value); copy.setOmitted(Field::Direction, false); dropExtrasKey(copy.extras, QStringLiteral("direction")); return copy; }
 
     static ClipTransitionOption0GradientWipe fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
-    QString directionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return has(Field::Direction) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
     double softnessOr(double fallback_ = 0) const { return softness.has_value() ? double(*softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
     QString mapOr(const QString& fallback_ = {}) const { return map.has_value() ? QString(toJsonString(*map)) : extras.value(QLatin1StringView("map")).toString(fallback_); }
     double scaleOr(double fallback_ = 0) const { return scale.has_value() ? double(*scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
@@ -5822,17 +6330,21 @@ struct ClipTransitionOption0Iris {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, DurationMs = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransitionOption0Iris&) const = default;
-    ClipTransitionOption0Iris withType(QString value) const { ClipTransitionOption0Iris copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransitionOption0Iris withDurationMs(double value) const { ClipTransitionOption0Iris copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipTransitionOption0Iris withType(QString value) const { ClipTransitionOption0Iris copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipTransitionOption0Iris withDurationMs(double value) const { ClipTransitionOption0Iris copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
 
     static ClipTransitionOption0Iris fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
     double softnessOr(double fallback_ = 0) const { return softness.has_value() ? double(*softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
@@ -5847,17 +6359,21 @@ struct ClipTransitionOption0LightLeak {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, DurationMs = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransitionOption0LightLeak&) const = default;
-    ClipTransitionOption0LightLeak withType(QString value) const { ClipTransitionOption0LightLeak copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransitionOption0LightLeak withDurationMs(double value) const { ClipTransitionOption0LightLeak copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipTransitionOption0LightLeak withType(QString value) const { ClipTransitionOption0LightLeak copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipTransitionOption0LightLeak withDurationMs(double value) const { ClipTransitionOption0LightLeak copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
 
     static ClipTransitionOption0LightLeak fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
     QString colorOr(const QString& fallback_ = {}) const { return color.has_value() ? QString(*color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
     double scaleOr(double fallback_ = 0) const { return scale.has_value() ? double(*scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
     double seedOr(double fallback_ = 0) const { return seed.has_value() ? double(*seed) : extras.value(QLatin1StringView("seed")).toDouble(fallback_); }
@@ -5875,17 +6391,21 @@ struct ClipTransitionOption1 {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, DurationMs = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTransitionOption1&) const = default;
-    ClipTransitionOption1 withType(QString value) const { ClipTransitionOption1 copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTransitionOption1 withDurationMs(double value) const { ClipTransitionOption1 copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipTransitionOption1 withType(QString value) const { ClipTransitionOption1 copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ClipTransitionOption1 withDurationMs(double value) const { ClipTransitionOption1 copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
 
     static ClipTransitionOption1 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
@@ -5899,17 +6419,21 @@ struct ClipTextStyleStroke {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Color = 0, WidthPx = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTextStyleStroke&) const = default;
-    ClipTextStyleStroke withColor(QString value) const { ClipTextStyleStroke copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTextStyleStroke withWidthPx(double value) const { ClipTextStyleStroke copy = *this; copy.widthPx = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipTextStyleStroke withColor(QString value) const { ClipTextStyleStroke copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
+    ClipTextStyleStroke withWidthPx(double value) const { ClipTextStyleStroke copy = *this; copy.widthPx = std::move(value); copy.setOmitted(Field::WidthPx, false); dropExtrasKey(copy.extras, QStringLiteral("widthPx")); return copy; }
 
     static ClipTextStyleStroke fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
-    double widthPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(widthPx) : extras.value(QLatin1StringView("widthPx")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double widthPxOr(double fallback_ = 0) const { return has(Field::WidthPx) ? double(widthPx) : extras.value(QLatin1StringView("widthPx")).toDouble(fallback_); }
 };
 
 struct ClipTextStyleShadow {
@@ -5920,21 +6444,25 @@ struct ClipTextStyleShadow {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Color = 0, BlurPx = 1, OffsetX = 2, OffsetY = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTextStyleShadow&) const = default;
-    ClipTextStyleShadow withColor(QString value) const { ClipTextStyleShadow copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTextStyleShadow withBlurPx(double value) const { ClipTextStyleShadow copy = *this; copy.blurPx = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipTextStyleShadow withOffsetX(double value) const { ClipTextStyleShadow copy = *this; copy.offsetX = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipTextStyleShadow withOffsetY(double value) const { ClipTextStyleShadow copy = *this; copy.offsetY = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipTextStyleShadow withColor(QString value) const { ClipTextStyleShadow copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
+    ClipTextStyleShadow withBlurPx(double value) const { ClipTextStyleShadow copy = *this; copy.blurPx = std::move(value); copy.setOmitted(Field::BlurPx, false); dropExtrasKey(copy.extras, QStringLiteral("blurPx")); return copy; }
+    ClipTextStyleShadow withOffsetX(double value) const { ClipTextStyleShadow copy = *this; copy.offsetX = std::move(value); copy.setOmitted(Field::OffsetX, false); dropExtrasKey(copy.extras, QStringLiteral("offsetX")); return copy; }
+    ClipTextStyleShadow withOffsetY(double value) const { ClipTextStyleShadow copy = *this; copy.offsetY = std::move(value); copy.setOmitted(Field::OffsetY, false); dropExtrasKey(copy.extras, QStringLiteral("offsetY")); return copy; }
 
     static ClipTextStyleShadow fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
-    double blurPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(blurPx) : extras.value(QLatin1StringView("blurPx")).toDouble(fallback_); }
-    double offsetXOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(offsetX) : extras.value(QLatin1StringView("offsetX")).toDouble(fallback_); }
-    double offsetYOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(offsetY) : extras.value(QLatin1StringView("offsetY")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double blurPxOr(double fallback_ = 0) const { return has(Field::BlurPx) ? double(blurPx) : extras.value(QLatin1StringView("blurPx")).toDouble(fallback_); }
+    double offsetXOr(double fallback_ = 0) const { return has(Field::OffsetX) ? double(offsetX) : extras.value(QLatin1StringView("offsetX")).toDouble(fallback_); }
+    double offsetYOr(double fallback_ = 0) const { return has(Field::OffsetY) ? double(offsetY) : extras.value(QLatin1StringView("offsetY")).toDouble(fallback_); }
 };
 
 struct ClipTextStyleBackground {
@@ -5944,17 +6472,21 @@ struct ClipTextStyleBackground {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Color = 0, PaddingPx = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTextStyleBackground&) const = default;
-    ClipTextStyleBackground withColor(QString value) const { ClipTextStyleBackground copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTextStyleBackground withPaddingPx(double value) const { ClipTextStyleBackground copy = *this; copy.paddingPx = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipTextStyleBackground withColor(QString value) const { ClipTextStyleBackground copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
+    ClipTextStyleBackground withPaddingPx(double value) const { ClipTextStyleBackground copy = *this; copy.paddingPx = std::move(value); copy.setOmitted(Field::PaddingPx, false); dropExtrasKey(copy.extras, QStringLiteral("paddingPx")); return copy; }
 
     static ClipTextStyleBackground fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
-    double paddingPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(paddingPx) : extras.value(QLatin1StringView("paddingPx")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double paddingPxOr(double fallback_ = 0) const { return has(Field::PaddingPx) ? double(paddingPx) : extras.value(QLatin1StringView("paddingPx")).toDouble(fallback_); }
     double radiusPxOr(double fallback_ = 0) const { return radiusPx.has_value() ? double(*radiusPx) : extras.value(QLatin1StringView("radiusPx")).toDouble(fallback_); }
 };
 
@@ -5964,17 +6496,21 @@ struct ShapeFillSolid {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Color = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ShapeFillSolid&) const = default;
-    ShapeFillSolid withType(QString value) const { ShapeFillSolid copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ShapeFillSolid withColor(QString value) const { ShapeFillSolid copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ShapeFillSolid withType(QString value) const { ShapeFillSolid copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ShapeFillSolid withColor(QString value) const { ShapeFillSolid copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
 
     static ShapeFillSolid fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
 };
 
 struct ShapeFillLinearStopsItem {
@@ -5983,17 +6519,21 @@ struct ShapeFillLinearStopsItem {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Offset = 0, Color = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ShapeFillLinearStopsItem&) const = default;
-    ShapeFillLinearStopsItem withOffset(double value) const { ShapeFillLinearStopsItem copy = *this; copy.offset = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ShapeFillLinearStopsItem withColor(QString value) const { ShapeFillLinearStopsItem copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ShapeFillLinearStopsItem withOffset(double value) const { ShapeFillLinearStopsItem copy = *this; copy.offset = std::move(value); copy.setOmitted(Field::Offset, false); dropExtrasKey(copy.extras, QStringLiteral("offset")); return copy; }
+    ShapeFillLinearStopsItem withColor(QString value) const { ShapeFillLinearStopsItem copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
 
     static ShapeFillLinearStopsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double offsetOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(offset) : extras.value(QLatin1StringView("offset")).toDouble(fallback_); }
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double offsetOr(double fallback_ = 0) const { return has(Field::Offset) ? double(offset) : extras.value(QLatin1StringView("offset")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
 };
 
 struct ShapeFillLinear {
@@ -6003,18 +6543,22 @@ struct ShapeFillLinear {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Angle = 1, Stops = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ShapeFillLinear&) const = default;
-    ShapeFillLinear withType(QString value) const { ShapeFillLinear copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ShapeFillLinear withAngle(double value) const { ShapeFillLinear copy = *this; copy.angle = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ShapeFillLinear withStops(List<ShapeFillLinearStopsItem> value) const { ShapeFillLinear copy = *this; copy.stops = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ShapeFillLinear withType(QString value) const { ShapeFillLinear copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ShapeFillLinear withAngle(double value) const { ShapeFillLinear copy = *this; copy.angle = std::move(value); copy.setOmitted(Field::Angle, false); dropExtrasKey(copy.extras, QStringLiteral("angle")); return copy; }
+    ShapeFillLinear withStops(List<ShapeFillLinearStopsItem> value) const { ShapeFillLinear copy = *this; copy.stops = std::move(value); copy.setOmitted(Field::Stops, false); dropExtrasKey(copy.extras, QStringLiteral("stops")); return copy; }
 
     static ShapeFillLinear fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
-    double angleOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(angle) : extras.value(QLatin1StringView("angle")).toDouble(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    double angleOr(double fallback_ = 0) const { return has(Field::Angle) ? double(angle) : extras.value(QLatin1StringView("angle")).toDouble(fallback_); }
 };
 
 struct ShapeFillRadialStopsItem {
@@ -6023,17 +6567,21 @@ struct ShapeFillRadialStopsItem {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Offset = 0, Color = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ShapeFillRadialStopsItem&) const = default;
-    ShapeFillRadialStopsItem withOffset(double value) const { ShapeFillRadialStopsItem copy = *this; copy.offset = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ShapeFillRadialStopsItem withColor(QString value) const { ShapeFillRadialStopsItem copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ShapeFillRadialStopsItem withOffset(double value) const { ShapeFillRadialStopsItem copy = *this; copy.offset = std::move(value); copy.setOmitted(Field::Offset, false); dropExtrasKey(copy.extras, QStringLiteral("offset")); return copy; }
+    ShapeFillRadialStopsItem withColor(QString value) const { ShapeFillRadialStopsItem copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
 
     static ShapeFillRadialStopsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double offsetOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(offset) : extras.value(QLatin1StringView("offset")).toDouble(fallback_); }
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double offsetOr(double fallback_ = 0) const { return has(Field::Offset) ? double(offset) : extras.value(QLatin1StringView("offset")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
 };
 
 struct ShapeFillRadial {
@@ -6042,16 +6590,20 @@ struct ShapeFillRadial {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Type = 0, Stops = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ShapeFillRadial&) const = default;
-    ShapeFillRadial withType(QString value) const { ShapeFillRadial copy = *this; copy.type = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ShapeFillRadial withStops(List<ShapeFillRadialStopsItem> value) const { ShapeFillRadial copy = *this; copy.stops = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ShapeFillRadial withType(QString value) const { ShapeFillRadial copy = *this; copy.type = std::move(value); copy.setOmitted(Field::Type, false); dropExtrasKey(copy.extras, QStringLiteral("type")); return copy; }
+    ShapeFillRadial withStops(List<ShapeFillRadialStopsItem> value) const { ShapeFillRadial copy = *this; copy.stops = std::move(value); copy.setOmitted(Field::Stops, false); dropExtrasKey(copy.extras, QStringLiteral("stops")); return copy; }
 
     static ShapeFillRadial fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString typeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
+    QString typeOr(const QString& fallback_ = {}) const { return has(Field::Type) ? QString(type) : extras.value(QLatin1StringView("type")).toString(fallback_); }
 };
 
 using ShapeFill = std::variant<ShapeFillSolid, ShapeFillLinear, ShapeFillRadial, QJsonValue>;
@@ -6079,22 +6631,26 @@ struct ClipTextStyle {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Text = 0, FontSizePx = 1, Color = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTextStyle&) const = default;
-    ClipTextStyle withText(QString value) const { ClipTextStyle copy = *this; copy.text = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTextStyle withFontSizePx(double value) const { ClipTextStyle copy = *this; copy.fontSizePx = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipTextStyle withColor(QString value) const { ClipTextStyle copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipTextStyle withText(QString value) const { ClipTextStyle copy = *this; copy.text = std::move(value); copy.setOmitted(Field::Text, false); dropExtrasKey(copy.extras, QStringLiteral("text")); return copy; }
+    ClipTextStyle withFontSizePx(double value) const { ClipTextStyle copy = *this; copy.fontSizePx = std::move(value); copy.setOmitted(Field::FontSizePx, false); dropExtrasKey(copy.extras, QStringLiteral("fontSizePx")); return copy; }
+    ClipTextStyle withColor(QString value) const { ClipTextStyle copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
 
     static ClipTextStyle fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString textOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(text) : extras.value(QLatin1StringView("text")).toString(fallback_); }
+    QString textOr(const QString& fallback_ = {}) const { return has(Field::Text) ? QString(text) : extras.value(QLatin1StringView("text")).toString(fallback_); }
     QString pathOr(const QString& fallback_ = {}) const { return path.has_value() ? QString(*path) : extras.value(QLatin1StringView("path")).toString(fallback_); }
     QString fontFamilyOr(const QString& fallback_ = {}) const { return fontFamily.has_value() ? QString(*fontFamily) : extras.value(QLatin1StringView("fontFamily")).toString(fallback_); }
-    double fontSizePxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(fontSizePx) : extras.value(QLatin1StringView("fontSizePx")).toDouble(fallback_); }
+    double fontSizePxOr(double fallback_ = 0) const { return has(Field::FontSizePx) ? double(fontSizePx) : extras.value(QLatin1StringView("fontSizePx")).toDouble(fallback_); }
     double fontWeightOr(double fallback_ = 0) const { return fontWeight.has_value() ? double(*fontWeight) : extras.value(QLatin1StringView("fontWeight")).toDouble(fallback_); }
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
     QString alignOr(const QString& fallback_ = {}) const { return align.has_value() ? QString(toJsonString(*align)) : extras.value(QLatin1StringView("align")).toString(fallback_); }
     double maxWidthFracOr(double fallback_ = 0) const { return maxWidthFrac.has_value() ? double(*maxWidthFrac) : extras.value(QLatin1StringView("maxWidthFrac")).toDouble(fallback_); }
     QString fontStyleOr(const QString& fallback_ = {}) const { return fontStyle.has_value() ? QString(*fontStyle) : extras.value(QLatin1StringView("fontStyle")).toString(fallback_); }
@@ -6132,15 +6688,19 @@ struct ClipShapeStyle {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipShapeStyle&) const = default;
-    ClipShapeStyle withKind(QString value) const { ClipShapeStyle copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    ClipShapeStyle withKind(QString value) const { ClipShapeStyle copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
 
     static ClipShapeStyle fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
     QString strokeOr(const QString& fallback_ = {}) const { return stroke.has_value() ? QString(*stroke) : extras.value(QLatin1StringView("stroke")).toString(fallback_); }
     double strokeWidthPxOr(double fallback_ = 0) const { return strokeWidthPx.has_value() ? double(*strokeWidthPx) : extras.value(QLatin1StringView("strokeWidthPx")).toDouble(fallback_); }
     double xOr(double fallback_ = 0) const { return x.has_value() ? double(*x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
@@ -6173,23 +6733,27 @@ struct ClipModel3DCamera {
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Mode = 0, AzimuthDeg = 1, ElevationDeg = 2, FovDeg = 3, Zoom = 4 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipModel3DCamera&) const = default;
-    ClipModel3DCamera withMode(ClipModel3DCameraMode value) const { ClipModel3DCamera copy = *this; copy.mode = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipModel3DCamera withAzimuthDeg(double value) const { ClipModel3DCamera copy = *this; copy.azimuthDeg = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipModel3DCamera withElevationDeg(double value) const { ClipModel3DCamera copy = *this; copy.elevationDeg = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipModel3DCamera withFovDeg(double value) const { ClipModel3DCamera copy = *this; copy.fovDeg = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipModel3DCamera withZoom(double value) const { ClipModel3DCamera copy = *this; copy.zoom = std::move(value); copy.omittedFields_.reset(4); return copy; }
+    ClipModel3DCamera withMode(ClipModel3DCameraMode value) const { ClipModel3DCamera copy = *this; copy.mode = std::move(value); copy.setOmitted(Field::Mode, false); dropExtrasKey(copy.extras, QStringLiteral("mode")); return copy; }
+    ClipModel3DCamera withAzimuthDeg(double value) const { ClipModel3DCamera copy = *this; copy.azimuthDeg = std::move(value); copy.setOmitted(Field::AzimuthDeg, false); dropExtrasKey(copy.extras, QStringLiteral("azimuthDeg")); return copy; }
+    ClipModel3DCamera withElevationDeg(double value) const { ClipModel3DCamera copy = *this; copy.elevationDeg = std::move(value); copy.setOmitted(Field::ElevationDeg, false); dropExtrasKey(copy.extras, QStringLiteral("elevationDeg")); return copy; }
+    ClipModel3DCamera withFovDeg(double value) const { ClipModel3DCamera copy = *this; copy.fovDeg = std::move(value); copy.setOmitted(Field::FovDeg, false); dropExtrasKey(copy.extras, QStringLiteral("fovDeg")); return copy; }
+    ClipModel3DCamera withZoom(double value) const { ClipModel3DCamera copy = *this; copy.zoom = std::move(value); copy.setOmitted(Field::Zoom, false); dropExtrasKey(copy.extras, QStringLiteral("zoom")); return copy; }
 
     static ClipModel3DCamera fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
-    double azimuthDegOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(azimuthDeg) : extras.value(QLatin1StringView("azimuthDeg")).toDouble(fallback_); }
-    double elevationDegOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(elevationDeg) : extras.value(QLatin1StringView("elevationDeg")).toDouble(fallback_); }
-    double fovDegOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(fovDeg) : extras.value(QLatin1StringView("fovDeg")).toDouble(fallback_); }
-    double zoomOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(zoom) : extras.value(QLatin1StringView("zoom")).toDouble(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return has(Field::Mode) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    double azimuthDegOr(double fallback_ = 0) const { return has(Field::AzimuthDeg) ? double(azimuthDeg) : extras.value(QLatin1StringView("azimuthDeg")).toDouble(fallback_); }
+    double elevationDegOr(double fallback_ = 0) const { return has(Field::ElevationDeg) ? double(elevationDeg) : extras.value(QLatin1StringView("elevationDeg")).toDouble(fallback_); }
+    double fovDegOr(double fallback_ = 0) const { return has(Field::FovDeg) ? double(fovDeg) : extras.value(QLatin1StringView("fovDeg")).toDouble(fallback_); }
+    double zoomOr(double fallback_ = 0) const { return has(Field::Zoom) ? double(zoom) : extras.value(QLatin1StringView("zoom")).toDouble(fallback_); }
     QString sceneCameraNameOr(const QString& fallback_ = {}) const { return sceneCameraName.has_value() ? QString(*sceneCameraName) : extras.value(QLatin1StringView("sceneCameraName")).toString(fallback_); }
     double rollDegOr(double fallback_ = 0) const { return rollDeg.has_value() ? double(*rollDeg) : extras.value(QLatin1StringView("rollDeg")).toDouble(fallback_); }
 };
@@ -6201,18 +6765,22 @@ struct ClipModel3DAnimation {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Loop = 0, Speed = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipModel3DAnimation&) const = default;
-    ClipModel3DAnimation withLoop(bool value) const { ClipModel3DAnimation copy = *this; copy.loop = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipModel3DAnimation withSpeed(double value) const { ClipModel3DAnimation copy = *this; copy.speed = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipModel3DAnimation withLoop(bool value) const { ClipModel3DAnimation copy = *this; copy.loop = std::move(value); copy.setOmitted(Field::Loop, false); dropExtrasKey(copy.extras, QStringLiteral("loop")); return copy; }
+    ClipModel3DAnimation withSpeed(double value) const { ClipModel3DAnimation copy = *this; copy.speed = std::move(value); copy.setOmitted(Field::Speed, false); dropExtrasKey(copy.extras, QStringLiteral("speed")); return copy; }
 
     static ClipModel3DAnimation fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     QString clipNameOr(const QString& fallback_ = {}) const { return clipName.has_value() ? QString(*clipName) : extras.value(QLatin1StringView("clipName")).toString(fallback_); }
-    bool loopOr(bool fallback_ = false) const { return !omittedFields_.test(0) ? bool(loop) : extras.value(QLatin1StringView("loop")).toBool(fallback_); }
-    double speedOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(speed) : extras.value(QLatin1StringView("speed")).toDouble(fallback_); }
+    bool loopOr(bool fallback_ = false) const { return has(Field::Loop) ? bool(loop) : extras.value(QLatin1StringView("loop")).toBool(fallback_); }
+    double speedOr(double fallback_ = 0) const { return has(Field::Speed) ? double(speed) : extras.value(QLatin1StringView("speed")).toDouble(fallback_); }
 };
 
 struct ClipModel3DStyleBackgroundTrue {
@@ -6220,15 +6788,19 @@ struct ClipModel3DStyleBackgroundTrue {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Transparent = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipModel3DStyleBackgroundTrue&) const = default;
-    ClipModel3DStyleBackgroundTrue withTransparent(bool value) const { ClipModel3DStyleBackgroundTrue copy = *this; copy.transparent = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    ClipModel3DStyleBackgroundTrue withTransparent(bool value) const { ClipModel3DStyleBackgroundTrue copy = *this; copy.transparent = std::move(value); copy.setOmitted(Field::Transparent, false); dropExtrasKey(copy.extras, QStringLiteral("transparent")); return copy; }
 
     static ClipModel3DStyleBackgroundTrue fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    bool transparentOr(bool fallback_ = false) const { return !omittedFields_.test(0) ? bool(transparent) : extras.value(QLatin1StringView("transparent")).toBool(fallback_); }
+    bool transparentOr(bool fallback_ = false) const { return has(Field::Transparent) ? bool(transparent) : extras.value(QLatin1StringView("transparent")).toBool(fallback_); }
 };
 
 struct ClipModel3DStyleBackgroundFalse {
@@ -6237,17 +6809,21 @@ struct ClipModel3DStyleBackgroundFalse {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Transparent = 0, Color = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipModel3DStyleBackgroundFalse&) const = default;
-    ClipModel3DStyleBackgroundFalse withTransparent(bool value) const { ClipModel3DStyleBackgroundFalse copy = *this; copy.transparent = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipModel3DStyleBackgroundFalse withColor(QString value) const { ClipModel3DStyleBackgroundFalse copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipModel3DStyleBackgroundFalse withTransparent(bool value) const { ClipModel3DStyleBackgroundFalse copy = *this; copy.transparent = std::move(value); copy.setOmitted(Field::Transparent, false); dropExtrasKey(copy.extras, QStringLiteral("transparent")); return copy; }
+    ClipModel3DStyleBackgroundFalse withColor(QString value) const { ClipModel3DStyleBackgroundFalse copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
 
     static ClipModel3DStyleBackgroundFalse fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    bool transparentOr(bool fallback_ = false) const { return !omittedFields_.test(0) ? bool(transparent) : extras.value(QLatin1StringView("transparent")).toBool(fallback_); }
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    bool transparentOr(bool fallback_ = false) const { return has(Field::Transparent) ? bool(transparent) : extras.value(QLatin1StringView("transparent")).toBool(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
 };
 
 using ClipModel3DStyleBackground = std::variant<ClipModel3DStyleBackgroundTrue, ClipModel3DStyleBackgroundFalse, QJsonValue>;
@@ -6260,17 +6836,21 @@ struct ClipModel3DStyleBake {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { AssetId = 0, DependencyHash = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipModel3DStyleBake&) const = default;
-    ClipModel3DStyleBake withAssetId(QString value) const { ClipModel3DStyleBake copy = *this; copy.assetId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipModel3DStyleBake withDependencyHash(QString value) const { ClipModel3DStyleBake copy = *this; copy.dependencyHash = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipModel3DStyleBake withAssetId(QString value) const { ClipModel3DStyleBake copy = *this; copy.assetId = std::move(value); copy.setOmitted(Field::AssetId, false); dropExtrasKey(copy.extras, QStringLiteral("assetId")); return copy; }
+    ClipModel3DStyleBake withDependencyHash(QString value) const { ClipModel3DStyleBake copy = *this; copy.dependencyHash = std::move(value); copy.setOmitted(Field::DependencyHash, false); dropExtrasKey(copy.extras, QStringLiteral("dependencyHash")); return copy; }
 
     static ClipModel3DStyleBake fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
-    QString dependencyHashOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(dependencyHash) : extras.value(QLatin1StringView("dependencyHash")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return has(Field::AssetId) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString dependencyHashOr(const QString& fallback_ = {}) const { return has(Field::DependencyHash) ? QString(dependencyHash) : extras.value(QLatin1StringView("dependencyHash")).toString(fallback_); }
 };
 
 struct ClipModel3DStyleReference {
@@ -6281,19 +6861,23 @@ struct ClipModel3DStyleReference {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { AssetId = 0, DependencyHash = 1, Pass = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipModel3DStyleReference&) const = default;
-    ClipModel3DStyleReference withAssetId(QString value) const { ClipModel3DStyleReference copy = *this; copy.assetId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipModel3DStyleReference withDependencyHash(QString value) const { ClipModel3DStyleReference copy = *this; copy.dependencyHash = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipModel3DStyleReference withPass(ClipModel3DStyleReferencePass value) const { ClipModel3DStyleReference copy = *this; copy.pass = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipModel3DStyleReference withAssetId(QString value) const { ClipModel3DStyleReference copy = *this; copy.assetId = std::move(value); copy.setOmitted(Field::AssetId, false); dropExtrasKey(copy.extras, QStringLiteral("assetId")); return copy; }
+    ClipModel3DStyleReference withDependencyHash(QString value) const { ClipModel3DStyleReference copy = *this; copy.dependencyHash = std::move(value); copy.setOmitted(Field::DependencyHash, false); dropExtrasKey(copy.extras, QStringLiteral("dependencyHash")); return copy; }
+    ClipModel3DStyleReference withPass(ClipModel3DStyleReferencePass value) const { ClipModel3DStyleReference copy = *this; copy.pass = std::move(value); copy.setOmitted(Field::Pass, false); dropExtrasKey(copy.extras, QStringLiteral("pass")); return copy; }
 
     static ClipModel3DStyleReference fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
-    QString dependencyHashOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(dependencyHash) : extras.value(QLatin1StringView("dependencyHash")).toString(fallback_); }
-    QString passOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(pass)) : extras.value(QLatin1StringView("pass")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return has(Field::AssetId) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString dependencyHashOr(const QString& fallback_ = {}) const { return has(Field::DependencyHash) ? QString(dependencyHash) : extras.value(QLatin1StringView("dependencyHash")).toString(fallback_); }
+    QString passOr(const QString& fallback_ = {}) const { return has(Field::Pass) ? QString(toJsonString(pass)) : extras.value(QLatin1StringView("pass")).toString(fallback_); }
     QString assetRevisionOr(const QString& fallback_ = {}) const { return assetRevision.has_value() ? QString(*assetRevision) : extras.value(QLatin1StringView("assetRevision")).toString(fallback_); }
 };
 
@@ -6308,20 +6892,24 @@ struct ClipModel3DStyle {
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Camera = 0, Animation = 1, Lighting = 2, LightIntensity = 3, Background = 4 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipModel3DStyle&) const = default;
-    ClipModel3DStyle withCamera(ClipModel3DCamera value) const { ClipModel3DStyle copy = *this; copy.camera = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipModel3DStyle withAnimation(ClipModel3DAnimation value) const { ClipModel3DStyle copy = *this; copy.animation = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipModel3DStyle withLighting(ClipModel3DStyleLighting value) const { ClipModel3DStyle copy = *this; copy.lighting = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipModel3DStyle withLightIntensity(double value) const { ClipModel3DStyle copy = *this; copy.lightIntensity = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    ClipModel3DStyle withBackground(ClipModel3DStyleBackground value) const { ClipModel3DStyle copy = *this; copy.background = std::move(value); copy.omittedFields_.reset(4); return copy; }
+    ClipModel3DStyle withCamera(ClipModel3DCamera value) const { ClipModel3DStyle copy = *this; copy.camera = std::move(value); copy.setOmitted(Field::Camera, false); dropExtrasKey(copy.extras, QStringLiteral("camera")); return copy; }
+    ClipModel3DStyle withAnimation(ClipModel3DAnimation value) const { ClipModel3DStyle copy = *this; copy.animation = std::move(value); copy.setOmitted(Field::Animation, false); dropExtrasKey(copy.extras, QStringLiteral("animation")); return copy; }
+    ClipModel3DStyle withLighting(ClipModel3DStyleLighting value) const { ClipModel3DStyle copy = *this; copy.lighting = std::move(value); copy.setOmitted(Field::Lighting, false); dropExtrasKey(copy.extras, QStringLiteral("lighting")); return copy; }
+    ClipModel3DStyle withLightIntensity(double value) const { ClipModel3DStyle copy = *this; copy.lightIntensity = std::move(value); copy.setOmitted(Field::LightIntensity, false); dropExtrasKey(copy.extras, QStringLiteral("lightIntensity")); return copy; }
+    ClipModel3DStyle withBackground(ClipModel3DStyleBackground value) const { ClipModel3DStyle copy = *this; copy.background = std::move(value); copy.setOmitted(Field::Background, false); dropExtrasKey(copy.extras, QStringLiteral("background")); return copy; }
 
     static ClipModel3DStyle fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString lightingOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(lighting)) : extras.value(QLatin1StringView("lighting")).toString(fallback_); }
-    double lightIntensityOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(lightIntensity) : extras.value(QLatin1StringView("lightIntensity")).toDouble(fallback_); }
+    QString lightingOr(const QString& fallback_ = {}) const { return has(Field::Lighting) ? QString(toJsonString(lighting)) : extras.value(QLatin1StringView("lighting")).toString(fallback_); }
+    double lightIntensityOr(double fallback_ = 0) const { return has(Field::LightIntensity) ? double(lightIntensity) : extras.value(QLatin1StringView("lightIntensity")).toDouble(fallback_); }
 };
 
 struct CaptionStyleOutline {
@@ -6330,17 +6918,21 @@ struct CaptionStyleOutline {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Color = 0, WidthPx = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const CaptionStyleOutline&) const = default;
-    CaptionStyleOutline withColor(QString value) const { CaptionStyleOutline copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    CaptionStyleOutline withWidthPx(double value) const { CaptionStyleOutline copy = *this; copy.widthPx = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    CaptionStyleOutline withColor(QString value) const { CaptionStyleOutline copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
+    CaptionStyleOutline withWidthPx(double value) const { CaptionStyleOutline copy = *this; copy.widthPx = std::move(value); copy.setOmitted(Field::WidthPx, false); dropExtrasKey(copy.extras, QStringLiteral("widthPx")); return copy; }
 
     static CaptionStyleOutline fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
-    double widthPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(widthPx) : extras.value(QLatin1StringView("widthPx")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double widthPxOr(double fallback_ = 0) const { return has(Field::WidthPx) ? double(widthPx) : extras.value(QLatin1StringView("widthPx")).toDouble(fallback_); }
 };
 
 struct CaptionStyleBackground {
@@ -6350,17 +6942,21 @@ struct CaptionStyleBackground {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Color = 0, PaddingPx = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const CaptionStyleBackground&) const = default;
-    CaptionStyleBackground withColor(QString value) const { CaptionStyleBackground copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    CaptionStyleBackground withPaddingPx(double value) const { CaptionStyleBackground copy = *this; copy.paddingPx = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    CaptionStyleBackground withColor(QString value) const { CaptionStyleBackground copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
+    CaptionStyleBackground withPaddingPx(double value) const { CaptionStyleBackground copy = *this; copy.paddingPx = std::move(value); copy.setOmitted(Field::PaddingPx, false); dropExtrasKey(copy.extras, QStringLiteral("paddingPx")); return copy; }
 
     static CaptionStyleBackground fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
-    double paddingPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(paddingPx) : extras.value(QLatin1StringView("paddingPx")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double paddingPxOr(double fallback_ = 0) const { return has(Field::PaddingPx) ? double(paddingPx) : extras.value(QLatin1StringView("paddingPx")).toDouble(fallback_); }
     double radiusPxOr(double fallback_ = 0) const { return radiusPx.has_value() ? double(*radiusPx) : extras.value(QLatin1StringView("radiusPx")).toDouble(fallback_); }
 };
 
@@ -6378,8 +6974,6 @@ struct CaptionStyle {
 
     static CaptionStyle fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     QString fontFamilyOr(const QString& fallback_ = {}) const { return fontFamily.has_value() ? QString(*fontFamily) : extras.value(QLatin1StringView("fontFamily")).toString(fallback_); }
     double fontSizeFracOr(double fallback_ = 0) const { return fontSizeFrac.has_value() ? double(*fontSizeFrac) : extras.value(QLatin1StringView("fontSizeFrac")).toDouble(fallback_); }
@@ -6394,13 +6988,17 @@ struct ClipCaption {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Words = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipCaption&) const = default;
-    ClipCaption withWords(List<CaptionWord> value) const { ClipCaption copy = *this; copy.words = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    ClipCaption withWords(List<CaptionWord> value) const { ClipCaption copy = *this; copy.words = std::move(value); copy.setOmitted(Field::Words, false); dropExtrasKey(copy.extras, QStringLiteral("words")); return copy; }
 
     static ClipCaption fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
 };
 
 struct ClipAnimationBeat {
@@ -6410,17 +7008,21 @@ struct ClipAnimationBeat {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Index = 0, Scope = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipAnimationBeat&) const = default;
-    ClipAnimationBeat withIndex(int64_t value) const { ClipAnimationBeat copy = *this; copy.index = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipAnimationBeat withScope(ClipAnimationBeatScope value) const { ClipAnimationBeat copy = *this; copy.scope = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipAnimationBeat withIndex(int64_t value) const { ClipAnimationBeat copy = *this; copy.index = std::move(value); copy.setOmitted(Field::Index, false); dropExtrasKey(copy.extras, QStringLiteral("index")); return copy; }
+    ClipAnimationBeat withScope(ClipAnimationBeatScope value) const { ClipAnimationBeat copy = *this; copy.scope = std::move(value); copy.setOmitted(Field::Scope, false); dropExtrasKey(copy.extras, QStringLiteral("scope")); return copy; }
 
     static ClipAnimationBeat fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t indexOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(index) : static_cast<int64_t>(extras.value(QLatin1StringView("index")).toInteger(fallback_)); }
-    QString scopeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(scope)) : extras.value(QLatin1StringView("scope")).toString(fallback_); }
+    int64_t indexOr(int64_t fallback_ = 0) const { return has(Field::Index) ? int64_t(index) : static_cast<int64_t>(extras.value(QLatin1StringView("index")).toInteger(fallback_)); }
+    QString scopeOr(const QString& fallback_ = {}) const { return has(Field::Scope) ? QString(toJsonString(scope)) : extras.value(QLatin1StringView("scope")).toString(fallback_); }
     double offsetMsOr(double fallback_ = 0) const { return offsetMs.has_value() ? double(*offsetMs) : extras.value(QLatin1StringView("offsetMs")).toDouble(fallback_); }
 };
 
@@ -6434,17 +7036,21 @@ struct CustomClipAnimationMask {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Direction = 0, Softness = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const CustomClipAnimationMask&) const = default;
-    CustomClipAnimationMask withDirection(QString value) const { CustomClipAnimationMask copy = *this; copy.direction = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    CustomClipAnimationMask withSoftness(double value) const { CustomClipAnimationMask copy = *this; copy.softness = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    CustomClipAnimationMask withDirection(QString value) const { CustomClipAnimationMask copy = *this; copy.direction = std::move(value); copy.setOmitted(Field::Direction, false); dropExtrasKey(copy.extras, QStringLiteral("direction")); return copy; }
+    CustomClipAnimationMask withSoftness(double value) const { CustomClipAnimationMask copy = *this; copy.softness = std::move(value); copy.setOmitted(Field::Softness, false); dropExtrasKey(copy.extras, QStringLiteral("softness")); return copy; }
 
     static CustomClipAnimationMask fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString directionOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
-    double softnessOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
+    QString directionOr(const QString& fallback_ = {}) const { return has(Field::Direction) ? QString(direction) : extras.value(QLatin1StringView("direction")).toString(fallback_); }
+    double softnessOr(double fallback_ = 0) const { return has(Field::Softness) ? double(softness) : extras.value(QLatin1StringView("softness")).toDouble(fallback_); }
 };
 
 using CustomClipAnimationBakedFromSettingsValue = std::variant<double, QString, bool, QJsonValue>;
@@ -6459,15 +7065,19 @@ struct CustomClipAnimationBakedFrom {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const CustomClipAnimationBakedFrom&) const = default;
-    CustomClipAnimationBakedFrom withKind(QString value) const { CustomClipAnimationBakedFrom copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    CustomClipAnimationBakedFrom withKind(QString value) const { CustomClipAnimationBakedFrom copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
 
     static CustomClipAnimationBakedFrom fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
     QString clipIdOr(const QString& fallback_ = {}) const { return clipId.has_value() ? QString(*clipId) : extras.value(QLatin1StringView("clipId")).toString(fallback_); }
     QString assetIdOr(const QString& fallback_ = {}) const { return assetId.has_value() ? QString(*assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
 };
@@ -6483,13 +7093,17 @@ struct CustomClipAnimation {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Curves = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const CustomClipAnimation&) const = default;
-    CustomClipAnimation withCurves(List<AnimationPropertyCurve> value) const { CustomClipAnimation copy = *this; copy.curves = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    CustomClipAnimation withCurves(List<AnimationPropertyCurve> value) const { CustomClipAnimation copy = *this; copy.curves = std::move(value); copy.setOmitted(Field::Curves, false); dropExtrasKey(copy.extras, QStringLiteral("curves")); return copy; }
 
     static CustomClipAnimation fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     QString scriptIdOr(const QString& fallback_ = {}) const { return scriptId.has_value() ? QString(*scriptId) : extras.value(QLatin1StringView("scriptId")).toString(fallback_); }
     QString codeOr(const QString& fallback_ = {}) const { return code.has_value() ? QString(*code) : extras.value(QLatin1StringView("code")).toString(fallback_); }
@@ -6508,16 +7122,20 @@ struct ClipAnimationStyleTracksItemKeyframesItem {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { T = 0, Value = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipAnimationStyleTracksItemKeyframesItem&) const = default;
-    ClipAnimationStyleTracksItemKeyframesItem withT(double value) const { ClipAnimationStyleTracksItemKeyframesItem copy = *this; copy.t = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipAnimationStyleTracksItemKeyframesItem withValue(ClipAnimationStyleTracksItemKeyframesItemValue value) const { ClipAnimationStyleTracksItemKeyframesItem copy = *this; copy.value = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipAnimationStyleTracksItemKeyframesItem withT(double value) const { ClipAnimationStyleTracksItemKeyframesItem copy = *this; copy.t = std::move(value); copy.setOmitted(Field::T, false); dropExtrasKey(copy.extras, QStringLiteral("t")); return copy; }
+    ClipAnimationStyleTracksItemKeyframesItem withValue(ClipAnimationStyleTracksItemKeyframesItemValue value) const { ClipAnimationStyleTracksItemKeyframesItem copy = *this; copy.value = std::move(value); copy.setOmitted(Field::Value, false); dropExtrasKey(copy.extras, QStringLiteral("value")); return copy; }
 
     static ClipAnimationStyleTracksItemKeyframesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double tOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(t) : extras.value(QLatin1StringView("t")).toDouble(fallback_); }
+    double tOr(double fallback_ = 0) const { return has(Field::T) ? double(t) : extras.value(QLatin1StringView("t")).toDouble(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
@@ -6527,16 +7145,20 @@ struct ClipAnimationStyleTracksItem {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Target = 0, Keyframes = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipAnimationStyleTracksItem&) const = default;
-    ClipAnimationStyleTracksItem withTarget(QString value) const { ClipAnimationStyleTracksItem copy = *this; copy.target = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipAnimationStyleTracksItem withKeyframes(List<ClipAnimationStyleTracksItemKeyframesItem> value) const { ClipAnimationStyleTracksItem copy = *this; copy.keyframes = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipAnimationStyleTracksItem withTarget(QString value) const { ClipAnimationStyleTracksItem copy = *this; copy.target = std::move(value); copy.setOmitted(Field::Target, false); dropExtrasKey(copy.extras, QStringLiteral("target")); return copy; }
+    ClipAnimationStyleTracksItem withKeyframes(List<ClipAnimationStyleTracksItemKeyframesItem> value) const { ClipAnimationStyleTracksItem copy = *this; copy.keyframes = std::move(value); copy.setOmitted(Field::Keyframes, false); dropExtrasKey(copy.extras, QStringLiteral("keyframes")); return copy; }
 
     static ClipAnimationStyleTracksItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString targetOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(target) : extras.value(QLatin1StringView("target")).toString(fallback_); }
+    QString targetOr(const QString& fallback_ = {}) const { return has(Field::Target) ? QString(target) : extras.value(QLatin1StringView("target")).toString(fallback_); }
 };
 
 struct ClipAnimationTextAnimatorOption0 {
@@ -6551,19 +7173,23 @@ struct ClipAnimationTextAnimatorOption0 {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0, From = 1, To = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipAnimationTextAnimatorOption0&) const = default;
-    ClipAnimationTextAnimatorOption0 withKind(QString value) const { ClipAnimationTextAnimatorOption0 copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipAnimationTextAnimatorOption0 withFrom(double value) const { ClipAnimationTextAnimatorOption0 copy = *this; copy.from = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipAnimationTextAnimatorOption0 withTo(double value) const { ClipAnimationTextAnimatorOption0 copy = *this; copy.to = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipAnimationTextAnimatorOption0 withKind(QString value) const { ClipAnimationTextAnimatorOption0 copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    ClipAnimationTextAnimatorOption0 withFrom(double value) const { ClipAnimationTextAnimatorOption0 copy = *this; copy.from = std::move(value); copy.setOmitted(Field::From, false); dropExtrasKey(copy.extras, QStringLiteral("from")); return copy; }
+    ClipAnimationTextAnimatorOption0 withTo(double value) const { ClipAnimationTextAnimatorOption0 copy = *this; copy.to = std::move(value); copy.setOmitted(Field::To, false); dropExtrasKey(copy.extras, QStringLiteral("to")); return copy; }
 
     static ClipAnimationTextAnimatorOption0 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
-    double fromOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(from) : extras.value(QLatin1StringView("from")).toDouble(fallback_); }
-    double toOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(to) : extras.value(QLatin1StringView("to")).toDouble(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    double fromOr(double fallback_ = 0) const { return has(Field::From) ? double(from) : extras.value(QLatin1StringView("from")).toDouble(fallback_); }
+    double toOr(double fallback_ = 0) const { return has(Field::To) ? double(to) : extras.value(QLatin1StringView("to")).toDouble(fallback_); }
     int64_t decimalsOr(int64_t fallback_ = 0) const { return decimals.has_value() ? int64_t(*decimals) : static_cast<int64_t>(extras.value(QLatin1StringView("decimals")).toInteger(fallback_)); }
     int64_t padToOr(int64_t fallback_ = 0) const { return padTo.has_value() ? int64_t(*padTo) : static_cast<int64_t>(extras.value(QLatin1StringView("padTo")).toInteger(fallback_)); }
     QString groupSeparatorOr(const QString& fallback_ = {}) const { return groupSeparator.has_value() ? QString(*groupSeparator) : extras.value(QLatin1StringView("groupSeparator")).toString(fallback_); }
@@ -6578,15 +7204,19 @@ struct ClipAnimationTextAnimatorOption1 {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipAnimationTextAnimatorOption1&) const = default;
-    ClipAnimationTextAnimatorOption1 withKind(QString value) const { ClipAnimationTextAnimatorOption1 copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    ClipAnimationTextAnimatorOption1 withKind(QString value) const { ClipAnimationTextAnimatorOption1 copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
 
     static ClipAnimationTextAnimatorOption1 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
     QString charsetOr(const QString& fallback_ = {}) const { return charset.has_value() ? QString(*charset) : extras.value(QLatin1StringView("charset")).toString(fallback_); }
     double seedOr(double fallback_ = 0) const { return seed.has_value() ? double(*seed) : extras.value(QLatin1StringView("seed")).toDouble(fallback_); }
 };
@@ -6602,17 +7232,21 @@ struct ClipAnimationStagger {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Unit = 0, OffsetMs = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipAnimationStagger&) const = default;
-    ClipAnimationStagger withUnit(QString value) const { ClipAnimationStagger copy = *this; copy.unit = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipAnimationStagger withOffsetMs(double value) const { ClipAnimationStagger copy = *this; copy.offsetMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipAnimationStagger withUnit(QString value) const { ClipAnimationStagger copy = *this; copy.unit = std::move(value); copy.setOmitted(Field::Unit, false); dropExtrasKey(copy.extras, QStringLiteral("unit")); return copy; }
+    ClipAnimationStagger withOffsetMs(double value) const { ClipAnimationStagger copy = *this; copy.offsetMs = std::move(value); copy.setOmitted(Field::OffsetMs, false); dropExtrasKey(copy.extras, QStringLiteral("offsetMs")); return copy; }
 
     static ClipAnimationStagger fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString unitOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(unit) : extras.value(QLatin1StringView("unit")).toString(fallback_); }
-    double offsetMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(offsetMs) : extras.value(QLatin1StringView("offsetMs")).toDouble(fallback_); }
+    QString unitOr(const QString& fallback_ = {}) const { return has(Field::Unit) ? QString(unit) : extras.value(QLatin1StringView("unit")).toString(fallback_); }
+    double offsetMsOr(double fallback_ = 0) const { return has(Field::OffsetMs) ? double(offsetMs) : extras.value(QLatin1StringView("offsetMs")).toDouble(fallback_); }
     QString fromOr(const QString& fallback_ = {}) const { return from.has_value() ? QString(toJsonString(*from)) : extras.value(QLatin1StringView("from")).toString(fallback_); }
 };
 
@@ -6623,19 +7257,23 @@ struct ClipAnimationCaret {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Color = 0, WidthPx = 1, BlinkPeriodMs = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipAnimationCaret&) const = default;
-    ClipAnimationCaret withColor(QString value) const { ClipAnimationCaret copy = *this; copy.color = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipAnimationCaret withWidthPx(double value) const { ClipAnimationCaret copy = *this; copy.widthPx = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipAnimationCaret withBlinkPeriodMs(double value) const { ClipAnimationCaret copy = *this; copy.blinkPeriodMs = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ClipAnimationCaret withColor(QString value) const { ClipAnimationCaret copy = *this; copy.color = std::move(value); copy.setOmitted(Field::Color, false); dropExtrasKey(copy.extras, QStringLiteral("color")); return copy; }
+    ClipAnimationCaret withWidthPx(double value) const { ClipAnimationCaret copy = *this; copy.widthPx = std::move(value); copy.setOmitted(Field::WidthPx, false); dropExtrasKey(copy.extras, QStringLiteral("widthPx")); return copy; }
+    ClipAnimationCaret withBlinkPeriodMs(double value) const { ClipAnimationCaret copy = *this; copy.blinkPeriodMs = std::move(value); copy.setOmitted(Field::BlinkPeriodMs, false); dropExtrasKey(copy.extras, QStringLiteral("blinkPeriodMs")); return copy; }
 
     static ClipAnimationCaret fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString colorOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
-    double widthPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(widthPx) : extras.value(QLatin1StringView("widthPx")).toDouble(fallback_); }
-    double blinkPeriodMsOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(blinkPeriodMs) : extras.value(QLatin1StringView("blinkPeriodMs")).toDouble(fallback_); }
+    QString colorOr(const QString& fallback_ = {}) const { return has(Field::Color) ? QString(color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
+    double widthPxOr(double fallback_ = 0) const { return has(Field::WidthPx) ? double(widthPx) : extras.value(QLatin1StringView("widthPx")).toDouble(fallback_); }
+    double blinkPeriodMsOr(double fallback_ = 0) const { return has(Field::BlinkPeriodMs) ? double(blinkPeriodMs) : extras.value(QLatin1StringView("blinkPeriodMs")).toDouble(fallback_); }
 };
 
 struct ClipAnimation {
@@ -6656,21 +7294,25 @@ struct ClipAnimation {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Role = 1, Preset = 2, DurationMs = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipAnimation&) const = default;
-    ClipAnimation withId(QString value) const { ClipAnimation copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipAnimation withRole(ClipAnimationRole value) const { ClipAnimation copy = *this; copy.role = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipAnimation withPreset(QString value) const { ClipAnimation copy = *this; copy.preset = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipAnimation withDurationMs(double value) const { ClipAnimation copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipAnimation withId(QString value) const { ClipAnimation copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ClipAnimation withRole(ClipAnimationRole value) const { ClipAnimation copy = *this; copy.role = std::move(value); copy.setOmitted(Field::Role, false); dropExtrasKey(copy.extras, QStringLiteral("role")); return copy; }
+    ClipAnimation withPreset(QString value) const { ClipAnimation copy = *this; copy.preset = std::move(value); copy.setOmitted(Field::Preset, false); dropExtrasKey(copy.extras, QStringLiteral("preset")); return copy; }
+    ClipAnimation withDurationMs(double value) const { ClipAnimation copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
 
     static ClipAnimation fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString roleOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(role)) : extras.value(QLatin1StringView("role")).toString(fallback_); }
-    QString presetOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(preset) : extras.value(QLatin1StringView("preset")).toString(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString roleOr(const QString& fallback_ = {}) const { return has(Field::Role) ? QString(toJsonString(role)) : extras.value(QLatin1StringView("role")).toString(fallback_); }
+    QString presetOr(const QString& fallback_ = {}) const { return has(Field::Preset) ? QString(preset) : extras.value(QLatin1StringView("preset")).toString(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
     double delayMsOr(double fallback_ = 0) const { return delayMs.has_value() ? double(*delayMs) : extras.value(QLatin1StringView("delayMs")).toDouble(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
     bool enabledOr(bool fallback_ = false) const { return enabled.has_value() ? bool(*enabled) : extras.value(QLatin1StringView("enabled")).toBool(fallback_); }
@@ -6687,19 +7329,23 @@ struct TimelineClipAnimationLinksItemOption0 {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Target = 0, SourceClipId = 1, Source = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineClipAnimationLinksItemOption0&) const = default;
-    TimelineClipAnimationLinksItemOption0 withTarget(TimelineClipAnimationLinksItemOption0Target value) const { TimelineClipAnimationLinksItemOption0 copy = *this; copy.target = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineClipAnimationLinksItemOption0 withSourceClipId(QString value) const { TimelineClipAnimationLinksItemOption0 copy = *this; copy.sourceClipId = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineClipAnimationLinksItemOption0 withSource(TimelineClipAnimationLinksItemOption0Source value) const { TimelineClipAnimationLinksItemOption0 copy = *this; copy.source = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    TimelineClipAnimationLinksItemOption0 withTarget(TimelineClipAnimationLinksItemOption0Target value) const { TimelineClipAnimationLinksItemOption0 copy = *this; copy.target = std::move(value); copy.setOmitted(Field::Target, false); dropExtrasKey(copy.extras, QStringLiteral("target")); return copy; }
+    TimelineClipAnimationLinksItemOption0 withSourceClipId(QString value) const { TimelineClipAnimationLinksItemOption0 copy = *this; copy.sourceClipId = std::move(value); copy.setOmitted(Field::SourceClipId, false); dropExtrasKey(copy.extras, QStringLiteral("sourceClipId")); return copy; }
+    TimelineClipAnimationLinksItemOption0 withSource(TimelineClipAnimationLinksItemOption0Source value) const { TimelineClipAnimationLinksItemOption0 copy = *this; copy.source = std::move(value); copy.setOmitted(Field::Source, false); dropExtrasKey(copy.extras, QStringLiteral("source")); return copy; }
 
     static TimelineClipAnimationLinksItemOption0 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString targetOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(target)) : extras.value(QLatin1StringView("target")).toString(fallback_); }
-    QString sourceClipIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(sourceClipId) : extras.value(QLatin1StringView("sourceClipId")).toString(fallback_); }
-    QString sourceOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(source)) : extras.value(QLatin1StringView("source")).toString(fallback_); }
+    QString targetOr(const QString& fallback_ = {}) const { return has(Field::Target) ? QString(toJsonString(target)) : extras.value(QLatin1StringView("target")).toString(fallback_); }
+    QString sourceClipIdOr(const QString& fallback_ = {}) const { return has(Field::SourceClipId) ? QString(sourceClipId) : extras.value(QLatin1StringView("sourceClipId")).toString(fallback_); }
+    QString sourceOr(const QString& fallback_ = {}) const { return has(Field::Source) ? QString(toJsonString(source)) : extras.value(QLatin1StringView("source")).toString(fallback_); }
     double timeOffsetMsOr(double fallback_ = 0) const { return timeOffsetMs.has_value() ? double(*timeOffsetMs) : extras.value(QLatin1StringView("timeOffsetMs")).toDouble(fallback_); }
     bool loopOr(bool fallback_ = false) const { return loop.has_value() ? bool(*loop) : extras.value(QLatin1StringView("loop")).toBool(fallback_); }
     double scaleOr(double fallback_ = 0) const { return scale.has_value() ? double(*scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
@@ -6712,17 +7358,21 @@ struct TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { TimeMs = 0, Value = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem&) const = default;
-    TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem withTimeMs(double value) const { TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem copy = *this; copy.timeMs = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem withValue(double value) const { TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem copy = *this; copy.value = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem withTimeMs(double value) const { TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem copy = *this; copy.timeMs = std::move(value); copy.setOmitted(Field::TimeMs, false); dropExtrasKey(copy.extras, QStringLiteral("timeMs")); return copy; }
+    TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem withValue(double value) const { TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem copy = *this; copy.value = std::move(value); copy.setOmitted(Field::Value, false); dropExtrasKey(copy.extras, QStringLiteral("value")); return copy; }
 
     static TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double timeMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
-    double valueOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(value) : extras.value(QLatin1StringView("value")).toDouble(fallback_); }
+    double timeMsOr(double fallback_ = 0) const { return has(Field::TimeMs) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
+    double valueOr(double fallback_ = 0) const { return has(Field::Value) ? double(value) : extras.value(QLatin1StringView("value")).toDouble(fallback_); }
 };
 
 struct TimelineClipAnimationLinksItemOption1 {
@@ -6735,21 +7385,25 @@ struct TimelineClipAnimationLinksItemOption1 {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Target = 0, Kind = 1, Amplitude = 2, FrequencyHz = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineClipAnimationLinksItemOption1&) const = default;
-    TimelineClipAnimationLinksItemOption1 withTarget(TimelineClipAnimationLinksItemOption1Target value) const { TimelineClipAnimationLinksItemOption1 copy = *this; copy.target = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineClipAnimationLinksItemOption1 withKind(QString value) const { TimelineClipAnimationLinksItemOption1 copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineClipAnimationLinksItemOption1 withAmplitude(double value) const { TimelineClipAnimationLinksItemOption1 copy = *this; copy.amplitude = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TimelineClipAnimationLinksItemOption1 withFrequencyHz(double value) const { TimelineClipAnimationLinksItemOption1 copy = *this; copy.frequencyHz = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    TimelineClipAnimationLinksItemOption1 withTarget(TimelineClipAnimationLinksItemOption1Target value) const { TimelineClipAnimationLinksItemOption1 copy = *this; copy.target = std::move(value); copy.setOmitted(Field::Target, false); dropExtrasKey(copy.extras, QStringLiteral("target")); return copy; }
+    TimelineClipAnimationLinksItemOption1 withKind(QString value) const { TimelineClipAnimationLinksItemOption1 copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    TimelineClipAnimationLinksItemOption1 withAmplitude(double value) const { TimelineClipAnimationLinksItemOption1 copy = *this; copy.amplitude = std::move(value); copy.setOmitted(Field::Amplitude, false); dropExtrasKey(copy.extras, QStringLiteral("amplitude")); return copy; }
+    TimelineClipAnimationLinksItemOption1 withFrequencyHz(double value) const { TimelineClipAnimationLinksItemOption1 copy = *this; copy.frequencyHz = std::move(value); copy.setOmitted(Field::FrequencyHz, false); dropExtrasKey(copy.extras, QStringLiteral("frequencyHz")); return copy; }
 
     static TimelineClipAnimationLinksItemOption1 fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString targetOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(target)) : extras.value(QLatin1StringView("target")).toString(fallback_); }
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
-    double amplitudeOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(amplitude) : extras.value(QLatin1StringView("amplitude")).toDouble(fallback_); }
-    double frequencyHzOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(frequencyHz) : extras.value(QLatin1StringView("frequencyHz")).toDouble(fallback_); }
+    QString targetOr(const QString& fallback_ = {}) const { return has(Field::Target) ? QString(toJsonString(target)) : extras.value(QLatin1StringView("target")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    double amplitudeOr(double fallback_ = 0) const { return has(Field::Amplitude) ? double(amplitude) : extras.value(QLatin1StringView("amplitude")).toDouble(fallback_); }
+    double frequencyHzOr(double fallback_ = 0) const { return has(Field::FrequencyHz) ? double(frequencyHz) : extras.value(QLatin1StringView("frequencyHz")).toDouble(fallback_); }
     double seedOr(double fallback_ = 0) const { return seed.has_value() ? double(*seed) : extras.value(QLatin1StringView("seed")).toDouble(fallback_); }
 };
 
@@ -6770,15 +7424,19 @@ struct ClipMask {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipMask&) const = default;
-    ClipMask withKind(QString value) const { ClipMask copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    ClipMask withKind(QString value) const { ClipMask copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
 
     static ClipMask fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(kind) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
     double xOr(double fallback_ = 0) const { return x.has_value() ? double(*x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
     double yOr(double fallback_ = 0) const { return y.has_value() ? double(*y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
     double widthOr(double fallback_ = 0) const { return width.has_value() ? double(*width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
@@ -6796,17 +7454,21 @@ struct ClipMatte {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { SourceClipId = 0, Mode = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipMatte&) const = default;
-    ClipMatte withSourceClipId(QString value) const { ClipMatte copy = *this; copy.sourceClipId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipMatte withMode(QString value) const { ClipMatte copy = *this; copy.mode = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipMatte withSourceClipId(QString value) const { ClipMatte copy = *this; copy.sourceClipId = std::move(value); copy.setOmitted(Field::SourceClipId, false); dropExtrasKey(copy.extras, QStringLiteral("sourceClipId")); return copy; }
+    ClipMatte withMode(QString value) const { ClipMatte copy = *this; copy.mode = std::move(value); copy.setOmitted(Field::Mode, false); dropExtrasKey(copy.extras, QStringLiteral("mode")); return copy; }
 
     static ClipMatte fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString sourceClipIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(sourceClipId) : extras.value(QLatin1StringView("sourceClipId")).toString(fallback_); }
-    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(mode) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    QString sourceClipIdOr(const QString& fallback_ = {}) const { return has(Field::SourceClipId) ? QString(sourceClipId) : extras.value(QLatin1StringView("sourceClipId")).toString(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return has(Field::Mode) ? QString(mode) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
     bool invertOr(bool fallback_ = false) const { return invert.has_value() ? bool(*invert) : extras.value(QLatin1StringView("invert")).toBool(fallback_); }
 };
 
@@ -6816,17 +7478,21 @@ struct ClipGeneratedMatteSourceRange {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { FromMs = 0, ToMs = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipGeneratedMatteSourceRange&) const = default;
-    ClipGeneratedMatteSourceRange withFromMs(double value) const { ClipGeneratedMatteSourceRange copy = *this; copy.fromMs = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipGeneratedMatteSourceRange withToMs(double value) const { ClipGeneratedMatteSourceRange copy = *this; copy.toMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipGeneratedMatteSourceRange withFromMs(double value) const { ClipGeneratedMatteSourceRange copy = *this; copy.fromMs = std::move(value); copy.setOmitted(Field::FromMs, false); dropExtrasKey(copy.extras, QStringLiteral("fromMs")); return copy; }
+    ClipGeneratedMatteSourceRange withToMs(double value) const { ClipGeneratedMatteSourceRange copy = *this; copy.toMs = std::move(value); copy.setOmitted(Field::ToMs, false); dropExtrasKey(copy.extras, QStringLiteral("toMs")); return copy; }
 
     static ClipGeneratedMatteSourceRange fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double fromMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(fromMs) : extras.value(QLatin1StringView("fromMs")).toDouble(fallback_); }
-    double toMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(toMs) : extras.value(QLatin1StringView("toMs")).toDouble(fallback_); }
+    double fromMsOr(double fallback_ = 0) const { return has(Field::FromMs) ? double(fromMs) : extras.value(QLatin1StringView("fromMs")).toDouble(fallback_); }
+    double toMsOr(double fallback_ = 0) const { return has(Field::ToMs) ? double(toMs) : extras.value(QLatin1StringView("toMs")).toDouble(fallback_); }
 };
 
 using ClipGeneratedMatteSettingsValue = std::variant<double, QString, bool, QJsonValue>;
@@ -6842,20 +7508,24 @@ struct ClipGeneratedMatteVersionsItem {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { AssetId = 0, SourceAssetId = 1, CreatedAt = 2, Settings = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipGeneratedMatteVersionsItem&) const = default;
-    ClipGeneratedMatteVersionsItem withAssetId(QString value) const { ClipGeneratedMatteVersionsItem copy = *this; copy.assetId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipGeneratedMatteVersionsItem withSourceAssetId(QString value) const { ClipGeneratedMatteVersionsItem copy = *this; copy.sourceAssetId = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipGeneratedMatteVersionsItem withCreatedAt(QString value) const { ClipGeneratedMatteVersionsItem copy = *this; copy.createdAt = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipGeneratedMatteVersionsItem withSettings(QJsonValue value) const { ClipGeneratedMatteVersionsItem copy = *this; copy.settings = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipGeneratedMatteVersionsItem withAssetId(QString value) const { ClipGeneratedMatteVersionsItem copy = *this; copy.assetId = std::move(value); copy.setOmitted(Field::AssetId, false); dropExtrasKey(copy.extras, QStringLiteral("assetId")); return copy; }
+    ClipGeneratedMatteVersionsItem withSourceAssetId(QString value) const { ClipGeneratedMatteVersionsItem copy = *this; copy.sourceAssetId = std::move(value); copy.setOmitted(Field::SourceAssetId, false); dropExtrasKey(copy.extras, QStringLiteral("sourceAssetId")); return copy; }
+    ClipGeneratedMatteVersionsItem withCreatedAt(QString value) const { ClipGeneratedMatteVersionsItem copy = *this; copy.createdAt = std::move(value); copy.setOmitted(Field::CreatedAt, false); dropExtrasKey(copy.extras, QStringLiteral("createdAt")); return copy; }
+    ClipGeneratedMatteVersionsItem withSettings(QJsonValue value) const { ClipGeneratedMatteVersionsItem copy = *this; copy.settings = std::move(value); copy.setOmitted(Field::Settings, false); dropExtrasKey(copy.extras, QStringLiteral("settings")); return copy; }
 
     static ClipGeneratedMatteVersionsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
-    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
-    QString createdAtOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(createdAt) : extras.value(QLatin1StringView("createdAt")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return has(Field::AssetId) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return has(Field::SourceAssetId) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
+    QString createdAtOr(const QString& fallback_ = {}) const { return has(Field::CreatedAt) ? QString(createdAt) : extras.value(QLatin1StringView("createdAt")).toString(fallback_); }
     QString jobIdOr(const QString& fallback_ = {}) const { return jobId.has_value() ? QString(*jobId) : extras.value(QLatin1StringView("jobId")).toString(fallback_); }
 };
 
@@ -6873,19 +7543,23 @@ struct ClipGeneratedMatte {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { AssetId = 0, SourceAssetId = 1, SourceRange = 2, Settings = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipGeneratedMatte&) const = default;
-    ClipGeneratedMatte withAssetId(QString value) const { ClipGeneratedMatte copy = *this; copy.assetId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipGeneratedMatte withSourceAssetId(QString value) const { ClipGeneratedMatte copy = *this; copy.sourceAssetId = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ClipGeneratedMatte withSourceRange(ClipGeneratedMatteSourceRange value) const { ClipGeneratedMatte copy = *this; copy.sourceRange = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    ClipGeneratedMatte withSettings(QJsonValue value) const { ClipGeneratedMatte copy = *this; copy.settings = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    ClipGeneratedMatte withAssetId(QString value) const { ClipGeneratedMatte copy = *this; copy.assetId = std::move(value); copy.setOmitted(Field::AssetId, false); dropExtrasKey(copy.extras, QStringLiteral("assetId")); return copy; }
+    ClipGeneratedMatte withSourceAssetId(QString value) const { ClipGeneratedMatte copy = *this; copy.sourceAssetId = std::move(value); copy.setOmitted(Field::SourceAssetId, false); dropExtrasKey(copy.extras, QStringLiteral("sourceAssetId")); return copy; }
+    ClipGeneratedMatte withSourceRange(ClipGeneratedMatteSourceRange value) const { ClipGeneratedMatte copy = *this; copy.sourceRange = std::move(value); copy.setOmitted(Field::SourceRange, false); dropExtrasKey(copy.extras, QStringLiteral("sourceRange")); return copy; }
+    ClipGeneratedMatte withSettings(QJsonValue value) const { ClipGeneratedMatte copy = *this; copy.settings = std::move(value); copy.setOmitted(Field::Settings, false); dropExtrasKey(copy.extras, QStringLiteral("settings")); return copy; }
 
     static ClipGeneratedMatte fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString assetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
-    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
+    QString assetIdOr(const QString& fallback_ = {}) const { return has(Field::AssetId) ? QString(assetId) : extras.value(QLatin1StringView("assetId")).toString(fallback_); }
+    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return has(Field::SourceAssetId) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
     bool invertOr(bool fallback_ = false) const { return invert.has_value() ? bool(*invert) : extras.value(QLatin1StringView("invert")).toBool(fallback_); }
     double strengthOr(double fallback_ = 0) const { return strength.has_value() ? double(*strength) : extras.value(QLatin1StringView("strength")).toDouble(fallback_); }
     double featherPxOr(double fallback_ = 0) const { return featherPx.has_value() ? double(*featherPx) : extras.value(QLatin1StringView("featherPx")).toDouble(fallback_); }
@@ -6899,17 +7573,21 @@ struct TrackBindingOffset {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { X = 0, Y = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TrackBindingOffset&) const = default;
-    TrackBindingOffset withX(double value) const { TrackBindingOffset copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TrackBindingOffset withY(double value) const { TrackBindingOffset copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TrackBindingOffset withX(double value) const { TrackBindingOffset copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    TrackBindingOffset withY(double value) const { TrackBindingOffset copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
 
     static TrackBindingOffset fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct TrackBinding {
@@ -6922,17 +7600,21 @@ struct TrackBinding {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { TrackId = 0, Mode = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TrackBinding&) const = default;
-    TrackBinding withTrackId(QString value) const { TrackBinding copy = *this; copy.trackId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TrackBinding withMode(TrackBindingMode value) const { TrackBinding copy = *this; copy.mode = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TrackBinding withTrackId(QString value) const { TrackBinding copy = *this; copy.trackId = std::move(value); copy.setOmitted(Field::TrackId, false); dropExtrasKey(copy.extras, QStringLiteral("trackId")); return copy; }
+    TrackBinding withMode(TrackBindingMode value) const { TrackBinding copy = *this; copy.mode = std::move(value); copy.setOmitted(Field::Mode, false); dropExtrasKey(copy.extras, QStringLiteral("mode")); return copy; }
 
     static TrackBinding fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString trackIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(trackId) : extras.value(QLatin1StringView("trackId")).toString(fallback_); }
-    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    QString trackIdOr(const QString& fallback_ = {}) const { return has(Field::TrackId) ? QString(trackId) : extras.value(QLatin1StringView("trackId")).toString(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return has(Field::Mode) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
     double scaleOr(double fallback_ = 0) const { return scale.has_value() ? double(*scale) : extras.value(QLatin1StringView("scale")).toDouble(fallback_); }
     double rotationOffsetOr(double fallback_ = 0) const { return rotationOffset.has_value() ? double(*rotationOffset) : extras.value(QLatin1StringView("rotationOffset")).toDouble(fallback_); }
     double smoothingOr(double fallback_ = 0) const { return smoothing.has_value() ? double(*smoothing) : extras.value(QLatin1StringView("smoothing")).toDouble(fallback_); }
@@ -6948,19 +7630,23 @@ struct ReframeSample {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { SourceMs = 0, X = 1, Y = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ReframeSample&) const = default;
-    ReframeSample withSourceMs(double value) const { ReframeSample copy = *this; copy.sourceMs = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ReframeSample withX(double value) const { ReframeSample copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ReframeSample withY(double value) const { ReframeSample copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ReframeSample withSourceMs(double value) const { ReframeSample copy = *this; copy.sourceMs = std::move(value); copy.setOmitted(Field::SourceMs, false); dropExtrasKey(copy.extras, QStringLiteral("sourceMs")); return copy; }
+    ReframeSample withX(double value) const { ReframeSample copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    ReframeSample withY(double value) const { ReframeSample copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
 
     static ReframeSample fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double sourceMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double sourceMsOr(double fallback_ = 0) const { return has(Field::SourceMs) ? double(sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
     double widthOr(double fallback_ = 0) const { return width.has_value() ? double(*width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
     double heightOr(double fallback_ = 0) const { return height.has_value() ? double(*height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
     double confidenceOr(double fallback_ = 0) const { return confidence.has_value() ? double(*confidence) : extras.value(QLatin1StringView("confidence")).toDouble(fallback_); }
@@ -6974,19 +7660,23 @@ struct ReframeKeyframe {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { SourceMs = 0, X = 1, Y = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ReframeKeyframe&) const = default;
-    ReframeKeyframe withSourceMs(double value) const { ReframeKeyframe copy = *this; copy.sourceMs = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ReframeKeyframe withX(double value) const { ReframeKeyframe copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ReframeKeyframe withY(double value) const { ReframeKeyframe copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ReframeKeyframe withSourceMs(double value) const { ReframeKeyframe copy = *this; copy.sourceMs = std::move(value); copy.setOmitted(Field::SourceMs, false); dropExtrasKey(copy.extras, QStringLiteral("sourceMs")); return copy; }
+    ReframeKeyframe withX(double value) const { ReframeKeyframe copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    ReframeKeyframe withY(double value) const { ReframeKeyframe copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
 
     static ReframeKeyframe fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double sourceMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double sourceMsOr(double fallback_ = 0) const { return has(Field::SourceMs) ? double(sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
     double zoomOr(double fallback_ = 0) const { return zoom.has_value() ? double(*zoom) : extras.value(QLatin1StringView("zoom")).toDouble(fallback_); }
 };
 
@@ -7003,15 +7693,19 @@ struct ClipReframe {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Mode = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipReframe&) const = default;
-    ClipReframe withMode(ClipReframeMode value) const { ClipReframe copy = *this; copy.mode = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    ClipReframe withMode(ClipReframeMode value) const { ClipReframe copy = *this; copy.mode = std::move(value); copy.setOmitted(Field::Mode, false); dropExtrasKey(copy.extras, QStringLiteral("mode")); return copy; }
 
     static ClipReframe fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
+    QString modeOr(const QString& fallback_ = {}) const { return has(Field::Mode) ? QString(toJsonString(mode)) : extras.value(QLatin1StringView("mode")).toString(fallback_); }
     QString trackIdOr(const QString& fallback_ = {}) const { return trackId.has_value() ? QString(*trackId) : extras.value(QLatin1StringView("trackId")).toString(fallback_); }
     double safeMarginOr(double fallback_ = 0) const { return safeMargin.has_value() ? double(*safeMargin) : extras.value(QLatin1StringView("safeMargin")).toDouble(fallback_); }
     double smoothingOr(double fallback_ = 0) const { return smoothing.has_value() ? double(*smoothing) : extras.value(QLatin1StringView("smoothing")).toDouble(fallback_); }
@@ -7027,17 +7721,21 @@ struct ClipTimeRemapKeyframesItem {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { T = 0, SourceMs = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTimeRemapKeyframesItem&) const = default;
-    ClipTimeRemapKeyframesItem withT(double value) const { ClipTimeRemapKeyframesItem copy = *this; copy.t = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipTimeRemapKeyframesItem withSourceMs(double value) const { ClipTimeRemapKeyframesItem copy = *this; copy.sourceMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipTimeRemapKeyframesItem withT(double value) const { ClipTimeRemapKeyframesItem copy = *this; copy.t = std::move(value); copy.setOmitted(Field::T, false); dropExtrasKey(copy.extras, QStringLiteral("t")); return copy; }
+    ClipTimeRemapKeyframesItem withSourceMs(double value) const { ClipTimeRemapKeyframesItem copy = *this; copy.sourceMs = std::move(value); copy.setOmitted(Field::SourceMs, false); dropExtrasKey(copy.extras, QStringLiteral("sourceMs")); return copy; }
 
     static ClipTimeRemapKeyframesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double tOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(t) : extras.value(QLatin1StringView("t")).toDouble(fallback_); }
-    double sourceMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
+    double tOr(double fallback_ = 0) const { return has(Field::T) ? double(t) : extras.value(QLatin1StringView("t")).toDouble(fallback_); }
+    double sourceMsOr(double fallback_ = 0) const { return has(Field::SourceMs) ? double(sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
     QString easingOr(const QString& fallback_ = {}) const { return easing.has_value() ? QString(*easing) : extras.value(QLatin1StringView("easing")).toString(fallback_); }
 };
 
@@ -7046,13 +7744,17 @@ struct ClipTimeRemap {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Keyframes = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipTimeRemap&) const = default;
-    ClipTimeRemap withKeyframes(List<ClipTimeRemapKeyframesItem> value) const { ClipTimeRemap copy = *this; copy.keyframes = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    ClipTimeRemap withKeyframes(List<ClipTimeRemapKeyframesItem> value) const { ClipTimeRemap copy = *this; copy.keyframes = std::move(value); copy.setOmitted(Field::Keyframes, false); dropExtrasKey(copy.extras, QStringLiteral("keyframes")); return copy; }
 
     static ClipTimeRemap fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
 };
 
 using TimelineClipCompositionParamsValue = std::variant<double, QString, bool, QJsonValue>;
@@ -7065,17 +7767,21 @@ struct MidiExpressionPoint {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Tick = 0, Value = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MidiExpressionPoint&) const = default;
-    MidiExpressionPoint withTick(int64_t value) const { MidiExpressionPoint copy = *this; copy.tick = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MidiExpressionPoint withValue(double value) const { MidiExpressionPoint copy = *this; copy.value = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    MidiExpressionPoint withTick(int64_t value) const { MidiExpressionPoint copy = *this; copy.tick = std::move(value); copy.setOmitted(Field::Tick, false); dropExtrasKey(copy.extras, QStringLiteral("tick")); return copy; }
+    MidiExpressionPoint withValue(double value) const { MidiExpressionPoint copy = *this; copy.value = std::move(value); copy.setOmitted(Field::Value, false); dropExtrasKey(copy.extras, QStringLiteral("value")); return copy; }
 
     static MidiExpressionPoint fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t tickOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(tick) : static_cast<int64_t>(extras.value(QLatin1StringView("tick")).toInteger(fallback_)); }
-    double valueOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(value) : extras.value(QLatin1StringView("value")).toDouble(fallback_); }
+    int64_t tickOr(int64_t fallback_ = 0) const { return has(Field::Tick) ? int64_t(tick) : static_cast<int64_t>(extras.value(QLatin1StringView("tick")).toInteger(fallback_)); }
+    double valueOr(double fallback_ = 0) const { return has(Field::Value) ? double(value) : extras.value(QLatin1StringView("value")).toDouble(fallback_); }
 };
 
 struct MidiNoteExpression {
@@ -7089,8 +7795,6 @@ struct MidiNoteExpression {
 
     static MidiNoteExpression fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
 };
 
 struct MidiNote {
@@ -7106,23 +7810,27 @@ struct MidiNote {
     QJsonObject extras;
     std::bitset<5> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Pitch = 1, Velocity = 2, StartTick = 3, DurationTick = 4 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MidiNote&) const = default;
-    MidiNote withId(QString value) const { MidiNote copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MidiNote withPitch(int64_t value) const { MidiNote copy = *this; copy.pitch = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    MidiNote withVelocity(int64_t value) const { MidiNote copy = *this; copy.velocity = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    MidiNote withStartTick(int64_t value) const { MidiNote copy = *this; copy.startTick = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    MidiNote withDurationTick(int64_t value) const { MidiNote copy = *this; copy.durationTick = std::move(value); copy.omittedFields_.reset(4); return copy; }
+    MidiNote withId(QString value) const { MidiNote copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    MidiNote withPitch(int64_t value) const { MidiNote copy = *this; copy.pitch = std::move(value); copy.setOmitted(Field::Pitch, false); dropExtrasKey(copy.extras, QStringLiteral("pitch")); return copy; }
+    MidiNote withVelocity(int64_t value) const { MidiNote copy = *this; copy.velocity = std::move(value); copy.setOmitted(Field::Velocity, false); dropExtrasKey(copy.extras, QStringLiteral("velocity")); return copy; }
+    MidiNote withStartTick(int64_t value) const { MidiNote copy = *this; copy.startTick = std::move(value); copy.setOmitted(Field::StartTick, false); dropExtrasKey(copy.extras, QStringLiteral("startTick")); return copy; }
+    MidiNote withDurationTick(int64_t value) const { MidiNote copy = *this; copy.durationTick = std::move(value); copy.setOmitted(Field::DurationTick, false); dropExtrasKey(copy.extras, QStringLiteral("durationTick")); return copy; }
 
     static MidiNote fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    int64_t pitchOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(pitch) : static_cast<int64_t>(extras.value(QLatin1StringView("pitch")).toInteger(fallback_)); }
-    int64_t velocityOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(velocity) : static_cast<int64_t>(extras.value(QLatin1StringView("velocity")).toInteger(fallback_)); }
-    int64_t startTickOr(int64_t fallback_ = 0) const { return !omittedFields_.test(3) ? int64_t(startTick) : static_cast<int64_t>(extras.value(QLatin1StringView("startTick")).toInteger(fallback_)); }
-    int64_t durationTickOr(int64_t fallback_ = 0) const { return !omittedFields_.test(4) ? int64_t(durationTick) : static_cast<int64_t>(extras.value(QLatin1StringView("durationTick")).toInteger(fallback_)); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    int64_t pitchOr(int64_t fallback_ = 0) const { return has(Field::Pitch) ? int64_t(pitch) : static_cast<int64_t>(extras.value(QLatin1StringView("pitch")).toInteger(fallback_)); }
+    int64_t velocityOr(int64_t fallback_ = 0) const { return has(Field::Velocity) ? int64_t(velocity) : static_cast<int64_t>(extras.value(QLatin1StringView("velocity")).toInteger(fallback_)); }
+    int64_t startTickOr(int64_t fallback_ = 0) const { return has(Field::StartTick) ? int64_t(startTick) : static_cast<int64_t>(extras.value(QLatin1StringView("startTick")).toInteger(fallback_)); }
+    int64_t durationTickOr(int64_t fallback_ = 0) const { return has(Field::DurationTick) ? int64_t(durationTick) : static_cast<int64_t>(extras.value(QLatin1StringView("durationTick")).toInteger(fallback_)); }
     bool mutedOr(bool fallback_ = false) const { return muted.has_value() ? bool(*muted) : extras.value(QLatin1StringView("muted")).toBool(fallback_); }
     int64_t channelOr(int64_t fallback_ = 0) const { return channel.has_value() ? int64_t(*channel) : static_cast<int64_t>(extras.value(QLatin1StringView("channel")).toInteger(fallback_)); }
     int64_t releaseVelocityOr(int64_t fallback_ = 0) const { return releaseVelocity.has_value() ? int64_t(*releaseVelocity) : static_cast<int64_t>(extras.value(QLatin1StringView("releaseVelocity")).toInteger(fallback_)); }
@@ -7135,19 +7843,23 @@ struct MidiControllerPoint {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Tick = 1, Value = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MidiControllerPoint&) const = default;
-    MidiControllerPoint withId(QString value) const { MidiControllerPoint copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MidiControllerPoint withTick(int64_t value) const { MidiControllerPoint copy = *this; copy.tick = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    MidiControllerPoint withValue(int64_t value) const { MidiControllerPoint copy = *this; copy.value = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    MidiControllerPoint withId(QString value) const { MidiControllerPoint copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    MidiControllerPoint withTick(int64_t value) const { MidiControllerPoint copy = *this; copy.tick = std::move(value); copy.setOmitted(Field::Tick, false); dropExtrasKey(copy.extras, QStringLiteral("tick")); return copy; }
+    MidiControllerPoint withValue(int64_t value) const { MidiControllerPoint copy = *this; copy.value = std::move(value); copy.setOmitted(Field::Value, false); dropExtrasKey(copy.extras, QStringLiteral("value")); return copy; }
 
     static MidiControllerPoint fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    int64_t tickOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(tick) : static_cast<int64_t>(extras.value(QLatin1StringView("tick")).toInteger(fallback_)); }
-    int64_t valueOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(value) : static_cast<int64_t>(extras.value(QLatin1StringView("value")).toInteger(fallback_)); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    int64_t tickOr(int64_t fallback_ = 0) const { return has(Field::Tick) ? int64_t(tick) : static_cast<int64_t>(extras.value(QLatin1StringView("tick")).toInteger(fallback_)); }
+    int64_t valueOr(int64_t fallback_ = 0) const { return has(Field::Value) ? int64_t(value) : static_cast<int64_t>(extras.value(QLatin1StringView("value")).toInteger(fallback_)); }
 };
 
 struct MidiControllerLane {
@@ -7161,18 +7873,22 @@ struct MidiControllerLane {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Kind = 1, Points = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MidiControllerLane&) const = default;
-    MidiControllerLane withId(QString value) const { MidiControllerLane copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MidiControllerLane withKind(MidiControllerKind value) const { MidiControllerLane copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    MidiControllerLane withPoints(List<MidiControllerPoint> value) const { MidiControllerLane copy = *this; copy.points = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    MidiControllerLane withId(QString value) const { MidiControllerLane copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    MidiControllerLane withKind(MidiControllerKind value) const { MidiControllerLane copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    MidiControllerLane withPoints(List<MidiControllerPoint> value) const { MidiControllerLane copy = *this; copy.points = std::move(value); copy.setOmitted(Field::Points, false); dropExtrasKey(copy.extras, QStringLiteral("points")); return copy; }
 
     static MidiControllerLane fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
     int64_t ccOr(int64_t fallback_ = 0) const { return cc.has_value() ? int64_t(*cc) : static_cast<int64_t>(extras.value(QLatin1StringView("cc")).toInteger(fallback_)); }
     int64_t pitchOr(int64_t fallback_ = 0) const { return pitch.has_value() ? int64_t(*pitch) : static_cast<int64_t>(extras.value(QLatin1StringView("pitch")).toInteger(fallback_)); }
     int64_t channelOr(int64_t fallback_ = 0) const { return channel.has_value() ? int64_t(*channel) : static_cast<int64_t>(extras.value(QLatin1StringView("channel")).toInteger(fallback_)); }
@@ -7202,17 +7918,21 @@ struct ClipHarmony {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Style = 0, Input = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ClipHarmony&) const = default;
-    ClipHarmony withStyle(ClipHarmonyStyle value) const { ClipHarmony copy = *this; copy.style = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ClipHarmony withInput(ClipHarmonyInput value) const { ClipHarmony copy = *this; copy.input = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ClipHarmony withStyle(ClipHarmonyStyle value) const { ClipHarmony copy = *this; copy.style = std::move(value); copy.setOmitted(Field::Style, false); dropExtrasKey(copy.extras, QStringLiteral("style")); return copy; }
+    ClipHarmony withInput(ClipHarmonyInput value) const { ClipHarmony copy = *this; copy.input = std::move(value); copy.setOmitted(Field::Input, false); dropExtrasKey(copy.extras, QStringLiteral("input")); return copy; }
 
     static ClipHarmony fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString styleOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(style)) : extras.value(QLatin1StringView("style")).toString(fallback_); }
-    QString inputOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(input)) : extras.value(QLatin1StringView("input")).toString(fallback_); }
+    QString styleOr(const QString& fallback_ = {}) const { return has(Field::Style) ? QString(toJsonString(style)) : extras.value(QLatin1StringView("style")).toString(fallback_); }
+    QString inputOr(const QString& fallback_ = {}) const { return has(Field::Input) ? QString(toJsonString(input)) : extras.value(QLatin1StringView("input")).toString(fallback_); }
     QString chordTrackIdOr(const QString& fallback_ = {}) const { return chordTrackId.has_value() ? QString(*chordTrackId) : extras.value(QLatin1StringView("chordTrackId")).toString(fallback_); }
     int64_t octaveOr(int64_t fallback_ = 0) const { return octave.has_value() ? int64_t(*octave) : static_cast<int64_t>(extras.value(QLatin1StringView("octave")).toInteger(fallback_)); }
     QString orderOr(const QString& fallback_ = {}) const { return order.has_value() ? QString(toJsonString(*order)) : extras.value(QLatin1StringView("order")).toString(fallback_); }
@@ -7235,15 +7955,19 @@ struct TimelineClipPatternRowCyclesValue {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { CycleOffset = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineClipPatternRowCyclesValue&) const = default;
-    TimelineClipPatternRowCyclesValue withCycleOffset(int64_t value) const { TimelineClipPatternRowCyclesValue copy = *this; copy.cycleOffset = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    TimelineClipPatternRowCyclesValue withCycleOffset(int64_t value) const { TimelineClipPatternRowCyclesValue copy = *this; copy.cycleOffset = std::move(value); copy.setOmitted(Field::CycleOffset, false); dropExtrasKey(copy.extras, QStringLiteral("cycleOffset")); return copy; }
 
     static TimelineClipPatternRowCyclesValue fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t cycleOffsetOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(cycleOffset) : static_cast<int64_t>(extras.value(QLatin1StringView("cycleOffset")).toInteger(fallback_)); }
+    int64_t cycleOffsetOr(int64_t fallback_ = 0) const { return has(Field::CycleOffset) ? int64_t(cycleOffset) : static_cast<int64_t>(extras.value(QLatin1StringView("cycleOffset")).toInteger(fallback_)); }
     int64_t lastCycleOr(int64_t fallback_ = 0) const { return lastCycle.has_value() ? int64_t(*lastCycle) : static_cast<int64_t>(extras.value(QLatin1StringView("lastCycle")).toInteger(fallback_)); }
     int64_t wanderPosOr(int64_t fallback_ = 0) const { return wanderPos.has_value() ? int64_t(*wanderPos) : static_cast<int64_t>(extras.value(QLatin1StringView("wanderPos")).toInteger(fallback_)); }
 };
@@ -7353,35 +8077,39 @@ struct TimelineClip {
     QJsonObject extras;
     std::bitset<10> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, TrackId = 1, Name = 2, StartMs = 3, DurationMs = 4, MediaType = 5, SourceType = 6, Status = 7, Locked = 8, Versions = 9 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineClip&) const = default;
-    TimelineClip withId(QString value) const { TimelineClip copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineClip withTrackId(QString value) const { TimelineClip copy = *this; copy.trackId = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineClip withName(QString value) const { TimelineClip copy = *this; copy.name = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TimelineClip withStartMs(double value) const { TimelineClip copy = *this; copy.startMs = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    TimelineClip withDurationMs(double value) const { TimelineClip copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    TimelineClip withMediaType(TimelineClipMediaType value) const { TimelineClip copy = *this; copy.mediaType = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    TimelineClip withSourceType(TimelineClipSourceType value) const { TimelineClip copy = *this; copy.sourceType = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    TimelineClip withStatus(TimelineClipStatus value) const { TimelineClip copy = *this; copy.status = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    TimelineClip withLocked(bool value) const { TimelineClip copy = *this; copy.locked = std::move(value); copy.omittedFields_.reset(8); return copy; }
-    TimelineClip withVersions(List<ClipVersion> value) const { TimelineClip copy = *this; copy.versions = std::move(value); copy.omittedFields_.reset(9); return copy; }
+    TimelineClip withId(QString value) const { TimelineClip copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TimelineClip withTrackId(QString value) const { TimelineClip copy = *this; copy.trackId = std::move(value); copy.setOmitted(Field::TrackId, false); dropExtrasKey(copy.extras, QStringLiteral("trackId")); return copy; }
+    TimelineClip withName(QString value) const { TimelineClip copy = *this; copy.name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
+    TimelineClip withStartMs(double value) const { TimelineClip copy = *this; copy.startMs = std::move(value); copy.setOmitted(Field::StartMs, false); dropExtrasKey(copy.extras, QStringLiteral("startMs")); return copy; }
+    TimelineClip withDurationMs(double value) const { TimelineClip copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
+    TimelineClip withMediaType(TimelineClipMediaType value) const { TimelineClip copy = *this; copy.mediaType = std::move(value); copy.setOmitted(Field::MediaType, false); dropExtrasKey(copy.extras, QStringLiteral("mediaType")); return copy; }
+    TimelineClip withSourceType(TimelineClipSourceType value) const { TimelineClip copy = *this; copy.sourceType = std::move(value); copy.setOmitted(Field::SourceType, false); dropExtrasKey(copy.extras, QStringLiteral("sourceType")); return copy; }
+    TimelineClip withStatus(TimelineClipStatus value) const { TimelineClip copy = *this; copy.status = std::move(value); copy.setOmitted(Field::Status, false); dropExtrasKey(copy.extras, QStringLiteral("status")); return copy; }
+    TimelineClip withLocked(bool value) const { TimelineClip copy = *this; copy.locked = std::move(value); copy.setOmitted(Field::Locked, false); dropExtrasKey(copy.extras, QStringLiteral("locked")); return copy; }
+    TimelineClip withVersions(List<ClipVersion> value) const { TimelineClip copy = *this; copy.versions = std::move(value); copy.setOmitted(Field::Versions, false); dropExtrasKey(copy.extras, QStringLiteral("versions")); return copy; }
 
     static TimelineClip fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString trackIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(trackId) : extras.value(QLatin1StringView("trackId")).toString(fallback_); }
-    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
-    double startMsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(startMs) : extras.value(QLatin1StringView("startMs")).toDouble(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString trackIdOr(const QString& fallback_ = {}) const { return has(Field::TrackId) ? QString(trackId) : extras.value(QLatin1StringView("trackId")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return has(Field::Name) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    double startMsOr(double fallback_ = 0) const { return has(Field::StartMs) ? double(startMs) : extras.value(QLatin1StringView("startMs")).toDouble(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
     double inPointMsOr(double fallback_ = 0) const { return inPointMs.has_value() ? double(*inPointMs) : extras.value(QLatin1StringView("inPointMs")).toDouble(fallback_); }
     double outPointMsOr(double fallback_ = 0) const { return outPointMs.has_value() ? double(*outPointMs) : extras.value(QLatin1StringView("outPointMs")).toDouble(fallback_); }
     double loopLengthMsOr(double fallback_ = 0) const { return loopLengthMs.has_value() ? double(*loopLengthMs) : extras.value(QLatin1StringView("loopLengthMs")).toDouble(fallback_); }
     int64_t transposeOr(int64_t fallback_ = 0) const { return transpose.has_value() ? int64_t(*transpose) : static_cast<int64_t>(extras.value(QLatin1StringView("transpose")).toInteger(fallback_)); }
     int64_t velocityOffsetOr(int64_t fallback_ = 0) const { return velocityOffset.has_value() ? int64_t(*velocityOffset) : static_cast<int64_t>(extras.value(QLatin1StringView("velocityOffset")).toInteger(fallback_)); }
-    QString mediaTypeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(5) ? QString(toJsonString(mediaType)) : extras.value(QLatin1StringView("mediaType")).toString(fallback_); }
-    QString sourceTypeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(6) ? QString(toJsonString(sourceType)) : extras.value(QLatin1StringView("sourceType")).toString(fallback_); }
+    QString mediaTypeOr(const QString& fallback_ = {}) const { return has(Field::MediaType) ? QString(toJsonString(mediaType)) : extras.value(QLatin1StringView("mediaType")).toString(fallback_); }
+    QString sourceTypeOr(const QString& fallback_ = {}) const { return has(Field::SourceType) ? QString(toJsonString(sourceType)) : extras.value(QLatin1StringView("sourceType")).toString(fallback_); }
     QString bindingKindOr(const QString& fallback_ = {}) const { return bindingKind.has_value() ? QString(toJsonString(*bindingKind)) : extras.value(QLatin1StringView("bindingKind")).toString(fallback_); }
     QString workflowIdOr(const QString& fallback_ = {}) const { return workflowId.has_value() ? QString(*workflowId) : extras.value(QLatin1StringView("workflowId")).toString(fallback_); }
     QString selectedOutputNodeIdOr(const QString& fallback_ = {}) const { return selectedOutputNodeId.has_value() ? QString(*selectedOutputNodeId) : extras.value(QLatin1StringView("selectedOutputNodeId")).toString(fallback_); }
@@ -7413,8 +8141,8 @@ struct TimelineClip {
     QString scriptIdOr(const QString& fallback_ = {}) const { return scriptId.has_value() ? QString(*scriptId) : extras.value(QLatin1StringView("scriptId")).toString(fallback_); }
     QString scriptLineIdOr(const QString& fallback_ = {}) const { return scriptLineId.has_value() ? QString(*scriptLineId) : extras.value(QLatin1StringView("scriptLineId")).toString(fallback_); }
     QString beatIdOr(const QString& fallback_ = {}) const { return beatId.has_value() ? QString(*beatId) : extras.value(QLatin1StringView("beatId")).toString(fallback_); }
-    QString statusOr(const QString& fallback_ = {}) const { return !omittedFields_.test(7) ? QString(toJsonString(status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
-    bool lockedOr(bool fallback_ = false) const { return !omittedFields_.test(8) ? bool(locked) : extras.value(QLatin1StringView("locked")).toBool(fallback_); }
+    QString statusOr(const QString& fallback_ = {}) const { return has(Field::Status) ? QString(toJsonString(status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
+    bool lockedOr(bool fallback_ = false) const { return has(Field::Locked) ? bool(locked) : extras.value(QLatin1StringView("locked")).toBool(fallback_); }
     bool mutedOr(bool fallback_ = false) const { return muted.has_value() ? bool(*muted) : extras.value(QLatin1StringView("muted")).toBool(fallback_); }
     bool hiddenOr(bool fallback_ = false) const { return hidden.has_value() ? bool(*hidden) : extras.value(QLatin1StringView("hidden")).toBool(fallback_); }
     double opacityOr(double fallback_ = 0) const { return opacity.has_value() ? double(*opacity) : extras.value(QLatin1StringView("opacity")).toDouble(fallback_); }
@@ -7448,19 +8176,23 @@ struct TimelineMarker {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, TimeMs = 1, Label = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineMarker&) const = default;
-    TimelineMarker withId(QString value) const { TimelineMarker copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineMarker withTimeMs(double value) const { TimelineMarker copy = *this; copy.timeMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineMarker withLabel(QString value) const { TimelineMarker copy = *this; copy.label = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    TimelineMarker withId(QString value) const { TimelineMarker copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TimelineMarker withTimeMs(double value) const { TimelineMarker copy = *this; copy.timeMs = std::move(value); copy.setOmitted(Field::TimeMs, false); dropExtrasKey(copy.extras, QStringLiteral("timeMs")); return copy; }
+    TimelineMarker withLabel(QString value) const { TimelineMarker copy = *this; copy.label = std::move(value); copy.setOmitted(Field::Label, false); dropExtrasKey(copy.extras, QStringLiteral("label")); return copy; }
 
     static TimelineMarker fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    double timeMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
-    QString labelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(label) : extras.value(QLatin1StringView("label")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    double timeMsOr(double fallback_ = 0) const { return has(Field::TimeMs) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
+    QString labelOr(const QString& fallback_ = {}) const { return has(Field::Label) ? QString(label) : extras.value(QLatin1StringView("label")).toString(fallback_); }
     QString colorOr(const QString& fallback_ = {}) const { return color.has_value() ? QString(*color) : extras.value(QLatin1StringView("color")).toString(fallback_); }
     QString noteOr(const QString& fallback_ = {}) const { return note.has_value() ? QString(*note) : extras.value(QLatin1StringView("note")).toString(fallback_); }
     double durationMsOr(double fallback_ = 0) const { return durationMs.has_value() ? double(*durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
@@ -7474,16 +8206,20 @@ struct TimelineDocumentStoryboardMaterializationsItem {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { BoardId = 0, ElementKeys = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineDocumentStoryboardMaterializationsItem&) const = default;
-    TimelineDocumentStoryboardMaterializationsItem withBoardId(QString value) const { TimelineDocumentStoryboardMaterializationsItem copy = *this; copy.boardId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineDocumentStoryboardMaterializationsItem withElementKeys(std::vector<QString> value) const { TimelineDocumentStoryboardMaterializationsItem copy = *this; copy.elementKeys = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TimelineDocumentStoryboardMaterializationsItem withBoardId(QString value) const { TimelineDocumentStoryboardMaterializationsItem copy = *this; copy.boardId = std::move(value); copy.setOmitted(Field::BoardId, false); dropExtrasKey(copy.extras, QStringLiteral("boardId")); return copy; }
+    TimelineDocumentStoryboardMaterializationsItem withElementKeys(std::vector<QString> value) const { TimelineDocumentStoryboardMaterializationsItem copy = *this; copy.elementKeys = std::move(value); copy.setOmitted(Field::ElementKeys, false); dropExtrasKey(copy.extras, QStringLiteral("elementKeys")); return copy; }
 
     static TimelineDocumentStoryboardMaterializationsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString boardIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(boardId) : extras.value(QLatin1StringView("boardId")).toString(fallback_); }
+    QString boardIdOr(const QString& fallback_ = {}) const { return has(Field::BoardId) ? QString(boardId) : extras.value(QLatin1StringView("boardId")).toString(fallback_); }
     QString stageOr(const QString& fallback_ = {}) const { return stage.has_value() ? QString(toJsonString(*stage)) : extras.value(QLatin1StringView("stage")).toString(fallback_); }
 };
 
@@ -7495,20 +8231,24 @@ struct TranscriptLine {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Text = 1, BeatStartMs = 2, ClipIds = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TranscriptLine&) const = default;
-    TranscriptLine withId(QString value) const { TranscriptLine copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TranscriptLine withText(QString value) const { TranscriptLine copy = *this; copy.text = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TranscriptLine withBeatStartMs(double value) const { TranscriptLine copy = *this; copy.beatStartMs = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TranscriptLine withClipIds(std::vector<QString> value) const { TranscriptLine copy = *this; copy.clipIds = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    TranscriptLine withId(QString value) const { TranscriptLine copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TranscriptLine withText(QString value) const { TranscriptLine copy = *this; copy.text = std::move(value); copy.setOmitted(Field::Text, false); dropExtrasKey(copy.extras, QStringLiteral("text")); return copy; }
+    TranscriptLine withBeatStartMs(double value) const { TranscriptLine copy = *this; copy.beatStartMs = std::move(value); copy.setOmitted(Field::BeatStartMs, false); dropExtrasKey(copy.extras, QStringLiteral("beatStartMs")); return copy; }
+    TranscriptLine withClipIds(std::vector<QString> value) const { TranscriptLine copy = *this; copy.clipIds = std::move(value); copy.setOmitted(Field::ClipIds, false); dropExtrasKey(copy.extras, QStringLiteral("clipIds")); return copy; }
 
     static TranscriptLine fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString textOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(text) : extras.value(QLatin1StringView("text")).toString(fallback_); }
-    double beatStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(beatStartMs) : extras.value(QLatin1StringView("beatStartMs")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString textOr(const QString& fallback_ = {}) const { return has(Field::Text) ? QString(text) : extras.value(QLatin1StringView("text")).toString(fallback_); }
+    double beatStartMsOr(double fallback_ = 0) const { return has(Field::BeatStartMs) ? double(beatStartMs) : extras.value(QLatin1StringView("beatStartMs")).toDouble(fallback_); }
 };
 
 struct TimelineTempoTimeSignature {
@@ -7517,17 +8257,21 @@ struct TimelineTempoTimeSignature {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { BeatsPerBar = 0, BeatUnit = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineTempoTimeSignature&) const = default;
-    TimelineTempoTimeSignature withBeatsPerBar(int64_t value) const { TimelineTempoTimeSignature copy = *this; copy.beatsPerBar = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineTempoTimeSignature withBeatUnit(int64_t value) const { TimelineTempoTimeSignature copy = *this; copy.beatUnit = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TimelineTempoTimeSignature withBeatsPerBar(int64_t value) const { TimelineTempoTimeSignature copy = *this; copy.beatsPerBar = std::move(value); copy.setOmitted(Field::BeatsPerBar, false); dropExtrasKey(copy.extras, QStringLiteral("beatsPerBar")); return copy; }
+    TimelineTempoTimeSignature withBeatUnit(int64_t value) const { TimelineTempoTimeSignature copy = *this; copy.beatUnit = std::move(value); copy.setOmitted(Field::BeatUnit, false); dropExtrasKey(copy.extras, QStringLiteral("beatUnit")); return copy; }
 
     static TimelineTempoTimeSignature fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t beatsPerBarOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(beatsPerBar) : static_cast<int64_t>(extras.value(QLatin1StringView("beatsPerBar")).toInteger(fallback_)); }
-    int64_t beatUnitOr(int64_t fallback_ = 0) const { return !omittedFields_.test(1) ? int64_t(beatUnit) : static_cast<int64_t>(extras.value(QLatin1StringView("beatUnit")).toInteger(fallback_)); }
+    int64_t beatsPerBarOr(int64_t fallback_ = 0) const { return has(Field::BeatsPerBar) ? int64_t(beatsPerBar) : static_cast<int64_t>(extras.value(QLatin1StringView("beatsPerBar")).toInteger(fallback_)); }
+    int64_t beatUnitOr(int64_t fallback_ = 0) const { return has(Field::BeatUnit) ? int64_t(beatUnit) : static_cast<int64_t>(extras.value(QLatin1StringView("beatUnit")).toInteger(fallback_)); }
 };
 
 struct TimelineTempo {
@@ -7538,18 +8282,22 @@ struct TimelineTempo {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Bpm = 0, OffsetMs = 1, TimeSignature = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineTempo&) const = default;
-    TimelineTempo withBpm(double value) const { TimelineTempo copy = *this; copy.bpm = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineTempo withOffsetMs(double value) const { TimelineTempo copy = *this; copy.offsetMs = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineTempo withTimeSignature(TimelineTempoTimeSignature value) const { TimelineTempo copy = *this; copy.timeSignature = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    TimelineTempo withBpm(double value) const { TimelineTempo copy = *this; copy.bpm = std::move(value); copy.setOmitted(Field::Bpm, false); dropExtrasKey(copy.extras, QStringLiteral("bpm")); return copy; }
+    TimelineTempo withOffsetMs(double value) const { TimelineTempo copy = *this; copy.offsetMs = std::move(value); copy.setOmitted(Field::OffsetMs, false); dropExtrasKey(copy.extras, QStringLiteral("offsetMs")); return copy; }
+    TimelineTempo withTimeSignature(TimelineTempoTimeSignature value) const { TimelineTempo copy = *this; copy.timeSignature = std::move(value); copy.setOmitted(Field::TimeSignature, false); dropExtrasKey(copy.extras, QStringLiteral("timeSignature")); return copy; }
 
     static TimelineTempo fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double bpmOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(bpm) : extras.value(QLatin1StringView("bpm")).toDouble(fallback_); }
-    double offsetMsOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(offsetMs) : extras.value(QLatin1StringView("offsetMs")).toDouble(fallback_); }
+    double bpmOr(double fallback_ = 0) const { return has(Field::Bpm) ? double(bpm) : extras.value(QLatin1StringView("bpm")).toDouble(fallback_); }
+    double offsetMsOr(double fallback_ = 0) const { return has(Field::OffsetMs) ? double(offsetMs) : extras.value(QLatin1StringView("offsetMs")).toDouble(fallback_); }
 };
 
 struct TimelineMasterChannel {
@@ -7560,15 +8308,19 @@ struct TimelineMasterChannel {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { VolumeDb = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineMasterChannel&) const = default;
-    TimelineMasterChannel withVolumeDb(double value) const { TimelineMasterChannel copy = *this; copy.volumeDb = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    TimelineMasterChannel withVolumeDb(double value) const { TimelineMasterChannel copy = *this; copy.volumeDb = std::move(value); copy.setOmitted(Field::VolumeDb, false); dropExtrasKey(copy.extras, QStringLiteral("volumeDb")); return copy; }
 
     static TimelineMasterChannel fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double volumeDbOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(volumeDb) : extras.value(QLatin1StringView("volumeDb")).toDouble(fallback_); }
+    double volumeDbOr(double fallback_ = 0) const { return has(Field::VolumeDb) ? double(volumeDb) : extras.value(QLatin1StringView("volumeDb")).toDouble(fallback_); }
     double panOr(double fallback_ = 0) const { return pan.has_value() ? double(*pan) : extras.value(QLatin1StringView("pan")).toDouble(fallback_); }
     bool limiterOr(bool fallback_ = false) const { return limiter.has_value() ? bool(*limiter) : extras.value(QLatin1StringView("limiter")).toBool(fallback_); }
 };
@@ -7582,8 +8334,6 @@ struct TimelineMusic {
 
     static TimelineMusic fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     double autoCrossfadeMsOr(double fallback_ = 0) const { return autoCrossfadeMs.has_value() ? double(*autoCrossfadeMs) : extras.value(QLatin1StringView("autoCrossfadeMs")).toDouble(fallback_); }
 };
@@ -7596,17 +8346,21 @@ struct ProductionReferenceBinding {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Kind = 0, AssetId = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ProductionReferenceBinding&) const = default;
-    ProductionReferenceBinding withKind(ProductionReferenceKind value) const { ProductionReferenceBinding copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ProductionReferenceBinding withAssetId(QString value) const { ProductionReferenceBinding copy = *this; copy.asset_id = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    ProductionReferenceBinding withKind(ProductionReferenceKind value) const { ProductionReferenceBinding copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    ProductionReferenceBinding withAssetId(QString value) const { ProductionReferenceBinding copy = *this; copy.asset_id = std::move(value); copy.setOmitted(Field::AssetId, false); dropExtrasKey(copy.extras, QStringLiteral("asset_id")); return copy; }
 
     static ProductionReferenceBinding fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
-    QString asset_idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(asset_id) : extras.value(QLatin1StringView("asset_id")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString asset_idOr(const QString& fallback_ = {}) const { return has(Field::AssetId) ? QString(asset_id) : extras.value(QLatin1StringView("asset_id")).toString(fallback_); }
     QString entity_idOr(const QString& fallback_ = {}) const { return entity_id.has_value() ? QString(*entity_id) : extras.value(QLatin1StringView("entity_id")).toString(fallback_); }
     QString labelOr(const QString& fallback_ = {}) const { return label.has_value() ? QString(*label) : extras.value(QLatin1StringView("label")).toString(fallback_); }
 };
@@ -7618,17 +8372,21 @@ struct CreativeContextOrigin {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { DocumentId = 0, DocumentKind = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const CreativeContextOrigin&) const = default;
-    CreativeContextOrigin withDocumentId(QString value) const { CreativeContextOrigin copy = *this; copy.document_id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    CreativeContextOrigin withDocumentKind(CreativeContextOriginDocumentKind value) const { CreativeContextOrigin copy = *this; copy.document_kind = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    CreativeContextOrigin withDocumentId(QString value) const { CreativeContextOrigin copy = *this; copy.document_id = std::move(value); copy.setOmitted(Field::DocumentId, false); dropExtrasKey(copy.extras, QStringLiteral("document_id")); return copy; }
+    CreativeContextOrigin withDocumentKind(CreativeContextOriginDocumentKind value) const { CreativeContextOrigin copy = *this; copy.document_kind = std::move(value); copy.setOmitted(Field::DocumentKind, false); dropExtrasKey(copy.extras, QStringLiteral("document_kind")); return copy; }
 
     static CreativeContextOrigin fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString document_idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(document_id) : extras.value(QLatin1StringView("document_id")).toString(fallback_); }
-    QString document_kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(document_kind)) : extras.value(QLatin1StringView("document_kind")).toString(fallback_); }
+    QString document_idOr(const QString& fallback_ = {}) const { return has(Field::DocumentId) ? QString(document_id) : extras.value(QLatin1StringView("document_id")).toString(fallback_); }
+    QString document_kindOr(const QString& fallback_ = {}) const { return has(Field::DocumentKind) ? QString(toJsonString(document_kind)) : extras.value(QLatin1StringView("document_kind")).toString(fallback_); }
     QString authoring_fingerprintOr(const QString& fallback_ = {}) const { return authoring_fingerprint.has_value() ? QString(*authoring_fingerprint) : extras.value(QLatin1StringView("authoring_fingerprint")).toString(fallback_); }
 };
 
@@ -7646,15 +8404,19 @@ struct CreativeContext {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { SchemaVersion = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const CreativeContext&) const = default;
-    CreativeContext withSchemaVersion(int64_t value) const { CreativeContext copy = *this; copy.schema_version = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    CreativeContext withSchemaVersion(int64_t value) const { CreativeContext copy = *this; copy.schema_version = std::move(value); copy.setOmitted(Field::SchemaVersion, false); dropExtrasKey(copy.extras, QStringLiteral("schema_version")); return copy; }
 
     static CreativeContext fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t schema_versionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(schema_version) : static_cast<int64_t>(extras.value(QLatin1StringView("schema_version")).toInteger(fallback_)); }
+    int64_t schema_versionOr(int64_t fallback_ = 0) const { return has(Field::SchemaVersion) ? int64_t(schema_version) : static_cast<int64_t>(extras.value(QLatin1StringView("schema_version")).toInteger(fallback_)); }
     QString product_nameOr(const QString& fallback_ = {}) const { return product_name.has_value() ? QString(*product_name) : extras.value(QLatin1StringView("product_name")).toString(fallback_); }
     QString product_descriptionOr(const QString& fallback_ = {}) const { return product_description.has_value() ? QString(*product_description) : extras.value(QLatin1StringView("product_description")).toString(fallback_); }
     QString audienceOr(const QString& fallback_ = {}) const { return audience.has_value() ? QString(*audience) : extras.value(QLatin1StringView("audience")).toString(fallback_); }
@@ -7668,17 +8430,21 @@ struct TimelineSetupGenerationSettingsVideo {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Provider = 0, Model = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineSetupGenerationSettingsVideo&) const = default;
-    TimelineSetupGenerationSettingsVideo withProvider(QString value) const { TimelineSetupGenerationSettingsVideo copy = *this; copy.provider = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineSetupGenerationSettingsVideo withModel(QString value) const { TimelineSetupGenerationSettingsVideo copy = *this; copy.model = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TimelineSetupGenerationSettingsVideo withProvider(QString value) const { TimelineSetupGenerationSettingsVideo copy = *this; copy.provider = std::move(value); copy.setOmitted(Field::Provider, false); dropExtrasKey(copy.extras, QStringLiteral("provider")); return copy; }
+    TimelineSetupGenerationSettingsVideo withModel(QString value) const { TimelineSetupGenerationSettingsVideo copy = *this; copy.model = std::move(value); copy.setOmitted(Field::Model, false); dropExtrasKey(copy.extras, QStringLiteral("model")); return copy; }
 
     static TimelineSetupGenerationSettingsVideo fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
-    QString modelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return has(Field::Provider) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return has(Field::Model) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
 };
 
 struct TimelineSetupGenerationSettingsVoice {
@@ -7688,19 +8454,23 @@ struct TimelineSetupGenerationSettingsVoice {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Provider = 0, Model = 1, Voice = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineSetupGenerationSettingsVoice&) const = default;
-    TimelineSetupGenerationSettingsVoice withProvider(QString value) const { TimelineSetupGenerationSettingsVoice copy = *this; copy.provider = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineSetupGenerationSettingsVoice withModel(QString value) const { TimelineSetupGenerationSettingsVoice copy = *this; copy.model = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineSetupGenerationSettingsVoice withVoice(QString value) const { TimelineSetupGenerationSettingsVoice copy = *this; copy.voice = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    TimelineSetupGenerationSettingsVoice withProvider(QString value) const { TimelineSetupGenerationSettingsVoice copy = *this; copy.provider = std::move(value); copy.setOmitted(Field::Provider, false); dropExtrasKey(copy.extras, QStringLiteral("provider")); return copy; }
+    TimelineSetupGenerationSettingsVoice withModel(QString value) const { TimelineSetupGenerationSettingsVoice copy = *this; copy.model = std::move(value); copy.setOmitted(Field::Model, false); dropExtrasKey(copy.extras, QStringLiteral("model")); return copy; }
+    TimelineSetupGenerationSettingsVoice withVoice(QString value) const { TimelineSetupGenerationSettingsVoice copy = *this; copy.voice = std::move(value); copy.setOmitted(Field::Voice, false); dropExtrasKey(copy.extras, QStringLiteral("voice")); return copy; }
 
     static TimelineSetupGenerationSettingsVoice fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
-    QString modelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
-    QString voiceOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(voice) : extras.value(QLatin1StringView("voice")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return has(Field::Provider) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return has(Field::Model) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    QString voiceOr(const QString& fallback_ = {}) const { return has(Field::Voice) ? QString(voice) : extras.value(QLatin1StringView("voice")).toString(fallback_); }
 };
 
 struct TimelineSetupGenerationSettings {
@@ -7712,8 +8482,6 @@ struct TimelineSetupGenerationSettings {
 
     static TimelineSetupGenerationSettings fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
 };
 
 struct TimelineSetupPreparedGenerationRequestsItem {
@@ -7725,19 +8493,23 @@ struct TimelineSetupPreparedGenerationRequestsItem {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { ClipId = 0, RequestId = 1, Kind = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineSetupPreparedGenerationRequestsItem&) const = default;
-    TimelineSetupPreparedGenerationRequestsItem withClipId(QString value) const { TimelineSetupPreparedGenerationRequestsItem copy = *this; copy.clip_id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineSetupPreparedGenerationRequestsItem withRequestId(QString value) const { TimelineSetupPreparedGenerationRequestsItem copy = *this; copy.request_id = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineSetupPreparedGenerationRequestsItem withKind(TimelineSetupPreparedGenerationRequestsItemKind value) const { TimelineSetupPreparedGenerationRequestsItem copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    TimelineSetupPreparedGenerationRequestsItem withClipId(QString value) const { TimelineSetupPreparedGenerationRequestsItem copy = *this; copy.clip_id = std::move(value); copy.setOmitted(Field::ClipId, false); dropExtrasKey(copy.extras, QStringLiteral("clip_id")); return copy; }
+    TimelineSetupPreparedGenerationRequestsItem withRequestId(QString value) const { TimelineSetupPreparedGenerationRequestsItem copy = *this; copy.request_id = std::move(value); copy.setOmitted(Field::RequestId, false); dropExtrasKey(copy.extras, QStringLiteral("request_id")); return copy; }
+    TimelineSetupPreparedGenerationRequestsItem withKind(TimelineSetupPreparedGenerationRequestsItemKind value) const { TimelineSetupPreparedGenerationRequestsItem copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
 
     static TimelineSetupPreparedGenerationRequestsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString clip_idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(clip_id) : extras.value(QLatin1StringView("clip_id")).toString(fallback_); }
-    QString request_idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(request_id) : extras.value(QLatin1StringView("request_id")).toString(fallback_); }
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString clip_idOr(const QString& fallback_ = {}) const { return has(Field::ClipId) ? QString(clip_id) : extras.value(QLatin1StringView("clip_id")).toString(fallback_); }
+    QString request_idOr(const QString& fallback_ = {}) const { return has(Field::RequestId) ? QString(request_id) : extras.value(QLatin1StringView("request_id")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
     QString beat_idOr(const QString& fallback_ = {}) const { return beat_id.has_value() ? QString(*beat_id) : extras.value(QLatin1StringView("beat_id")).toString(fallback_); }
     int64_t variation_indexOr(int64_t fallback_ = 0) const { return variation_index.has_value() ? int64_t(*variation_index) : static_cast<int64_t>(extras.value(QLatin1StringView("variation_index")).toInteger(fallback_)); }
 };
@@ -7750,20 +8522,24 @@ struct TimelineSetupPreparedGeneration {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { BatchId = 0, Fingerprint = 1, Status = 2, Requests = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineSetupPreparedGeneration&) const = default;
-    TimelineSetupPreparedGeneration withBatchId(QString value) const { TimelineSetupPreparedGeneration copy = *this; copy.batch_id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineSetupPreparedGeneration withFingerprint(QString value) const { TimelineSetupPreparedGeneration copy = *this; copy.fingerprint = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineSetupPreparedGeneration withStatus(TimelineSetupPreparedGenerationStatus value) const { TimelineSetupPreparedGeneration copy = *this; copy.status = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TimelineSetupPreparedGeneration withRequests(List<TimelineSetupPreparedGenerationRequestsItem> value) const { TimelineSetupPreparedGeneration copy = *this; copy.requests = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    TimelineSetupPreparedGeneration withBatchId(QString value) const { TimelineSetupPreparedGeneration copy = *this; copy.batch_id = std::move(value); copy.setOmitted(Field::BatchId, false); dropExtrasKey(copy.extras, QStringLiteral("batch_id")); return copy; }
+    TimelineSetupPreparedGeneration withFingerprint(QString value) const { TimelineSetupPreparedGeneration copy = *this; copy.fingerprint = std::move(value); copy.setOmitted(Field::Fingerprint, false); dropExtrasKey(copy.extras, QStringLiteral("fingerprint")); return copy; }
+    TimelineSetupPreparedGeneration withStatus(TimelineSetupPreparedGenerationStatus value) const { TimelineSetupPreparedGeneration copy = *this; copy.status = std::move(value); copy.setOmitted(Field::Status, false); dropExtrasKey(copy.extras, QStringLiteral("status")); return copy; }
+    TimelineSetupPreparedGeneration withRequests(List<TimelineSetupPreparedGenerationRequestsItem> value) const { TimelineSetupPreparedGeneration copy = *this; copy.requests = std::move(value); copy.setOmitted(Field::Requests, false); dropExtrasKey(copy.extras, QStringLiteral("requests")); return copy; }
 
     static TimelineSetupPreparedGeneration fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString batch_idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(batch_id) : extras.value(QLatin1StringView("batch_id")).toString(fallback_); }
-    QString fingerprintOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(fingerprint) : extras.value(QLatin1StringView("fingerprint")).toString(fallback_); }
-    QString statusOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(toJsonString(status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
+    QString batch_idOr(const QString& fallback_ = {}) const { return has(Field::BatchId) ? QString(batch_id) : extras.value(QLatin1StringView("batch_id")).toString(fallback_); }
+    QString fingerprintOr(const QString& fallback_ = {}) const { return has(Field::Fingerprint) ? QString(fingerprint) : extras.value(QLatin1StringView("fingerprint")).toString(fallback_); }
+    QString statusOr(const QString& fallback_ = {}) const { return has(Field::Status) ? QString(toJsonString(status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
 };
 
 struct ProductionSpeechBindingVoice {
@@ -7774,19 +8550,23 @@ struct ProductionSpeechBindingVoice {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Provider = 0, Model = 1, Voice = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ProductionSpeechBindingVoice&) const = default;
-    ProductionSpeechBindingVoice withProvider(QString value) const { ProductionSpeechBindingVoice copy = *this; copy.provider = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ProductionSpeechBindingVoice withModel(QString value) const { ProductionSpeechBindingVoice copy = *this; copy.model = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ProductionSpeechBindingVoice withVoice(QString value) const { ProductionSpeechBindingVoice copy = *this; copy.voice = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ProductionSpeechBindingVoice withProvider(QString value) const { ProductionSpeechBindingVoice copy = *this; copy.provider = std::move(value); copy.setOmitted(Field::Provider, false); dropExtrasKey(copy.extras, QStringLiteral("provider")); return copy; }
+    ProductionSpeechBindingVoice withModel(QString value) const { ProductionSpeechBindingVoice copy = *this; copy.model = std::move(value); copy.setOmitted(Field::Model, false); dropExtrasKey(copy.extras, QStringLiteral("model")); return copy; }
+    ProductionSpeechBindingVoice withVoice(QString value) const { ProductionSpeechBindingVoice copy = *this; copy.voice = std::move(value); copy.setOmitted(Field::Voice, false); dropExtrasKey(copy.extras, QStringLiteral("voice")); return copy; }
 
     static ProductionSpeechBindingVoice fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
-    QString modelOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
-    QString voiceOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(voice) : extras.value(QLatin1StringView("voice")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return has(Field::Provider) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString modelOr(const QString& fallback_ = {}) const { return has(Field::Model) ? QString(model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
+    QString voiceOr(const QString& fallback_ = {}) const { return has(Field::Voice) ? QString(voice) : extras.value(QLatin1StringView("voice")).toString(fallback_); }
 };
 
 struct ProductionSpeechBinding {
@@ -7803,8 +8583,6 @@ struct ProductionSpeechBinding {
 
     static ProductionSpeechBinding fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     QString script_line_idOr(const QString& fallback_ = {}) const { return script_line_id.has_value() ? QString(*script_line_id) : extras.value(QLatin1StringView("script_line_id")).toString(fallback_); }
     QString speaker_idOr(const QString& fallback_ = {}) const { return speaker_id.has_value() ? QString(*speaker_id) : extras.value(QLatin1StringView("speaker_id")).toString(fallback_); }
@@ -7821,15 +8599,19 @@ struct ProductionReference {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Uri = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ProductionReference&) const = default;
-    ProductionReference withUri(QString value) const { ProductionReference copy = *this; copy.uri = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    ProductionReference withUri(QString value) const { ProductionReference copy = *this; copy.uri = std::move(value); copy.setOmitted(Field::Uri, false); dropExtrasKey(copy.extras, QStringLiteral("uri")); return copy; }
 
     static ProductionReference fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString uriOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(uri) : extras.value(QLatin1StringView("uri")).toString(fallback_); }
+    QString uriOr(const QString& fallback_ = {}) const { return has(Field::Uri) ? QString(uri) : extras.value(QLatin1StringView("uri")).toString(fallback_); }
     QString nameOr(const QString& fallback_ = {}) const { return name.has_value() ? QString(*name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
     QString revisionOr(const QString& fallback_ = {}) const { return revision.has_value() ? QString(*revision) : extras.value(QLatin1StringView("revision")).toString(fallback_); }
 };
@@ -7844,18 +8626,22 @@ struct ProductionProtectedInput {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Kind = 1, AllowedTransformations = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const ProductionProtectedInput&) const = default;
-    ProductionProtectedInput withId(QString value) const { ProductionProtectedInput copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    ProductionProtectedInput withKind(ProductionProtectedContentKind value) const { ProductionProtectedInput copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    ProductionProtectedInput withAllowedTransformations(std::vector<ProductionProtectedTransformation> value) const { ProductionProtectedInput copy = *this; copy.allowed_transformations = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    ProductionProtectedInput withId(QString value) const { ProductionProtectedInput copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    ProductionProtectedInput withKind(ProductionProtectedContentKind value) const { ProductionProtectedInput copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    ProductionProtectedInput withAllowedTransformations(std::vector<ProductionProtectedTransformation> value) const { ProductionProtectedInput copy = *this; copy.allowed_transformations = std::move(value); copy.setOmitted(Field::AllowedTransformations, false); dropExtrasKey(copy.extras, QStringLiteral("allowed_transformations")); return copy; }
 
     static ProductionProtectedInput fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
     QString asset_idOr(const QString& fallback_ = {}) const { return asset_id.has_value() ? QString(*asset_id) : extras.value(QLatin1StringView("asset_id")).toString(fallback_); }
     QString entity_idOr(const QString& fallback_ = {}) const { return entity_id.has_value() ? QString(*entity_id) : extras.value(QLatin1StringView("entity_id")).toString(fallback_); }
     QString valueOr(const QString& fallback_ = {}) const { return value.has_value() ? QString(*value) : extras.value(QLatin1StringView("value")).toString(fallback_); }
@@ -7878,25 +8664,29 @@ struct Production {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { SchemaVersion = 0, SpeechMode = 1, RequestedTakeCount = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const Production&) const = default;
-    Production withSchemaVersion(int64_t value) const { Production copy = *this; copy.schema_version = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    Production withSpeechMode(ProductionSpeechMode value) const { Production copy = *this; copy.speech_mode = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    Production withRequestedTakeCount(int64_t value) const { Production copy = *this; copy.requested_take_count = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    Production withSchemaVersion(int64_t value) const { Production copy = *this; copy.schema_version = std::move(value); copy.setOmitted(Field::SchemaVersion, false); dropExtrasKey(copy.extras, QStringLiteral("schema_version")); return copy; }
+    Production withSpeechMode(ProductionSpeechMode value) const { Production copy = *this; copy.speech_mode = std::move(value); copy.setOmitted(Field::SpeechMode, false); dropExtrasKey(copy.extras, QStringLiteral("speech_mode")); return copy; }
+    Production withRequestedTakeCount(int64_t value) const { Production copy = *this; copy.requested_take_count = std::move(value); copy.setOmitted(Field::RequestedTakeCount, false); dropExtrasKey(copy.extras, QStringLiteral("requested_take_count")); return copy; }
 
     static Production fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    int64_t schema_versionOr(int64_t fallback_ = 0) const { return !omittedFields_.test(0) ? int64_t(schema_version) : static_cast<int64_t>(extras.value(QLatin1StringView("schema_version")).toInteger(fallback_)); }
+    int64_t schema_versionOr(int64_t fallback_ = 0) const { return has(Field::SchemaVersion) ? int64_t(schema_version) : static_cast<int64_t>(extras.value(QLatin1StringView("schema_version")).toInteger(fallback_)); }
     QString editorial_purposeOr(const QString& fallback_ = {}) const { return editorial_purpose.has_value() ? QString(toJsonString(*editorial_purpose)) : extras.value(QLatin1StringView("editorial_purpose")).toString(fallback_); }
     QString visual_treatmentOr(const QString& fallback_ = {}) const { return visual_treatment.has_value() ? QString(toJsonString(*visual_treatment)) : extras.value(QLatin1StringView("visual_treatment")).toString(fallback_); }
-    QString speech_modeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(toJsonString(speech_mode)) : extras.value(QLatin1StringView("speech_mode")).toString(fallback_); }
+    QString speech_modeOr(const QString& fallback_ = {}) const { return has(Field::SpeechMode) ? QString(toJsonString(speech_mode)) : extras.value(QLatin1StringView("speech_mode")).toString(fallback_); }
     QString media_strategyOr(const QString& fallback_ = {}) const { return media_strategy.has_value() ? QString(toJsonString(*media_strategy)) : extras.value(QLatin1StringView("media_strategy")).toString(fallback_); }
     int64_t duration_msOr(int64_t fallback_ = 0) const { return duration_ms.has_value() ? int64_t(*duration_ms) : static_cast<int64_t>(extras.value(QLatin1StringView("duration_ms")).toInteger(fallback_)); }
     int64_t speech_duration_msOr(int64_t fallback_ = 0) const { return speech_duration_ms.has_value() ? int64_t(*speech_duration_ms) : static_cast<int64_t>(extras.value(QLatin1StringView("speech_duration_ms")).toInteger(fallback_)); }
     QString local_directionOr(const QString& fallback_ = {}) const { return local_direction.has_value() ? QString(*local_direction) : extras.value(QLatin1StringView("local_direction")).toString(fallback_); }
-    int64_t requested_take_countOr(int64_t fallback_ = 0) const { return !omittedFields_.test(2) ? int64_t(requested_take_count) : static_cast<int64_t>(extras.value(QLatin1StringView("requested_take_count")).toInteger(fallback_)); }
+    int64_t requested_take_countOr(int64_t fallback_ = 0) const { return has(Field::RequestedTakeCount) ? int64_t(requested_take_count) : static_cast<int64_t>(extras.value(QLatin1StringView("requested_take_count")).toInteger(fallback_)); }
 };
 
 struct TimelineBeat {
@@ -7912,19 +8702,23 @@ struct TimelineBeat {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Prompt = 1, DurationMs = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineBeat&) const = default;
-    TimelineBeat withId(QString value) const { TimelineBeat copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineBeat withPrompt(QString value) const { TimelineBeat copy = *this; copy.prompt = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineBeat withDurationMs(double value) const { TimelineBeat copy = *this; copy.duration_ms = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    TimelineBeat withId(QString value) const { TimelineBeat copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TimelineBeat withPrompt(QString value) const { TimelineBeat copy = *this; copy.prompt = std::move(value); copy.setOmitted(Field::Prompt, false); dropExtrasKey(copy.extras, QStringLiteral("prompt")); return copy; }
+    TimelineBeat withDurationMs(double value) const { TimelineBeat copy = *this; copy.duration_ms = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("duration_ms")); return copy; }
 
     static TimelineBeat fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString promptOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(prompt) : extras.value(QLatin1StringView("prompt")).toString(fallback_); }
-    double duration_msOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(duration_ms) : extras.value(QLatin1StringView("duration_ms")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString promptOr(const QString& fallback_ = {}) const { return has(Field::Prompt) ? QString(prompt) : extras.value(QLatin1StringView("prompt")).toString(fallback_); }
+    double duration_msOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(duration_ms) : extras.value(QLatin1StringView("duration_ms")).toDouble(fallback_); }
     QString transitionOr(const QString& fallback_ = {}) const { return transition.has_value() ? QString(*transition) : extras.value(QLatin1StringView("transition")).toString(fallback_); }
     QString voiceoverOr(const QString& fallback_ = {}) const { return voiceover.has_value() ? QString(*voiceover) : extras.value(QLatin1StringView("voiceover")).toString(fallback_); }
     bool musicOr(bool fallback_ = false) const { return music.has_value() ? bool(*music) : extras.value(QLatin1StringView("music")).toBool(fallback_); }
@@ -7939,17 +8733,21 @@ struct TimelineSetupDirectorModel {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, Provider = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineSetupDirectorModel&) const = default;
-    TimelineSetupDirectorModel withId(QString value) const { TimelineSetupDirectorModel copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineSetupDirectorModel withProvider(QString value) const { TimelineSetupDirectorModel copy = *this; copy.provider = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TimelineSetupDirectorModel withId(QString value) const { TimelineSetupDirectorModel copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TimelineSetupDirectorModel withProvider(QString value) const { TimelineSetupDirectorModel copy = *this; copy.provider = std::move(value); copy.setOmitted(Field::Provider, false); dropExtrasKey(copy.extras, QStringLiteral("provider")); return copy; }
 
     static TimelineSetupDirectorModel fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString providerOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString providerOr(const QString& fallback_ = {}) const { return has(Field::Provider) ? QString(provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
     QString nameOr(const QString& fallback_ = {}) const { return name.has_value() ? QString(*name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
 };
 
@@ -7967,17 +8765,21 @@ struct TimelineSetup {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Stage = 0, Brief = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineSetup&) const = default;
-    TimelineSetup withStage(TimelineSetupStage value) const { TimelineSetup copy = *this; copy.stage = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineSetup withBrief(QString value) const { TimelineSetup copy = *this; copy.brief = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TimelineSetup withStage(TimelineSetupStage value) const { TimelineSetup copy = *this; copy.stage = std::move(value); copy.setOmitted(Field::Stage, false); dropExtrasKey(copy.extras, QStringLiteral("stage")); return copy; }
+    TimelineSetup withBrief(QString value) const { TimelineSetup copy = *this; copy.brief = std::move(value); copy.setOmitted(Field::Brief, false); dropExtrasKey(copy.extras, QStringLiteral("brief")); return copy; }
 
     static TimelineSetup fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString stageOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(toJsonString(stage)) : extras.value(QLatin1StringView("stage")).toString(fallback_); }
-    QString briefOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(brief) : extras.value(QLatin1StringView("brief")).toString(fallback_); }
+    QString stageOr(const QString& fallback_ = {}) const { return has(Field::Stage) ? QString(toJsonString(stage)) : extras.value(QLatin1StringView("stage")).toString(fallback_); }
+    QString briefOr(const QString& fallback_ = {}) const { return has(Field::Brief) ? QString(brief) : extras.value(QLatin1StringView("brief")).toString(fallback_); }
     QString formatOr(const QString& fallback_ = {}) const { return format.has_value() ? QString(*format) : extras.value(QLatin1StringView("format")).toString(fallback_); }
     bool voiceoverOr(bool fallback_ = false) const { return voiceover.has_value() ? bool(*voiceover) : extras.value(QLatin1StringView("voiceover")).toBool(fallback_); }
     QString production_review_fingerprintOr(const QString& fallback_ = {}) const { return production_review_fingerprint.has_value() ? QString(*production_review_fingerprint) : extras.value(QLatin1StringView("production_review_fingerprint")).toString(fallback_); }
@@ -7989,17 +8791,21 @@ struct TimelineSourceScenesValue {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { GroupId = 0, Hash = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineSourceScenesValue&) const = default;
-    TimelineSourceScenesValue withGroupId(QString value) const { TimelineSourceScenesValue copy = *this; copy.groupId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineSourceScenesValue withHash(QString value) const { TimelineSourceScenesValue copy = *this; copy.hash = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TimelineSourceScenesValue withGroupId(QString value) const { TimelineSourceScenesValue copy = *this; copy.groupId = std::move(value); copy.setOmitted(Field::GroupId, false); dropExtrasKey(copy.extras, QStringLiteral("groupId")); return copy; }
+    TimelineSourceScenesValue withHash(QString value) const { TimelineSourceScenesValue copy = *this; copy.hash = std::move(value); copy.setOmitted(Field::Hash, false); dropExtrasKey(copy.extras, QStringLiteral("hash")); return copy; }
 
     static TimelineSourceScenesValue fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString groupIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(groupId) : extras.value(QLatin1StringView("groupId")).toString(fallback_); }
-    QString hashOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(hash) : extras.value(QLatin1StringView("hash")).toString(fallback_); }
+    QString groupIdOr(const QString& fallback_ = {}) const { return has(Field::GroupId) ? QString(groupId) : extras.value(QLatin1StringView("groupId")).toString(fallback_); }
+    QString hashOr(const QString& fallback_ = {}) const { return has(Field::Hash) ? QString(hash) : extras.value(QLatin1StringView("hash")).toString(fallback_); }
 };
 
 struct TimelineSource {
@@ -8010,20 +8816,24 @@ struct TimelineSource {
     QJsonObject extras;
     std::bitset<4> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Lang = 0, Code = 1, BakedAt = 2, Scenes = 3 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineSource&) const = default;
-    TimelineSource withLang(QString value) const { TimelineSource copy = *this; copy.lang = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineSource withCode(QString value) const { TimelineSource copy = *this; copy.code = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineSource withBakedAt(QString value) const { TimelineSource copy = *this; copy.bakedAt = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TimelineSource withScenes(QJsonValue value) const { TimelineSource copy = *this; copy.scenes = std::move(value); copy.omittedFields_.reset(3); return copy; }
+    TimelineSource withLang(QString value) const { TimelineSource copy = *this; copy.lang = std::move(value); copy.setOmitted(Field::Lang, false); dropExtrasKey(copy.extras, QStringLiteral("lang")); return copy; }
+    TimelineSource withCode(QString value) const { TimelineSource copy = *this; copy.code = std::move(value); copy.setOmitted(Field::Code, false); dropExtrasKey(copy.extras, QStringLiteral("code")); return copy; }
+    TimelineSource withBakedAt(QString value) const { TimelineSource copy = *this; copy.bakedAt = std::move(value); copy.setOmitted(Field::BakedAt, false); dropExtrasKey(copy.extras, QStringLiteral("bakedAt")); return copy; }
+    TimelineSource withScenes(QJsonValue value) const { TimelineSource copy = *this; copy.scenes = std::move(value); copy.setOmitted(Field::Scenes, false); dropExtrasKey(copy.extras, QStringLiteral("scenes")); return copy; }
 
     static TimelineSource fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString langOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(lang) : extras.value(QLatin1StringView("lang")).toString(fallback_); }
-    QString codeOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(code) : extras.value(QLatin1StringView("code")).toString(fallback_); }
-    QString bakedAtOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(bakedAt) : extras.value(QLatin1StringView("bakedAt")).toString(fallback_); }
+    QString langOr(const QString& fallback_ = {}) const { return has(Field::Lang) ? QString(lang) : extras.value(QLatin1StringView("lang")).toString(fallback_); }
+    QString codeOr(const QString& fallback_ = {}) const { return has(Field::Code) ? QString(code) : extras.value(QLatin1StringView("code")).toString(fallback_); }
+    QString bakedAtOr(const QString& fallback_ = {}) const { return has(Field::BakedAt) ? QString(bakedAt) : extras.value(QLatin1StringView("bakedAt")).toString(fallback_); }
 };
 
 struct MediaTrackSample {
@@ -8039,15 +8849,19 @@ struct MediaTrackSample {
     QJsonObject extras;
     std::bitset<1> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { SourceMs = 0 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MediaTrackSample&) const = default;
-    MediaTrackSample withSourceMs(double value) const { MediaTrackSample copy = *this; copy.sourceMs = std::move(value); copy.omittedFields_.reset(0); return copy; }
+    MediaTrackSample withSourceMs(double value) const { MediaTrackSample copy = *this; copy.sourceMs = std::move(value); copy.setOmitted(Field::SourceMs, false); dropExtrasKey(copy.extras, QStringLiteral("sourceMs")); return copy; }
 
     static MediaTrackSample fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double sourceMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
+    double sourceMsOr(double fallback_ = 0) const { return has(Field::SourceMs) ? double(sourceMs) : extras.value(QLatin1StringView("sourceMs")).toDouble(fallback_); }
     double xOr(double fallback_ = 0) const { return x.has_value() ? double(*x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
     double yOr(double fallback_ = 0) const { return y.has_value() ? double(*y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
     double widthOr(double fallback_ = 0) const { return width.has_value() ? double(*width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
@@ -8067,8 +8881,6 @@ struct MediaTrackProvenance {
 
     static MediaTrackProvenance fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     QString providerOr(const QString& fallback_ = {}) const { return provider.has_value() ? QString(*provider) : extras.value(QLatin1StringView("provider")).toString(fallback_); }
     QString modelOr(const QString& fallback_ = {}) const { return model.has_value() ? QString(*model) : extras.value(QLatin1StringView("model")).toString(fallback_); }
@@ -8089,31 +8901,35 @@ struct MediaTrack {
     QJsonObject extras;
     std::bitset<9> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, ClipId = 1, SourceAssetId = 2, Name = 3, Kind = 4, SourceStartMs = 5, SourceEndMs = 6, Samples = 7, Status = 8 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const MediaTrack&) const = default;
-    MediaTrack withId(QString value) const { MediaTrack copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    MediaTrack withClipId(QString value) const { MediaTrack copy = *this; copy.clipId = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    MediaTrack withSourceAssetId(QString value) const { MediaTrack copy = *this; copy.sourceAssetId = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    MediaTrack withName(QString value) const { MediaTrack copy = *this; copy.name = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    MediaTrack withKind(MediaTrackKind value) const { MediaTrack copy = *this; copy.kind = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    MediaTrack withSourceStartMs(double value) const { MediaTrack copy = *this; copy.sourceStartMs = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    MediaTrack withSourceEndMs(double value) const { MediaTrack copy = *this; copy.sourceEndMs = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    MediaTrack withSamples(List<MediaTrackSample> value) const { MediaTrack copy = *this; copy.samples = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    MediaTrack withStatus(MediaTrackStatus value) const { MediaTrack copy = *this; copy.status = std::move(value); copy.omittedFields_.reset(8); return copy; }
+    MediaTrack withId(QString value) const { MediaTrack copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    MediaTrack withClipId(QString value) const { MediaTrack copy = *this; copy.clipId = std::move(value); copy.setOmitted(Field::ClipId, false); dropExtrasKey(copy.extras, QStringLiteral("clipId")); return copy; }
+    MediaTrack withSourceAssetId(QString value) const { MediaTrack copy = *this; copy.sourceAssetId = std::move(value); copy.setOmitted(Field::SourceAssetId, false); dropExtrasKey(copy.extras, QStringLiteral("sourceAssetId")); return copy; }
+    MediaTrack withName(QString value) const { MediaTrack copy = *this; copy.name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
+    MediaTrack withKind(MediaTrackKind value) const { MediaTrack copy = *this; copy.kind = std::move(value); copy.setOmitted(Field::Kind, false); dropExtrasKey(copy.extras, QStringLiteral("kind")); return copy; }
+    MediaTrack withSourceStartMs(double value) const { MediaTrack copy = *this; copy.sourceStartMs = std::move(value); copy.setOmitted(Field::SourceStartMs, false); dropExtrasKey(copy.extras, QStringLiteral("sourceStartMs")); return copy; }
+    MediaTrack withSourceEndMs(double value) const { MediaTrack copy = *this; copy.sourceEndMs = std::move(value); copy.setOmitted(Field::SourceEndMs, false); dropExtrasKey(copy.extras, QStringLiteral("sourceEndMs")); return copy; }
+    MediaTrack withSamples(List<MediaTrackSample> value) const { MediaTrack copy = *this; copy.samples = std::move(value); copy.setOmitted(Field::Samples, false); dropExtrasKey(copy.extras, QStringLiteral("samples")); return copy; }
+    MediaTrack withStatus(MediaTrackStatus value) const { MediaTrack copy = *this; copy.status = std::move(value); copy.setOmitted(Field::Status, false); dropExtrasKey(copy.extras, QStringLiteral("status")); return copy; }
 
     static MediaTrack fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString clipIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(clipId) : extras.value(QLatin1StringView("clipId")).toString(fallback_); }
-    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
-    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(3) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
-    QString kindOr(const QString& fallback_ = {}) const { return !omittedFields_.test(4) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
-    double sourceStartMsOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(sourceStartMs) : extras.value(QLatin1StringView("sourceStartMs")).toDouble(fallback_); }
-    double sourceEndMsOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(sourceEndMs) : extras.value(QLatin1StringView("sourceEndMs")).toDouble(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString clipIdOr(const QString& fallback_ = {}) const { return has(Field::ClipId) ? QString(clipId) : extras.value(QLatin1StringView("clipId")).toString(fallback_); }
+    QString sourceAssetIdOr(const QString& fallback_ = {}) const { return has(Field::SourceAssetId) ? QString(sourceAssetId) : extras.value(QLatin1StringView("sourceAssetId")).toString(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return has(Field::Name) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    QString kindOr(const QString& fallback_ = {}) const { return has(Field::Kind) ? QString(toJsonString(kind)) : extras.value(QLatin1StringView("kind")).toString(fallback_); }
+    double sourceStartMsOr(double fallback_ = 0) const { return has(Field::SourceStartMs) ? double(sourceStartMs) : extras.value(QLatin1StringView("sourceStartMs")).toDouble(fallback_); }
+    double sourceEndMsOr(double fallback_ = 0) const { return has(Field::SourceEndMs) ? double(sourceEndMs) : extras.value(QLatin1StringView("sourceEndMs")).toDouble(fallback_); }
     double confidenceOr(double fallback_ = 0) const { return confidence.has_value() ? double(*confidence) : extras.value(QLatin1StringView("confidence")).toDouble(fallback_); }
-    QString statusOr(const QString& fallback_ = {}) const { return !omittedFields_.test(8) ? QString(toJsonString(status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
+    QString statusOr(const QString& fallback_ = {}) const { return has(Field::Status) ? QString(toJsonString(status)) : extras.value(QLatin1StringView("status")).toString(fallback_); }
 };
 
 struct TimelineCamera2dPosition {
@@ -8122,17 +8938,21 @@ struct TimelineCamera2dPosition {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { X = 0, Y = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineCamera2dPosition&) const = default;
-    TimelineCamera2dPosition withX(double value) const { TimelineCamera2dPosition copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineCamera2dPosition withY(double value) const { TimelineCamera2dPosition copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TimelineCamera2dPosition withX(double value) const { TimelineCamera2dPosition copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    TimelineCamera2dPosition withY(double value) const { TimelineCamera2dPosition copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
 
     static TimelineCamera2dPosition fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct TimelineCamera2dKeyframesItemPosition {
@@ -8141,17 +8961,21 @@ struct TimelineCamera2dKeyframesItemPosition {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { X = 0, Y = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineCamera2dKeyframesItemPosition&) const = default;
-    TimelineCamera2dKeyframesItemPosition withX(double value) const { TimelineCamera2dKeyframesItemPosition copy = *this; copy.x = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineCamera2dKeyframesItemPosition withY(double value) const { TimelineCamera2dKeyframesItemPosition copy = *this; copy.y = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TimelineCamera2dKeyframesItemPosition withX(double value) const { TimelineCamera2dKeyframesItemPosition copy = *this; copy.x = std::move(value); copy.setOmitted(Field::X, false); dropExtrasKey(copy.extras, QStringLiteral("x")); return copy; }
+    TimelineCamera2dKeyframesItemPosition withY(double value) const { TimelineCamera2dKeyframesItemPosition copy = *this; copy.y = std::move(value); copy.setOmitted(Field::Y, false); dropExtrasKey(copy.extras, QStringLiteral("y")); return copy; }
 
     static TimelineCamera2dKeyframesItemPosition fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double xOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
-    double yOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
+    double xOr(double fallback_ = 0) const { return has(Field::X) ? double(x) : extras.value(QLatin1StringView("x")).toDouble(fallback_); }
+    double yOr(double fallback_ = 0) const { return has(Field::Y) ? double(y) : extras.value(QLatin1StringView("y")).toDouble(fallback_); }
 };
 
 struct TimelineCamera2dKeyframesItem {
@@ -8163,18 +8987,22 @@ struct TimelineCamera2dKeyframesItem {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { TimeMs = 0, Position = 1, DepthPx = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineCamera2dKeyframesItem&) const = default;
-    TimelineCamera2dKeyframesItem withTimeMs(double value) const { TimelineCamera2dKeyframesItem copy = *this; copy.timeMs = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineCamera2dKeyframesItem withPosition(TimelineCamera2dKeyframesItemPosition value) const { TimelineCamera2dKeyframesItem copy = *this; copy.position = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineCamera2dKeyframesItem withDepthPx(double value) const { TimelineCamera2dKeyframesItem copy = *this; copy.depthPx = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    TimelineCamera2dKeyframesItem withTimeMs(double value) const { TimelineCamera2dKeyframesItem copy = *this; copy.timeMs = std::move(value); copy.setOmitted(Field::TimeMs, false); dropExtrasKey(copy.extras, QStringLiteral("timeMs")); return copy; }
+    TimelineCamera2dKeyframesItem withPosition(TimelineCamera2dKeyframesItemPosition value) const { TimelineCamera2dKeyframesItem copy = *this; copy.position = std::move(value); copy.setOmitted(Field::Position, false); dropExtrasKey(copy.extras, QStringLiteral("position")); return copy; }
+    TimelineCamera2dKeyframesItem withDepthPx(double value) const { TimelineCamera2dKeyframesItem copy = *this; copy.depthPx = std::move(value); copy.setOmitted(Field::DepthPx, false); dropExtrasKey(copy.extras, QStringLiteral("depthPx")); return copy; }
 
     static TimelineCamera2dKeyframesItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double timeMsOr(double fallback_ = 0) const { return !omittedFields_.test(0) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
-    double depthPxOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(depthPx) : extras.value(QLatin1StringView("depthPx")).toDouble(fallback_); }
+    double timeMsOr(double fallback_ = 0) const { return has(Field::TimeMs) ? double(timeMs) : extras.value(QLatin1StringView("timeMs")).toDouble(fallback_); }
+    double depthPxOr(double fallback_ = 0) const { return has(Field::DepthPx) ? double(depthPx) : extras.value(QLatin1StringView("depthPx")).toDouble(fallback_); }
     double focusDepthPxOr(double fallback_ = 0) const { return focusDepthPx.has_value() ? double(*focusDepthPx) : extras.value(QLatin1StringView("focusDepthPx")).toDouble(fallback_); }
     double aperturePxOr(double fallback_ = 0) const { return aperturePx.has_value() ? double(*aperturePx) : extras.value(QLatin1StringView("aperturePx")).toDouble(fallback_); }
 };
@@ -8189,18 +9017,22 @@ struct TimelineCamera2d {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Position = 0, DepthPx = 1, FocalLengthPx = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineCamera2d&) const = default;
-    TimelineCamera2d withPosition(TimelineCamera2dPosition value) const { TimelineCamera2d copy = *this; copy.position = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineCamera2d withDepthPx(double value) const { TimelineCamera2d copy = *this; copy.depthPx = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineCamera2d withFocalLengthPx(double value) const { TimelineCamera2d copy = *this; copy.focalLengthPx = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    TimelineCamera2d withPosition(TimelineCamera2dPosition value) const { TimelineCamera2d copy = *this; copy.position = std::move(value); copy.setOmitted(Field::Position, false); dropExtrasKey(copy.extras, QStringLiteral("position")); return copy; }
+    TimelineCamera2d withDepthPx(double value) const { TimelineCamera2d copy = *this; copy.depthPx = std::move(value); copy.setOmitted(Field::DepthPx, false); dropExtrasKey(copy.extras, QStringLiteral("depthPx")); return copy; }
+    TimelineCamera2d withFocalLengthPx(double value) const { TimelineCamera2d copy = *this; copy.focalLengthPx = std::move(value); copy.setOmitted(Field::FocalLengthPx, false); dropExtrasKey(copy.extras, QStringLiteral("focalLengthPx")); return copy; }
 
     static TimelineCamera2d fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    double depthPxOr(double fallback_ = 0) const { return !omittedFields_.test(1) ? double(depthPx) : extras.value(QLatin1StringView("depthPx")).toDouble(fallback_); }
-    double focalLengthPxOr(double fallback_ = 0) const { return !omittedFields_.test(2) ? double(focalLengthPx) : extras.value(QLatin1StringView("focalLengthPx")).toDouble(fallback_); }
+    double depthPxOr(double fallback_ = 0) const { return has(Field::DepthPx) ? double(depthPx) : extras.value(QLatin1StringView("depthPx")).toDouble(fallback_); }
+    double focalLengthPxOr(double fallback_ = 0) const { return has(Field::FocalLengthPx) ? double(focalLengthPx) : extras.value(QLatin1StringView("focalLengthPx")).toDouble(fallback_); }
     double focusDepthPxOr(double fallback_ = 0) const { return focusDepthPx.has_value() ? double(*focusDepthPx) : extras.value(QLatin1StringView("focusDepthPx")).toDouble(fallback_); }
     double aperturePxOr(double fallback_ = 0) const { return aperturePx.has_value() ? double(*aperturePx) : extras.value(QLatin1StringView("aperturePx")).toDouble(fallback_); }
 };
@@ -8226,15 +9058,19 @@ struct TimelineDocument {
     QJsonObject extras;
     std::bitset<3> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Tracks = 0, Clips = 1, Markers = 2 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineDocument&) const = default;
-    TimelineDocument withTracks(Rows<TimelineTrack> value) const { TimelineDocument copy = *this; copy.tracks = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineDocument withClips(Rows<TimelineClip> value) const { TimelineDocument copy = *this; copy.clips = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineDocument withMarkers(List<TimelineMarker> value) const { TimelineDocument copy = *this; copy.markers = std::move(value); copy.omittedFields_.reset(2); return copy; }
+    TimelineDocument withTracks(Rows<TimelineTrack> value) const { TimelineDocument copy = *this; copy.tracks = std::move(value); copy.setOmitted(Field::Tracks, false); dropExtrasKey(copy.extras, QStringLiteral("tracks")); return copy; }
+    TimelineDocument withClips(Rows<TimelineClip> value) const { TimelineDocument copy = *this; copy.clips = std::move(value); copy.setOmitted(Field::Clips, false); dropExtrasKey(copy.extras, QStringLiteral("clips")); return copy; }
+    TimelineDocument withMarkers(List<TimelineMarker> value) const { TimelineDocument copy = *this; copy.markers = std::move(value); copy.setOmitted(Field::Markers, false); dropExtrasKey(copy.extras, QStringLiteral("markers")); return copy; }
 
     static TimelineDocument fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     int64_t workingColorSpaceVersionOr(int64_t fallback_ = 0) const { return workingColorSpaceVersion.has_value() ? int64_t(*workingColorSpaceVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("workingColorSpaceVersion")).toInteger(fallback_)); }
     bool dropFrameOr(bool fallback_ = false) const { return dropFrame.has_value() ? bool(*dropFrame) : extras.value(QLatin1StringView("dropFrame")).toBool(fallback_); }
@@ -8249,16 +9085,20 @@ struct TimelineSequenceResponseStoryboardMaterializationsItem {
     QJsonObject extras;
     std::bitset<2> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { BoardId = 0, ElementKeys = 1 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineSequenceResponseStoryboardMaterializationsItem&) const = default;
-    TimelineSequenceResponseStoryboardMaterializationsItem withBoardId(QString value) const { TimelineSequenceResponseStoryboardMaterializationsItem copy = *this; copy.boardId = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineSequenceResponseStoryboardMaterializationsItem withElementKeys(std::vector<QString> value) const { TimelineSequenceResponseStoryboardMaterializationsItem copy = *this; copy.elementKeys = std::move(value); copy.omittedFields_.reset(1); return copy; }
+    TimelineSequenceResponseStoryboardMaterializationsItem withBoardId(QString value) const { TimelineSequenceResponseStoryboardMaterializationsItem copy = *this; copy.boardId = std::move(value); copy.setOmitted(Field::BoardId, false); dropExtrasKey(copy.extras, QStringLiteral("boardId")); return copy; }
+    TimelineSequenceResponseStoryboardMaterializationsItem withElementKeys(std::vector<QString> value) const { TimelineSequenceResponseStoryboardMaterializationsItem copy = *this; copy.elementKeys = std::move(value); copy.setOmitted(Field::ElementKeys, false); dropExtrasKey(copy.extras, QStringLiteral("elementKeys")); return copy; }
 
     static TimelineSequenceResponseStoryboardMaterializationsItem fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
-    QString boardIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(boardId) : extras.value(QLatin1StringView("boardId")).toString(fallback_); }
+    QString boardIdOr(const QString& fallback_ = {}) const { return has(Field::BoardId) ? QString(boardId) : extras.value(QLatin1StringView("boardId")).toString(fallback_); }
     QString stageOr(const QString& fallback_ = {}) const { return stage.has_value() ? QString(toJsonString(*stage)) : extras.value(QLatin1StringView("stage")).toString(fallback_); }
 };
 
@@ -8294,39 +9134,43 @@ struct TimelineSequenceResponse {
     QJsonObject extras;
     std::bitset<12> omittedFields_{};
 
+    // One enumerator for each non-optional field: its bit in `omittedFields_`.
+    enum class Field : std::size_t { Id = 0, ProjectId = 1, Name = 2, Fps = 3, Width = 4, Height = 5, DurationMs = 6, Tracks = 7, Clips = 8, Markers = 9, CreatedAt = 10, UpdatedAt = 11 };
+    // True when the input had the key or C++ code set the field, so `toJson` writes it.
+    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
+    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
+
     bool operator==(const TimelineSequenceResponse&) const = default;
-    TimelineSequenceResponse withId(QString value) const { TimelineSequenceResponse copy = *this; copy.id = std::move(value); copy.omittedFields_.reset(0); return copy; }
-    TimelineSequenceResponse withProjectId(QString value) const { TimelineSequenceResponse copy = *this; copy.projectId = std::move(value); copy.omittedFields_.reset(1); return copy; }
-    TimelineSequenceResponse withName(QString value) const { TimelineSequenceResponse copy = *this; copy.name = std::move(value); copy.omittedFields_.reset(2); return copy; }
-    TimelineSequenceResponse withFps(double value) const { TimelineSequenceResponse copy = *this; copy.fps = std::move(value); copy.omittedFields_.reset(3); return copy; }
-    TimelineSequenceResponse withWidth(double value) const { TimelineSequenceResponse copy = *this; copy.width = std::move(value); copy.omittedFields_.reset(4); return copy; }
-    TimelineSequenceResponse withHeight(double value) const { TimelineSequenceResponse copy = *this; copy.height = std::move(value); copy.omittedFields_.reset(5); return copy; }
-    TimelineSequenceResponse withDurationMs(double value) const { TimelineSequenceResponse copy = *this; copy.durationMs = std::move(value); copy.omittedFields_.reset(6); return copy; }
-    TimelineSequenceResponse withTracks(Rows<TimelineTrack> value) const { TimelineSequenceResponse copy = *this; copy.tracks = std::move(value); copy.omittedFields_.reset(7); return copy; }
-    TimelineSequenceResponse withClips(Rows<TimelineClip> value) const { TimelineSequenceResponse copy = *this; copy.clips = std::move(value); copy.omittedFields_.reset(8); return copy; }
-    TimelineSequenceResponse withMarkers(List<TimelineMarker> value) const { TimelineSequenceResponse copy = *this; copy.markers = std::move(value); copy.omittedFields_.reset(9); return copy; }
-    TimelineSequenceResponse withCreatedAt(QString value) const { TimelineSequenceResponse copy = *this; copy.createdAt = std::move(value); copy.omittedFields_.reset(10); return copy; }
-    TimelineSequenceResponse withUpdatedAt(QString value) const { TimelineSequenceResponse copy = *this; copy.updatedAt = std::move(value); copy.omittedFields_.reset(11); return copy; }
+    TimelineSequenceResponse withId(QString value) const { TimelineSequenceResponse copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TimelineSequenceResponse withProjectId(QString value) const { TimelineSequenceResponse copy = *this; copy.projectId = std::move(value); copy.setOmitted(Field::ProjectId, false); dropExtrasKey(copy.extras, QStringLiteral("projectId")); return copy; }
+    TimelineSequenceResponse withName(QString value) const { TimelineSequenceResponse copy = *this; copy.name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
+    TimelineSequenceResponse withFps(double value) const { TimelineSequenceResponse copy = *this; copy.fps = std::move(value); copy.setOmitted(Field::Fps, false); dropExtrasKey(copy.extras, QStringLiteral("fps")); return copy; }
+    TimelineSequenceResponse withWidth(double value) const { TimelineSequenceResponse copy = *this; copy.width = std::move(value); copy.setOmitted(Field::Width, false); dropExtrasKey(copy.extras, QStringLiteral("width")); return copy; }
+    TimelineSequenceResponse withHeight(double value) const { TimelineSequenceResponse copy = *this; copy.height = std::move(value); copy.setOmitted(Field::Height, false); dropExtrasKey(copy.extras, QStringLiteral("height")); return copy; }
+    TimelineSequenceResponse withDurationMs(double value) const { TimelineSequenceResponse copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
+    TimelineSequenceResponse withTracks(Rows<TimelineTrack> value) const { TimelineSequenceResponse copy = *this; copy.tracks = std::move(value); copy.setOmitted(Field::Tracks, false); dropExtrasKey(copy.extras, QStringLiteral("tracks")); return copy; }
+    TimelineSequenceResponse withClips(Rows<TimelineClip> value) const { TimelineSequenceResponse copy = *this; copy.clips = std::move(value); copy.setOmitted(Field::Clips, false); dropExtrasKey(copy.extras, QStringLiteral("clips")); return copy; }
+    TimelineSequenceResponse withMarkers(List<TimelineMarker> value) const { TimelineSequenceResponse copy = *this; copy.markers = std::move(value); copy.setOmitted(Field::Markers, false); dropExtrasKey(copy.extras, QStringLiteral("markers")); return copy; }
+    TimelineSequenceResponse withCreatedAt(QString value) const { TimelineSequenceResponse copy = *this; copy.createdAt = std::move(value); copy.setOmitted(Field::CreatedAt, false); dropExtrasKey(copy.extras, QStringLiteral("createdAt")); return copy; }
+    TimelineSequenceResponse withUpdatedAt(QString value) const { TimelineSequenceResponse copy = *this; copy.updatedAt = std::move(value); copy.setOmitted(Field::UpdatedAt, false); dropExtrasKey(copy.extras, QStringLiteral("updatedAt")); return copy; }
 
     static TimelineSequenceResponse fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
-    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.
-    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }
     // `<name>Or(fallback)` is the old `raw.value(key).toX(fallback)`: the field when it decoded, else its `extras` value converted by the field's type (an enum reads as its wire string).
     int64_t workingColorSpaceVersionOr(int64_t fallback_ = 0) const { return workingColorSpaceVersion.has_value() ? int64_t(*workingColorSpaceVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("workingColorSpaceVersion")).toInteger(fallback_)); }
     bool dropFrameOr(bool fallback_ = false) const { return dropFrame.has_value() ? bool(*dropFrame) : extras.value(QLatin1StringView("dropFrame")).toBool(fallback_); }
-    QString idOr(const QString& fallback_ = {}) const { return !omittedFields_.test(0) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
-    QString projectIdOr(const QString& fallback_ = {}) const { return !omittedFields_.test(1) ? QString(projectId) : extras.value(QLatin1StringView("projectId")).toString(fallback_); }
+    QString idOr(const QString& fallback_ = {}) const { return has(Field::Id) ? QString(id) : extras.value(QLatin1StringView("id")).toString(fallback_); }
+    QString projectIdOr(const QString& fallback_ = {}) const { return has(Field::ProjectId) ? QString(projectId) : extras.value(QLatin1StringView("projectId")).toString(fallback_); }
     QString workflowIdOr(const QString& fallback_ = {}) const { return workflowId.has_value() ? QString(*workflowId) : extras.value(QLatin1StringView("workflowId")).toString(fallback_); }
-    QString nameOr(const QString& fallback_ = {}) const { return !omittedFields_.test(2) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
-    double fpsOr(double fallback_ = 0) const { return !omittedFields_.test(3) ? double(fps) : extras.value(QLatin1StringView("fps")).toDouble(fallback_); }
-    double widthOr(double fallback_ = 0) const { return !omittedFields_.test(4) ? double(width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
-    double heightOr(double fallback_ = 0) const { return !omittedFields_.test(5) ? double(height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
-    double durationMsOr(double fallback_ = 0) const { return !omittedFields_.test(6) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
+    QString nameOr(const QString& fallback_ = {}) const { return has(Field::Name) ? QString(name) : extras.value(QLatin1StringView("name")).toString(fallback_); }
+    double fpsOr(double fallback_ = 0) const { return has(Field::Fps) ? double(fps) : extras.value(QLatin1StringView("fps")).toDouble(fallback_); }
+    double widthOr(double fallback_ = 0) const { return has(Field::Width) ? double(width) : extras.value(QLatin1StringView("width")).toDouble(fallback_); }
+    double heightOr(double fallback_ = 0) const { return has(Field::Height) ? double(height) : extras.value(QLatin1StringView("height")).toDouble(fallback_); }
+    double durationMsOr(double fallback_ = 0) const { return has(Field::DurationMs) ? double(durationMs) : extras.value(QLatin1StringView("durationMs")).toDouble(fallback_); }
     bool scriptEnabledOr(bool fallback_ = false) const { return scriptEnabled.has_value() ? bool(*scriptEnabled) : extras.value(QLatin1StringView("scriptEnabled")).toBool(fallback_); }
     QString templateIdOr(const QString& fallback_ = {}) const { return templateId.has_value() && templateId->value.has_value() ? QString(*templateId->value) : extras.value(QLatin1StringView("templateId")).toString(fallback_); }
-    QString createdAtOr(const QString& fallback_ = {}) const { return !omittedFields_.test(10) ? QString(createdAt) : extras.value(QLatin1StringView("createdAt")).toString(fallback_); }
-    QString updatedAtOr(const QString& fallback_ = {}) const { return !omittedFields_.test(11) ? QString(updatedAt) : extras.value(QLatin1StringView("updatedAt")).toString(fallback_); }
+    QString createdAtOr(const QString& fallback_ = {}) const { return has(Field::CreatedAt) ? QString(createdAt) : extras.value(QLatin1StringView("createdAt")).toString(fallback_); }
+    QString updatedAtOr(const QString& fallback_ = {}) const { return has(Field::UpdatedAt) ? QString(updatedAt) : extras.value(QLatin1StringView("updatedAt")).toString(fallback_); }
     int64_t schemaVersionOr(int64_t fallback_ = 0) const { return schemaVersion.has_value() ? int64_t(*schemaVersion) : static_cast<int64_t>(extras.value(QLatin1StringView("schemaVersion")).toInteger(fallback_)); }
 };
 

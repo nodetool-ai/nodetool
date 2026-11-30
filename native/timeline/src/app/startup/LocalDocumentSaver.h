@@ -37,7 +37,8 @@ private:
     std::future<SaveResult> m_pending;
     std::unique_ptr<SnapshotJsonCache> m_jsonCache = std::make_unique<SnapshotJsonCache>();
     QTimer m_completion;
-    // The envelope of a project folder timeline file; empty for a plain document.
+    // The envelope of a project folder timeline file, without its `document`;
+    // empty for a plain document.
     QJsonObject m_timelineFile;
     QTimer m_timer;
     QTimer m_deadline;

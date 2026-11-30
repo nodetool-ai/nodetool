@@ -157,6 +157,13 @@ class ClipInspectorController : public QObject {
     // Re-reads the selected clip and its lock. Emits `changed` only when either differs, or when forced.
     void refresh(bool force = false);
     void updatePlayhead(bool forcePlayheadSignal = false);
+    // Connects to the notifiers of the selected clip and its track while active, and to
+    // beforeCommand only during a gesture, so an edit elsewhere never reaches this inspector.
+    void updateConnections();
+    void setGesturing(bool gesturing);
+    void keyChanged(const ChangeSet& changes);
+    QMetaObject::Connection m_clipConnection, m_trackConnection, m_beforeCommand;
+    QString m_connectedClipId, m_connectedTrackId;
     bool computeLocked(const QJsonObject& clip) const;
     QJsonObject payload(const QVariantMap& value) const;
     QPointer<TimelineModel> m_timeline;

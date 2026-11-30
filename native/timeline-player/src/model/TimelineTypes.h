@@ -223,7 +223,8 @@ struct Clip {
     std::string generatedMattePath;
     // Groups, animations, repeaters, mattes and the other scene fields,
     // parsed once from `node` (src/scene/ClipScene.h). Null: none of them.
-    // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
+    // Shared, because each copy of the row (a snapshot, an audio plan, a
+    // worker) reads the same immutable parse, and the last copy frees it.
     std::shared_ptr<const scene::ClipScene> scene;
     // The typed clip that this row projects.
     schema::Box<schema::TimelineClip> node = emptyClipNode();
@@ -246,7 +247,8 @@ struct Timeline {
     std::vector<Track> tracks;
     std::vector<Clip> clips;
     // The scene camera (camera2d), parsed from `root` (src/scene/ClipScene.h).
-    // native-rules #1: std::shared_ptr without a comment saying why unique ownership is impossible
+    // Shared, because each copy of the snapshot (the model, a render worker)
+    // reads the same immutable parse, and the last copy frees it.
     std::shared_ptr<const scene::SequenceScene> scene;
     // The typed root that this snapshot projects. It is shared with the model
     // and the history and is immutable, so any thread can read it (D8).

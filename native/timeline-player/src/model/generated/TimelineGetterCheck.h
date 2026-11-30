@@ -3878,4 +3878,2376 @@ inline QString checkGetters(const TimelineSequenceResponse& node, const QJsonObj
     return {};
 }
 
+// Returns a failure when a source key is in both `extras` and the typed fields, in neither, or in `extras` with another value.
+template <typename T>
+QString checkExtras(const T& node, const QJsonObject& src, const QString& where) {
+    T typed = node;
+    typed.extras = {};
+    const QJsonObject written = typed.toJson();
+    for (auto it = src.constBegin(); it != src.constEnd(); ++it) {
+        const bool inExtras = node.extras.contains(it.key());
+        if (inExtras == written.contains(it.key())) { return where + QStringLiteral("::extras ") + it.key(); }
+        if (inExtras && node.extras.value(it.key()) != it.value()) { return where + QStringLiteral("::extras value ") + it.key(); }
+    }
+    for (auto it = node.extras.constBegin(); it != node.extras.constEnd(); ++it) {
+        if (!src.contains(it.key())) { return where + QStringLiteral("::extras extra key ") + it.key(); }
+    }
+    return {};
+}
+
+QString checkTree(const TrackGainEffect& node, const QJsonObject& src);
+QString checkTree(const TrackEq3Effect& node, const QJsonObject& src);
+QString checkTree(const TrackFilterEffect& node, const QJsonObject& src);
+QString checkTree(const TrackCompressorEffect& node, const QJsonObject& src);
+QString checkTree(const TrackFableEffect& node, const QJsonObject& src);
+QString checkTree(const VstPluginRef& node, const QJsonObject& src);
+QString checkTree(const TrackVstEffect& node, const QJsonObject& src);
+QString checkTree(const TrackColorCorrectionEffect& node, const QJsonObject& src);
+QString checkTree(const TrackVideoBlurEffect& node, const QJsonObject& src);
+QString checkTree(const TrackSharpenEffect& node, const QJsonObject& src);
+QString checkTree(const TrackVignetteEffect& node, const QJsonObject& src);
+QString checkTree(const TrackChromaKeyEffect& node, const QJsonObject& src);
+QString checkTree(const JuceMidiInstrument& node, const QJsonObject& src);
+QString checkTree(const SamplerZone& node, const QJsonObject& src);
+QString checkTree(const SamplerMidiInstrument& node, const QJsonObject& src);
+QString checkTree(const ModalMidiInstrument& node, const QJsonObject& src);
+QString checkTree(const VstMidiInstrument& node, const QJsonObject& src);
+QString checkTree(const MidiInstrumentSubtractive& node, const QJsonObject& src);
+QString checkTree(const MidiInstrumentWavetableLfo& node, const QJsonObject& src);
+QString checkTree(const WavetableOscillator& node, const QJsonObject& src);
+QString checkTree(const MidiEnvelope& node, const QJsonObject& src);
+QString checkTree(const MidiInstrumentWavetable& node, const QJsonObject& src);
+QString checkTree(const MidiInstrumentBass& node, const QJsonObject& src);
+QString checkTree(const DrumPadFilter& node, const QJsonObject& src);
+QString checkTree(const DrumPad& node, const QJsonObject& src);
+QString checkTree(const MidiInstrumentDrum& node, const QJsonObject& src);
+QString checkTree(const TimelineChord& node, const QJsonObject& src);
+QString checkTree(const AutomationTargetMixer& node, const QJsonObject& src);
+QString checkTree(const AutomationTargetDevice& node, const QJsonObject& src);
+QString checkTree(const AutomationTargetClip& node, const QJsonObject& src);
+QString checkTree(const AutomationLanePointsItem& node, const QJsonObject& src);
+QString checkTree(const AutomationLane& node, const QJsonObject& src);
+QString checkTree(const StepKey& node, const QJsonObject& src);
+QString checkTree(const StepRowAssignmentNote& node, const QJsonObject& src);
+QString checkTree(const StepRowAssignmentMelodic& node, const QJsonObject& src);
+QString checkTree(const StepRowAssignmentKit& node, const QJsonObject& src);
+QString checkTree(const StepRowAssignmentDegree& node, const QJsonObject& src);
+QString checkTree(const StepAutomationTargetCc& node, const QJsonObject& src);
+QString checkTree(const StepAutomationTargetPitchBend& node, const QJsonObject& src);
+QString checkTree(const StepAutomationTargetChannelPressure& node, const QJsonObject& src);
+QString checkTree(const StepAutomationTargetDevice& node, const QJsonObject& src);
+QString checkTree(const StepRowAssignmentAutomation& node, const QJsonObject& src);
+QString checkTree(const StepConditionAlways& node, const QJsonObject& src);
+QString checkTree(const StepConditionRecurrence& node, const QJsonObject& src);
+QString checkTree(const StepConditionFirst& node, const QJsonObject& src);
+QString checkTree(const StepConditionLast& node, const QJsonObject& src);
+QString checkTree(const StepCell& node, const QJsonObject& src);
+QString checkTree(const StepRow& node, const QJsonObject& src);
+QString checkTree(const StepPattern& node, const QJsonObject& src);
+QString checkTree(const TimelineTrack& node, const QJsonObject& src);
+QString checkTree(const TimelineTrackFolder& node, const QJsonObject& src);
+QString checkTree(const TimelineClipQuantize& node, const QJsonObject& src);
+QString checkTree(const ProductionGenerationSnapshotReferencesItem& node, const QJsonObject& src);
+QString checkTree(const ProductionGenerationSnapshotSpeech& node, const QJsonObject& src);
+QString checkTree(const ProductionPlayableWindow& node, const QJsonObject& src);
+QString checkTree(const ProductionGenerationSnapshotSourceContext& node, const QJsonObject& src);
+QString checkTree(const ProductionGenerationSnapshot& node, const QJsonObject& src);
+QString checkTree(const CaptionWord& node, const QJsonObject& src);
+QString checkTree(const ProductionCandidateResultAudio& node, const QJsonObject& src);
+QString checkTree(const ProductionCandidateResult& node, const QJsonObject& src);
+QString checkTree(const ClipVersionGenerationRecipe& node, const QJsonObject& src);
+QString checkTree(const ClipVersionLineDeliverySourceContextVoice& node, const QJsonObject& src);
+QString checkTree(const ClipVersionLineDeliverySourceContext& node, const QJsonObject& src);
+QString checkTree(const ClipVersionLineDelivery& node, const QJsonObject& src);
+QString checkTree(const ClipVersionSourceMapping& node, const QJsonObject& src);
+QString checkTree(const ClipVersionMediaEditSourceContext& node, const QJsonObject& src);
+QString checkTree(const ClipVersionMediaEdit& node, const QJsonObject& src);
+QString checkTree(const MusicKey& node, const QJsonObject& src);
+QString checkTree(const MusicGenerationRecordSplice& node, const QJsonObject& src);
+QString checkTree(const MusicGenerationRecordAlignment& node, const QJsonObject& src);
+QString checkTree(const MusicGenerationRecord& node, const QJsonObject& src);
+QString checkTree(const ClipVersion& node, const QJsonObject& src);
+QString checkTree(const ClipEchoEffect& node, const QJsonObject& src);
+QString checkTree(const ClipReverbEffect& node, const QJsonObject& src);
+QString checkTree(const ClipDistortionEffect& node, const QJsonObject& src);
+QString checkTree(const ClipTransformPosition& node, const QJsonObject& src);
+QString checkTree(const ClipTransformScale& node, const QJsonObject& src);
+QString checkTree(const ClipTransformAnchor& node, const QJsonObject& src);
+QString checkTree(const ClipTransform& node, const QJsonObject& src);
+QString checkTree(const AnimationKeyframe& node, const QJsonObject& src);
+QString checkTree(const AnimationPropertyCurve& node, const QJsonObject& src);
+QString checkTree(const ClipBypassedFixedEffectsMotion& node, const QJsonObject& src);
+QString checkTree(const ClipBypassedFixedEffectsOpacity& node, const QJsonObject& src);
+QString checkTree(const ClipBypassedFixedEffectsVolume& node, const QJsonObject& src);
+QString checkTree(const ClipBypassedFixedEffects& node, const QJsonObject& src);
+QString checkTree(const ClipLayoutPaddingOption1& node, const QJsonObject& src);
+QString checkTree(const ClipLayout& node, const QJsonObject& src);
+QString checkTree(const ClipFlexItem& node, const QJsonObject& src);
+QString checkTree(const ClipRepeaterPositionStep& node, const QJsonObject& src);
+QString checkTree(const ClipRepeaterRowStep& node, const QJsonObject& src);
+QString checkTree(const ClipRepeaterColorStep& node, const QJsonObject& src);
+QString checkTree(const ClipRepeater& node, const QJsonObject& src);
+QString checkTree(const TimelineClipMotionBlur& node, const QJsonObject& src);
+QString checkTree(const TimelineClipSteppedTime& node, const QJsonObject& src);
+QString checkTree(const TimelineClipTemporalEcho& node, const QJsonObject& src);
+QString checkTree(const ClipCrop& node, const QJsonObject& src);
+QString checkTree(const ClipDenoiseEffect& node, const QJsonObject& src);
+QString checkTree(const ClipStabilizeAnalysisSource& node, const QJsonObject& src);
+QString checkTree(const ClipStabilizeAnalysisSamplesItem& node, const QJsonObject& src);
+QString checkTree(const ClipStabilizeAnalysis& node, const QJsonObject& src);
+QString checkTree(const ClipStabilizeEffect& node, const QJsonObject& src);
+QString checkTree(const ClipDeflickerAnalysisSource& node, const QJsonObject& src);
+QString checkTree(const ClipDeflickerAnalysisSamplesItem& node, const QJsonObject& src);
+QString checkTree(const ClipDeflickerAnalysis& node, const QJsonObject& src);
+QString checkTree(const ClipDeflickerEffect& node, const QJsonObject& src);
+QString checkTree(const ClipDebandEffect& node, const QJsonObject& src);
+QString checkTree(const EffectMaskVertex& node, const QJsonObject& src);
+QString checkTree(const EffectMask& node, const QJsonObject& src);
+QString checkTree(const ClipSecondaryColorEffectHueCurveItem& node, const QJsonObject& src);
+QString checkTree(const ClipSecondaryColorEffect& node, const QJsonObject& src);
+QString checkTree(const ClipExposureEffect& node, const QJsonObject& src);
+QString checkTree(const ClipHueSatCurvesEffect& node, const QJsonObject& src);
+QString checkTree(const ClipColorEffect& node, const QJsonObject& src);
+QString checkTree(const ClipBlurEffect& node, const QJsonObject& src);
+QString checkTree(const ClipPixelateEffect& node, const QJsonObject& src);
+QString checkTree(const ClipPosterizeEffect& node, const QJsonObject& src);
+QString checkTree(const ClipDirectionalBlurEffect& node, const QJsonObject& src);
+QString checkTree(const ClipLensDistortionEffect& node, const QJsonObject& src);
+QString checkTree(const ClipStylizeEffect& node, const QJsonObject& src);
+QString checkTree(const ClipGeneratorEffect& node, const QJsonObject& src);
+QString checkTree(const ClipLutEffect& node, const QJsonObject& src);
+QString checkTree(const ClipGlowEffect& node, const QJsonObject& src);
+QString checkTree(const ClipDropShadowEffect& node, const QJsonObject& src);
+QString checkTree(const ClipVignetteEffect& node, const QJsonObject& src);
+QString checkTree(const ClipSharpenEffect& node, const QJsonObject& src);
+QString checkTree(const ClipChromaKeyEffect& node, const QJsonObject& src);
+QString checkTree(const CurvePoint& node, const QJsonObject& src);
+QString checkTree(const ClipCurvesEffect& node, const QJsonObject& src);
+QString checkTree(const ClipLevelsEffect& node, const QJsonObject& src);
+QString checkTree(const ClipLiftGammaGainEffect& node, const QJsonObject& src);
+QString checkTree(const ClipGrainEffect& node, const QJsonObject& src);
+QString checkTree(const ClipEffectOption1& node, const QJsonObject& src);
+QString checkTree(const ClipTransitionOption0Crossfade& node, const QJsonObject& src);
+QString checkTree(const ClipTransitionOption0DipToColor& node, const QJsonObject& src);
+QString checkTree(const ClipTransitionOption0Wipe& node, const QJsonObject& src);
+QString checkTree(const ClipTransitionOption0Push& node, const QJsonObject& src);
+QString checkTree(const ClipTransitionOption0Slide& node, const QJsonObject& src);
+QString checkTree(const ClipTransitionOption0Zoom& node, const QJsonObject& src);
+QString checkTree(const ClipTransitionOption0Whip& node, const QJsonObject& src);
+QString checkTree(const ClipTransitionOption0ZoomBlur& node, const QJsonObject& src);
+QString checkTree(const ClipTransitionOption0Glitch& node, const QJsonObject& src);
+QString checkTree(const ClipTransitionOption0GradientWipe& node, const QJsonObject& src);
+QString checkTree(const ClipTransitionOption0Iris& node, const QJsonObject& src);
+QString checkTree(const ClipTransitionOption0LightLeak& node, const QJsonObject& src);
+QString checkTree(const ClipTransitionOption1& node, const QJsonObject& src);
+QString checkTree(const ClipTextStyleStroke& node, const QJsonObject& src);
+QString checkTree(const ClipTextStyleShadow& node, const QJsonObject& src);
+QString checkTree(const ClipTextStyleBackground& node, const QJsonObject& src);
+QString checkTree(const ShapeFillSolid& node, const QJsonObject& src);
+QString checkTree(const ShapeFillLinearStopsItem& node, const QJsonObject& src);
+QString checkTree(const ShapeFillLinear& node, const QJsonObject& src);
+QString checkTree(const ShapeFillRadialStopsItem& node, const QJsonObject& src);
+QString checkTree(const ShapeFillRadial& node, const QJsonObject& src);
+QString checkTree(const ClipTextStyle& node, const QJsonObject& src);
+QString checkTree(const ClipShapeStyle& node, const QJsonObject& src);
+QString checkTree(const ClipModel3DCamera& node, const QJsonObject& src);
+QString checkTree(const ClipModel3DAnimation& node, const QJsonObject& src);
+QString checkTree(const ClipModel3DStyleBackgroundTrue& node, const QJsonObject& src);
+QString checkTree(const ClipModel3DStyleBackgroundFalse& node, const QJsonObject& src);
+QString checkTree(const ClipModel3DStyleBake& node, const QJsonObject& src);
+QString checkTree(const ClipModel3DStyleReference& node, const QJsonObject& src);
+QString checkTree(const ClipModel3DStyle& node, const QJsonObject& src);
+QString checkTree(const CaptionStyleOutline& node, const QJsonObject& src);
+QString checkTree(const CaptionStyleBackground& node, const QJsonObject& src);
+QString checkTree(const CaptionStyle& node, const QJsonObject& src);
+QString checkTree(const ClipCaption& node, const QJsonObject& src);
+QString checkTree(const ClipAnimationBeat& node, const QJsonObject& src);
+QString checkTree(const CustomClipAnimationMask& node, const QJsonObject& src);
+QString checkTree(const CustomClipAnimationBakedFrom& node, const QJsonObject& src);
+QString checkTree(const CustomClipAnimation& node, const QJsonObject& src);
+QString checkTree(const ClipAnimationStyleTracksItemKeyframesItem& node, const QJsonObject& src);
+QString checkTree(const ClipAnimationStyleTracksItem& node, const QJsonObject& src);
+QString checkTree(const ClipAnimationTextAnimatorOption0& node, const QJsonObject& src);
+QString checkTree(const ClipAnimationTextAnimatorOption1& node, const QJsonObject& src);
+QString checkTree(const ClipAnimationStagger& node, const QJsonObject& src);
+QString checkTree(const ClipAnimationCaret& node, const QJsonObject& src);
+QString checkTree(const ClipAnimation& node, const QJsonObject& src);
+QString checkTree(const TimelineClipAnimationLinksItemOption0& node, const QJsonObject& src);
+QString checkTree(const TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem& node, const QJsonObject& src);
+QString checkTree(const TimelineClipAnimationLinksItemOption1& node, const QJsonObject& src);
+QString checkTree(const ClipMask& node, const QJsonObject& src);
+QString checkTree(const ClipMatte& node, const QJsonObject& src);
+QString checkTree(const ClipGeneratedMatteSourceRange& node, const QJsonObject& src);
+QString checkTree(const ClipGeneratedMatteVersionsItem& node, const QJsonObject& src);
+QString checkTree(const ClipGeneratedMatte& node, const QJsonObject& src);
+QString checkTree(const TrackBindingOffset& node, const QJsonObject& src);
+QString checkTree(const TrackBinding& node, const QJsonObject& src);
+QString checkTree(const ReframeSample& node, const QJsonObject& src);
+QString checkTree(const ReframeKeyframe& node, const QJsonObject& src);
+QString checkTree(const ClipReframe& node, const QJsonObject& src);
+QString checkTree(const ClipTimeRemapKeyframesItem& node, const QJsonObject& src);
+QString checkTree(const ClipTimeRemap& node, const QJsonObject& src);
+QString checkTree(const MidiExpressionPoint& node, const QJsonObject& src);
+QString checkTree(const MidiNoteExpression& node, const QJsonObject& src);
+QString checkTree(const MidiNote& node, const QJsonObject& src);
+QString checkTree(const MidiControllerPoint& node, const QJsonObject& src);
+QString checkTree(const MidiControllerLane& node, const QJsonObject& src);
+QString checkTree(const ClipHarmony& node, const QJsonObject& src);
+QString checkTree(const TimelineClipPatternRowCyclesValue& node, const QJsonObject& src);
+QString checkTree(const TimelineClip& node, const QJsonObject& src);
+QString checkTree(const TimelineMarker& node, const QJsonObject& src);
+QString checkTree(const TimelineDocumentStoryboardMaterializationsItem& node, const QJsonObject& src);
+QString checkTree(const TranscriptLine& node, const QJsonObject& src);
+QString checkTree(const TimelineTempoTimeSignature& node, const QJsonObject& src);
+QString checkTree(const TimelineTempo& node, const QJsonObject& src);
+QString checkTree(const TimelineMasterChannel& node, const QJsonObject& src);
+QString checkTree(const TimelineMusic& node, const QJsonObject& src);
+QString checkTree(const ProductionReferenceBinding& node, const QJsonObject& src);
+QString checkTree(const CreativeContextOrigin& node, const QJsonObject& src);
+QString checkTree(const CreativeContext& node, const QJsonObject& src);
+QString checkTree(const TimelineSetupGenerationSettingsVideo& node, const QJsonObject& src);
+QString checkTree(const TimelineSetupGenerationSettingsVoice& node, const QJsonObject& src);
+QString checkTree(const TimelineSetupGenerationSettings& node, const QJsonObject& src);
+QString checkTree(const TimelineSetupPreparedGenerationRequestsItem& node, const QJsonObject& src);
+QString checkTree(const TimelineSetupPreparedGeneration& node, const QJsonObject& src);
+QString checkTree(const ProductionSpeechBindingVoice& node, const QJsonObject& src);
+QString checkTree(const ProductionSpeechBinding& node, const QJsonObject& src);
+QString checkTree(const ProductionReference& node, const QJsonObject& src);
+QString checkTree(const ProductionProtectedInput& node, const QJsonObject& src);
+QString checkTree(const Production& node, const QJsonObject& src);
+QString checkTree(const TimelineBeat& node, const QJsonObject& src);
+QString checkTree(const TimelineSetupDirectorModel& node, const QJsonObject& src);
+QString checkTree(const TimelineSetup& node, const QJsonObject& src);
+QString checkTree(const TimelineSourceScenesValue& node, const QJsonObject& src);
+QString checkTree(const TimelineSource& node, const QJsonObject& src);
+QString checkTree(const MediaTrackSample& node, const QJsonObject& src);
+QString checkTree(const MediaTrackProvenance& node, const QJsonObject& src);
+QString checkTree(const MediaTrack& node, const QJsonObject& src);
+QString checkTree(const TimelineCamera2dPosition& node, const QJsonObject& src);
+QString checkTree(const TimelineCamera2dKeyframesItemPosition& node, const QJsonObject& src);
+QString checkTree(const TimelineCamera2dKeyframesItem& node, const QJsonObject& src);
+QString checkTree(const TimelineCamera2d& node, const QJsonObject& src);
+QString checkTree(const TimelineDocument& node, const QJsonObject& src);
+QString checkTree(const TimelineSequenceResponseStoryboardMaterializationsItem& node, const QJsonObject& src);
+QString checkTree(const TimelineSequenceResponse& node, const QJsonObject& src);
+QString checkTree(const TrackEffect& node, const QJsonValue& src);
+QString checkTree(const DrumPadTable& node, const QJsonValue& src);
+QString checkTree(const MidiInstrument& node, const QJsonValue& src);
+QString checkTree(const AutomationTarget& node, const QJsonValue& src);
+QString checkTree(const StepAutomationTarget& node, const QJsonValue& src);
+QString checkTree(const StepRowAssignment& node, const QJsonValue& src);
+QString checkTree(const StepCondition& node, const QJsonValue& src);
+QString checkTree(const ClipAudioEffect& node, const QJsonValue& src);
+QString checkTree(const ClipLayoutPadding& node, const QJsonValue& src);
+QString checkTree(const ClipLayoutWidth& node, const QJsonValue& src);
+QString checkTree(const ClipEffectOption0& node, const QJsonValue& src);
+QString checkTree(const ClipEffect& node, const QJsonValue& src);
+QString checkTree(const ClipTransitionOption0& node, const QJsonValue& src);
+QString checkTree(const ClipTransition& node, const QJsonValue& src);
+QString checkTree(const ShapeFill& node, const QJsonValue& src);
+QString checkTree(const ClipShapeStyleFill& node, const QJsonValue& src);
+QString checkTree(const ClipModel3DStyleBackground& node, const QJsonValue& src);
+QString checkTree(const ClipAnimationParamsValue& node, const QJsonValue& src);
+QString checkTree(const ClipAnimationTextAnimator& node, const QJsonValue& src);
+QString checkTree(const TimelineClipAnimationLinksItem& node, const QJsonValue& src);
+
+// Checks TrackGainEffect and each struct inside it against `src`.
+inline QString checkTree(const TrackGainEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TrackGainEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TrackEq3Effect and each struct inside it against `src`.
+inline QString checkTree(const TrackEq3Effect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TrackEq3Effect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TrackFilterEffect and each struct inside it against `src`.
+inline QString checkTree(const TrackFilterEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TrackFilterEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TrackCompressorEffect and each struct inside it against `src`.
+inline QString checkTree(const TrackCompressorEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TrackCompressorEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TrackFableEffect and each struct inside it against `src`.
+inline QString checkTree(const TrackFableEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TrackFableEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks VstPluginRef and each struct inside it against `src`.
+inline QString checkTree(const VstPluginRef& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("VstPluginRef")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TrackVstEffect and each struct inside it against `src`.
+inline QString checkTree(const TrackVstEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TrackVstEffect")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::TrackVstEffect::Field::Plugin) && node.plugin.has_value()) { if (const QString e = checkTree(node.plugin->get(), src.value(QStringLiteral("plugin")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks TrackColorCorrectionEffect and each struct inside it against `src`.
+inline QString checkTree(const TrackColorCorrectionEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TrackColorCorrectionEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TrackVideoBlurEffect and each struct inside it against `src`.
+inline QString checkTree(const TrackVideoBlurEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TrackVideoBlurEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TrackSharpenEffect and each struct inside it against `src`.
+inline QString checkTree(const TrackSharpenEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TrackSharpenEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TrackVignetteEffect and each struct inside it against `src`.
+inline QString checkTree(const TrackVignetteEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TrackVignetteEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TrackChromaKeyEffect and each struct inside it against `src`.
+inline QString checkTree(const TrackChromaKeyEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TrackChromaKeyEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks JuceMidiInstrument and each struct inside it against `src`.
+inline QString checkTree(const JuceMidiInstrument& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("JuceMidiInstrument")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks SamplerZone and each struct inside it against `src`.
+inline QString checkTree(const SamplerZone& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("SamplerZone")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks SamplerMidiInstrument and each struct inside it against `src`.
+inline QString checkTree(const SamplerMidiInstrument& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("SamplerMidiInstrument")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::SamplerMidiInstrument::Field::Zones)) { { const QJsonArray a0 = src.value(QStringLiteral("zones")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.zones) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ModalMidiInstrument and each struct inside it against `src`.
+inline QString checkTree(const ModalMidiInstrument& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ModalMidiInstrument")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks VstMidiInstrument and each struct inside it against `src`.
+inline QString checkTree(const VstMidiInstrument& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("VstMidiInstrument")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::VstMidiInstrument::Field::Plugin) && node.plugin.has_value()) { if (const QString e = checkTree(node.plugin->get(), src.value(QStringLiteral("plugin")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks MidiInstrumentSubtractive and each struct inside it against `src`.
+inline QString checkTree(const MidiInstrumentSubtractive& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MidiInstrumentSubtractive")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks MidiInstrumentWavetableLfo and each struct inside it against `src`.
+inline QString checkTree(const MidiInstrumentWavetableLfo& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MidiInstrumentWavetableLfo")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks WavetableOscillator and each struct inside it against `src`.
+inline QString checkTree(const WavetableOscillator& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("WavetableOscillator")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks MidiEnvelope and each struct inside it against `src`.
+inline QString checkTree(const MidiEnvelope& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MidiEnvelope")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks MidiInstrumentWavetable and each struct inside it against `src`.
+inline QString checkTree(const MidiInstrumentWavetable& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MidiInstrumentWavetable")); !e.isEmpty()) { return e; }
+    if (node.lfo.has_value()) { if (const QString e = checkTree(node.lfo->get(), src.value(QStringLiteral("lfo")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::MidiInstrumentWavetable::Field::OscA)) { if (const QString e = checkTree(node.oscA, src.value(QStringLiteral("oscA")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::MidiInstrumentWavetable::Field::OscB)) { if (const QString e = checkTree(node.oscB, src.value(QStringLiteral("oscB")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::MidiInstrumentWavetable::Field::AmpEnv)) { if (const QString e = checkTree(node.ampEnv, src.value(QStringLiteral("ampEnv")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::MidiInstrumentWavetable::Field::ModEnv)) { if (const QString e = checkTree(node.modEnv, src.value(QStringLiteral("modEnv")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks MidiInstrumentBass and each struct inside it against `src`.
+inline QString checkTree(const MidiInstrumentBass& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MidiInstrumentBass")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::MidiInstrumentBass::Field::AmpEnv)) { if (const QString e = checkTree(node.ampEnv, src.value(QStringLiteral("ampEnv")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks DrumPadFilter and each struct inside it against `src`.
+inline QString checkTree(const DrumPadFilter& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("DrumPadFilter")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks DrumPad and each struct inside it against `src`.
+inline QString checkTree(const DrumPad& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("DrumPad")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::DrumPad::Field::Table)) { if (const QString e = checkTree(node.table, src.value(QStringLiteral("table"))); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::DrumPad::Field::Filter) && node.filter.has_value()) { if (const QString e = checkTree(node.filter->get(), src.value(QStringLiteral("filter")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks MidiInstrumentDrum and each struct inside it against `src`.
+inline QString checkTree(const MidiInstrumentDrum& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MidiInstrumentDrum")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::MidiInstrumentDrum::Field::Pads)) { { const QJsonArray a0 = src.value(QStringLiteral("pads")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.pads) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks TimelineChord and each struct inside it against `src`.
+inline QString checkTree(const TimelineChord& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineChord")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks AutomationTargetMixer and each struct inside it against `src`.
+inline QString checkTree(const AutomationTargetMixer& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("AutomationTargetMixer")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks AutomationTargetDevice and each struct inside it against `src`.
+inline QString checkTree(const AutomationTargetDevice& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("AutomationTargetDevice")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks AutomationTargetClip and each struct inside it against `src`.
+inline QString checkTree(const AutomationTargetClip& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("AutomationTargetClip")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks AutomationLanePointsItem and each struct inside it against `src`.
+inline QString checkTree(const AutomationLanePointsItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("AutomationLanePointsItem")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks AutomationLane and each struct inside it against `src`.
+inline QString checkTree(const AutomationLane& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("AutomationLane")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::AutomationLane::Field::Target)) { if (const QString e = checkTree(node.target, src.value(QStringLiteral("target"))); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::AutomationLane::Field::Points)) { { const QJsonArray a0 = src.value(QStringLiteral("points")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.points) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks StepKey and each struct inside it against `src`.
+inline QString checkTree(const StepKey& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepKey")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks StepRowAssignmentNote and each struct inside it against `src`.
+inline QString checkTree(const StepRowAssignmentNote& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepRowAssignmentNote")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks StepRowAssignmentMelodic and each struct inside it against `src`.
+inline QString checkTree(const StepRowAssignmentMelodic& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepRowAssignmentMelodic")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks StepRowAssignmentKit and each struct inside it against `src`.
+inline QString checkTree(const StepRowAssignmentKit& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepRowAssignmentKit")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks StepRowAssignmentDegree and each struct inside it against `src`.
+inline QString checkTree(const StepRowAssignmentDegree& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepRowAssignmentDegree")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks StepAutomationTargetCc and each struct inside it against `src`.
+inline QString checkTree(const StepAutomationTargetCc& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepAutomationTargetCc")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks StepAutomationTargetPitchBend and each struct inside it against `src`.
+inline QString checkTree(const StepAutomationTargetPitchBend& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepAutomationTargetPitchBend")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks StepAutomationTargetChannelPressure and each struct inside it against `src`.
+inline QString checkTree(const StepAutomationTargetChannelPressure& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepAutomationTargetChannelPressure")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks StepAutomationTargetDevice and each struct inside it against `src`.
+inline QString checkTree(const StepAutomationTargetDevice& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepAutomationTargetDevice")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks StepRowAssignmentAutomation and each struct inside it against `src`.
+inline QString checkTree(const StepRowAssignmentAutomation& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepRowAssignmentAutomation")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::StepRowAssignmentAutomation::Field::Target)) { if (const QString e = checkTree(node.target, src.value(QStringLiteral("target"))); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks StepConditionAlways and each struct inside it against `src`.
+inline QString checkTree(const StepConditionAlways& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepConditionAlways")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks StepConditionRecurrence and each struct inside it against `src`.
+inline QString checkTree(const StepConditionRecurrence& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepConditionRecurrence")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks StepConditionFirst and each struct inside it against `src`.
+inline QString checkTree(const StepConditionFirst& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepConditionFirst")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks StepConditionLast and each struct inside it against `src`.
+inline QString checkTree(const StepConditionLast& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepConditionLast")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks StepCell and each struct inside it against `src`.
+inline QString checkTree(const StepCell& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepCell")); !e.isEmpty()) { return e; }
+    if (node.condition.has_value()) { if (const QString e = checkTree(node.condition->get(), src.value(QStringLiteral("condition"))); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks StepRow and each struct inside it against `src`.
+inline QString checkTree(const StepRow& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepRow")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::StepRow::Field::Assignment)) { if (const QString e = checkTree(node.assignment, src.value(QStringLiteral("assignment"))); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::StepRow::Field::Steps)) { { const QJsonArray a0 = src.value(QStringLiteral("steps")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.steps) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks StepPattern and each struct inside it against `src`.
+inline QString checkTree(const StepPattern& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("StepPattern")); !e.isEmpty()) { return e; }
+    if (node.key.has_value()) { if (const QString e = checkTree(node.key->get(), src.value(QStringLiteral("key")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::StepPattern::Field::Rows)) { { const QJsonArray a0 = src.value(QStringLiteral("rows")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.rows) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks TimelineTrack and each struct inside it against `src`.
+inline QString checkTree(const TimelineTrack& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineTrack")); !e.isEmpty()) { return e; }
+    if (node.effects.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("effects")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.effects)) { if (const QString e = checkTree(el0, a0.at(i0)); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.instrument.has_value()) { if (const QString e = checkTree(node.instrument->get(), src.value(QStringLiteral("instrument"))); !e.isEmpty()) { return e; } }
+    if (node.chords.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("chords")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.chords)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.automation.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("automation")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.automation)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.stepTemplate.has_value()) { if (const QString e = checkTree(node.stepTemplate->get(), src.value(QStringLiteral("stepTemplate")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks TimelineTrackFolder and each struct inside it against `src`.
+inline QString checkTree(const TimelineTrackFolder& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineTrackFolder")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineClipQuantize and each struct inside it against `src`.
+inline QString checkTree(const TimelineClipQuantize& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineClipQuantize")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ProductionGenerationSnapshotReferencesItem and each struct inside it against `src`.
+inline QString checkTree(const ProductionGenerationSnapshotReferencesItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ProductionGenerationSnapshotReferencesItem")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ProductionGenerationSnapshotSpeech and each struct inside it against `src`.
+inline QString checkTree(const ProductionGenerationSnapshotSpeech& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ProductionGenerationSnapshotSpeech")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ProductionPlayableWindow and each struct inside it against `src`.
+inline QString checkTree(const ProductionPlayableWindow& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ProductionPlayableWindow")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ProductionGenerationSnapshotSourceContext and each struct inside it against `src`.
+inline QString checkTree(const ProductionGenerationSnapshotSourceContext& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ProductionGenerationSnapshotSourceContext")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ProductionGenerationSnapshot and each struct inside it against `src`.
+inline QString checkTree(const ProductionGenerationSnapshot& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ProductionGenerationSnapshot")); !e.isEmpty()) { return e; }
+    if (node.references.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("references")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.references)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.speech.has_value()) { if (const QString e = checkTree(node.speech->get(), src.value(QStringLiteral("speech")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.playableWindow.has_value()) { if (const QString e = checkTree(node.playableWindow->get(), src.value(QStringLiteral("playableWindow")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.sourceContext.has_value()) { if (const QString e = checkTree(node.sourceContext->get(), src.value(QStringLiteral("sourceContext")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks CaptionWord and each struct inside it against `src`.
+inline QString checkTree(const CaptionWord& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("CaptionWord")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ProductionCandidateResultAudio and each struct inside it against `src`.
+inline QString checkTree(const ProductionCandidateResultAudio& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ProductionCandidateResultAudio")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ProductionCandidateResultAudio::Field::Words)) { { const QJsonArray a0 = src.value(QStringLiteral("words")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.words) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ProductionCandidateResult and each struct inside it against `src`.
+inline QString checkTree(const ProductionCandidateResult& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ProductionCandidateResult")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ProductionCandidateResult::Field::PlayableWindow)) { if (const QString e = checkTree(node.playableWindow, src.value(QStringLiteral("playableWindow")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.audio.has_value()) { if (const QString e = checkTree(node.audio->get(), src.value(QStringLiteral("audio")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipVersionGenerationRecipe and each struct inside it against `src`.
+inline QString checkTree(const ClipVersionGenerationRecipe& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipVersionGenerationRecipe")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipVersionLineDeliverySourceContextVoice and each struct inside it against `src`.
+inline QString checkTree(const ClipVersionLineDeliverySourceContextVoice& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipVersionLineDeliverySourceContextVoice")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipVersionLineDeliverySourceContext and each struct inside it against `src`.
+inline QString checkTree(const ClipVersionLineDeliverySourceContext& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipVersionLineDeliverySourceContext")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ClipVersionLineDeliverySourceContext::Field::Voice)) { if (const QString e = checkTree(node.voice, src.value(QStringLiteral("voice")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipVersionLineDelivery and each struct inside it against `src`.
+inline QString checkTree(const ClipVersionLineDelivery& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipVersionLineDelivery")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ClipVersionLineDelivery::Field::SourceContext)) { if (const QString e = checkTree(node.sourceContext, src.value(QStringLiteral("sourceContext")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipVersionSourceMapping and each struct inside it against `src`.
+inline QString checkTree(const ClipVersionSourceMapping& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipVersionSourceMapping")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipVersionMediaEditSourceContext and each struct inside it against `src`.
+inline QString checkTree(const ClipVersionMediaEditSourceContext& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipVersionMediaEditSourceContext")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipVersionMediaEdit and each struct inside it against `src`.
+inline QString checkTree(const ClipVersionMediaEdit& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipVersionMediaEdit")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ClipVersionMediaEdit::Field::SourceContext)) { if (const QString e = checkTree(node.sourceContext, src.value(QStringLiteral("sourceContext")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks MusicKey and each struct inside it against `src`.
+inline QString checkTree(const MusicKey& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MusicKey")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks MusicGenerationRecordSplice and each struct inside it against `src`.
+inline QString checkTree(const MusicGenerationRecordSplice& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MusicGenerationRecordSplice")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks MusicGenerationRecordAlignment and each struct inside it against `src`.
+inline QString checkTree(const MusicGenerationRecordAlignment& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MusicGenerationRecordAlignment")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks MusicGenerationRecord and each struct inside it against `src`.
+inline QString checkTree(const MusicGenerationRecord& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MusicGenerationRecord")); !e.isEmpty()) { return e; }
+    if (node.key.has_value()) { if (const QString e = checkTree(node.key->get(), src.value(QStringLiteral("key")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.splice.has_value()) { if (const QString e = checkTree(node.splice->get(), src.value(QStringLiteral("splice")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.alignment.has_value()) { if (const QString e = checkTree(node.alignment->get(), src.value(QStringLiteral("alignment")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipVersion and each struct inside it against `src`.
+inline QString checkTree(const ClipVersion& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipVersion")); !e.isEmpty()) { return e; }
+    if (node.productionSnapshot.has_value()) { if (const QString e = checkTree(node.productionSnapshot->get(), src.value(QStringLiteral("productionSnapshot")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.productionResult.has_value()) { if (const QString e = checkTree(node.productionResult->get(), src.value(QStringLiteral("productionResult")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.generationRecipe.has_value()) { if (const QString e = checkTree(node.generationRecipe->get(), src.value(QStringLiteral("generationRecipe")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.lineDelivery.has_value()) { if (const QString e = checkTree(node.lineDelivery->get(), src.value(QStringLiteral("lineDelivery")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.sourceMapping.has_value()) { if (const QString e = checkTree(node.sourceMapping->get(), src.value(QStringLiteral("sourceMapping")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.mediaEdit.has_value()) { if (const QString e = checkTree(node.mediaEdit->get(), src.value(QStringLiteral("mediaEdit")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.musicGeneration.has_value()) { if (const QString e = checkTree(node.musicGeneration->get(), src.value(QStringLiteral("musicGeneration")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipEchoEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipEchoEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipEchoEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipReverbEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipReverbEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipReverbEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipDistortionEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipDistortionEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipDistortionEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransformPosition and each struct inside it against `src`.
+inline QString checkTree(const ClipTransformPosition& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransformPosition")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransformScale and each struct inside it against `src`.
+inline QString checkTree(const ClipTransformScale& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransformScale")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransformAnchor and each struct inside it against `src`.
+inline QString checkTree(const ClipTransformAnchor& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransformAnchor")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransform and each struct inside it against `src`.
+inline QString checkTree(const ClipTransform& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransform")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ClipTransform::Field::Position)) { if (const QString e = checkTree(node.position, src.value(QStringLiteral("position")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::ClipTransform::Field::Scale)) { if (const QString e = checkTree(node.scale, src.value(QStringLiteral("scale")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::ClipTransform::Field::Anchor)) { if (const QString e = checkTree(node.anchor, src.value(QStringLiteral("anchor")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks AnimationKeyframe and each struct inside it against `src`.
+inline QString checkTree(const AnimationKeyframe& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("AnimationKeyframe")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks AnimationPropertyCurve and each struct inside it against `src`.
+inline QString checkTree(const AnimationPropertyCurve& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("AnimationPropertyCurve")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::AnimationPropertyCurve::Field::Keyframes)) { { const QJsonArray a0 = src.value(QStringLiteral("keyframes")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.keyframes) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipBypassedFixedEffectsMotion and each struct inside it against `src`.
+inline QString checkTree(const ClipBypassedFixedEffectsMotion& node, const QJsonObject& src) {
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipBypassedFixedEffectsMotion")); !e.isEmpty()) { return e; }
+    if (node.transform.has_value()) { if (const QString e = checkTree(node.transform->get(), src.value(QStringLiteral("transform")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.curves.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("curves")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.curves)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipBypassedFixedEffectsOpacity and each struct inside it against `src`.
+inline QString checkTree(const ClipBypassedFixedEffectsOpacity& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipBypassedFixedEffectsOpacity")); !e.isEmpty()) { return e; }
+    if (node.curves.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("curves")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.curves)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipBypassedFixedEffectsVolume and each struct inside it against `src`.
+inline QString checkTree(const ClipBypassedFixedEffectsVolume& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipBypassedFixedEffectsVolume")); !e.isEmpty()) { return e; }
+    if (node.curves.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("curves")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.curves)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipBypassedFixedEffects and each struct inside it against `src`.
+inline QString checkTree(const ClipBypassedFixedEffects& node, const QJsonObject& src) {
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipBypassedFixedEffects")); !e.isEmpty()) { return e; }
+    if (node.motion.has_value()) { if (const QString e = checkTree(node.motion->get(), src.value(QStringLiteral("motion")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.opacity.has_value()) { if (const QString e = checkTree(node.opacity->get(), src.value(QStringLiteral("opacity")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.volume.has_value()) { if (const QString e = checkTree(node.volume->get(), src.value(QStringLiteral("volume")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipLayoutPaddingOption1 and each struct inside it against `src`.
+inline QString checkTree(const ClipLayoutPaddingOption1& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipLayoutPaddingOption1")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipLayout and each struct inside it against `src`.
+inline QString checkTree(const ClipLayout& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipLayout")); !e.isEmpty()) { return e; }
+    if (node.padding.has_value()) { if (const QString e = checkTree(node.padding->get(), src.value(QStringLiteral("padding"))); !e.isEmpty()) { return e; } }
+    if (node.width.has_value()) { if (const QString e = checkTree(node.width->get(), src.value(QStringLiteral("width"))); !e.isEmpty()) { return e; } }
+    if (node.height.has_value()) { if (const QString e = checkTree(node.height->get(), src.value(QStringLiteral("height"))); !e.isEmpty()) { return e; } }
+    if (node.minWidth.has_value()) { if (const QString e = checkTree(node.minWidth->get(), src.value(QStringLiteral("minWidth"))); !e.isEmpty()) { return e; } }
+    if (node.maxWidth.has_value()) { if (const QString e = checkTree(node.maxWidth->get(), src.value(QStringLiteral("maxWidth"))); !e.isEmpty()) { return e; } }
+    if (node.minHeight.has_value()) { if (const QString e = checkTree(node.minHeight->get(), src.value(QStringLiteral("minHeight"))); !e.isEmpty()) { return e; } }
+    if (node.maxHeight.has_value()) { if (const QString e = checkTree(node.maxHeight->get(), src.value(QStringLiteral("maxHeight"))); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipFlexItem and each struct inside it against `src`.
+inline QString checkTree(const ClipFlexItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipFlexItem")); !e.isEmpty()) { return e; }
+    if (node.basis.has_value()) { if (const QString e = checkTree(node.basis->get(), src.value(QStringLiteral("basis"))); !e.isEmpty()) { return e; } }
+    if (node.width.has_value()) { if (const QString e = checkTree(node.width->get(), src.value(QStringLiteral("width"))); !e.isEmpty()) { return e; } }
+    if (node.height.has_value()) { if (const QString e = checkTree(node.height->get(), src.value(QStringLiteral("height"))); !e.isEmpty()) { return e; } }
+    if (node.margin.has_value()) { if (const QString e = checkTree(node.margin->get(), src.value(QStringLiteral("margin"))); !e.isEmpty()) { return e; } }
+    if (node.inset.has_value()) { if (const QString e = checkTree(node.inset->get(), src.value(QStringLiteral("inset"))); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipRepeaterPositionStep and each struct inside it against `src`.
+inline QString checkTree(const ClipRepeaterPositionStep& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipRepeaterPositionStep")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipRepeaterRowStep and each struct inside it against `src`.
+inline QString checkTree(const ClipRepeaterRowStep& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipRepeaterRowStep")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipRepeaterColorStep and each struct inside it against `src`.
+inline QString checkTree(const ClipRepeaterColorStep& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipRepeaterColorStep")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipRepeater and each struct inside it against `src`.
+inline QString checkTree(const ClipRepeater& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipRepeater")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ClipRepeater::Field::PositionStep)) { if (const QString e = checkTree(node.positionStep, src.value(QStringLiteral("positionStep")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.rowStep.has_value()) { if (const QString e = checkTree(node.rowStep->get(), src.value(QStringLiteral("rowStep")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.colorStep.has_value()) { if (const QString e = checkTree(node.colorStep->get(), src.value(QStringLiteral("colorStep")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks TimelineClipMotionBlur and each struct inside it against `src`.
+inline QString checkTree(const TimelineClipMotionBlur& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineClipMotionBlur")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineClipSteppedTime and each struct inside it against `src`.
+inline QString checkTree(const TimelineClipSteppedTime& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineClipSteppedTime")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineClipTemporalEcho and each struct inside it against `src`.
+inline QString checkTree(const TimelineClipTemporalEcho& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineClipTemporalEcho")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipCrop and each struct inside it against `src`.
+inline QString checkTree(const ClipCrop& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipCrop")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipDenoiseEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipDenoiseEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipDenoiseEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipStabilizeAnalysisSource and each struct inside it against `src`.
+inline QString checkTree(const ClipStabilizeAnalysisSource& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipStabilizeAnalysisSource")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipStabilizeAnalysisSamplesItem and each struct inside it against `src`.
+inline QString checkTree(const ClipStabilizeAnalysisSamplesItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipStabilizeAnalysisSamplesItem")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipStabilizeAnalysis and each struct inside it against `src`.
+inline QString checkTree(const ClipStabilizeAnalysis& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipStabilizeAnalysis")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ClipStabilizeAnalysis::Field::Source)) { if (const QString e = checkTree(node.source, src.value(QStringLiteral("source")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::ClipStabilizeAnalysis::Field::Samples)) { { const QJsonArray a0 = src.value(QStringLiteral("samples")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.samples) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipStabilizeEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipStabilizeEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipStabilizeEffect")); !e.isEmpty()) { return e; }
+    if (node.analysis.has_value()) { if (const QString e = checkTree(node.analysis->get(), src.value(QStringLiteral("analysis")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipDeflickerAnalysisSource and each struct inside it against `src`.
+inline QString checkTree(const ClipDeflickerAnalysisSource& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipDeflickerAnalysisSource")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipDeflickerAnalysisSamplesItem and each struct inside it against `src`.
+inline QString checkTree(const ClipDeflickerAnalysisSamplesItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipDeflickerAnalysisSamplesItem")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipDeflickerAnalysis and each struct inside it against `src`.
+inline QString checkTree(const ClipDeflickerAnalysis& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipDeflickerAnalysis")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ClipDeflickerAnalysis::Field::Source)) { if (const QString e = checkTree(node.source, src.value(QStringLiteral("source")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::ClipDeflickerAnalysis::Field::Samples)) { { const QJsonArray a0 = src.value(QStringLiteral("samples")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.samples) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipDeflickerEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipDeflickerEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipDeflickerEffect")); !e.isEmpty()) { return e; }
+    if (node.analysis.has_value()) { if (const QString e = checkTree(node.analysis->get(), src.value(QStringLiteral("analysis")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipDebandEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipDebandEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipDebandEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks EffectMaskVertex and each struct inside it against `src`.
+inline QString checkTree(const EffectMaskVertex& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("EffectMaskVertex")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks EffectMask and each struct inside it against `src`.
+inline QString checkTree(const EffectMask& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("EffectMask")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::EffectMask::Field::Vertices)) { { const QJsonArray a0 = src.value(QStringLiteral("vertices")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.vertices) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipSecondaryColorEffectHueCurveItem and each struct inside it against `src`.
+inline QString checkTree(const ClipSecondaryColorEffectHueCurveItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipSecondaryColorEffectHueCurveItem")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipSecondaryColorEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipSecondaryColorEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipSecondaryColorEffect")); !e.isEmpty()) { return e; }
+    if (node.masks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("masks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.masks)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.hueCurve.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("hueCurve")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.hueCurve)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.saturationCurve.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("saturationCurve")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.saturationCurve)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipExposureEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipExposureEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipExposureEffect")); !e.isEmpty()) { return e; }
+    if (node.masks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("masks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.masks)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipHueSatCurvesEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipHueSatCurvesEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipHueSatCurvesEffect")); !e.isEmpty()) { return e; }
+    if (node.masks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("masks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.masks)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.hueVsSat.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("hueVsSat")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.hueVsSat)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.hueVsHue.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("hueVsHue")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.hueVsHue)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.hueVsLuma.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("hueVsLuma")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.hueVsLuma)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.lumaVsSat.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("lumaVsSat")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.lumaVsSat)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.satVsSat.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("satVsSat")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.satVsSat)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipColorEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipColorEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipColorEffect")); !e.isEmpty()) { return e; }
+    if (node.masks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("masks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.masks)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipBlurEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipBlurEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipBlurEffect")); !e.isEmpty()) { return e; }
+    if (node.masks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("masks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.masks)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipPixelateEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipPixelateEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipPixelateEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipPosterizeEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipPosterizeEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipPosterizeEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipDirectionalBlurEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipDirectionalBlurEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipDirectionalBlurEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipLensDistortionEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipLensDistortionEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipLensDistortionEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipStylizeEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipStylizeEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipStylizeEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipGeneratorEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipGeneratorEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipGeneratorEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipLutEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipLutEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipLutEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipGlowEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipGlowEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipGlowEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipDropShadowEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipDropShadowEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipDropShadowEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipVignetteEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipVignetteEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipVignetteEffect")); !e.isEmpty()) { return e; }
+    if (node.masks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("masks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.masks)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipSharpenEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipSharpenEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipSharpenEffect")); !e.isEmpty()) { return e; }
+    if (node.masks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("masks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.masks)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipChromaKeyEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipChromaKeyEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipChromaKeyEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks CurvePoint and each struct inside it against `src`.
+inline QString checkTree(const CurvePoint& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("CurvePoint")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipCurvesEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipCurvesEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipCurvesEffect")); !e.isEmpty()) { return e; }
+    if (node.masks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("masks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.masks)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.has(nt::schema::ClipCurvesEffect::Field::Master)) { { const QJsonArray a0 = src.value(QStringLiteral("master")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.master) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.r.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("r")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.r)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.g.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("g")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.g)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.b.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("b")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.b)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipLevelsEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipLevelsEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipLevelsEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipLiftGammaGainEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipLiftGammaGainEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipLiftGammaGainEffect")); !e.isEmpty()) { return e; }
+    if (node.masks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("masks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.masks)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipGrainEffect and each struct inside it against `src`.
+inline QString checkTree(const ClipGrainEffect& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipGrainEffect")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipEffectOption1 and each struct inside it against `src`.
+inline QString checkTree(const ClipEffectOption1& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipEffectOption1")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransitionOption0Crossfade and each struct inside it against `src`.
+inline QString checkTree(const ClipTransitionOption0Crossfade& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransitionOption0Crossfade")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransitionOption0DipToColor and each struct inside it against `src`.
+inline QString checkTree(const ClipTransitionOption0DipToColor& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransitionOption0DipToColor")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransitionOption0Wipe and each struct inside it against `src`.
+inline QString checkTree(const ClipTransitionOption0Wipe& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransitionOption0Wipe")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransitionOption0Push and each struct inside it against `src`.
+inline QString checkTree(const ClipTransitionOption0Push& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransitionOption0Push")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransitionOption0Slide and each struct inside it against `src`.
+inline QString checkTree(const ClipTransitionOption0Slide& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransitionOption0Slide")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransitionOption0Zoom and each struct inside it against `src`.
+inline QString checkTree(const ClipTransitionOption0Zoom& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransitionOption0Zoom")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransitionOption0Whip and each struct inside it against `src`.
+inline QString checkTree(const ClipTransitionOption0Whip& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransitionOption0Whip")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransitionOption0ZoomBlur and each struct inside it against `src`.
+inline QString checkTree(const ClipTransitionOption0ZoomBlur& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransitionOption0ZoomBlur")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransitionOption0Glitch and each struct inside it against `src`.
+inline QString checkTree(const ClipTransitionOption0Glitch& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransitionOption0Glitch")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransitionOption0GradientWipe and each struct inside it against `src`.
+inline QString checkTree(const ClipTransitionOption0GradientWipe& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransitionOption0GradientWipe")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransitionOption0Iris and each struct inside it against `src`.
+inline QString checkTree(const ClipTransitionOption0Iris& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransitionOption0Iris")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransitionOption0LightLeak and each struct inside it against `src`.
+inline QString checkTree(const ClipTransitionOption0LightLeak& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransitionOption0LightLeak")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTransitionOption1 and each struct inside it against `src`.
+inline QString checkTree(const ClipTransitionOption1& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTransitionOption1")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTextStyleStroke and each struct inside it against `src`.
+inline QString checkTree(const ClipTextStyleStroke& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTextStyleStroke")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTextStyleShadow and each struct inside it against `src`.
+inline QString checkTree(const ClipTextStyleShadow& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTextStyleShadow")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTextStyleBackground and each struct inside it against `src`.
+inline QString checkTree(const ClipTextStyleBackground& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTextStyleBackground")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ShapeFillSolid and each struct inside it against `src`.
+inline QString checkTree(const ShapeFillSolid& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ShapeFillSolid")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ShapeFillLinearStopsItem and each struct inside it against `src`.
+inline QString checkTree(const ShapeFillLinearStopsItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ShapeFillLinearStopsItem")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ShapeFillLinear and each struct inside it against `src`.
+inline QString checkTree(const ShapeFillLinear& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ShapeFillLinear")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ShapeFillLinear::Field::Stops)) { { const QJsonArray a0 = src.value(QStringLiteral("stops")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.stops) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ShapeFillRadialStopsItem and each struct inside it against `src`.
+inline QString checkTree(const ShapeFillRadialStopsItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ShapeFillRadialStopsItem")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ShapeFillRadial and each struct inside it against `src`.
+inline QString checkTree(const ShapeFillRadial& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ShapeFillRadial")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ShapeFillRadial::Field::Stops)) { { const QJsonArray a0 = src.value(QStringLiteral("stops")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.stops) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipTextStyle and each struct inside it against `src`.
+inline QString checkTree(const ClipTextStyle& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTextStyle")); !e.isEmpty()) { return e; }
+    if (node.stroke.has_value()) { if (const QString e = checkTree(node.stroke->get(), src.value(QStringLiteral("stroke")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.shadow.has_value()) { if (const QString e = checkTree(node.shadow->get(), src.value(QStringLiteral("shadow")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.background.has_value()) { if (const QString e = checkTree(node.background->get(), src.value(QStringLiteral("background")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.fill.has_value()) { if (const QString e = checkTree(node.fill->get(), src.value(QStringLiteral("fill"))); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipShapeStyle and each struct inside it against `src`.
+inline QString checkTree(const ClipShapeStyle& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipShapeStyle")); !e.isEmpty()) { return e; }
+    if (node.fill.has_value()) { if (const QString e = checkTree(node.fill->get(), src.value(QStringLiteral("fill"))); !e.isEmpty()) { return e; } }
+    if (node.fillStyle.has_value()) { if (const QString e = checkTree(node.fillStyle->get(), src.value(QStringLiteral("fillStyle"))); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipModel3DCamera and each struct inside it against `src`.
+inline QString checkTree(const ClipModel3DCamera& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipModel3DCamera")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipModel3DAnimation and each struct inside it against `src`.
+inline QString checkTree(const ClipModel3DAnimation& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipModel3DAnimation")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipModel3DStyleBackgroundTrue and each struct inside it against `src`.
+inline QString checkTree(const ClipModel3DStyleBackgroundTrue& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipModel3DStyleBackgroundTrue")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipModel3DStyleBackgroundFalse and each struct inside it against `src`.
+inline QString checkTree(const ClipModel3DStyleBackgroundFalse& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipModel3DStyleBackgroundFalse")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipModel3DStyleBake and each struct inside it against `src`.
+inline QString checkTree(const ClipModel3DStyleBake& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipModel3DStyleBake")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipModel3DStyleReference and each struct inside it against `src`.
+inline QString checkTree(const ClipModel3DStyleReference& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipModel3DStyleReference")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipModel3DStyle and each struct inside it against `src`.
+inline QString checkTree(const ClipModel3DStyle& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipModel3DStyle")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ClipModel3DStyle::Field::Camera)) { if (const QString e = checkTree(node.camera, src.value(QStringLiteral("camera")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::ClipModel3DStyle::Field::Animation)) { if (const QString e = checkTree(node.animation, src.value(QStringLiteral("animation")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::ClipModel3DStyle::Field::Background)) { if (const QString e = checkTree(node.background, src.value(QStringLiteral("background"))); !e.isEmpty()) { return e; } }
+    if (node.bake.has_value()) { if (const QString e = checkTree(node.bake->get(), src.value(QStringLiteral("bake")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.reference.has_value()) { if (const QString e = checkTree(node.reference->get(), src.value(QStringLiteral("reference")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks CaptionStyleOutline and each struct inside it against `src`.
+inline QString checkTree(const CaptionStyleOutline& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("CaptionStyleOutline")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks CaptionStyleBackground and each struct inside it against `src`.
+inline QString checkTree(const CaptionStyleBackground& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("CaptionStyleBackground")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks CaptionStyle and each struct inside it against `src`.
+inline QString checkTree(const CaptionStyle& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("CaptionStyle")); !e.isEmpty()) { return e; }
+    if (node.outline.has_value()) { if (const QString e = checkTree(node.outline->get(), src.value(QStringLiteral("outline")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.background.has_value()) { if (const QString e = checkTree(node.background->get(), src.value(QStringLiteral("background")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipCaption and each struct inside it against `src`.
+inline QString checkTree(const ClipCaption& node, const QJsonObject& src) {
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipCaption")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ClipCaption::Field::Words)) { { const QJsonArray a0 = src.value(QStringLiteral("words")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.words) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.style.has_value()) { if (const QString e = checkTree(node.style->get(), src.value(QStringLiteral("style")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipAnimationBeat and each struct inside it against `src`.
+inline QString checkTree(const ClipAnimationBeat& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipAnimationBeat")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks CustomClipAnimationMask and each struct inside it against `src`.
+inline QString checkTree(const CustomClipAnimationMask& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("CustomClipAnimationMask")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks CustomClipAnimationBakedFrom and each struct inside it against `src`.
+inline QString checkTree(const CustomClipAnimationBakedFrom& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("CustomClipAnimationBakedFrom")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks CustomClipAnimation and each struct inside it against `src`.
+inline QString checkTree(const CustomClipAnimation& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("CustomClipAnimation")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::CustomClipAnimation::Field::Curves)) { { const QJsonArray a0 = src.value(QStringLiteral("curves")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.curves) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.mask.has_value()) { if (const QString e = checkTree(node.mask->get(), src.value(QStringLiteral("mask")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.bakedFrom.has_value()) { if (const QString e = checkTree(node.bakedFrom->get(), src.value(QStringLiteral("bakedFrom")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipAnimationStyleTracksItemKeyframesItem and each struct inside it against `src`.
+inline QString checkTree(const ClipAnimationStyleTracksItemKeyframesItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipAnimationStyleTracksItemKeyframesItem")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ClipAnimationStyleTracksItemKeyframesItem::Field::Value)) { if (const QString e = checkTree(node.value, src.value(QStringLiteral("value"))); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ClipAnimationStyleTracksItem and each struct inside it against `src`.
+inline QString checkTree(const ClipAnimationStyleTracksItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipAnimationStyleTracksItem")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ClipAnimationStyleTracksItem::Field::Keyframes)) { { const QJsonArray a0 = src.value(QStringLiteral("keyframes")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.keyframes) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipAnimationTextAnimatorOption0 and each struct inside it against `src`.
+inline QString checkTree(const ClipAnimationTextAnimatorOption0& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipAnimationTextAnimatorOption0")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipAnimationTextAnimatorOption1 and each struct inside it against `src`.
+inline QString checkTree(const ClipAnimationTextAnimatorOption1& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipAnimationTextAnimatorOption1")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipAnimationStagger and each struct inside it against `src`.
+inline QString checkTree(const ClipAnimationStagger& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipAnimationStagger")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipAnimationCaret and each struct inside it against `src`.
+inline QString checkTree(const ClipAnimationCaret& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipAnimationCaret")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipAnimation and each struct inside it against `src`.
+inline QString checkTree(const ClipAnimation& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipAnimation")); !e.isEmpty()) { return e; }
+    if (node.beat.has_value()) { if (const QString e = checkTree(node.beat->get(), src.value(QStringLiteral("beat")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.custom.has_value()) { if (const QString e = checkTree(node.custom->get(), src.value(QStringLiteral("custom")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.styleTracks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("styleTracks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.styleTracks)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.textAnimator.has_value()) { if (const QString e = checkTree(node.textAnimator->get(), src.value(QStringLiteral("textAnimator"))); !e.isEmpty()) { return e; } }
+    if (node.stagger.has_value()) { if (const QString e = checkTree(node.stagger->get(), src.value(QStringLiteral("stagger")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.caret.has_value()) { if (const QString e = checkTree(node.caret->get(), src.value(QStringLiteral("caret")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks TimelineClipAnimationLinksItemOption0 and each struct inside it against `src`.
+inline QString checkTree(const TimelineClipAnimationLinksItemOption0& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineClipAnimationLinksItemOption0")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem and each struct inside it against `src`.
+inline QString checkTree(const TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineClipAnimationLinksItemOption1 and each struct inside it against `src`.
+inline QString checkTree(const TimelineClipAnimationLinksItemOption1& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineClipAnimationLinksItemOption1")); !e.isEmpty()) { return e; }
+    if (node.amplitudeKeyframes.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("amplitudeKeyframes")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.amplitudeKeyframes)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipMask and each struct inside it against `src`.
+inline QString checkTree(const ClipMask& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipMask")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipMatte and each struct inside it against `src`.
+inline QString checkTree(const ClipMatte& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipMatte")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipGeneratedMatteSourceRange and each struct inside it against `src`.
+inline QString checkTree(const ClipGeneratedMatteSourceRange& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipGeneratedMatteSourceRange")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipGeneratedMatteVersionsItem and each struct inside it against `src`.
+inline QString checkTree(const ClipGeneratedMatteVersionsItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipGeneratedMatteVersionsItem")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipGeneratedMatte and each struct inside it against `src`.
+inline QString checkTree(const ClipGeneratedMatte& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipGeneratedMatte")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ClipGeneratedMatte::Field::SourceRange)) { if (const QString e = checkTree(node.sourceRange, src.value(QStringLiteral("sourceRange")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.versions.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("versions")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.versions)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks TrackBindingOffset and each struct inside it against `src`.
+inline QString checkTree(const TrackBindingOffset& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TrackBindingOffset")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TrackBinding and each struct inside it against `src`.
+inline QString checkTree(const TrackBinding& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TrackBinding")); !e.isEmpty()) { return e; }
+    if (node.offset.has_value()) { if (const QString e = checkTree(node.offset->get(), src.value(QStringLiteral("offset")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ReframeSample and each struct inside it against `src`.
+inline QString checkTree(const ReframeSample& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ReframeSample")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ReframeKeyframe and each struct inside it against `src`.
+inline QString checkTree(const ReframeKeyframe& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ReframeKeyframe")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipReframe and each struct inside it against `src`.
+inline QString checkTree(const ClipReframe& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipReframe")); !e.isEmpty()) { return e; }
+    if (node.samples.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("samples")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.samples)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.keyframes.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("keyframes")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.keyframes)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipTimeRemapKeyframesItem and each struct inside it against `src`.
+inline QString checkTree(const ClipTimeRemapKeyframesItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTimeRemapKeyframesItem")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ClipTimeRemap and each struct inside it against `src`.
+inline QString checkTree(const ClipTimeRemap& node, const QJsonObject& src) {
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipTimeRemap")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::ClipTimeRemap::Field::Keyframes)) { { const QJsonArray a0 = src.value(QStringLiteral("keyframes")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.keyframes) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks MidiExpressionPoint and each struct inside it against `src`.
+inline QString checkTree(const MidiExpressionPoint& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MidiExpressionPoint")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks MidiNoteExpression and each struct inside it against `src`.
+inline QString checkTree(const MidiNoteExpression& node, const QJsonObject& src) {
+    if (const QString e = checkExtras(node, src, QStringLiteral("MidiNoteExpression")); !e.isEmpty()) { return e; }
+    if (node.pitch.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("pitch")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.pitch)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.volume.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("volume")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.volume)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.pan.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("pan")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.pan)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.brightness.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("brightness")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.brightness)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks MidiNote and each struct inside it against `src`.
+inline QString checkTree(const MidiNote& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MidiNote")); !e.isEmpty()) { return e; }
+    if (node.expression.has_value()) { if (const QString e = checkTree(node.expression->get(), src.value(QStringLiteral("expression")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks MidiControllerPoint and each struct inside it against `src`.
+inline QString checkTree(const MidiControllerPoint& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MidiControllerPoint")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks MidiControllerLane and each struct inside it against `src`.
+inline QString checkTree(const MidiControllerLane& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MidiControllerLane")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::MidiControllerLane::Field::Points)) { { const QJsonArray a0 = src.value(QStringLiteral("points")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.points) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ClipHarmony and each struct inside it against `src`.
+inline QString checkTree(const ClipHarmony& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ClipHarmony")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineClipPatternRowCyclesValue and each struct inside it against `src`.
+inline QString checkTree(const TimelineClipPatternRowCyclesValue& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineClipPatternRowCyclesValue")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineClip and each struct inside it against `src`.
+inline QString checkTree(const TimelineClip& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineClip")); !e.isEmpty()) { return e; }
+    if (node.quantize.has_value()) { if (const QString e = checkTree(node.quantize->get(), src.value(QStringLiteral("quantize")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.has(nt::schema::TimelineClip::Field::Versions)) { { const QJsonArray a0 = src.value(QStringLiteral("versions")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.versions) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.audioEffects.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("audioEffects")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.audioEffects)) { if (const QString e = checkTree(el0, a0.at(i0)); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.bypassedFixedEffects.has_value()) { if (const QString e = checkTree(node.bypassedFixedEffects->get(), src.value(QStringLiteral("bypassedFixedEffects")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.transform.has_value()) { if (const QString e = checkTree(node.transform->get(), src.value(QStringLiteral("transform")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.layout.has_value()) { if (const QString e = checkTree(node.layout->get(), src.value(QStringLiteral("layout")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.flexItem.has_value()) { if (const QString e = checkTree(node.flexItem->get(), src.value(QStringLiteral("flexItem")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.repeater.has_value()) { if (const QString e = checkTree(node.repeater->get(), src.value(QStringLiteral("repeater")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.motionBlur.has_value()) { if (const QString e = checkTree(node.motionBlur->get(), src.value(QStringLiteral("motionBlur")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.steppedTime.has_value()) { if (const QString e = checkTree(node.steppedTime->get(), src.value(QStringLiteral("steppedTime")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.temporalEcho.has_value()) { if (const QString e = checkTree(node.temporalEcho->get(), src.value(QStringLiteral("temporalEcho")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.crop.has_value()) { if (const QString e = checkTree(node.crop->get(), src.value(QStringLiteral("crop")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.effects.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("effects")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.effects)) { if (const QString e = checkTree(el0, a0.at(i0)); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.transitionIn.has_value()) { if (const QString e = checkTree(node.transitionIn->get(), src.value(QStringLiteral("transitionIn"))); !e.isEmpty()) { return e; } }
+    if (node.textStyle.has_value()) { if (const QString e = checkTree(node.textStyle->get(), src.value(QStringLiteral("textStyle")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.shapeStyle.has_value()) { if (const QString e = checkTree(node.shapeStyle->get(), src.value(QStringLiteral("shapeStyle")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.model3dStyle.has_value()) { if (const QString e = checkTree(node.model3dStyle->get(), src.value(QStringLiteral("model3dStyle")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.caption.has_value()) { if (const QString e = checkTree(node.caption->get(), src.value(QStringLiteral("caption")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.animations.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("animations")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.animations)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.paramCurves.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("paramCurves")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.paramCurves)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.animationLinks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("animationLinks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.animationLinks)) { if (const QString e = checkTree(el0, a0.at(i0)); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.mask.has_value()) { if (const QString e = checkTree(node.mask->get(), src.value(QStringLiteral("mask")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.matte.has_value()) { if (const QString e = checkTree(node.matte->get(), src.value(QStringLiteral("matte")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.generatedMatte.has_value()) { if (const QString e = checkTree(node.generatedMatte->get(), src.value(QStringLiteral("generatedMatte")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.trackBinding.has_value()) { if (const QString e = checkTree(node.trackBinding->get(), src.value(QStringLiteral("trackBinding")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.reframe.has_value()) { if (const QString e = checkTree(node.reframe->get(), src.value(QStringLiteral("reframe")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.timeRemap.has_value()) { if (const QString e = checkTree(node.timeRemap->get(), src.value(QStringLiteral("timeRemap")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.notes.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("notes")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.notes)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.controllers.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("controllers")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.controllers)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.harmony.has_value()) { if (const QString e = checkTree(node.harmony->get(), src.value(QStringLiteral("harmony")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.pattern.has_value()) { if (const QString e = checkTree(node.pattern->get(), src.value(QStringLiteral("pattern")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks TimelineMarker and each struct inside it against `src`.
+inline QString checkTree(const TimelineMarker& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineMarker")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineDocumentStoryboardMaterializationsItem and each struct inside it against `src`.
+inline QString checkTree(const TimelineDocumentStoryboardMaterializationsItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineDocumentStoryboardMaterializationsItem")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TranscriptLine and each struct inside it against `src`.
+inline QString checkTree(const TranscriptLine& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TranscriptLine")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineTempoTimeSignature and each struct inside it against `src`.
+inline QString checkTree(const TimelineTempoTimeSignature& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineTempoTimeSignature")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineTempo and each struct inside it against `src`.
+inline QString checkTree(const TimelineTempo& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineTempo")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::TimelineTempo::Field::TimeSignature)) { if (const QString e = checkTree(node.timeSignature, src.value(QStringLiteral("timeSignature")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.key.has_value()) { if (const QString e = checkTree(node.key->get(), src.value(QStringLiteral("key")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks TimelineMasterChannel and each struct inside it against `src`.
+inline QString checkTree(const TimelineMasterChannel& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineMasterChannel")); !e.isEmpty()) { return e; }
+    if (node.effects.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("effects")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.effects)) { if (const QString e = checkTree(el0, a0.at(i0)); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks TimelineMusic and each struct inside it against `src`.
+inline QString checkTree(const TimelineMusic& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineMusic")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ProductionReferenceBinding and each struct inside it against `src`.
+inline QString checkTree(const ProductionReferenceBinding& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ProductionReferenceBinding")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks CreativeContextOrigin and each struct inside it against `src`.
+inline QString checkTree(const CreativeContextOrigin& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("CreativeContextOrigin")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks CreativeContext and each struct inside it against `src`.
+inline QString checkTree(const CreativeContext& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("CreativeContext")); !e.isEmpty()) { return e; }
+    if (node.reference_bindings.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("reference_bindings")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.reference_bindings)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.origin.has_value()) { if (const QString e = checkTree(node.origin->get(), src.value(QStringLiteral("origin")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks TimelineSetupGenerationSettingsVideo and each struct inside it against `src`.
+inline QString checkTree(const TimelineSetupGenerationSettingsVideo& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineSetupGenerationSettingsVideo")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineSetupGenerationSettingsVoice and each struct inside it against `src`.
+inline QString checkTree(const TimelineSetupGenerationSettingsVoice& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineSetupGenerationSettingsVoice")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineSetupGenerationSettings and each struct inside it against `src`.
+inline QString checkTree(const TimelineSetupGenerationSettings& node, const QJsonObject& src) {
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineSetupGenerationSettings")); !e.isEmpty()) { return e; }
+    if (node.video.has_value()) { if (const QString e = checkTree(node.video->get(), src.value(QStringLiteral("video")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.voice.has_value()) { if (const QString e = checkTree(node.voice->get(), src.value(QStringLiteral("voice")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks TimelineSetupPreparedGenerationRequestsItem and each struct inside it against `src`.
+inline QString checkTree(const TimelineSetupPreparedGenerationRequestsItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineSetupPreparedGenerationRequestsItem")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineSetupPreparedGeneration and each struct inside it against `src`.
+inline QString checkTree(const TimelineSetupPreparedGeneration& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineSetupPreparedGeneration")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::TimelineSetupPreparedGeneration::Field::Requests)) { { const QJsonArray a0 = src.value(QStringLiteral("requests")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.requests) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks ProductionSpeechBindingVoice and each struct inside it against `src`.
+inline QString checkTree(const ProductionSpeechBindingVoice& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ProductionSpeechBindingVoice")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ProductionSpeechBinding and each struct inside it against `src`.
+inline QString checkTree(const ProductionSpeechBinding& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ProductionSpeechBinding")); !e.isEmpty()) { return e; }
+    if (node.voice.has_value()) { if (const QString e = checkTree(node.voice->get(), src.value(QStringLiteral("voice")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks ProductionReference and each struct inside it against `src`.
+inline QString checkTree(const ProductionReference& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ProductionReference")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks ProductionProtectedInput and each struct inside it against `src`.
+inline QString checkTree(const ProductionProtectedInput& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("ProductionProtectedInput")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks Production and each struct inside it against `src`.
+inline QString checkTree(const Production& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("Production")); !e.isEmpty()) { return e; }
+    if (node.speech_binding.has_value()) { if (const QString e = checkTree(node.speech_binding->get(), src.value(QStringLiteral("speech_binding")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.reference_bindings.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("reference_bindings")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.reference_bindings)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.references.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("references")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.references)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.protected_inputs.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("protected_inputs")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.protected_inputs)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks TimelineBeat and each struct inside it against `src`.
+inline QString checkTree(const TimelineBeat& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineBeat")); !e.isEmpty()) { return e; }
+    if (node.production.has_value()) { if (const QString e = checkTree(node.production->get(), src.value(QStringLiteral("production")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks TimelineSetupDirectorModel and each struct inside it against `src`.
+inline QString checkTree(const TimelineSetupDirectorModel& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineSetupDirectorModel")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineSetup and each struct inside it against `src`.
+inline QString checkTree(const TimelineSetup& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineSetup")); !e.isEmpty()) { return e; }
+    if (node.creative_context.has_value()) { if (const QString e = checkTree(node.creative_context->get(), src.value(QStringLiteral("creative_context")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.generation_settings.has_value()) { if (const QString e = checkTree(node.generation_settings->get(), src.value(QStringLiteral("generation_settings")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.prepared_generation.has_value()) { if (const QString e = checkTree(node.prepared_generation->get(), src.value(QStringLiteral("prepared_generation")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.beats.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("beats")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.beats)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.directorModel.has_value()) { if (const QString e = checkTree(node.directorModel->get(), src.value(QStringLiteral("directorModel")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks TimelineSourceScenesValue and each struct inside it against `src`.
+inline QString checkTree(const TimelineSourceScenesValue& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineSourceScenesValue")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineSource and each struct inside it against `src`.
+inline QString checkTree(const TimelineSource& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineSource")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks MediaTrackSample and each struct inside it against `src`.
+inline QString checkTree(const MediaTrackSample& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MediaTrackSample")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks MediaTrackProvenance and each struct inside it against `src`.
+inline QString checkTree(const MediaTrackProvenance& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MediaTrackProvenance")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks MediaTrack and each struct inside it against `src`.
+inline QString checkTree(const MediaTrack& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("MediaTrack")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::MediaTrack::Field::Samples)) { { const QJsonArray a0 = src.value(QStringLiteral("samples")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.samples) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.provenance.has_value()) { if (const QString e = checkTree(node.provenance->get(), src.value(QStringLiteral("provenance")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks TimelineCamera2dPosition and each struct inside it against `src`.
+inline QString checkTree(const TimelineCamera2dPosition& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineCamera2dPosition")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineCamera2dKeyframesItemPosition and each struct inside it against `src`.
+inline QString checkTree(const TimelineCamera2dKeyframesItemPosition& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineCamera2dKeyframesItemPosition")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineCamera2dKeyframesItem and each struct inside it against `src`.
+inline QString checkTree(const TimelineCamera2dKeyframesItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineCamera2dKeyframesItem")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::TimelineCamera2dKeyframesItem::Field::Position)) { if (const QString e = checkTree(node.position, src.value(QStringLiteral("position")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks TimelineCamera2d and each struct inside it against `src`.
+inline QString checkTree(const TimelineCamera2d& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineCamera2d")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::TimelineCamera2d::Field::Position)) { if (const QString e = checkTree(node.position, src.value(QStringLiteral("position")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.keyframes.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("keyframes")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.keyframes)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    return {};
+}
+
+// Checks TimelineDocument and each struct inside it against `src`.
+inline QString checkTree(const TimelineDocument& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineDocument")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::TimelineDocument::Field::Tracks)) { { const QJsonArray a0 = src.value(QStringLiteral("tracks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.tracks) { if (const QString e = checkTree(el0.get(), a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.trackFolders.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("trackFolders")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.trackFolders)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.has(nt::schema::TimelineDocument::Field::Clips)) { { const QJsonArray a0 = src.value(QStringLiteral("clips")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.clips) { if (const QString e = checkTree(el0.get(), a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.has(nt::schema::TimelineDocument::Field::Markers)) { { const QJsonArray a0 = src.value(QStringLiteral("markers")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.markers) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.storyboardMaterializations.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("storyboardMaterializations")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.storyboardMaterializations)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.transcript.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("transcript")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.transcript)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.tempo.has_value()) { if (const QString e = checkTree(node.tempo->get(), src.value(QStringLiteral("tempo")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.master.has_value()) { if (const QString e = checkTree(node.master->get(), src.value(QStringLiteral("master")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.music.has_value()) { if (const QString e = checkTree(node.music->get(), src.value(QStringLiteral("music")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.setup.has_value()) { if (const QString e = checkTree(node.setup->get(), src.value(QStringLiteral("setup")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.source.has_value() && node.source->value.has_value()) { if (const QString e = checkTree(node.source->value->get(), src.value(QStringLiteral("source")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.mediaTracks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("mediaTracks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.mediaTracks)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.camera2d.has_value() && node.camera2d->value.has_value()) { if (const QString e = checkTree(node.camera2d->value->get(), src.value(QStringLiteral("camera2d")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+// Checks TimelineSequenceResponseStoryboardMaterializationsItem and each struct inside it against `src`.
+inline QString checkTree(const TimelineSequenceResponseStoryboardMaterializationsItem& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineSequenceResponseStoryboardMaterializationsItem")); !e.isEmpty()) { return e; }
+    return {};
+}
+
+// Checks TimelineSequenceResponse and each struct inside it against `src`.
+inline QString checkTree(const TimelineSequenceResponse& node, const QJsonObject& src) {
+    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }
+    if (const QString e = checkExtras(node, src, QStringLiteral("TimelineSequenceResponse")); !e.isEmpty()) { return e; }
+    if (node.has(nt::schema::TimelineSequenceResponse::Field::Tracks)) { { const QJsonArray a0 = src.value(QStringLiteral("tracks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.tracks) { if (const QString e = checkTree(el0.get(), a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.trackFolders.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("trackFolders")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.trackFolders)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.has(nt::schema::TimelineSequenceResponse::Field::Clips)) { { const QJsonArray a0 = src.value(QStringLiteral("clips")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.clips) { if (const QString e = checkTree(el0.get(), a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.has(nt::schema::TimelineSequenceResponse::Field::Markers)) { { const QJsonArray a0 = src.value(QStringLiteral("markers")).toArray(); qsizetype i0 = 0; for (const auto& el0 : node.markers) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.storyboardMaterializations.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("storyboardMaterializations")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.storyboardMaterializations)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.transcript.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("transcript")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.transcript)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.tempo.has_value()) { if (const QString e = checkTree(node.tempo->get(), src.value(QStringLiteral("tempo")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.master.has_value()) { if (const QString e = checkTree(node.master->get(), src.value(QStringLiteral("master")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.music.has_value()) { if (const QString e = checkTree(node.music->get(), src.value(QStringLiteral("music")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.setup.has_value()) { if (const QString e = checkTree(node.setup->get(), src.value(QStringLiteral("setup")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.source.has_value() && node.source->value.has_value()) { if (const QString e = checkTree(node.source->value->get(), src.value(QStringLiteral("source")).toObject()); !e.isEmpty()) { return e; } }
+    if (node.mediaTracks.has_value()) { { const QJsonArray a0 = src.value(QStringLiteral("mediaTracks")).toArray(); qsizetype i0 = 0; for (const auto& el0 : (*node.mediaTracks)) { if (const QString e = checkTree(el0, a0.at(i0).toObject()); !e.isEmpty()) { return e; } ++i0; } } }
+    if (node.camera2d.has_value() && node.camera2d->value.has_value()) { if (const QString e = checkTree(node.camera2d->value->get(), src.value(QStringLiteral("camera2d")).toObject()); !e.isEmpty()) { return e; } }
+    return {};
+}
+
+inline QString checkTree(const TrackEffect& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const DrumPadTable& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const MidiInstrument& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const AutomationTarget& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const StepAutomationTarget& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const StepRowAssignment& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const StepCondition& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const ClipAudioEffect& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const ClipLayoutPadding& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const ClipLayoutWidth& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const ClipEffectOption0& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const ClipEffect& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const ClipTransitionOption0& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const ClipTransition& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const ShapeFill& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const ClipShapeStyleFill& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const ClipModel3DStyleBackground& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const ClipAnimationParamsValue& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const ClipAnimationTextAnimator& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
+inline QString checkTree(const TimelineClipAnimationLinksItem& node, const QJsonValue& src) {
+    return std::visit([&src](const auto& alt) -> QString {
+        if constexpr (requires { checkTree(alt, src.toObject()); }) {
+            return checkTree(alt, src.toObject());
+        } else if constexpr (requires { checkTree(alt, src); }) {
+            return checkTree(alt, src);
+        } else {
+            return {};
+        }
+    }, node);
+}
+
 }  // namespace nt::schema

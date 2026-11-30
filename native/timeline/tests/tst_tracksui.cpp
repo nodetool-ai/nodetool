@@ -702,7 +702,7 @@ private slots:
         auto overlapping = makeTimeline({1, 5000});
         for (auto& clip : overlapping.clips) {
             clip.startMs = 0;
-            setClipField(clip, QStringLiteral("startMs"), 0);
+            nt::testjson::put(clip, QStringLiteral("startMs"), 0);
         }
         doc.setTimeline(std::move(overlapping));
         chrome.prepare();

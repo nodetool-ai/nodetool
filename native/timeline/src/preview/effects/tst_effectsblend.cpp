@@ -1,3 +1,4 @@
+#include "TestDocument.h"
 #include "preview/ClipFieldJson.h"
 #include "preview/compose/ComposeRegistry.h"
 #include "preview/effects/ClipEffects.h"
@@ -307,7 +308,7 @@ private slots:
                 {"intensity", 0.8}, {"keyColor", "#c02040"}, {"tolerance", 0.15}});
             auto disabled = active;
             disabled.insert("enabled", false);
-            nt::preview::setTrackField(timeline.tracks[0], "effects", QJsonArray{disabled, effect("gain"), active});
+            nt::testjson::put(timeline.tracks[0], "effects", QJsonArray{disabled, effect("gain"), active});
             const auto frame = nt::evaluateScene(timeline, 500);
             QCOMPARE(frame.layers.size(), size_t{2});
             QCOMPARE(frame.precomposites.size(), size_t{1});

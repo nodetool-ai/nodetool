@@ -103,8 +103,6 @@ namespace {
 using nt::schema::List;
 using nt::schema::TimelineMarker;
 
-constexpr std::size_t kMarkersBit = 9;
-
 QStringList idsIn(const QJsonValue& value) {
     QStringList ids;
     for (const auto& id : value.toArray()) { ids.append(id.toString()); }
@@ -113,7 +111,7 @@ QStringList idsIn(const QJsonValue& value) {
 
 // `value("id").toString()` of the JSON marker.
 QString markerId(const TimelineMarker& marker) {
-    return marker.omittedFields_.test(0) ? marker.extras.value(u"id").toString() : marker.id;
+    return marker.has(TimelineMarker::Field::Id) ? marker.id : marker.extras.value(u"id").toString();
 }
 
 void setOptionalText(std::optional<QString>& field, QJsonObject& extras, const char* key, const QString& text) {
@@ -123,7 +121,7 @@ void setOptionalText(std::optional<QString>& field, QJsonObject& extras, const c
 }
 
 nt::app::EditResult withMarkers(const nt::schema::Root& root, const List<TimelineMarker>& markers) {
-    const bool present = !root->omittedFields_.test(kMarkersBit);
+    const bool present = root->has(nt::schema::Document::Field::Markers);
     if (present && markers == root->markers) { return {}; }
     return {nt::app::updateRoot(root, [&](nt::schema::Document doc) { return doc.withMarkers(markers); }), {}};
 }

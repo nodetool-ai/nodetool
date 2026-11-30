@@ -238,7 +238,7 @@ private slots:
         // An edit: a first child 70 px wider moves the second 70 px right in a
         // row that grows by 70 px about its centre: 35 px.
         Timeline edited = tl;
-        setClipField(edited.clips[1], QStringLiteral("flexItem"),
+        nt::testjson::put(edited.clips[1], QStringLiteral("flexItem"),
                      QJsonObject{{QStringLiteral("width"), 120}, {QStringLiteral("height"), 20}});
         edited.revision = nextTimelineRevision();
         QCOMPARE(bX(evaluateScene(edited, 900)), x0 + 35);

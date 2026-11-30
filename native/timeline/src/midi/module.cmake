@@ -25,7 +25,7 @@ function(nt_step_pattern_audio_registration)
     target_include_directories(nt_step_pattern_registrar PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/../audio-io/src")
-    target_link_libraries(nt_step_pattern_registrar PRIVATE Qt6::Core)
+    target_link_libraries(nt_step_pattern_registrar PRIVATE Qt6::Core immer)
     target_link_libraries(timeline_audio INTERFACE $<TARGET_OBJECTS:nt_step_pattern_registrar>)
 endfunction()
 cmake_language(DEFER CALL nt_step_pattern_audio_registration)
@@ -34,7 +34,7 @@ function(nt_drum_sampler_registration)
     target_include_directories(nt_drum_sampler_registrar PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/src"
         "${CMAKE_CURRENT_SOURCE_DIR}/../audio-io/src")
-    target_link_libraries(nt_drum_sampler_registrar PRIVATE Qt6::Core)
+    target_link_libraries(nt_drum_sampler_registrar PRIVATE Qt6::Core immer)
     target_link_libraries(timeline_audio INTERFACE $<TARGET_OBJECTS:nt_drum_sampler_registrar>)
 endfunction()
 cmake_language(DEFER CALL nt_drum_sampler_registration)

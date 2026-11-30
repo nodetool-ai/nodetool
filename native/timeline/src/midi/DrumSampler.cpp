@@ -1108,10 +1108,10 @@ DrumSamplerProcessor::DrumSamplerProcessor(const Timeline& timeline, const Track
         double windowStart = std::max(0.0, clip.inPointMs);
         QJsonArray clipNotes;
         if (isPatternClip) {
-            QJsonObject effectiveClip = nt::audio::nodejson::clipJson(clip);  // json-boundary: applyRegionParams and expandPatternClipForPlayback take JSON
+            QJsonObject effectiveClip = nt::doc::clipJson(clip);  // json-boundary: applyRegionParams and expandPatternClipForPlayback take JSON
             effectiveClip.insert(QStringLiteral("inPointMs"), windowStart);
             effectiveClip.insert(QStringLiteral("durationMs"), clip.durationMs);
-            auto doc = nt::audio::nodejson::documentJson(timeline);  // json-boundary: expandPatternClipForPlayback takes the document JSON
+            auto doc = nt::doc::documentJson(timeline);  // json-boundary: expandPatternClipForPlayback takes the document JSON
             auto tempo = doc.value(u"tempo").toObject();
             tempo.insert(QStringLiteral("bpm"), bpm);
             if (!tempo.contains(u"offsetMs")) tempo.insert(QStringLiteral("offsetMs"), 0.0);
@@ -1119,7 +1119,7 @@ DrumSamplerProcessor::DrumSamplerProcessor(const Timeline& timeline, const Track
             clipNotes = expandPatternClipForPlayback(effectiveClip, doc).value(u"notes").toArray();
             windowStart = 0.0;
         } else {
-            auto effectiveClip = nt::audio::nodejson::clipJson(clip);  // json-boundary: applyRegionParams and expandPatternClipForPlayback take JSON
+            auto effectiveClip = nt::doc::clipJson(clip);  // json-boundary: applyRegionParams and expandPatternClipForPlayback take JSON
             effectiveClip.insert(QStringLiteral("inPointMs"), windowStart);
             effectiveClip.insert(QStringLiteral("durationMs"), clip.durationMs);
             clipNotes = applyRegionParams(effectiveClip, bpm, tempoOffsetMs).value(u"notes").toArray();

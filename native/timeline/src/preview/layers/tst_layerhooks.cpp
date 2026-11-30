@@ -1,3 +1,4 @@
+#include "TestDocument.h"
 #include "preview/ClipFieldJson.h"
 #include "preview/layers/SceneHooks.h"
 #include "model/TimelineModel.h"
@@ -157,7 +158,7 @@ private slots:
     void registeredMediaReplacesSyntheticSource() {
         auto timeline = captionDocument();
         auto& clip = timeline.clips.front();
-        nt::preview::removeClipField(clip, "caption");
+        nt::testjson::drop(clip, "caption");
         clip.scene.reset();
         TimelineModel model; model.setTimeline(timeline);
         nt::test::Still still;

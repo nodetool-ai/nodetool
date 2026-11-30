@@ -594,7 +594,7 @@ private slots:
                   *timeline, jobs);
         QVERIFY2(res.value("ok").toBool(), qPrintable(res.value("error").toString()));
         const auto& convertedPatClip = timeline->findClip(kMidiClip)->node.get();
-        QVERIFY(convertedPatClip.notes.value_or(nt::schema::List<nt::schema::MidiNote>{}).empty());
+        QVERIFY(!convertedPatClip.notes.has_value());
         QVERIFY(convertedPatClip.pattern.has_value());
         QCOMPARE((*convertedPatClip.pattern)->rows.size(), std::size_t{1});
 

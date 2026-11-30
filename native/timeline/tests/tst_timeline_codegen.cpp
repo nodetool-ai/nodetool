@@ -1,5 +1,6 @@
 #include "model/generated/TimelineSchema.h"
 #include "model/generated/TimelineGetterCheck.h"
+#include "HeapProbe.h"
 
 #include <QDir>
 #include <QFile>
@@ -9,6 +10,8 @@
 #include <QJsonObject>
 #include <QJsonValue>
 #include <QTest>
+
+#include <optional>
 
 namespace {
 
@@ -107,45 +110,66 @@ private slots:
     }
 
     // Every typed `<name>Or` getter equals the old `raw.value(key).toX(fallback)`
-    // for two fallbacks, over the document, its tracks and its clips. `json(key)`
-    // reads only a key that the schema does not name.
+    // for two fallbacks, on every struct of every fixture tree. `extras` holds
+    // exactly the source keys that no typed field decoded, with their values.
     void typedGettersMatchTheOldRead() {
         const QDir dir(QStringLiteral(NT_FIXTURES_DIR));
         int checked = 0;
-        const auto check = [&checked](const auto& node, const QJsonObject& source, const QString& where) {
-            const QString failed = nt::schema::checkGetters(node, source);
-            if (!failed.isEmpty()) {
-                QTest::qFail(qPrintable(where + QStringLiteral(" ") + failed), __FILE__, __LINE__);
-                return false;
-            }
-            for (const QString& key : source.keys()) {
-                const QJsonValue extra = node.json(key);
-                if (!extra.isUndefined() && extra != source.value(key)) {
-                    QTest::qFail(qPrintable(where + QStringLiteral(" json ") + key), __FILE__, __LINE__);
-                    return false;
-                }
-            }
-            ++checked;
-            return true;
-        };
         for (const QString& name : dir.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name)) {
             QString err;
             const QJsonObject input = loadJsonObject(dir.filePath(name), &err);
             QVERIFY2(err.isEmpty(), qPrintable(err));
             const auto doc = nt::schema::Document::fromJson(input);
-            if (!check(doc, input, name)) { return; }
-            const QJsonArray tracks = input.value(QStringLiteral("tracks")).toArray();
-            const QJsonArray clips = input.value(QStringLiteral("clips")).toArray();
-            QCOMPARE(int(doc.tracks.size()), int(tracks.size()));
-            QCOMPARE(int(doc.clips.size()), int(clips.size()));
-            for (qsizetype i = 0; i < tracks.size(); ++i) {
-                if (!check(doc.tracks[std::size_t(i)].get(), tracks[i].toObject(), name)) { return; }
-            }
-            for (qsizetype i = 0; i < clips.size(); ++i) {
-                if (!check(doc.clips[std::size_t(i)].get(), clips[i].toObject(), name)) { return; }
-            }
+            const QString failed = nt::schema::checkTree(doc, input);
+            QVERIFY2(failed.isEmpty(), qPrintable(name + QStringLiteral(" ") + failed));
+            ++checked;
         }
-        QVERIFY2(checked > 100, qPrintable(QString::number(checked)));
+        QVERIFY2(checked >= 30, qPrintable(QString::number(checked)));
+    }
+
+    // The tree check finds a wrong getter, a schema key in `extras`, an
+    // unknown key outside `extras`, and a nested struct that differs.
+    void treeCheckRejectsBrokenNodes() {
+        const QJsonObject clip{{"id", "c"}, {"trackId", "t"}, {"name", "n"}, {"startMs", 0}, {"durationMs", 10},
+                               {"mediaType", "text"}, {"sourceType", "upload"}, {"status", "ready"}, {"locked", false},
+                               {"versions", QJsonArray{}}, {"unknownKey", 7},
+                               {"transform", QJsonObject{{"rotation", 5}, {"nestedUnknown", true}}}};
+        const auto node = nt::schema::TimelineClip::fromJson(clip);
+        QCOMPARE(nt::schema::checkTree(node, clip), QString());
+        auto schemaKeyInExtras = node;
+        schemaKeyInExtras.extras.insert(QStringLiteral("startMs"), 0);
+        QVERIFY(!nt::schema::checkTree(schemaKeyInExtras, clip).isEmpty());
+        auto unknownKeyLost = node;
+        unknownKeyLost.extras.remove(QStringLiteral("unknownKey"));
+        QVERIFY(!nt::schema::checkTree(unknownKeyLost, clip).isEmpty());
+        auto wrongGetter = node;
+        wrongGetter.startMs = 1;
+        QVERIFY(!nt::schema::checkTree(wrongGetter, clip).isEmpty());
+        auto nested = node;
+        auto transform = nested.transform->get();
+        transform.extras.remove(QStringLiteral("nestedUnknown"));
+        nested.transform = nt::schema::Box<nt::schema::ClipTransform>(transform);
+        QVERIFY(!nt::schema::checkTree(nested, clip).isEmpty());
+    }
+
+    // A setter replaces a malformed input value that `extras` held, so the
+    // node no longer keeps it (generated setters drop the superseded key).
+    void setterReleasesTheMalformedValue() {
+        QVERIFY(nt::test::heapProbeAvailable());
+        constexpr qsizetype kPayload = 32 * 1024 * 1024;
+        std::optional<nt::schema::TimelineClip> malformed =
+            nt::schema::TimelineClip::fromJson({{"id", "c"}, {"startMs", QString(kPayload / 2, QLatin1Char('x'))}});
+        QVERIFY(!malformed->has(nt::schema::TimelineClip::Field::StartMs));
+        QVERIFY(malformed->extras.contains(QStringLiteral("startMs")));
+        const auto moved = malformed->withStartMs(250);
+        QVERIFY(moved.has(nt::schema::TimelineClip::Field::StartMs));
+        QVERIFY(!moved.extras.contains(QStringLiteral("startMs")));
+        QCOMPARE(moved.toJson().value(QStringLiteral("startMs")).toDouble(), 250.0);
+        const std::size_t before = nt::test::heapBytesInUse();
+        malformed.reset();
+        const std::size_t after = nt::test::heapBytesInUse();
+        QVERIFY2(before > after && before - after >= std::size_t(kPayload / 2),
+                 qPrintable(QStringLiteral("released %1 bytes").arg(qint64(before) - qint64(after))));
     }
 
     void roundTripsEffectsFixtures() {

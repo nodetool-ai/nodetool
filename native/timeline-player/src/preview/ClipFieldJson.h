@@ -185,28 +185,6 @@ inline QJsonObject mediaTrackJson(const schema::Document& document, const QStrin
     return {};
 }
 
-// Test fixtures: build or change a scratch clip or track from JSON keys.
-inline void setClipJson(Clip& clip, const QJsonObject& json) { clip.node = schema::Box<schema::TimelineClip>(schema::TimelineClip::fromJson(json)); }
-inline void setClipField(Clip& clip, const QString& key, const QJsonValue& value) {
-    auto json = clip.node.get().toJson();
-    json.insert(key, value);
-    setClipJson(clip, json);
-}
-inline void removeClipField(Clip& clip, const QString& key) {
-    auto json = clip.node.get().toJson();
-    json.remove(key);
-    setClipJson(clip, json);
-}
-inline void setTrackJson(Track& track, const QJsonObject& json) { track.node = schema::Box<schema::TimelineTrack>(schema::TimelineTrack::fromJson(json)); }
-inline void setTrackField(Track& track, const QString& key, const QJsonValue& value) {
-    auto json = track.node.get().toJson();
-    json.insert(key, value);
-    setTrackJson(track, json);
-}
-
-// The whole clip as JSON, for a function that reads many keys of it.
-inline QJsonObject clipJson(const Clip& clip) { return clip.node.get().toJson(); }
-
 // Replaces the typed node of a scratch clip with an edited copy.
 template <typename Fn>
 void editClipNode(Clip& clip, Fn&& edit) {

@@ -124,7 +124,11 @@ public:
         connect(&context, &QObject::destroyed, this, [this, signature] { --m_counterReceivers[signature]; });
     }
     qint64 listenersCalled = 0;
+    // Receivers of the watched signals plus the receivers that keyed notifiers reached.
+    qint64 listeners() const { return listenersCalled + keyedListenerCalls() - m_keyedBase; }
+    void resetListeners() { listenersCalled = 0; m_keyedBase = keyedListenerCalls(); }
 private:
+    qint64 m_keyedBase = 0;
     QHash<QByteArray, int> m_counterReceivers;
     template<class Signal> void watch(Signal signal) {
         const auto signature = QByteArray("2") + QMetaMethod::fromSignal(signal).methodSignature();
@@ -263,6 +267,12 @@ int measurementChecks() {
     emit model.sourceChanged();
     if (measurements != 1 || consumers != 1 || model.listenersCalled - fanoutBefore != 1) { return 54; }
     QObject::disconnect(consumer);
+    // Keyed notifier deliveries count as listeners too.
+    int keyed = 0;
+    QObject::connect(model.trackListNotifier(), &ChangeKeyNotifier::changed, &listenerContext, [&] { ++keyed; });
+    const auto keyedBefore = model.listeners() - model.listenersCalled;
+    model.setTimeline(nt::Timeline{});
+    if (keyed != 1 || model.listeners() - model.listenersCalled - keyedBefore != 1) { return 55; }
     bool evaluated = false;
     model.crossing("disabled", [&] { evaluated = true; return QJsonValue{}; });
     if (evaluated) { return 20; }
@@ -1046,8 +1056,7 @@ int main(int argc, char* argv[]) try {
         sendMouse(QPointF(viewSize.width() / 2.0, viewSize.height() / 3.0), Qt::NoButton, Qt::NoButton, QEvent::MouseMove);
         QCoreApplication::processEvents();
     }
-    if (qEnvironmentVariableIsSet("NT_PERF_LISTENERS")) { model.dumpObjectInfo(); }  // TEMP-DIAG
-    model.listenersCalled = 0;
+    model.resetListeners();
     const double tWall0 = nowMs();
 
     for (int fIdx = 0; fIdx < frames; ++fIdx) {
@@ -1055,7 +1064,7 @@ int main(int argc, char* argv[]) try {
         const auto priorPhases = phases;
         const auto priorRows = counters["dataChangedRows"].toInteger();
         const auto priorParses = counters["jsonParses"].toInteger();
-        const auto priorListeners = model.listenersCalled;
+        const auto priorListeners = model.listeners();
         const double f0 = nowMs();
         const double priorClockMs = clock.time();
         const double priorScale = view->msPerPx();
@@ -1182,7 +1191,7 @@ int main(int argc, char* argv[]) try {
                 {"captureMs", f2 - f1}, {"phasesMs", delta},
                 {"dataChangedRows", counters["dataChangedRows"].toInteger() - priorRows},
                 {"jsonParses", counters["jsonParses"].toInteger() - priorParses},
-                {"listenersCalled", model.listenersCalled - priorListeners}});
+                {"listenersCalled", model.listeners() - priorListeners}});
         }
     }
 
@@ -1247,7 +1256,7 @@ int main(int argc, char* argv[]) try {
         }
     }
 
-    counters["listenersCalled"] = model.listenersCalled;
+    counters["listenersCalled"] = model.listeners();
     const std::uint64_t memAfter = mallocBytesInUse();
     if (!diagnosticFrames.empty()) {
         const auto directory = qEnvironmentVariable("NT_TIMELINE_PERF_FRAMES");

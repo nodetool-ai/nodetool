@@ -672,7 +672,7 @@ private slots:
 
         // 2. Project field master.limiter = false turns it off: full hot true peak passes through.
         Timeline off = tl;
-        setDocumentField(off, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(off, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                              {QStringLiteral("limiter"), false}});
         const auto unlimited = renderOffline(off, 48000, 0.0, 500.0);
         LoudnessMeter meterOff(48000.0, 2);
@@ -849,10 +849,10 @@ private slots:
     void d2_masterLimiterLatencyFramesTracksEnabledState() {
         auto off = std::make_shared<Timeline>();
         off->durationMs = 1000.0;
-        setDocumentField(*off, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(*off, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                               {QStringLiteral("limiter"), false}});
         auto on = std::make_shared<Timeline>(*off);
-        setDocumentField(*on, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(*on, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                              {QStringLiteral("limiter"), true}});
         AudioEngine engine;
         engine.setTimeline(off);
@@ -1009,7 +1009,7 @@ private slots:
             }
         }
         Timeline tl;
-        setDocumentField(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                             {QStringLiteral("limiter"), false}});
         tl.tracks = {track("a", TrackType::Audio), track("b", TrackType::Audio)};
         Clip ca = clip("c1", "a", MediaType::Audio, 0.0, 300.0);
@@ -1094,7 +1094,7 @@ private slots:
             }
         }
         Timeline tl;
-        setDocumentField(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                             {QStringLiteral("limiter"), false}});
         tl.tracks = {track("a", TrackType::Audio), track("b", TrackType::Audio)};
         Clip c1 = clip("c1", "a", MediaType::Audio, 0.0, 100.0);
@@ -1140,10 +1140,10 @@ private slots:
         c.mediaPath = sineWav.toStdString();
         off->clips = {c};
         off->durationMs = 1000.0;
-        setDocumentField(*off, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(*off, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                               {QStringLiteral("limiter"), false}});
         auto on = std::make_shared<Timeline>(*off);
-        setDocumentField(*on, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(*on, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                              {QStringLiteral("limiter"), true}});
 
         AudioEngine engine;
@@ -1231,7 +1231,7 @@ private slots:
             c.mediaPath = hotWav.toStdString();
             tl->clips = {c};
             tl->durationMs = 2000.0;
-            setDocumentField(*tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+            nt::testjson::put(*tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                                  {QStringLiteral("limiter"), limiterOn}});
             return tl;
         };
@@ -1481,7 +1481,7 @@ private slots:
 
         Timeline tl;
         tl.durationMs = 10000.0;
-        setDocumentField(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                             {QStringLiteral("limiter"), false}});
         for (int t = 0; t < kTracks; ++t) {
             const std::string tid = "t" + std::to_string(t);
@@ -1575,10 +1575,10 @@ private slots:
         c.mediaPath = toneWav.toStdString();
         off->clips = {c};
         off->durationMs = 1000.0;
-        setDocumentField(*off, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(*off, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                               {QStringLiteral("limiter"), false}});
         auto on = std::make_shared<Timeline>(*off);
-        setDocumentField(*on, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(*on, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                              {QStringLiteral("limiter"), true}});
 
         AudioEngine engine;
@@ -1799,7 +1799,7 @@ private slots:
 
         // Track 0 has the variable-latency plugin (muted clip so we inspect Track 1's crossfade cleanly first).
         Timeline tl;
-        setDocumentField(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                             {QStringLiteral("limiter"), false}});
         tl.tracks = {track("t0", TrackType::Audio), track("t1", TrackType::Audio)};
         Clip c0 = clip("c0", "t0", MediaType::Audio, 0.0, 2000.0);
@@ -1943,7 +1943,7 @@ private slots:
         const auto cleanup = qScopeGuard([token] { unregisterMixPlanStage(token); });
 
         Timeline tl;
-        setDocumentField(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                             {QStringLiteral("limiter"), false}});
         tl.tracks = {track("t0", TrackType::Audio), track("t1", TrackType::Audio)};
         tl.clips = {clip("c0", "t0", MediaType::Audio, 0.0, 2000.0),
@@ -2075,7 +2075,7 @@ private slots:
             }
         }
         Timeline tl;
-        setDocumentField(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                             {QStringLiteral("limiter"), false}});
         tl.tracks = {track("t0", TrackType::Audio), track("t1", TrackType::Audio)};
         Clip c0 = clip("c0", "t0", MediaType::Audio, 0.0, 100.0);
@@ -2152,7 +2152,7 @@ private slots:
             const auto cleanup = qScopeGuard([token] { unregisterMixPlanStage(token); });
 
             Timeline tl;
-            setDocumentField(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+            nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                                 {QStringLiteral("limiter"), false}});
             tl.tracks = {track("t0", TrackType::Audio)};
             Clip c0 = clip("c0", "t0", MediaType::Audio, 0.0, 1000.0);
@@ -2209,7 +2209,7 @@ private slots:
             const auto cleanup = qScopeGuard([token] { unregisterMixPlanStage(token); });
 
             Timeline tl;
-            setDocumentField(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+            nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                                 {QStringLiteral("limiter"), false}});
             tl.tracks = {track("t0", TrackType::Audio)};
             tl.clips = {clip("c0", "t0", MediaType::Audio, 0.0, 1000.0),
@@ -2320,7 +2320,7 @@ private slots:
         const auto cleanup = qScopeGuard([token] { unregisterMixPlanStage(token); });
 
         Timeline tl;
-        setDocumentField(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                             {QStringLiteral("limiter"), false}});
         tl.tracks = {track("t0", TrackType::Audio), track("t1", TrackType::Audio)};
         Clip c0 = clip("c0", "t0", MediaType::Audio, 0.0, 2000.0);
@@ -2393,7 +2393,7 @@ private slots:
         const auto cleanup = qScopeGuard([token] { unregisterMixPlanStage(token); });
 
         Timeline tl;
-        setDocumentField(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                             {QStringLiteral("limiter"), false}});
         tl.tracks = {track("t0", TrackType::Audio), track("t1", TrackType::Audio)};
         Clip c0 = clip("c0", "t0", MediaType::Audio, 0.0, 2000.0);
@@ -2458,7 +2458,7 @@ private slots:
         const auto cleanup = qScopeGuard([token] { unregisterMixPlanStage(token); });
 
         Timeline tl;
-        setDocumentField(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                             {QStringLiteral("limiter"), false}});
         tl.tracks = {track("t0", TrackType::Audio), track("t1", TrackType::Audio)};
         Clip c0 = clip("c0", "t0", MediaType::Audio, 0.0, 5000.0);

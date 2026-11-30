@@ -79,7 +79,11 @@ TimelineViewState* viewOf(const QVariantMap& c) {
 bool inSet(const QVariantMap& c) { return viewOf(c) && viewOf(c)->rangeInMs() >= 0; }
 bool outSet(const QVariantMap& c) { return viewOf(c) && viewOf(c)->rangeOutMs() >= 0; }
 QJsonArray markersOf(const QVariantMap& c) { return hasEditor(c) ? gestures(c)->timeline()->markersJson() : QJsonArray{}; }
-bool hasClips(const QVariantMap& c) { return hasEditor(c) && !gestures(c)->timeline()->clipsJson().isEmpty(); }
+bool hasClips(const QVariantMap& c) {
+    if (!hasEditor(c)) { return false; }
+    const auto& root = gestures(c)->timeline()->root();
+    return root && !root->clips.empty();
+}
 bool hasSelection(const QVariantMap& c) { return !clipTargets(c).isEmpty(); }
 bool hasSectionRange(const QVariantMap& c) {
     return hasEditor(c) && gestures(c)->keymapContext() == u"music" && !gestures(c)->sectionRange().isEmpty();

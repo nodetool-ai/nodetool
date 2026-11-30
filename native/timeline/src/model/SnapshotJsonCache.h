@@ -38,6 +38,9 @@ public:
         const QJsonObject fields = header.toJson();
         QByteArray result("{");
         bool first = true;
+        bool clipsEncoded = false;
+        bool tracksEncoded = false;
+        bool markersEncoded = false;
         for (auto it = fields.begin(); it != fields.end(); ++it) {
             const QString key = it.key();
             if (keep && !keep(key)) { continue; }
@@ -45,17 +48,26 @@ public:
             first = false;
             result += valueBytes(key);
             result += ':';
-            if (key == u"clips" && !doc.omittedFields_.test(kClipsBit)) {
+            if (key == u"clips" && doc.has(Field::Clips)) {
                 result += rows(doc.clips, m_clips);
-            } else if (key == u"tracks" && !doc.omittedFields_.test(kTracksBit)) {
+                clipsEncoded = true;
+            } else if (key == u"tracks" && doc.has(Field::Tracks)) {
                 result += rows(doc.tracks, m_tracks);
-            } else if (key == u"markers" && !doc.omittedFields_.test(kMarkersBit)) {
+                tracksEncoded = true;
+            } else if (key == u"markers" && doc.has(Field::Markers)) {
                 result += markers(doc);
+                markersEncoded = true;
             } else {
                 result += valueBytes(it.value());
             }
         }
         result += '}';
+        // A collection that this root did not encode (omitted or filtered)
+        // keeps no bytes: the new root does not keep the cached addresses
+        // alive, and a later node can reuse one of them.
+        if (!clipsEncoded) { m_clips.clear(); }
+        if (!tracksEncoded) { m_tracks.clear(); }
+        if (!markersEncoded) { m_markers.clear(); }
         // Replace the kept root only now: the old root keeps every cached
         // address alive while the new root is compared with it.
         m_root = root;
@@ -63,10 +75,20 @@ public:
     }
     quint64 encodedEntities() const { return m_encodedEntities; }
 
+    // Drops the kept root and every cached byte, for example when the owner
+    // replaces or closes its document.
+    void clear() {
+        m_root.reset();
+        m_clips.clear();
+        m_tracks.clear();
+        m_markers.clear();
+    }
+
+    // The count of cached clip and track encodings.
+    qsizetype cachedRows() const { return m_clips.size() + m_tracks.size(); }
+
 private:
-    static constexpr std::size_t kTracksBit = 7;
-    static constexpr std::size_t kClipsBit = 8;
-    static constexpr std::size_t kMarkersBit = 9;
+    using Field = nt::schema::Document::Field;
 
     static QByteArray valueBytes(const QJsonValue& value) {
         auto bytes = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
@@ -100,7 +122,7 @@ private:
     }
 
     QByteArray markers(const nt::schema::Document& doc) {
-        if (m_root && !m_root->omittedFields_.test(kMarkersBit) && !m_markers.isEmpty() &&
+        if (m_root && m_root->has(Field::Markers) && !m_markers.isEmpty() &&
             m_root->markers == doc.markers) {
             return m_markers;
         }

@@ -1,3 +1,4 @@
+#include "TestDocument.h"
 #include "audio/NodeJson.h"
 #include "../../../tests/RequireValue.h"
 #include "audio/automation/Automation.h"
@@ -67,7 +68,7 @@ private slots:
         auto parsed=nt::parseTimelineJson(QJsonDocument(document()).toJson()); QVERIFY(parsed.timeline);
         const auto state=std::make_shared<nt::MixerOverride>();
         auto& track=requireValue(parsed.timeline).tracks[0]; track.mixerOverride=state;
-        nt::audio::nodejson::setTrackKey(track,"automation",QJsonArray{lane("mixer","pan",{QJsonObject{{"timeMs",0},{"value",-1}}})});
+        nt::testjson::put(track,"automation",QJsonArray{lane("mixer","pan",{QJsonObject{{"timeMs",0},{"value",-1}}})});
         const auto plan=nt::audio::buildMixPlan(requireValue(parsed.timeline));
         nt::audio::prepareMixPlan(plan,48000);
         const auto& pan=plan.tracks[0].panSource; QVERIFY(pan);
@@ -86,7 +87,7 @@ private slots:
         // The model/control side and both published plans retain the same atomic input.
         const auto state=std::make_shared<nt::MixerOverride>();
         auto& track=requireValue(parsed.timeline).tracks[0]; track.mixerOverride=state;
-        nt::audio::nodejson::setTrackKey(track,"automation",QJsonArray{lane("mixer","volumeDb",{QJsonObject{{"timeMs",0},{"value",-30}}})});
+        nt::testjson::put(track,"automation",QJsonArray{lane("mixer","volumeDb",{QJsonObject{{"timeMs",0},{"value",-30}}})});
         const auto old=nt::audio::buildMixPlan(requireValue(parsed.timeline));
         std::vector<float> input(96000,.25f),output(960);
         nt::audio::VoicePcm pcm{.linear=input.data(),.linearCount=48000}; nt::audio::MixStats stats;
@@ -98,7 +99,7 @@ private slots:
         state->volumeReturn.publish(release); state->volumeDb.store(std::numeric_limits<double>::quiet_NaN());
         nt::audio::mixBlock(old,&pcm,48000,20,1000./48000,128,output.data(),stats);
         const float previous=output[254];
-        nt::audio::nodejson::setTrackKey(track,"automation",QJsonArray{lane("mixer","volumeDb",{QJsonObject{{"timeMs",0},{"value",-30}},
+        nt::testjson::put(track,"automation",QJsonArray{lane("mixer","volumeDb",{QJsonObject{{"timeMs",0},{"value",-30}},
             QJsonObject{{"timeMs",19},{"value",0}},QJsonObject{{"timeMs",219},{"value",-30}}})});
         auto current=old; nt::automation::refreshMixerAutomation(requireValue(parsed.timeline),current);
         nt::audio::mixBlock(current,&pcm,48000,20+128*1000./48000,1000./48000,128,output.data(),stats);
@@ -229,7 +230,7 @@ private slots:
                 return t.automationMode ? QJsonValue(nt::schema::toJsonString(*t.automationMode)) : t.extras.value(u"automationMode");
             };
             QCOMPARE(storedMode(requireValue(parsed.timeline).tracks[0].node.get()),mode);
-            const auto saved=nt::parseTimelineJson(QJsonDocument(nt::audio::nodejson::documentJson(requireValue(parsed.timeline))).toJson());  // json-boundary: the test saves the document as JSON text
+            const auto saved=nt::parseTimelineJson(QJsonDocument(nt::doc::documentJson(requireValue(parsed.timeline))).toJson());  // json-boundary: the test saves the document as JSON text
             QVERIFY(saved.timeline);
             QCOMPARE(storedMode(requireValue(saved.timeline).tracks[0].node.get()),mode);
         } else {
@@ -250,7 +251,7 @@ private slots:
         const auto parsed=nt::parseTimeline(raw);
         QCOMPARE(parsed.timeline.has_value(),valid);
         if (valid) {
-            const auto saved=nt::parseTimelineJson(QJsonDocument(nt::audio::nodejson::documentJson(requireValue(parsed.timeline))).toJson());  // json-boundary: the test saves the document as JSON text
+            const auto saved=nt::parseTimelineJson(QJsonDocument(nt::doc::documentJson(requireValue(parsed.timeline))).toJson());  // json-boundary: the test saves the document as JSON text
             QVERIFY(saved.timeline);
             const auto& savedDocument=requireValue(saved.timeline).document();
             const auto master=savedDocument.master ? savedDocument.master->get().extras : savedDocument.extras.value("master").toObject();

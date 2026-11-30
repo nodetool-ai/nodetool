@@ -4,6 +4,7 @@
 // step 3.4). Each function gives what the former `raw` read gave. The JSON
 // forms feed code that still takes a JSON object. Callers read no key from them.
 
+#include "model/DocumentFields.h"
 #include "model/TimelineTypes.h"
 
 #include <QJsonArray>
@@ -109,7 +110,7 @@ inline LaneTarget laneTarget(const schema::AutomationLane& lane) {
             } else if constexpr (std::is_same_v<T, schema::AutomationTargetDevice>) {
                 return {alt.kindOr(), alt.deviceIdOr(), alt.paramOr(), {}};
             } else {
-                if (alt.omittedFields_.test(1) && !alt.extras.contains(u"property")) { return {alt.kindOr(), {}, {}, std::nullopt}; }
+                if (!alt.has(schema::AutomationTargetClip::Field::Property) && !alt.extras.contains(u"property")) { return {alt.kindOr(), {}, {}, std::nullopt}; }
                 return {alt.kindOr(), {}, {}, alt.propertyOr()};
             }
         },
@@ -268,54 +269,6 @@ inline bool masterLimiter(const Timeline& timeline) {
     if (master.limiter) { return *master.limiter; }
     const auto limiter = master.extras.value(u"limiter");
     return limiter.isBool() ? limiter.toBool() : true;
-}
-
-// the former clip JSON for a JSON-taking function.
-inline QJsonObject clipJson(const Clip& clip) { return clip.node.get().toJson(); }
-// the former track JSON for a JSON-taking function.
-inline QJsonObject trackJson(const Track& track) { return track.node.get().toJson(); }
-// the former timeline JSON for a JSON-taking function.
-inline QJsonObject documentJson(const Timeline& timeline) { return timeline.document().toJson(); }
-
-// A scratch track or clip with one key changed, for tests and previews.
-inline void setTrackKey(Track& track, const QString& key, const QJsonValue& value) {
-    auto json = trackJson(track);
-    json.insert(key, value);
-    track.node = schema::Box<schema::TimelineTrack>(schema::TimelineTrack::fromJson(json));
-}
-inline void setClipKey(Clip& clip, const QString& key, const QJsonValue& value) {
-    auto json = clipJson(clip);
-    json.insert(key, value);
-    clip.node = schema::Box<schema::TimelineClip>(schema::TimelineClip::fromJson(json));
-}
-
-// The document JSON, encoded on the first use. One per function, so a loop over clips encodes once.
-class LazyDocumentJson {
-public:
-    explicit LazyDocumentJson(const Timeline& timeline) : timeline_(timeline) {}
-    const QJsonObject& get() const {
-        if (!json_) { json_ = documentJson(timeline_); }
-        return *json_;
-    }
-
-private:
-    const Timeline& timeline_;
-    mutable std::optional<QJsonObject> json_;
-};
-
-// The clips of the document as a JSON array.
-inline QJsonArray clipsJson(const Timeline& timeline) {
-    const auto& document = timeline.document();
-    if (document.omittedFields_.test(8)) { return document.extras.value(u"clips").toArray(); }
-    QJsonArray out;
-    for (const auto& clip : document.clips) { out.append(clip.get().toJson()); }
-    return out;
-}
-
-// The step pattern of a clip as a JSON object, empty when the clip has none.
-inline QJsonObject patternJson(const schema::TimelineClip& clip) {
-    if (clip.pattern) { return clip.pattern->get().toJson(); }
-    return clip.extras.value(u"pattern").toObject();
 }
 
 }  // namespace nt::audio::nodejson

@@ -9,6 +9,7 @@
 //   - MusicBounce renders on its worker, uploads the WAV with the
 //     generation-context mark (MR10), and cancels.
 
+#include "TestDocument.h"
 #include "../../tests/TestHttpServer.h"
 #include "assets/AssetWav.h"
 #include "audio/AudioEngine.h"
@@ -88,18 +89,6 @@ Clip audioClip(const std::string& id, const std::string& track, const QString& p
     return c;
 }
 
-// Sets one document field of a row through its typed node.
-void setField(Track& track, const char* key, const QJsonValue& value) {
-    auto json = track.node.get().toJson();
-    json.insert(QLatin1String(key), value);
-    track.node = schema::Box<schema::TimelineTrack>(schema::TimelineTrack::fromJson(json));
-}
-void setField(Clip& clip, const char* key, const QJsonValue& value) {
-    auto json = clip.node.get().toJson();
-    json.insert(QLatin1String(key), value);
-    clip.node = nt::doc::clipNode(json);
-}
-
 QJsonArray gainEffect(double db) {
     return {QJsonObject{{"id", "fx"}, {"type", "gain"}, {"enabled", true}, {"gainDb", db}}};
 }
@@ -137,11 +126,11 @@ class TestMusicBounce : public QObject {
         tl.tracks = {audioTrack("a"), audioTrack("b"), audioTrack("c")};
         tl.tracks[0].pan = -0.5;
         tl.tracks[0].volumeDb = -3;
-        setField(tl.tracks[0], "effects", gainEffect(-2));
+        nt::testjson::put(tl.tracks[0], "effects", gainEffect(-2));
         tl.tracks[1].volumeDb = -6;
         tl.tracks[1].pan = 0.4;
-        setField(tl.tracks[1], "effects", gainEffect(-5));
-        setField(tl.tracks[1], "automation", panAutomation());
+        nt::testjson::put(tl.tracks[1], "effects", gainEffect(-5));
+        nt::testjson::put(tl.tracks[1], "automation", panAutomation());
         tl.tracks[2].volumeDb = 2;
         Clip a = audioClip("a", "a", m_other, 0, 11000);
         a.fadeInMs = 40;
@@ -150,7 +139,7 @@ class TestMusicBounce : public QObject {
         b.volumeDb = -4;
         b.fadeInMs = 50;
         b.fadeOutMs = 80;
-        setField(b, "audioEffects", gainEffect(-1));
+        nt::testjson::put(b, "audioEffects", gainEffect(-1));
         Clip c = audioClip("c", "c", m_other, 2000, 3000);
         c.inPointMs = 100;
         c.fadeOutMs = 30;
@@ -247,6 +236,19 @@ private slots:
         QCOMPARE(mix.clips.size(), std::size_t(3));
         QVERIFY(!tl.tracks[1].muted);
         QCOMPARE(tl.tracks[1].node.get().effects->size(), std::size_t{1});
+    }
+
+    // A timeline that no document produced (no root) also bounces dry with
+    // the master limiter off, and its root holds the target rows.
+    void dryBounceOfARootlessTimelineTurnsTheLimiterOff() {
+        auto tl = document();
+        tl.root.reset();
+        QVERIFY(audio::buildMixPlan(tl).masterLimiterEnabled);
+        const auto dry = bounceTimeline(tl, BounceKind::Dry, "b");
+        QVERIFY(dry.root);
+        QCOMPARE(dry.root->tracks.size(), std::size_t(1));
+        QCOMPARE(dry.root->clips.size(), std::size_t(1));
+        QVERIFY(!audio::buildMixPlan(dry).masterLimiterEnabled);
     }
 
     // MM5 exit 4, on the null device in real time.

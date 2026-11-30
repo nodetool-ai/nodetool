@@ -405,23 +405,23 @@ void dropExtras(QJsonObject& extras, std::initializer_list<const char*> keys) {
     for (const char* key : keys) { extras.remove(QLatin1String(key)); }
 }
 nt::schema::Document visualHeader(nt::schema::Document d) {
-    constexpr std::size_t kNameBit = 2, kDurationBit = 6, kTracksBit = 7, kClipsBit = 8, kMarkersBit = 9;
+    using Field = nt::schema::Document::Field;
     d.tracks = {};
     d.clips = {};
     d.markers = {};
     d.name = {};
     d.durationMs = 0;
-    d.omittedFields_.set(kNameBit).set(kDurationBit).set(kTracksBit).set(kClipsBit).set(kMarkersBit);
+    for (const Field field : {Field::Name, Field::DurationMs, Field::Tracks, Field::Clips, Field::Markers}) { d.setOmitted(field); }
     d.master.reset();
     d.tempo.reset();
     dropExtras(d.extras, {"clips", "tracks", "markers", "master", "tempo", "name", "durationMs"});
     return d;
 }
 nt::schema::TimelineTrack visualTrack(nt::schema::TimelineTrack t, bool sound) {
-    constexpr std::size_t kNameBit = 1, kLockedBit = 5;
     t.name = {};
     t.locked = false;
-    t.omittedFields_.set(kNameBit).set(kLockedBit);
+    t.setOmitted(nt::schema::TimelineTrack::Field::Name);
+    t.setOmitted(nt::schema::TimelineTrack::Field::Locked);
     t.muted.reset();
     t.solo.reset();
     t.volumeDb.reset();
@@ -438,9 +438,8 @@ nt::schema::TimelineTrack visualTrack(nt::schema::TimelineTrack t, bool sound) {
     return t;
 }
 nt::schema::TimelineClip visualClip(nt::schema::TimelineClip c) {
-    constexpr std::size_t kNameBit = 2;
     c.name = {};
-    c.omittedFields_.set(kNameBit);
+    c.setOmitted(nt::schema::TimelineClip::Field::Name);
     c.volumeDb.reset();
     c.muted.reset();
     c.linkId.reset();

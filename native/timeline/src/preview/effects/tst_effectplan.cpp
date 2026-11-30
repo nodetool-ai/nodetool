@@ -1,3 +1,4 @@
+#include "TestDocument.h"
 #include "preview/ClipFieldJson.h"
 #include "edit/keyframes/Keyframes.h"
 #include "preview/effects/ClipEffects.h"
@@ -91,7 +92,7 @@ class TestEffectPlan : public QObject {
         clip.mediaType = nt::MediaType::Video;
         clip.startMs = 0;
         clip.durationMs = 1000;
-        nt::preview::setClipField(clip, "currentAssetId", "source");
+        nt::testjson::put(clip, "currentAssetId", "source");
         if (type == "stabilize" || type == "deflicker") {
             auto data = analysisKey(clip, e);
             data.insert("version", 1);
@@ -108,8 +109,8 @@ class TestEffectPlan : public QObject {
         const double low = spec.contains("min") ? spec["min"].toDouble() : -8;
         const double high = spec.contains("max") ? spec["max"].toDouble() : 16;
         const double first = low + (high - low) * 0.3, second = low + (high - low) * 0.7;
-        nt::preview::setClipField(clip, "effects", QJsonArray{e});
-        nt::preview::setClipField(clip, "paramCurves", QJsonArray{QJsonObject{{"property", nt::scene::effectCurveName("e", param)},
+        nt::testjson::put(clip, "effects", QJsonArray{e});
+        nt::testjson::put(clip, "paramCurves", QJsonArray{QJsonObject{{"property", nt::scene::effectCurveName("e", param)},
             {"keyframes", QJsonArray{QJsonObject{{"t", 0}, {"value", first}}, QJsonObject{{"t", 1}, {"value", second}}}}}});
         clip.scene = nt::scene::parseClipScene(clip.node.get().toJson())  /* json-boundary: parseClipScene takes JSON */;
         nt::Timeline timeline;
@@ -149,8 +150,8 @@ class TestEffectPlan : public QObject {
             clip.id = "c";
             clip.mediaType = type;
             clip.durationMs = 1000;
-            nt::preview::setClipField(clip, "effects", QJsonArray{e});
-            nt::preview::setClipField(clip, "paramCurves", curves);
+            nt::testjson::put(clip, "effects", QJsonArray{e});
+            nt::testjson::put(clip, "paramCurves", curves);
             clip.scene = nt::scene::parseClipScene(clip.node.get().toJson())  /* json-boundary: parseClipScene takes JSON */;
             QJsonObject ext;
             decorateEffects(ext, clip, {timeline, nullptr, 500, 500, 30, 15});
@@ -216,7 +217,7 @@ class TestEffectPlan : public QObject {
             QVERIFY(std::abs(original[i].toObject().value(axis).toDouble()-moved[i].toObject().value(axis).toDouble())<1e-7);
         } }
         nt::Clip clip; clip.mediaType=nt::MediaType::Video; clip.startMs=1000; clip.durationMs=1000;
-        nt::preview::setClipField(clip, "currentAssetId","source"); nt::preview::setClipField(clip, "crop",QJsonObject{{"left",.2},{"right",.1},{"top",.1},{"bottom",.15}});
+        nt::testjson::put(clip, "currentAssetId","source"); nt::testjson::put(clip, "crop",QJsonObject{{"left",.2},{"right",.1},{"top",.1},{"bottom",.15}});
         auto e=effect("stabilize"),data=analysisKey(clip,e);
         data.insert("version",1); data.insert("width",256); data.insert("height",512); data.insert("requiredZoom",1.3);
         data.insert("samples",QJsonArray{QJsonObject{{"timeMs",0},{"x",.07},{"y",.03},{"angle",.1},{"scale",1.02}},
@@ -226,12 +227,12 @@ class TestEffectPlan : public QObject {
         QVERIFY(stabilizationFits(first)); QVERIFY(stabilizationFits(second)); QVERIFY(first!=second);
         QCOMPARE(stabilizationMatrix(clip,e,1039),first); QCOMPARE(stabilizationMatrix(clip,e,1000),first);
         e.insert("strength",0); QCOMPARE(stabilizationMatrix(clip,e,1000),stabilizationIdentity);
-        e.insert("strength",1); nt::preview::setClipField(clip, "effects",QJsonArray{e}); QJsonObject ext; decorateEffects(ext,clip,1000);
+        e.insert("strength",1); nt::testjson::put(clip, "effects",QJsonArray{e}); QJsonObject ext; decorateEffects(ext,clip,1000);
         const auto rendered=ext.value("clipEffects").toArray()[0].toObject(); QVERIFY(!rendered.contains("analysis"));
         auto key=effect("chromaKey"); key.insert("tolerance",.2); auto exposure=effect("exposure"); exposure.insert("exposure",1);
         const auto plan=planChain({exposure,rendered},{key}); QCOMPARE(plan.size(),size_t(3));
         QCOMPARE(plan[0].op,Op::Stabilize); QCOMPARE(plan[1].op,Op::ChromaKey); QCOMPARE(plan[2].op,Op::Exposure);
-        nt::preview::setClipField(clip, "currentAssetId","changed"); QCOMPARE(stabilizationMatrix(clip,e,1000),stabilizationIdentity);
+        nt::testjson::put(clip, "currentAssetId","changed"); QCOMPARE(stabilizationMatrix(clip,e,1000),stabilizationIdentity);
     }
     void deflickerAnalysis() {
         std::vector<LuminanceSample> samples;
@@ -243,22 +244,22 @@ class TestEffectPlan : public QObject {
         for (int i=0;i<90;++i) { samples[i].logLuma=i<45 ? -4 : -1; samples[i].cut=i==45; }
         for (const auto& sample : deflickerCurve(samples,500,1)) { QCOMPARE(sample.toObject().value("stops").toDouble(),0.); }
         nt::Clip clip; clip.mediaType=nt::MediaType::Video; clip.startMs=1000; clip.durationMs=1000;
-        nt::preview::setClipField(clip, "currentAssetId","source");
+        nt::testjson::put(clip, "currentAssetId","source");
         auto e=effect("deflicker"), data=analysisKey(clip,e);
         data.insert("version",1); data.insert("frameRate",30);
         data.insert("samples",QJsonArray{QJsonObject{{"timeMs",0},{"stops",1}},QJsonObject{{"timeMs",40},{"stops",-1}}});
         e.insert("analysis",data);
         QCOMPARE(deflickerStops(clip,e,1040),-1.); QCOMPARE(deflickerStops(clip,e,1000),1.);
         e.insert("strength",.25); QCOMPARE(deflickerStops(clip,e,1000),.25);
-        nt::preview::setClipField(clip, "effects",QJsonArray{e}); QJsonObject ext; decorateEffects(ext,clip,1000);
+        nt::testjson::put(clip, "effects",QJsonArray{e}); QJsonObject ext; decorateEffects(ext,clip,1000);
         QCOMPARE(ext.value("clipEffects").toArray()[0].toObject().value("exposure").toDouble(),.25);
-        nt::preview::setClipField(clip, "currentAssetId","new-source"); QCOMPARE(deflickerStops(clip,e,1000),0.);
+        nt::testjson::put(clip, "currentAssetId","new-source"); QCOMPARE(deflickerStops(clip,e,1000),0.);
     }
     void secondaryMatteDecoration() {
         nt::Timeline timeline;
         timeline.matteClipId="picture"; timeline.matteEffectId="secondary";
         nt::Clip clip; clip.id="picture";
-        nt::preview::setClipField(clip, "effects",QJsonArray{
+        nt::testjson::put(clip, "effects",QJsonArray{
             QJsonObject{{"id","grade"},{"type","color"},{"enabled",true},{"brightness",1}},
             QJsonObject{{"id","first"},{"type","exposure"},{"enabled",true},{"exposure",1}},
             QJsonObject{{"id","secondary"},{"type","secondaryColor"},{"enabled",true}},
@@ -270,7 +271,7 @@ class TestEffectPlan : public QObject {
         QCOMPARE(chain.size(),2); QVERIFY(chain.last().toObject().value("_matte").toBool());
         QVERIFY(ext.value("trackEffects").toArray().isEmpty());
         QCOMPARE(planChain(chain).back().op,Op::SecondaryColor);
-        auto withRepair=nt::preview::effectsJson(clip.node.get())  /* json-boundary: test reads the effect JSON */; withRepair.append(effect("stabilize")); nt::preview::setClipField(clip, "effects",withRepair);
+        auto withRepair=nt::preview::effectsJson(clip.node.get())  /* json-boundary: test reads the effect JSON */; withRepair.append(effect("stabilize")); nt::testjson::put(clip, "effects",withRepair);
         decorateEffects(ext,clip,{timeline,nullptr,0,0,30,0});
         QCOMPARE(ext.value("clipEffects").toArray().first().toObject().value("type").toString(),QString("stabilize"));
         QVERIFY(planChain({effect("secondaryColor")}).empty());
@@ -434,7 +435,7 @@ class TestEffectPlan : public QObject {
         QCOMPARE(effects[1].toObject().value("brightness").toDouble(), 0.2);
         QCOMPARE(effects[2].toObject().value("radius").toDouble(), 5.);
         auto animationOnly = *parsed.timeline;
-        nt::preview::setClipField(animationOnly.clips[0], "effects", QJsonArray{});
+        nt::testjson::put(animationOnly.clips[0], "effects", QJsonArray{});
         QVERIFY(nt::evaluateScene(animationOnly, 0).adjustments.empty());
         const auto animatedFrame = nt::evaluateScene(animationOnly, 500);
         QCOMPARE(animatedFrame.adjustments.size(), size_t{1});
@@ -443,7 +444,7 @@ class TestEffectPlan : public QObject {
     void adjustmentStyles() {
         nt::Timeline timeline; timeline.width = 64; timeline.height = 32; timeline.fps = 24;
         nt::Clip clip; clip.durationMs = 1000;
-        nt::preview::setClipJson(clip, adjustmentStyleDocument());
+        nt::testjson::set(clip, adjustmentStyleDocument());
         nt::SceneAdjustment adjustment;
         const nt::SceneDecorationContext context{timeline, nullptr, 500, 500, 24, 12};
         QVERIFY(decorateAdjustment(adjustment, clip, context));
@@ -467,7 +468,7 @@ class TestEffectPlan : public QObject {
         QFETCH(double, time);
         nt::Timeline timeline; timeline.width = 64; timeline.height = 32;
         nt::Clip clip; clip.durationMs = 1000;
-        nt::preview::setClipJson(clip, QJsonDocument::fromJson(R"({
+        nt::testjson::set(clip, QJsonDocument::fromJson(R"({
             "effects":[{"id":"grade","type":"color","enabled":true,"brightness":0}],
             "mask":{"kind":"rect","x":0,"width":0.5},
             "animations":[{"id":"style","role":"in","preset":"custom","durationMs":1000,
@@ -494,7 +495,7 @@ class TestEffectPlan : public QObject {
     void leafAdditiveTreatments() {
         nt::Timeline timeline; timeline.width = 64; timeline.height = 32;
         nt::Clip clip; clip.durationMs = 1000;
-        nt::preview::setClipJson(clip, QJsonDocument::fromJson(R"({
+        nt::testjson::set(clip, QJsonDocument::fromJson(R"({
             "effects":[{"id":"grade","type":"color","enabled":true,"brightness":0}],
             "animations":[{"id":"color","role":"in","preset":"custom","durationMs":1000,
                 "custom":{"curves":[
@@ -517,8 +518,8 @@ class TestEffectPlan : public QObject {
     void steppedVisualTime() {
         nt::Timeline timeline;
         nt::Clip clip; clip.startMs = 200; clip.durationMs = 1500;
-        nt::preview::setClipField(clip, "steppedTime", QJsonObject{{"fps", 4}});
-        nt::preview::setClipField(clip, "effects", QJsonArray{
+        nt::testjson::put(clip, "steppedTime", QJsonObject{{"fps", 4}});
+        nt::testjson::put(clip, "effects", QJsonArray{
             QJsonObject{{"type", "stylize"}, {"mode", "turbulence"}, {"enabled", true}, {"animate", true}},
             QJsonObject{{"type", "generator"}, {"mode", "fractal"}, {"enabled", true}, {"animate", true}},
             QJsonObject{{"type", "grain"}, {"enabled", true}, {"animate", true}}});
@@ -552,7 +553,7 @@ class TestEffectPlan : public QObject {
     }
     void exposureTrackChain() {
         nt::Track track;
-        nt::preview::setTrackJson(track, QJsonObject{{"effects",QJsonArray{QJsonObject{{"id","e"},{"type","colorCorrection"},{"enabled",true},
+        nt::testjson::set(track, QJsonObject{{"effects",QJsonArray{QJsonObject{{"id","e"},{"type","colorCorrection"},{"enabled",true},
             {"exposure",1.5},{"rolloff",0.7},{"whites",-0.5},{"brightness",0.1}}}}});
         QJsonObject ext;
         decorateTrackEffects(ext,&track);
@@ -855,7 +856,7 @@ class TestEffectPlan : public QObject {
         generator.insert("mode", "fractal");
         auto fixed = animated;
         fixed.insert("animate", false);
-        nt::preview::setClipField(clip, "effects", QJsonArray{animated, generator, fixed});
+        nt::testjson::put(clip, "effects", QJsonArray{animated, generator, fixed});
         for (double time : {0.0, 735.0, 4200.0}) {
             QJsonObject ext;
             decorateEffects(ext, clip, time);
@@ -873,7 +874,7 @@ class TestEffectPlan : public QObject {
         e.insert("animate", true);
         auto disabled = e;
         disabled.insert("enabled", false);
-        nt::preview::setClipField(clip, "effects", QJsonArray{e, disabled});
+        nt::testjson::put(clip, "effects", QJsonArray{e, disabled});
         QJsonObject ext;
         decorateEffects(ext, clip);
         const auto copied = ext.value("clipEffects").toArray();

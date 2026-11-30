@@ -3,7 +3,7 @@
 // events, the audition on the silent backend, the commit as one undo entry with
 // undo, redo and revert, and the refusals. The server is a fake that keeps files
 // in a folder.
-#include "motion/TestDocumentJson.h"
+#include "TestDocument.h"
 #include "app/MenuRegistry.h"
 #include "app/Menus/ShellMenus.h"
 #include "assets/AssetWav.h"

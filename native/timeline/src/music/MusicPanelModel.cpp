@@ -69,7 +69,12 @@ void MusicPanelModel::setTimeline(TimelineModel* timeline) {
     m_timeline = timeline;
     if (timeline) {
         connect(timeline, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
-            if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty() || changes.documentFields.contains("tempo")) { refresh(); }
+            // The plan, summary and takes read no note or controller lane, so a MIDI
+            // edit leaves the panel as it is.
+            static const QSet<QString> midiOnly{QStringLiteral("notes"), QStringLiteral("controllers")};
+            const bool clipsChanged = changes.clipsStructural ||
+                std::any_of(changes.clips.cbegin(), changes.clips.cend(), [](const QSet<QString>& fields) { return !midiOnly.contains(fields); });
+            if (changes.fullReplacement || clipsChanged || !changes.tracks.isEmpty() || changes.documentFields.contains("tempo")) { refresh(); }
         });
     }
     emit inputsChanged();

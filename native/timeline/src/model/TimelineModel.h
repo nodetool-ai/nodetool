@@ -33,6 +33,24 @@ struct ChangeSetForeign {
     QML_VALUE_TYPE(changeSet)
 };
 
+// Emits only the notifications that touch one key: a clip, a track, or the track
+// list. A listener for one key costs nothing on an edit elsewhere.
+// Owned by its TimelineModel through Qt parent ownership.
+// Thread affinity: UI thread only.
+class ChangeKeyNotifier : public QObject {
+    Q_OBJECT
+public:
+    using QObject::QObject;
+    int receiverCount(bool transient) const {
+        return transient ? receivers(SIGNAL(previewed(ChangeSet))) : receivers(SIGNAL(changed(ChangeSet)));
+    }
+signals:
+    // A settled edit touched this key, or the document was replaced.
+    void changed(const ChangeSet& changes);
+    // A transient preview edit (previewChanged) touched this key.
+    void previewed(const ChangeSet& changes);
+};
+
 // The document the editor shows. It owns the immutable typed schema tree (`m_root`);
 // QML only observes it. As a TimelineSource it emits sourceChanged after settled
 // notifications and forwards previewChanged for transient snapshots.
@@ -171,7 +189,7 @@ public:
     void releaseMixerOverride(const QString& trackId,const QString& param,double endMs,double value,double after);
 
     QString timelineId() const { return m_root ? m_root->id : QString(); }
-    QString projectId() const { return m_root && !m_root->omittedFields_.test(1) ? m_root->projectId : QString(); }
+    QString projectId() const { return m_root && m_root->has(nt::schema::Document::Field::ProjectId) ? m_root->projectId : QString(); }
     QString sourcePath() const { return m_timeline->sourcePath; }
     QString name() const { return m_root ? m_root->name : QString(); }
     double fps() const { return m_timeline->fps; }
@@ -191,9 +209,29 @@ public:
     // Counts document replacements (setTimeline, close). A gesture started
     // under one generation never writes into another.
     quint64 documentGeneration() const override { return m_generation; }
+    // Keyed notifications. Each notifier is created on first use and lives as long
+    // as the model. A full replacement reaches every notifier.
+    ChangeKeyNotifier* clipNotifier(const QString& clipId);
+    ChangeKeyNotifier* trackNotifier(const QString& trackId);
+    // The track list or the master channel changed: any track row, the order, or `master`.
+    ChangeKeyNotifier* trackListNotifier();
+    // One of `fields` changed on any clip, or clips were added, removed or reordered.
+    // One notification per edit, however many of the fields changed.
+    ChangeKeyNotifier* clipFieldNotifier(const QStringList& fields);
+    // A top-level document field changed, such as `tempo`, or the document was replaced.
+    ChangeKeyNotifier* documentFieldNotifier(const QString& field);
+    // Increments for every change that the editor did not push itself: undo, redo, a
+    // replacement, a sync or a transient preview. A gesture token taken under one
+    // value is stale under the next. externalEdit() fires on each increment.
+    quint64 externalEditGeneration() const { return m_externalEditGeneration; }
+    // Receivers that the keyed notifiers reached, for the perf harness.
+    qint64 keyedListenerCalls() const { return m_keyedListenerCalls; }
 
     // The document as the server holds it (D9 boundary): derived from `m_root`.
     QJsonArray clipsJson() const;
+    // The tracks as JSON for QML properties that take JSON. Cached per track list, so
+    // every listener of one notification shares one array and compares it in O(1).
+    QJsonArray tracksJson() const;
     QByteArray documentJson() const;
     // The JSON form of the typed root for the JSON edits and the gesture code
     // that still takes JSON (typed-document.md step 3.3). Cached per node.
@@ -206,6 +244,9 @@ public:
     // Diagnostic maxima per undo command.
     qint64 undoRetainedEntityBytes() const;
     qsizetype undoRetainedSnapshotClips() const;
+    // Bytes of the distinct clip rows and note lists that the whole undo history holds.
+    // A row shared by several endpoints counts once.
+    qint64 undoHistoryClipBytes() const;
     // Replaces the clips array on `m_root` with no undo entry (gestures & live preview).
     bool replaceClips(const QJsonArray& clips);
     // Replaces only the given clips, matched by id, in place.
@@ -294,6 +335,8 @@ signals:
     // A transient snapshot for the preview (previewClips).
     void previewChanged();
     void effectMatteChanged();
+    // See externalEditGeneration().
+    void externalEdit();
 
 private:
     bool installRoot(const nt::schema::Root& nextRoot, bool fullReplacement = false, bool transient = false);
@@ -304,6 +347,8 @@ private:
     bool rebaseHistory(const HistoryRebase& rebase);
     bool patch(const QJsonArray& changed, bool transient);
     void clearMixerOverrides();
+    void notifyKeys(const ChangeSet& changes, bool transient);
+    void noteExternalEdit();
 
     bool m_debugCoarseNotifications = qEnvironmentVariableIntValue("NT_TIMELINE_DEBUG_COARSE") == 1;
     // Shared immutable typed root (authority, D3/D8).
@@ -354,6 +399,18 @@ private:
     bool m_hasDocument = false;
     bool m_closing = false;  // close() installs an empty document that is no document
     quint64 m_generation = 0;
+    // Keyed notifiers are children of this model (Qt parent ownership), never removed.
+    QHash<QString, ChangeKeyNotifier*> m_clipNotifiers;
+    QHash<QString, ChangeKeyNotifier*> m_trackNotifiers;
+    struct ClipFieldNotifier {
+        QSet<QString> fields;
+        ChangeKeyNotifier* notifier = nullptr;
+    };
+    QHash<QString, ClipFieldNotifier> m_clipFieldNotifiers;  // keyed by the sorted joined field names
+    QHash<QString, ChangeKeyNotifier*> m_documentFieldNotifiers;
+    ChangeKeyNotifier* m_trackListNotifier = nullptr;
+    quint64 m_externalEditGeneration = 0;
+    qint64 m_keyedListenerCalls = 0;
     // D13: resolved runtime media paths keyed by mediaKey(schema::TimelineClip) and matte assetId.
     QHash<QString, nt::app::ResolvedMediaPaths> m_media;
     QHash<QString, std::string> m_mattes;

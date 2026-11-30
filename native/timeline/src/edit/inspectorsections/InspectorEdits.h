@@ -39,9 +39,17 @@ signals:
     void groupClipsChanged();
     void parentIdChanged();
     void childCountChanged();
+protected:
+    void connectNotify(const QMetaMethod& signal) override;
+    void disconnectNotify(const QMetaMethod& signal) override;
 private:
     mutable int m_documentReadCount=0;
     void refresh();
+    void updateConnections();
+    void setGesture(bool gesture);
+    QMetaObject::Connection m_documentConnection;
+    QMetaObject::Connection m_groupConnection;
+    QMetaObject::Connection m_beforeCommand;
     bool gestureIntact() const;
     void showClips(const QJsonArray& clips);
     QPointer<TimelineModel> m_model;

@@ -14,7 +14,13 @@ LocalDocumentSaver::LocalDocumentSaver(TimelineModel& model, QString path, int d
     : QObject(parent), m_model(&model), m_path(std::move(path)) {
     if (QFile file(m_path); file.open(QIODevice::ReadOnly)) {
         const auto root = QJsonDocument::fromJson(file.readAll()).object();
-        if (nt::isTimelineFile(root)) { m_timelineFile = root; }
+        if (nt::isTimelineFile(root)) {
+            // Every save writes the current `document`, so keep only the
+            // envelope keys. A fresh object holds none of the old document's bytes.
+            for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
+                if (it.key() != u"document") { m_timelineFile.insert(it.key(), it.value()); }
+            }
+        }
     }
     m_timer.setTimerType(Qt::PreciseTimer);
     m_timer.setSingleShot(true);

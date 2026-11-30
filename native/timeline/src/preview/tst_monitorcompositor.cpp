@@ -192,10 +192,13 @@ private slots:
             QVERIFY(model.commitEdit("Edit", model.clipsJson(), clips));  // json-boundary: the test drives commitEdit
         };
         const int base = compositor.visualEditCount();
-        for (const QString& key : {QStringLiteral("volumeDb"), QStringLiteral("muted"), QStringLiteral("name"),
-                                   QStringLiteral("audioPath"), QStringLiteral("linkId")}) {
-            edit(key, key == "volumeDb" ? QJsonValue(-3.0) : key == "muted" ? QJsonValue(true) : QJsonValue("x"));
-            QCOMPARE(compositor.visualEditCount(), base);
+        const QList<QPair<QString, QJsonValue>> mixOnly{
+            {"volumeDb", -3.0}, {"muted", true}, {"name", "x"}, {"audioPath", "x"}, {"linkId", "x"},
+            {"audioEffects", QJsonArray{QJsonObject{{"id", "ae"}, {"type", "gain"}, {"enabled", true}}}},
+            {"audioRole", "dialogue"}};
+        for (const auto& [key, value] : mixOnly) {
+            edit(key, value);
+            QVERIFY2(compositor.visualEditCount() == base, qPrintable(key));
         }
         int expected = base;
         const QList<QPair<QString, QJsonValue>> visual{

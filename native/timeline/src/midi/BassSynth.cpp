@@ -1477,7 +1477,7 @@ BassSynthProcessor::BassSynthProcessor(const Timeline& timeline, const Track& tr
     const double documentBpm = nt::doc::tempoBpm(timeline.document());
     const double bpm = (std::isfinite(documentBpm) && documentBpm > 0.0) ? documentBpm : 120.0;
     std::uint64_t nextNoteId = 1;
-    const nt::audio::nodejson::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
+    nt::doc::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
 
     for (const auto& clip : timeline.clips) {
         if (clip.trackId != track.id || clip.mediaType != MediaType::Midi ||
@@ -1485,7 +1485,7 @@ BassSynthProcessor::BassSynthProcessor(const Timeline& timeline, const Track& tr
             continue;
         }
         const auto extracted = audio::vst::extractMidiNoteEvents(
-            nt::audio::nodejson::clipJson(clip), bpm, 48000.0, clip.inPointMs, clip.durationMs, documentJson.get());  // json-boundary: extractMidiNoteEvents takes the clip JSON
+            nt::doc::clipJson(clip), bpm, 48000.0, clip.inPointMs, clip.durationMs, documentJson.get());  // json-boundary: extractMidiNoteEvents takes the clip JSON
         const auto fades = audio::resolveClipFades(
             clip.fadeInMs, clip.fadeOutMs,
             audio::parseFadeShape(clip.fadeInShape), audio::parseFadeShape(clip.fadeOutShape),

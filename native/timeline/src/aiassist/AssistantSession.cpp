@@ -267,7 +267,7 @@ void AssistantSession::receive(const QJsonObject &frame) {
     m_planningTimeout.stop();
     if (!m_timeline ||
         m_timeline->documentGeneration() != m_planningGeneration ||
-        m_timeline->documentObject() != m_planningObserved) { // json-boundary: change check against the stored JSON snapshot
+        m_timeline->root() != m_planningRoot) {
       m_error = "The timeline changed while the Director was planning.";
       m_planningReview = {};
     } else if (frame.value("error").isObject()) {
@@ -676,7 +676,8 @@ struct PlanningResourceNormalizer {
 } // namespace
 QJsonObject AssistantSession::normalizePlanningReferences(
     const QString &operation, const QJsonObject &original,
-    const QJsonObject &canonical, const QString &toolCallId) {
+    const nt::schema::Root &originalRoot, const QJsonObject &canonical,
+    const QString &toolCallId) {
   if (m_loadingHistory) {
     return {{"ok", false},
             {"error", "Wait for the current scoped document lookup."}};
@@ -703,8 +704,8 @@ QJsonObject AssistantSession::normalizePlanningReferences(
   m_loadingHistory = true;
   emit changed();
   auto *worker = QThread::create([self, model, generation, epoch, threadId,
-                                  transport, operation, original, canonical,
-                                  toolCallId]() {
+                                  transport, operation, original, originalRoot,
+                                  canonical, toolCallId]() {
     PlanningResourceNormalizer resolver{transport, original};
     auto document = canonical.value("document").toObject(),
          arguments = canonical.value("arguments").toObject();
@@ -765,7 +766,8 @@ QJsonObject AssistantSession::normalizePlanningReferences(
     QMetaObject::invokeMethod(
         self,
         [self, model, generation, epoch, threadId, operation, original,
-         arguments, prepared, toolCallId, error = resolver.error]() {
+         originalRoot, arguments, prepared, toolCallId,
+         error = resolver.error]() {
           if (!self) {
             return;
           }
@@ -773,7 +775,7 @@ QJsonObject AssistantSession::normalizePlanningReferences(
           const bool current = self->m_historyEpoch == epoch && model &&
                                self->m_timeline == model &&
                                model->documentGeneration() == generation &&
-                               model->documentObject() == original; // json-boundary: change check against the JSON snapshot
+                               model->root() == originalRoot;
           if (self->m_historyEpoch == epoch) {
             self->m_loadingHistory = false;
           }
@@ -799,6 +801,7 @@ QJsonObject AssistantSession::normalizePlanningReferences(
             }
           } else {
             self->m_planningObserved = original;
+            self->m_planningRoot = originalRoot;
             self->m_planningGeneration = generation;
             self->m_preparedDocument = prepared.value("document").toObject();
             self->m_generationRequests = prepared.value("requests").toArray();
@@ -861,6 +864,7 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
     return failure("The timeline changed. Read its state again.");
   }
   const auto raw = m_timeline->documentObject(); // json-boundary: planning functions take a JSON document
+  const nt::schema::Root rawRoot = m_timeline->root();
   const auto &doc = m_timeline->timeline().document();
   auto sequenceId = doc.idOr();
   if (sequenceId.isEmpty()) {
@@ -927,7 +931,7 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
         return failure(canonical.value("error").toString());
       }
       if (canonical.value("resources").toBool()) {
-        return normalizePlanningReferences(name, raw, canonical, toolCallId);
+        return normalizePlanningReferences(name, raw, rawRoot, canonical, toolCallId);
       }
       normalizedArgs = canonical.value("arguments").toObject();
     }
@@ -954,6 +958,7 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
       return failure(request.value("error").toString());
     }
     m_planningObserved = raw;
+    m_planningRoot = rawRoot;
     m_planningGeneration = m_timeline->documentGeneration();
     m_planningReview = {{"kind", "directorRequest"},
                         {"request", request},
@@ -1018,7 +1023,7 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
       return failure(canonical.value("error").toString());
     }
     if (canonical.value("resources").toBool()) {
-      return normalizePlanningReferences(name, raw, canonical, toolCallId);
+      return normalizePlanningReferences(name, raw, rawRoot, canonical, toolCallId);
     }
     const auto prepared = nt::aiassist::assistantPrepareBeatCut(
         canonical.value("document").toObject(), choices);
@@ -1026,6 +1031,7 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
       return failure(prepared.value("error").toString());
     }
     m_planningObserved = raw;
+    m_planningRoot = rawRoot;
     m_planningGeneration = m_timeline->documentGeneration();
     m_preparedDocument = prepared.value("document").toObject();
     m_generationRequests = prepared.value("requests").toArray();
@@ -1639,7 +1645,7 @@ bool AssistantSession::approvePlanning(bool approve) {
     return true;
   }
   if (!m_timeline || m_timeline->documentGeneration() != m_planningGeneration ||
-      m_timeline->documentObject() != m_planningObserved) { // json-boundary: change check against the stored JSON snapshot
+      m_timeline->root() != m_planningRoot) {
     m_error = "The timeline changed after this review. Prepare and review the "
               "request again.";
     m_planningReview = {};
@@ -1796,7 +1802,9 @@ void AssistantSession::advanceBeatGeneration() {
   }
   for (const auto &box : m_timeline->timeline().document().clips) {
     if (box.get().idOr() == clipId) {
-      current = m_timeline->clipObject(*m_timeline->timeline().findClip(clipId.toStdString())); // json-boundary: compared field by field with the prepared JSON clip
+      if (const auto *clip = m_timeline->timeline().findClip(clipId.toStdString())) {
+        current = m_timeline->clipObject(*clip); // json-boundary: compared field by field with the prepared JSON clip
+      }
       break;
     }
   }
@@ -1927,6 +1935,7 @@ bool AssistantSession::restorePlanningCheckpoint(
     return false;
   }
   const auto current = m_timeline->documentObject(); // json-boundary: used below as the JSON document
+  const nt::schema::Root currentRoot = m_timeline->root();
   QSet<QString> ids;
   for (const auto &box : m_timeline->timeline().document().clips) {
     ids.insert(box.get().idOr());
@@ -2022,6 +2031,7 @@ bool AssistantSession::restorePlanningCheckpoint(
     return false;
   }
   m_planningObserved = current;
+  m_planningRoot = currentRoot;
   m_planningGeneration = m_timeline->documentGeneration();
   m_activeGenerationRequest = {};
   m_planningReview = checkpoint.value("review").toObject();

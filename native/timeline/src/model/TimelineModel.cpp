@@ -120,8 +120,8 @@ TimelineClip withRuntimeFields(TimelineClip row, const nt::Clip& c) {
     if (row.startMs != c.startMs) { row = row.withStartMs(c.startMs); row.extras.remove(u"startMs"); }
     if (row.durationMs != c.durationMs) { row = row.withDurationMs(c.durationMs); row.extras.remove(u"durationMs"); }
     const auto type = toSchemaMediaType(c.mediaType);
-    const bool present = !row.omittedFields_.test(5) || row.extras.contains(u"mediaType");
-    const QString current = !row.omittedFields_.test(5) ? toJsonString(row.mediaType)
+    const bool present = row.has(TimelineClip::Field::MediaType) || row.extras.contains(u"mediaType");
+    const QString current = row.has(TimelineClip::Field::MediaType) ? toJsonString(row.mediaType)
                                                         : row.extras.value(u"mediaType").toString();
     if (present && current != toJsonString(type)) {
         row = row.withMediaType(type);
@@ -133,19 +133,19 @@ TimelineClip withRuntimeFields(TimelineClip row, const nt::Clip& c) {
 TimelineClip clipFromInMemory(const nt::Clip& c) {
     if (hasNode(c)) {
         TimelineClip row = withRuntimeFields(c.node.get(), c);
-        if (row.omittedFields_.test(6) || row.extras.contains(QStringLiteral("sourceType"))) {
+        if (!row.has(TimelineClip::Field::SourceType) || row.extras.contains(QStringLiteral("sourceType"))) {
             row.extras.remove(QStringLiteral("sourceType"));
             row = row.withSourceType(row.workflowId.has_value()
                 ? TimelineClipSourceType::Generated : TimelineClipSourceType::Imported);
         }
-        if (row.omittedFields_.test(7) || row.extras.contains(QStringLiteral("status"))) {
+        if (!row.has(TimelineClip::Field::Status) || row.extras.contains(QStringLiteral("status"))) {
             row.extras.remove(QStringLiteral("status"));
             const bool isGenerated = row.sourceType == TimelineClipSourceType::Imported ||
-                (!row.omittedFields_.test(5) && row.mediaType == TimelineClipMediaType::Midi) ||
+                (row.has(TimelineClip::Field::MediaType) && row.mediaType == TimelineClipMediaType::Midi) ||
                 row.currentAssetId.has_value();
             row = row.withStatus(isGenerated ? TimelineClipStatus::Generated : TimelineClipStatus::Draft);
         }
-        if (row.omittedFields_.test(9) || row.extras.contains(QStringLiteral("versions"))) {
+        if (!row.has(TimelineClip::Field::Versions) || row.extras.contains(QStringLiteral("versions"))) {
             row.extras.remove(QStringLiteral("versions"));
             row = row.withVersions({});
         }
@@ -293,6 +293,51 @@ QString mediaKeyFromJson(const QJsonObject& raw) {
 
 // D4, D6, D10: QUndoCommand storing two immutable Root pointers.
 // Undo and redo simply swap the root; no JSON and no replay function are held.
+// Rebases the roots of a whole undo history onto a new server document (Astra F1).
+// Adjacent commands share an endpoint root, so each distinct root is rebased once.
+// A clip that the rebase adds to every endpoint is parsed per endpoint, so equal clip
+// rows are then shared: the history keeps one copy of the clip, not one per endpoint.
+// Lives for one rebaseHistory call. UI thread only.
+class HistoryRebaser {
+public:
+    explicit HistoryRebaser(const TimelineModel::HistoryRebase& rebase) : m_rebase(rebase) {}
+
+    Root rebase(const Root& root) {
+        if (!root) { return root; }
+        if (const auto done = m_done.constFind(root.get()); done != m_done.cend()) { return done->second; }
+        const QJsonObject raw = root->toJson();  // json-boundary: the history rebase function takes JSON
+        Root rebased = shareClipRows(nt::app::parseAndReconcileFromRaw(root, raw, m_rebase(raw)));
+        m_done.insert(root.get(), {root, rebased});
+        return rebased;
+    }
+
+private:
+    Root shareClipRows(const Root& root) {
+        auto clips = root->clips;
+        bool replaced = false;
+        for (std::size_t i = 0; i < clips.size(); ++i) {
+            const auto box = clips[i];
+            auto& seen = m_clips[box->id];
+            const auto same = std::find_if(seen.cbegin(), seen.cend(),
+                [&box](const auto& known) { return &known.get() == &box.get(); });
+            if (same != seen.cend()) { continue; }
+            const auto equal = std::find(seen.cbegin(), seen.cend(), box);
+            if (equal == seen.cend()) { seen.append(box); continue; }
+            clips = std::move(clips).set(i, *equal);
+            replaced = true;
+        }
+        if (!replaced) { return root; }
+        auto next = std::make_shared<nt::schema::Document>(*root);
+        next->clips = std::move(clips);
+        return next;
+    }
+
+    const TimelineModel::HistoryRebase& m_rebase;
+    // Keeps each input root alive, so its address stays a unique key during the rebase.
+    QHash<const nt::schema::Document*, std::pair<Root, Root>> m_done;
+    QHash<QString, QList<nt::schema::Box<nt::schema::TimelineClip>>> m_clips;
+};
+
 class DocumentCommand : public QUndoCommand {
 public:
     DocumentCommand(QString name, Root before, Root after,
@@ -329,17 +374,9 @@ public:
         m_after = std::move(settled);
     }
 
-    void rebase(const TimelineModel::HistoryRebase& rebaseFn) {
-        if (m_before) {
-            const QJsonObject beforeRaw = m_before->toJson();
-            const QJsonObject rebased = rebaseFn(beforeRaw);
-            m_before = nt::app::parseAndReconcileFromRaw(m_before, beforeRaw, rebased);
-        }
-        if (m_after) {
-            const QJsonObject afterRaw = m_after->toJson();
-            const QJsonObject rebased = rebaseFn(afterRaw);
-            m_after = nt::app::parseAndReconcileFromRaw(m_after, afterRaw, rebased);
-        }
+    void rebase(HistoryRebaser& rebaser) {
+        m_before = rebaser.rebase(m_before);
+        m_after = rebaser.rebase(m_after);
     }
 
 private:
@@ -361,9 +398,93 @@ TimelineModel::TimelineModel(QObject* parent)
       m_undo(new QUndoStack(this)) {
     m_docIndex.update(m_root);
     connect(m_undo, &QUndoStack::indexChanged, this, [this] {
-        if (!pushingCommand()) { clearMixerOverrides(); }
+        if (!pushingCommand()) { clearMixerOverrides(); noteExternalEdit(); }
     });
     connect(this, &TimelineModel::previewChanged, this, &TimelineSource::sourceChanged);
+    // A source change outside a pushed command is an external edit. notifyChanges and the
+    // preview path count it before their receivers run, and this covers a direct emit.
+    connect(this, &TimelineSource::sourceChanged, this, [this] {
+        if (!m_pushingCommand) { noteExternalEdit(); }
+    });
+}
+
+ChangeKeyNotifier* TimelineModel::clipNotifier(const QString& clipId) {
+    auto& notifier = m_clipNotifiers[clipId];
+    if (!notifier) { notifier = new ChangeKeyNotifier(this); }  // NOLINT(cppcoreguidelines-owning-memory): parented to this model
+    return notifier;
+}
+
+ChangeKeyNotifier* TimelineModel::trackNotifier(const QString& trackId) {
+    auto& notifier = m_trackNotifiers[trackId];
+    if (!notifier) { notifier = new ChangeKeyNotifier(this); }  // NOLINT(cppcoreguidelines-owning-memory): parented to this model
+    return notifier;
+}
+
+ChangeKeyNotifier* TimelineModel::trackListNotifier() {
+    if (!m_trackListNotifier) { m_trackListNotifier = new ChangeKeyNotifier(this); }  // NOLINT(cppcoreguidelines-owning-memory): parented to this model
+    return m_trackListNotifier;
+}
+
+ChangeKeyNotifier* TimelineModel::clipFieldNotifier(const QStringList& fields) {
+    auto sorted = fields;
+    sorted.sort();
+    sorted.removeDuplicates();
+    auto& entry = m_clipFieldNotifiers[sorted.join(QLatin1Char(','))];
+    if (!entry.notifier) {
+        entry.fields = QSet<QString>(sorted.cbegin(), sorted.cend());
+        entry.notifier = new ChangeKeyNotifier(this);  // NOLINT(cppcoreguidelines-owning-memory): parented to this model
+    }
+    return entry.notifier;
+}
+
+ChangeKeyNotifier* TimelineModel::documentFieldNotifier(const QString& field) {
+    auto& notifier = m_documentFieldNotifiers[field];
+    if (!notifier) { notifier = new ChangeKeyNotifier(this); }  // NOLINT(cppcoreguidelines-owning-memory): parented to this model
+    return notifier;
+}
+
+void TimelineModel::noteExternalEdit() {
+    ++m_externalEditGeneration;
+    emit externalEdit();
+}
+
+void TimelineModel::notifyKeys(const ChangeSet& changes, bool transient) {
+    // A receiver can trigger a nested edit, so emit through guarded pointers.
+    const auto deliver = [this, &changes, transient](const QPointer<ChangeKeyNotifier>& notifier) {
+        if (!notifier) { return; }
+        const int receivers = notifier->receiverCount(transient);
+        if (receivers == 0) { return; }
+        m_keyedListenerCalls += receivers;
+        if (transient) { emit notifier->previewed(changes); } else { emit notifier->changed(changes); }
+    };
+    QList<QPointer<ChangeKeyNotifier>> targets;
+    if (!m_clipFieldNotifiers.isEmpty()) {
+        const bool all = changes.fullReplacement || changes.clipsStructural;
+        QSet<QString> fields;
+        if (!all) { for (const auto& clipFields : changes.clips) { fields.unite(clipFields); } }
+        for (const auto& entry : std::as_const(m_clipFieldNotifiers)) {
+            if (all || entry.fields.intersects(fields)) { targets.append(entry.notifier); }
+        }
+    }
+    for (auto it = m_documentFieldNotifiers.cbegin(); it != m_documentFieldNotifiers.cend(); ++it) {
+        if (changes.fullReplacement || changes.documentFields.contains(it.key())) { targets.append(it.value()); }
+    }
+    if (changes.fullReplacement) {
+        for (auto* notifier : std::as_const(m_clipNotifiers)) { targets.append(notifier); }
+        for (auto* notifier : std::as_const(m_trackNotifiers)) { targets.append(notifier); }
+    } else {
+        for (auto it = changes.clips.cbegin(); it != changes.clips.cend(); ++it) {
+            if (auto* notifier = m_clipNotifiers.value(it.key())) { targets.append(notifier); }
+        }
+        for (auto it = changes.tracks.cbegin(); it != changes.tracks.cend(); ++it) {
+            if (auto* notifier = m_trackNotifiers.value(it.key())) { targets.append(notifier); }
+        }
+    }
+    if (m_trackListNotifier && (changes.fullReplacement || changes.tracksStructural || !changes.tracks.isEmpty() ||
+                                changes.documentFields.contains(QStringLiteral("master")))) {
+        targets.append(m_trackListNotifier);
+    }
+    for (const auto& notifier : std::as_const(targets)) { deliver(notifier); }
 }
 
 void TimelineModel::setEffectMattePreview(const QString& clipId, const QString& effectId) {
@@ -427,6 +548,28 @@ qsizetype TimelineModel::undoRetainedSnapshotClips() const {
     return maximum;
 }
 
+qint64 TimelineModel::undoHistoryClipBytes() const {
+    QSet<const void*> rows, notes;
+    qint64 bytes = 0;
+    for (int i = 0; i < m_undo->count(); ++i) {
+        const auto* command = dynamic_cast<const DocumentCommand*>(m_undo->command(i));
+        if (!command) { continue; }
+        for (const auto* root : {&command->beforeRoot(), &command->afterRoot()}) {
+            if (!*root) { continue; }
+            for (const auto& box : (*root)->clips) {
+                if (rows.contains(&box.get())) { continue; }
+                rows.insert(&box.get());
+                bytes += static_cast<qint64>(sizeof(nt::schema::TimelineClip));
+                if (box->notes && !box->notes->empty() && !notes.contains(&box->notes->front())) {
+                    notes.insert(&box->notes->front());
+                    bytes += static_cast<qint64>(box->notes->size() * sizeof(nt::schema::MidiNote));
+                }
+            }
+        }
+    }
+    return bytes;
+}
+
 bool TimelineModel::rebaseHistory(const HistoryRebase& rebase) {
     QList<DocumentCommand*> commands;
     for (int i = 0; i < m_undo->count(); ++i) {
@@ -438,8 +581,9 @@ bool TimelineModel::rebaseHistory(const HistoryRebase& rebase) {
         }
         commands.append(docCmd);
     }
+    HistoryRebaser rebaser(rebase);
     for (auto* docCmd : commands) {
-        docCmd->rebase(rebase);
+        docCmd->rebase(rebaser);
     }
     return true;
 }
@@ -502,6 +646,9 @@ void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* 
         projected = std::move(mutableProj);
     }
     m_timeline = std::move(projected);
+    // The JSON caches hold the previous root (Astra F4). Release it with the document.
+    m_jsonView.clear();
+    m_jsonCache.clear();
     m_docIndex.clear();
     m_docIndex.update(m_root);
     m_runtimeClipChanges.clear();
@@ -555,6 +702,14 @@ bool TimelineModel::installRoot(const Root& nextRoot, bool fullReplacement, bool
 
     if (transient) {
         m_hasTransient = true;
+        if (!m_pushingCommand) { noteExternalEdit(); }
+        if (fullReplacement) {
+            ChangeSet full;
+            full.fullReplacement = true;
+            notifyKeys(full, true);
+        } else {
+            notifyKeys(stepChanges, true);
+        }
         emit previewChanged();
         return true;
     }
@@ -580,13 +735,13 @@ bool TimelineModel::installFromHistory(const Root& targetRoot, bool notifyBefore
     // D4: undo and redo keep the current `projectId`.
     Root effective = targetRoot;
     if (m_root) {
-        const bool curOmitted = m_root->omittedFields_.test(1);
-        const bool tgtOmitted = targetRoot->omittedFields_.test(1);
+        const bool curOmitted = !m_root->has(Document::Field::ProjectId);
+        const bool tgtOmitted = !targetRoot->has(Document::Field::ProjectId);
         if (curOmitted != tgtOmitted || (!curOmitted && m_root->projectId != targetRoot->projectId)) {
             Document copy = *targetRoot;
             if (curOmitted) {
                 copy.projectId.clear();
-                copy.omittedFields_.set(1);
+                copy.setOmitted(Document::Field::ProjectId);
             } else {
                 copy = copy.withProjectId(m_root->projectId);
             }
@@ -646,7 +801,7 @@ void TimelineModel::notifyChanges(bool forceFullReplacement) {
         m_notifiedRoot->clips.size() != m_root->clips.size();
 
     const auto contentEnd = [this](const Document& doc) {
-        double end = doc.omittedFields_.test(6) ? 0.0 : doc.durationMs;
+        double end = !doc.has(Document::Field::DurationMs) ? 0.0 : doc.durationMs;
         for (std::size_t i = 0; i < doc.clips.size(); ++i) {
             ++m_notificationClipVisits;
             const auto& c = doc.clips[i].get();
@@ -669,7 +824,10 @@ void TimelineModel::notifyChanges(bool forceFullReplacement) {
     m_notifiedSnapshot = m_timeline;
     m_notifiedGeneration = m_generation;
 
+    // An edit that the editor did not push invalidates gesture tokens before any receiver runs.
+    if (!m_pushingCommand) { noteExternalEdit(); }
     emit changed(changes);
+    notifyKeys(changes, false);
     m_runtimeChangedTracks.clear();
 
     if (changes.fullReplacement || changes.documentFields.contains(QStringLiteral("id"))) { emit timelineIdChanged(); }
@@ -705,6 +863,11 @@ double TimelineModel::contentEndMs() const {
 
 QJsonArray TimelineModel::clipsJson() const {
     return m_jsonView.clips(m_root);
+}
+
+QJsonArray TimelineModel::tracksJson() const {
+    if (m_root && !m_root->has(nt::schema::Document::Field::Tracks)) { return m_root->extras.value(u"tracks").toArray(); }
+    return m_jsonView.tracks(m_root);
 }
 
 QJsonObject TimelineModel::documentObject() const {
@@ -755,19 +918,19 @@ bool TimelineModel::patch(const QJsonArray& changed, bool transient) {
         if (prevClip && clipObject(*prevClip) == cObj) { continue; }
 
         TimelineClip parsed = TimelineClip::fromJson(cObj);
-        if (parsed.omittedFields_.test(6) || parsed.extras.contains(QStringLiteral("sourceType"))) {
+        if (!parsed.has(TimelineClip::Field::SourceType) || parsed.extras.contains(QStringLiteral("sourceType"))) {
             parsed.extras.remove(QStringLiteral("sourceType"));
             parsed = parsed.withSourceType(parsed.workflowId.has_value()
                 ? TimelineClipSourceType::Generated : TimelineClipSourceType::Imported);
         }
-        if (parsed.omittedFields_.test(7) || parsed.extras.contains(QStringLiteral("status"))) {
+        if (!parsed.has(TimelineClip::Field::Status) || parsed.extras.contains(QStringLiteral("status"))) {
             parsed.extras.remove(QStringLiteral("status"));
             const bool isGen = parsed.sourceType == TimelineClipSourceType::Imported ||
-                (!parsed.omittedFields_.test(5) && parsed.mediaType == TimelineClipMediaType::Midi) ||
+                (parsed.has(TimelineClip::Field::MediaType) && parsed.mediaType == TimelineClipMediaType::Midi) ||
                 parsed.currentAssetId.has_value();
             parsed = parsed.withStatus(isGen ? TimelineClipStatus::Generated : TimelineClipStatus::Draft);
         }
-        if (parsed.omittedFields_.test(9) || parsed.extras.contains(QStringLiteral("versions"))) {
+        if (!parsed.has(TimelineClip::Field::Versions) || parsed.extras.contains(QStringLiteral("versions"))) {
             parsed.extras.remove(QStringLiteral("versions"));
             parsed = parsed.withVersions({});
         }
@@ -778,7 +941,7 @@ bool TimelineModel::patch(const QJsonArray& changed, bool transient) {
         if (oldClip.effects && parsed.effects && *oldClip.effects == *parsed.effects) { parsed.effects = oldClip.effects; }
         if (oldClip.versions == parsed.versions) { parsed.versions = oldClip.versions; }
         next.clips = next.clips.set(*idx, Box<TimelineClip>(std::move(parsed)));
-        next.omittedFields_.reset(8);
+        next.setOmitted(Document::Field::Clips, false);
         any = true;
     }
     if (!any) { return false; }
@@ -1529,14 +1692,14 @@ bool TimelineModel::trackClipIndexChanged(const QString& trackId) const {
 namespace {
 QVariantMap effectClip(const TimelineClip& c, const TimelineModel& model) {
     const auto* track = model.findSchemaTrack(c.trackId);
-    const QString mediaType = c.omittedFields_.test(5)
+    const QString mediaType = !c.has(TimelineClip::Field::MediaType)
         ? c.extras.value(u"mediaType").toString()
         : toJsonString(c.mediaType);
     return {{QStringLiteral("id"), c.id},
             {QStringLiteral("name"), c.name},
             {QStringLiteral("trackId"), c.trackId},
             {QStringLiteral("mediaType"), mediaType},
-            {QStringLiteral("locked"), (!c.omittedFields_.test(8) && c.locked) || (track && !track->omittedFields_.test(5) && track->locked)}};
+            {QStringLiteral("locked"), (c.has(TimelineClip::Field::Locked) && c.locked) || (track && track->has(TimelineTrack::Field::Locked) && track->locked)}};
 }
 }  // namespace
 

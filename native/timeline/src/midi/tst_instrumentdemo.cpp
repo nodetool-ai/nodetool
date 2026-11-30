@@ -171,9 +171,9 @@ private slots:
             }
             saved.append(instrument);
         }
-        const auto second = nt::parseTimeline(nt::audio::nodejson::documentJson(*parsed.timeline));  // json-boundary: the test checks the JSON round trip
+        const auto second = nt::parseTimeline(nt::doc::documentJson(*parsed.timeline));  // json-boundary: the test checks the JSON round trip
         QVERIFY(second.timeline.has_value());
-        QCOMPARE(nt::audio::nodejson::documentJson(*second.timeline), nt::audio::nodejson::documentJson(*parsed.timeline));  // json-boundary: the test checks the JSON round trip
+        QCOMPARE(nt::doc::documentJson(*second.timeline), nt::doc::documentJson(*parsed.timeline));  // json-boundary: the test checks the JSON round trip
         QProcess validator;
         validator.setWorkingDirectory(repo);
         validator.start("node", {"--import", "tsx", "packages/protocol/tests/fixtures/validate-native-instruments.ts"});
@@ -190,7 +190,7 @@ private slots:
         QVERIFY2(parsed.timeline.has_value(), qPrintable(parsed.error));
         QFile output(path + ".normalized.json");
         QVERIFY(output.open(QIODevice::WriteOnly));
-        const auto bytes = QJsonDocument(nt::audio::nodejson::documentJson(*parsed.timeline)).toJson();  // json-boundary: the test checks the JSON round trip
+        const auto bytes = QJsonDocument(nt::doc::documentJson(*parsed.timeline)).toJson();  // json-boundary: the test checks the JSON round trip
         QCOMPARE(output.write(bytes), bytes.size());
         output.close();
         const QString repo = QDir(QFileInfo(QString::fromUtf8(__FILE__)).absolutePath()).absoluteFilePath("../../../..");

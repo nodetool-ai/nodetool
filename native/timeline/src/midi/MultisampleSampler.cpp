@@ -2008,7 +2008,7 @@ MultisampleSamplerProcessor::MultisampleSamplerProcessor(const Timeline& timelin
                                                          SampleResolver resolver)
     : spec_(samplerSpecFromJson(nt::audio::nodejson::instrumentJson(track.node.get()))),  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
       resolver_(std::move(resolver)),
-      timelineRaw_(nt::audio::nodejson::documentJson(timeline)) {  // json-boundary: timelineRaw_ is the document JSON for extractMidiNoteEvents
+      timelineRaw_(nt::doc::documentJson(timeline)) {  // json-boundary: timelineRaw_ is the document JSON for extractMidiNoteEvents
     id = "instrument";
     if (!resolver_) {
         const QString projectDir = timeline.sourcePath.isEmpty()
@@ -2044,7 +2044,7 @@ MultisampleSamplerProcessor::MultisampleSamplerProcessor(const Timeline& timelin
             continue;
         }
         clips_.push_back(MidiClipSnapshot{
-            nt::audio::nodejson::clipJson(clip),  // json-boundary: MidiClipSnapshot holds the clip JSON for extractMidiNoteEvents
+            nt::doc::clipJson(clip),  // json-boundary: MidiClipSnapshot holds the clip JSON for extractMidiNoteEvents
             clip.startMs,
             clip.durationMs,
             clip.inPointMs,

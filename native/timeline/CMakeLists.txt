@@ -56,9 +56,9 @@ if(NT_PORTABLE)
 endif()
 
 # The typed document header (timeline-player/src/model/generated) includes
-# immer, and many targets here include the player sources directly.
+# immer. nodetool_timeline_scene links the immer interface target publicly,
+# so each target that links it gets the include path (D12).
 include(../cmake/Immer.cmake)
-include_directories(SYSTEM "${immer_SOURCE_DIR}")
 
 # The timeline player: the document model and scene evaluation
 # (nodetool_timeline_scene), decode, effects and render2d
@@ -498,6 +498,16 @@ endif()
 
 include(cmake/TestPreferences.cmake)
 nt_isolate_test_preferences()
+
+# Each test can include the scratch-document helpers of
+# timeline-player/tests/TestDocument.h, the one test-only helper header.
+get_property(NT_DIRECTORY_TARGETS DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(target IN LISTS NT_DIRECTORY_TARGETS)
+    get_target_property(nt_target_type ${target} TYPE)
+    if(target MATCHES "^tst_" AND nt_target_type STREQUAL "EXECUTABLE")
+        target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../timeline-player/tests")
+    endif()
+endforeach()
 
 # Scratch scripts need kernel-owned process trees on Windows.
 if(WIN32)

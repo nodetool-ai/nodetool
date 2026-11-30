@@ -509,11 +509,11 @@ bool isEditableTypedMidiClip(const schema::Root& root, const QString& clipId,
     const auto idx = app::findClipIndex(root, clipId);
     if (!idx) { return false; }
     const auto& clip = root->clips[*idx].get();
-    if (clip.omittedFields_.test(5) || clip.mediaType != schema::TimelineClipMediaType::Midi) { return false; }
-    if (!clip.omittedFields_.test(8) && clip.locked) { return false; }
+    if (!clip.has(schema::TimelineClip::Field::MediaType) || clip.mediaType != schema::TimelineClipMediaType::Midi) { return false; }
+    if (clip.has(schema::TimelineClip::Field::Locked) && clip.locked) { return false; }
     if (rejectPattern && (clip.pattern.has_value() || clip.extras.contains(QStringLiteral("pattern")))) { return false; }
     if (const auto* track = app::findTrack(root, clip.trackId)) {
-        if (!track->omittedFields_.test(5) && track->locked) { return false; }
+        if (track->has(schema::TimelineTrack::Field::Locked) && track->locked) { return false; }
     }
     outIndex = *idx;
     return true;

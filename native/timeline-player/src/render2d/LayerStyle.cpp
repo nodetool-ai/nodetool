@@ -127,30 +127,43 @@ int unitCount(const QString& unit, const scene::TextStyle& style, QSize size) {
     }
     return scene::countWords(style.text);
 }
+// The clip fields that an animation compile reads. The entry keeps only these,
+// so it does not keep the rest of the clip (its other fields and `extras`).
+struct CompileInputs {
+    std::optional<schema::List<schema::ClipAnimation>> animations;
+    std::optional<schema::Box<schema::ClipTextStyle>> textStyle;
+    QJsonValue extrasAnimations;  // `extras["animations"]`: a value that failed its decode
+    QJsonValue extrasTextStyle;   // `extras["textStyle"]`
+    double durationMs = 0.0;
+
+    static CompileInputs of(const Clip& clip) {
+        const auto& node = clip.node.get();
+        return {node.animations, node.textStyle, node.extras.value(u"animations"), node.extras.value(u"textStyle"),
+                clip.durationMs};
+    }
+    bool operator==(const CompileInputs&) const = default;
+};
 struct Compiled {
-    schema::Box<schema::TimelineClip> node = emptyClipNode();  // the clip node the entry compiled
+    CompileInputs inputs;
     QSize size;
     QString unit;
     int count = 0;
     std::vector<scene::CompiledAnimation> animations;
 };
-bool sameNode(const schema::Box<schema::TimelineClip>& a, const schema::Box<schema::TimelineClip>& b) {
-    return &a.get() == &b.get() || a.get() == b.get();
-}
 const Compiled& compiledFor(const Clip& clip, QSize size) {
     // native-rules #14: thread_local mutable cache
     thread_local std::unordered_map<std::string, Compiled> cache;
-    if (const auto it = cache.find(clip.id);
-        it != cache.end() && sameNode(it->second.node, clip.node) && it->second.size == size) {
+    CompileInputs inputs = CompileInputs::of(clip);
+    if (const auto it = cache.find(clip.id); it != cache.end() && it->second.inputs == inputs && it->second.size == size) {
         return it->second;
     }
     if (cache.size() >= 512) {
         cache.clear();
     }
     Compiled compiled;
-    compiled.node = clip.node;
+    compiled.inputs = std::move(inputs);
     compiled.size = size;
-    const auto animations = preview::animationsJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path (see requests/5.md)
+    const auto animations = preview::animationsJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path
     compiled.unit = unitOf(animations);
     const auto& textNode = clip.node.get();
     compiled.count = unitCount(compiled.unit,
@@ -259,12 +272,12 @@ void decorateLayer(ActiveLayer& layer, const Clip& clip, double timeMs) {
     }
     if (layer.kind == "caption") {
         layer.ext.insert("caption",
-                         captionAt(preview::captionJson(clip.node.get()), timeMs - clip.startMs, clip.durationMs));  // json-boundary: style tracks edit text and shape styles by dotted path (see requests/5.md)
+                         captionAt(preview::captionJson(clip.node.get()), timeMs - clip.startMs, clip.durationMs));  // json-boundary: style tracks edit text and shape styles by dotted path
         return;
     }
     const auto& compiled = compiledFor(clip, {layer.sourceWidth, layer.sourceHeight});
-    const auto animations = preview::animationsJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path (see requests/5.md)
-    auto text = preview::textStyleJson(clip.node.get()), shape = preview::shapeStyleJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path (see requests/5.md)
+    const auto animations = preview::animationsJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path
+    auto text = preview::textStyleJson(clip.node.get()), shape = preview::shapeStyleJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path
     for (const auto& value : animations) {
         const auto raw = value.toObject();
         const auto* animation = byId(compiled, raw);

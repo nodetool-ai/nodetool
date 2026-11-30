@@ -230,10 +230,10 @@ private slots:
     void n2_deviceSeqlockSingleWriterAndStoppedStatePreserved() {
         auto off = std::make_shared<Timeline>();
         off->durationMs = 1000.0;
-        setDocumentField(*off, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(*off, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                               {QStringLiteral("limiter"), false}});
         auto on = std::make_shared<Timeline>(*off);
-        setDocumentField(*on, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(*on, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                              {QStringLiteral("limiter"), true}});
 
         AudioEngine engine;
@@ -330,10 +330,10 @@ private slots:
         // to the non-audio worker thread cleanly.
         auto off = std::make_shared<Timeline>();
         off->durationMs = 1000.0;
-        setDocumentField(*off, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(*off, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                               {QStringLiteral("limiter"), false}});
         auto on = std::make_shared<Timeline>(*off);
-        setDocumentField(*on, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+        nt::testjson::put(*on, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                              {QStringLiteral("limiter"), true}});
 
         std::atomic<bool> stopEdits{false};
@@ -380,7 +380,7 @@ private slots:
             auto tl = std::make_shared<Timeline>();
             tl->id = id;
             tl->durationMs = 1000.0;
-            setDocumentField(*tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
+            nt::testjson::put(*tl, QStringLiteral("master"), QJsonObject{{QStringLiteral("volumeDb"), 0.0},
                                                                  {QStringLiteral("limiter"), false}});
             Track t;
             t.id = "t0";

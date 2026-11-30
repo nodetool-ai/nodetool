@@ -104,7 +104,7 @@ const bool imageRegistered = nt::app::registerEdit("ai.insertImageVideo", insert
 bool clipLocked(const TimelineModel& model, const QJsonObject& clip) {
     if (clip.value("locked").toBool()) return true;
     const auto trackId = clip.value("trackId").toString();
-    for (const auto& track : model.root()->tracks) {
+    for (const auto& track : model.timeline().document().tracks) {
         if (track.get().idOr() == trackId) return track.get().lockedOr();
     }
     return true;
@@ -413,7 +413,7 @@ QVariantList GenerationController::candidates() const {
     if (m_timeline) {
         for (const auto& row : m_timeline->timeline().clips) {
             const auto& clip = row.node.get();
-            const QJsonValue clipIdValue = clip.omittedFields_.test(0) ? clip.extras.value(u"id") : QJsonValue(clip.id);
+            const QJsonValue clipIdValue = clip.has(nt::schema::TimelineClip::Field::Id) ? QJsonValue(clip.id) : clip.extras.value(u"id");
             for (const auto& item : clip.versions) {
                 auto version = item.toJson();  // a QML candidate entry
                 const auto clipKey = key(clipIdValue);
@@ -1397,7 +1397,7 @@ void GenerationController::resolve(const QString& clipId, const QString& takeId,
                         if (timing.isEmpty()) { controller->setError("Choose an extension timing mode."); return; }
                         clips.replace(i, clip);
                         QSet<QString> lockedTracks;
-                        for (const auto& track : model->root()->tracks) {
+                        for (const auto& track : model->timeline().document().tracks) {
                             if (track.get().lockedOr()) lockedTracks.insert(track.get().idOr());
                         }
                         const auto extended = nt::ai::applyExtension(clips, extensionSnapshot.value("source").toObject(), version.value("id").toString(),

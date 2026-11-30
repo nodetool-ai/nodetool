@@ -268,10 +268,10 @@ MidiTrackStream buildStream(const Timeline& timeline, const std::string& trackId
         }
         const bool isPatternClip = nodejson::isPatternClip(clip.node.get());
         const QJsonObject expandedPattern =
-            isPatternClip ? nt::midi::expandPatternClipForPlayback(nodejson::clipJson(clip), nodejson::documentJson(timeline))  // json-boundary: expandPatternClipForPlayback takes JSON
+            isPatternClip ? nt::midi::expandPatternClipForPlayback(nt::doc::clipJson(clip), nt::doc::documentJson(timeline))  // json-boundary: expandPatternClipForPlayback takes JSON
                           : QJsonObject{};
         const double windowStart = isPatternClip ? 0.0 : std::max(0.0, clip.inPointMs);
-        const auto projected = isPatternClip ? QJsonObject{} : nt::midi::applyRegionParams(nodejson::clipJson(clip), bpm,  // json-boundary: applyRegionParams takes JSON
+        const auto projected = isPatternClip ? QJsonObject{} : nt::midi::applyRegionParams(nt::doc::clipJson(clip), bpm,  // json-boundary: applyRegionParams takes JSON
             nt::doc::tempoOffsetMs(timeline.document()));
         const QJsonArray notes = isPatternClip ? expandedPattern.value(u"notes").toArray()
                                                : projected.value(u"notes").toArray();

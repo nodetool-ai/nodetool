@@ -846,7 +846,7 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
     if (editor->trimMode()->active()) { return failure("The person is in trim mode. Try again when they leave it."); }
     // A recording pass amends one undo entry with every take switch.
     if (auto* takes = TakeSwitcher::forTimeline(&m_model); takes && takes->recording()) { return failure("The person is recording take switches. Try again when they stop."); }
-    const auto before = m_model.documentObject();  // json-boundary: prepare() and the changed check take a JSON document
+    const auto before = m_model.documentObject();  // json-boundary: prepare() takes a JSON document
     const auto beforeRoot = m_model.documentSnapshot();
     auto params = args.value("params").toObject();
     if (id == u"join_clips" && !params.contains("clips")) { params.insert("clips", QJsonArray::fromStringList(editor->selection())); }
@@ -970,7 +970,7 @@ QJsonObject AssistantCommands::runCommand(const QJsonObject& args) {
                                      {"canRedo", stack->canRedo()}, {"undoCount", stack->index()}}},
                 {"state", state(*editor)}};
     }
-    const bool changed = m_model.documentObject() != before;  // json-boundary: compares with the JSON snapshot
+    const bool changed = m_model.documentSnapshot() != beforeRoot;
     if (id == u"join_clips" && changed) {
         QStringList joinedSelection;
         const auto targets = prepared.payload.value("clips").toArray();

@@ -1,7 +1,7 @@
 #include "motion/tracking/TrackBinding.h"
 #include "model/TimelineJson.h"
 #include "scene/ClipScene.h"
-#include "motion/TestDocumentJson.h"
+#include "TestDocument.h"
 #include <QTest>
 #include <QFileInfo>
 #include <QDir>

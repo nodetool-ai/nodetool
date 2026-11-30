@@ -1743,7 +1743,7 @@ void ModalSynth::renderBlock(std::span<float> stereo, std::span<const NoteEvent>
 // ---------- ModalSynthProcessor (nt::audio::BlockProcessor) ----------
 
 ModalSynthProcessor::ModalSynthProcessor(const Timeline& timeline, const Track& track)
-    : timelineRaw_(nt::audio::nodejson::documentJson(timeline)) {  // json-boundary: timelineRaw_ is the document JSON for extractMidiNoteEvents
+    : timelineRaw_(nt::doc::documentJson(timeline)) {  // json-boundary: timelineRaw_ is the document JSON for extractMidiNoteEvents
     id = "instrument";
     const QJsonObject instrument = nt::audio::nodejson::instrumentJson(track.node.get());  // json-boundary: the instrument params are parsed from the instrument JSON by the *FromJson functions
     synth_.setParams(modalParamsFromJson(instrument));
@@ -1769,7 +1769,7 @@ ModalSynthProcessor::ModalSynthProcessor(const Timeline& timeline, const Track& 
         env.fades = fades;
         env.hasFades = (fades.fadeInMs > 0.0 || fades.fadeOutMs > 0.0);
 
-        clipSources_.push_back(MidiClipSource{nt::audio::nodejson::clipJson(clip), clip.startMs, clip.inPointMs, clip.durationMs, env});  // json-boundary: MidiClipSource holds the clip JSON for extractMidiNoteEvents
+        clipSources_.push_back(MidiClipSource{nt::doc::clipJson(clip), clip.startMs, clip.inPointMs, clip.durationMs, env});  // json-boundary: MidiClipSource holds the clip JSON for extractMidiNoteEvents
     }
 
     // Build initial schedule at 48 kHz so hasPendingOutput(0) works before prepare(rate).

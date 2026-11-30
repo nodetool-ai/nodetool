@@ -103,8 +103,11 @@ Timeline bounceTimeline(const Timeline& source, BounceKind kind, const std::stri
     copy.tracks = std::move(tracks);
     copy.clips = std::move(clips);
     copy.masterVolumeDb = 0.0;
-    if (copy.root) {
-        copy.root = app::updateRoot(copy.root, [&](schema::Document doc) {
+    {
+        // A timeline that no document produced gets a root too, so its dry
+        // bounce also turns the master limiter off.
+        const schema::Root base = copy.root ? copy.root : std::make_shared<const schema::Document>();
+        copy.root = app::updateRoot(base, [&](schema::Document doc) {
             if (doc.music) {
                 auto music = **doc.music;
                 music.autoCrossfadeMs = 0.0;
@@ -112,9 +115,9 @@ Timeline bounceTimeline(const Timeline& source, BounceKind kind, const std::stri
             }
             schema::TimelineMasterChannel master = doc.master ? **doc.master : schema::TimelineMasterChannel{};
             master.effects.reset();
-            constexpr std::size_t kVolumeDbBit = 0;  // absent, as the old `master.remove("volumeDb")`
+            // Absent, as the old `master.remove("volumeDb")`.
             master.volumeDb = 0.0;
-            master.omittedFields_.set(kVolumeDbBit);
+            master.setOmitted(schema::TimelineMasterChannel::Field::VolumeDb);
             dropFields(master, {"effects", "volumeDb"});
             // Dry context must preserve asset PCM, including peaks above the master ceiling.
             master.limiter = false;

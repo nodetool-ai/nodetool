@@ -1,7 +1,7 @@
 #include "model/TimelineJson.h"
 #include "preview/SceneEval.h"
 #include "scene/ClipScene.h"
-#include "motion/TestDocumentJson.h"
+#include "TestDocument.h"
 #include "motion/beat/Beat.h"
 #include <QTest>
 #include <QFileInfo>

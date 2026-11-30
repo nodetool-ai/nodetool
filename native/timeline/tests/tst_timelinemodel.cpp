@@ -10,6 +10,9 @@
 #include "music/MusicPanelModel.h"
 #include "motion/gesture/ClipDelta.h"
 #include "model/SnapshotJsonCache.h"
+#include "model/DocumentJsonView.h"
+#include "model/DocumentEdit.h"
+#include "HeapProbe.h"
 #include <QAbstractItemModelTester>
 
 #include <QJsonArray>
@@ -219,6 +222,82 @@ private slots:
         for (const auto* property : {"cameraPosX", "cameraPosY", "cameraPosZ", "cameraTargetX", "cameraTargetY", "cameraTargetZ", "cameraRoll"}) {
             QVERIFY2(text.contains(property), property);
         }
+    }
+    void keyedNotifiersReachOnlyTheirKey() {
+        TimelineModel model;
+        const auto parsed = nt::parseTimeline(document());
+        QVERIFY(parsed.timeline);
+        model.setTimeline(*parsed.timeline);
+        QSignalSpy clip(model.clipNotifier("clip-0-0"), &ChangeKeyNotifier::changed);
+        QSignalSpy otherClip(model.clipNotifier("clip-1-0"), &ChangeKeyNotifier::changed);
+        QSignalSpy track(model.trackNotifier("track-0"), &ChangeKeyNotifier::changed);
+        QSignalSpy trackList(model.trackListNotifier(), &ChangeKeyNotifier::changed);
+        QSignalSpy clipPreview(model.clipNotifier("clip-0-0"), &ChangeKeyNotifier::previewed);
+        QSignalSpy external(&model, &TimelineModel::externalEdit);
+        QCOMPARE(model.clipNotifier("clip-0-0"), model.clipNotifier("clip-0-0"));
+        const auto calls = model.keyedListenerCalls();
+
+        QVERIFY(model.applyEdit("Move", {}, [](const nt::schema::Root& root, const QJsonObject&) {
+            return nt::app::EditResult{nt::app::updateClip(root, QStringLiteral("clip-0-0"),
+                [](nt::schema::TimelineClip c) { c.startMs = 250; return c; }), {}};
+        }));
+        QCOMPARE(clip.size(), 1);
+        QCOMPARE(otherClip.size(), 0);
+        QCOMPARE(track.size(), 0);
+        QCOMPARE(trackList.size(), 0);
+        QVERIFY(qvariant_cast<ChangeSet>(clip[0][0]).clips.contains("clip-0-0"));
+        QCOMPARE(model.keyedListenerCalls() - calls, 1);
+        QCOMPARE(external.size(), 0);  // the editor pushed this edit itself
+
+        QVERIFY(model.applyEdit("Rename track", {}, [](const nt::schema::Root& root, const QJsonObject&) {
+            return nt::app::EditResult{nt::app::updateTrack(root, QStringLiteral("track-0"),
+                [](nt::schema::TimelineTrack t) { return t.withName(QStringLiteral("renamed")); }), {}};
+        }));
+        QCOMPARE(track.size(), 1);
+        QCOMPARE(trackList.size(), 1);
+        QCOMPARE(clip.size(), 1);
+
+        QSignalSpy nameField(model.documentFieldNotifier("name"), &ChangeKeyNotifier::changed);
+        QSignalSpy tempoField(model.documentFieldNotifier("tempo"), &ChangeKeyNotifier::changed);
+        QVERIFY(model.applyEdit("test.rename", {}, [](QJsonObject doc, const QJsonObject&) { doc.insert("name", "renamed"); return doc; }));
+        QCOMPARE(nameField.size(), 1);
+        QCOMPARE(tempoField.size(), 0);
+        model.undoStack()->undo();
+        QCOMPARE(nameField.size(), 2);
+
+        const auto generation = model.externalEditGeneration();
+        model.undoStack()->undo();
+        QVERIFY(model.externalEditGeneration() > generation);
+        QVERIFY(!external.isEmpty());
+        QCOMPARE(track.size(), 2);
+
+        auto moved = model.clipObject(*model.findClip("clip-0-0"));  // json-boundary: previewClips takes JSON clips
+        moved.insert("startMs", 500);
+        QVERIFY(model.previewClips({moved}));
+        QCOMPARE(clipPreview.size(), 1);
+        QCOMPARE(clip.size(), 1);  // a preview is not a settled edit
+
+        model.setTimeline(*parsed.timeline);
+        QCOMPARE(clip.size(), 2);
+        QCOMPARE(otherClip.size(), 1);
+        QVERIFY(qvariant_cast<ChangeSet>(otherClip[0][0]).fullReplacement);
+    }
+    // A note edit changes nothing the music panel shows, so the panel does not refresh.
+    void musicPanelIgnoresNoteEdits() {
+        auto raw = document(); auto clips = raw.value("clips").toArray(); auto clip = clips[0].toObject();
+        clip.insert("mediaType", "midi"); clip.insert("notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 60}, {"velocity", 90}, {"startTick", 0}, {"durationTick", 120}}});
+        clips[0] = clip; raw.insert("clips", clips);
+        TimelineModel model; const auto parsed = nt::parseTimeline(raw); QVERIFY(parsed.timeline); model.setTimeline(*parsed.timeline);
+        MusicPanelModel panel;
+        panel.setTimeline(&model);
+        QSignalSpy refreshed(&panel, &MusicPanelModel::changed);
+        QVERIFY(model.applyEdit("midi.moveNotes", {{"clipId", "clip-0-0"}, {"notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 62}}}}}));
+        QCOMPARE(refreshed.size(), 0);
+        QVERIFY(model.applyEdit("Move", {}, [](const nt::schema::Root& root, const QJsonObject&) {
+            return nt::app::EditResult{nt::app::updateClip(root, QStringLiteral("clip-0-0"),
+                [](nt::schema::TimelineClip c) { c.startMs = 500; return c; }), {}};
+        }));
+        QCOMPARE(refreshed.size(), 1);
     }
     void notePatchDoesNotPolluteNextChange() {
         auto raw = document(); auto clips = raw.value("clips").toArray(); auto clip = clips[0].toObject();
@@ -466,6 +545,88 @@ private slots:
         QCOMPARE(inspected, fixtures.size());
     }
 
+    // Astra F2: a read of one row evicts the entry of the box that an edit
+    // superseded, so move, read and drop-history cycles reach a plateau.
+    void jsonViewEvictsSupersededRows() {
+        QVERIFY(nt::test::heapProbeAvailable());
+        constexpr qsizetype kPayload = 256 * 1024;
+        auto json = document();
+        auto clips = json.value("clips").toArray();
+        auto first = clips[0].toObject();
+        first.insert("payload", QString(kPayload, QLatin1Char('p')));
+        clips[0] = first;
+        json.insert("clips", clips);
+        auto root = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(json));
+        DocumentJsonView view;
+        QVERIFY(!view.clip(root->clips[0]).isEmpty());
+        const std::size_t baseline = nt::test::heapBytesInUse();
+        for (int i = 0; i < 200; ++i) {
+            root = nt::app::updateClipAt(root, 0, [i](nt::schema::TimelineClip clip) { return clip.withStartMs(10.0 * (i + 1)); });
+            QCOMPARE(view.clip(root->clips[0]).value("startMs").toDouble(), 10.0 * (i + 1));
+        }
+        QCOMPARE(view.cachedRows(), qsizetype(1));
+        const qint64 grown = qint64(nt::test::heapBytesInUse()) - qint64(baseline);
+        QVERIFY2(grown < 8 * kPayload, qPrintable(QStringLiteral("grew %1 bytes").arg(grown)));
+    }
+
+    // Astra F3: a collection that a root omits or a filter skips keeps no
+    // cached bytes, and a later root encodes the same bytes as toJson.
+    void snapshotCacheDropsSkippedCollections() {
+        QVERIFY(nt::test::heapProbeAvailable());
+        constexpr qsizetype kPayload = 16 * 1024 * 1024;
+        const auto expected = [](const nt::schema::Root& value) {
+            return QJsonDocument(value->toJson()).toJson(QJsonDocument::Compact);
+        };
+        auto json = document();
+        auto clips = json.value("clips").toArray();
+        auto first = clips[0].toObject();
+        first.insert("payload", QString(kPayload, QLatin1Char('p')));
+        clips[0] = first;
+        json.insert("clips", clips);
+        SnapshotJsonCache cache;
+        const std::size_t baseline = nt::test::heapBytesInUse();
+        {
+            const auto populated = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(json));
+            QCOMPARE(cache.serialize(populated), expected(populated));
+            QCOMPARE(cache.cachedRows(), qsizetype(8));
+        }
+        // A filter that skips the clips.
+        const auto plain = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(document()));
+        cache.serialize(plain, [](QStringView key) { return key != u"clips"; });
+        QCOMPARE(cache.cachedRows(), qsizetype(2));
+        const qint64 kept = qint64(nt::test::heapBytesInUse()) - qint64(baseline);
+        QVERIFY2(kept < kPayload / 4, qPrintable(QStringLiteral("kept %1 bytes").arg(kept)));
+        // A root that omits the clips.
+        auto withoutClips = document();
+        withoutClips.remove("clips");
+        const auto omitted = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(withoutClips));
+        QVERIFY(!omitted->has(nt::schema::Document::Field::Clips));
+        QCOMPARE(cache.serialize(omitted), expected(omitted));
+        QCOMPARE(cache.cachedRows(), qsizetype(2));
+        // Repopulated: the bytes equal the uncached encoding.
+        const auto again = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(json));
+        QCOMPARE(cache.serialize(again), expected(again));
+        QCOMPARE(cache.serialize(again), expected(again));
+    }
+
+    // Astra F4: clear() drops every cached root, so a closed document expires.
+    void jsonCachesClearReleaseTheirRoot() {
+        DocumentJsonView view;
+        SnapshotJsonCache cache;
+        auto root = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(document()));
+        const std::weak_ptr<const nt::schema::Document> weak = root;
+        QVERIFY(!view.document(root).isEmpty());
+        QVERIFY(!view.clip(root->clips[0]).isEmpty());
+        QVERIFY(!cache.serialize(root).isEmpty());
+        root.reset();
+        QVERIFY(!weak.expired());
+        view.clear();
+        cache.clear();
+        QVERIFY(weak.expired());
+        QCOMPARE(view.cachedRows(), qsizetype(0));
+        QCOMPARE(cache.cachedRows(), qsizetype(0));
+    }
+
     void a8SnapshotCodecCachesSharedEntities() {
         SnapshotJsonCache cache;
         const auto expected = [](const nt::schema::Root& value) {
@@ -486,7 +647,7 @@ private slots:
         // An omitted key and an unknown key (D2) keep the bytes of toJson.
         root = nt::app::updateRoot(root, [](nt::schema::Document doc) {
             doc.tracks = {};
-            doc.omittedFields_.set(7);
+            doc.setOmitted(nt::schema::Document::Field::Tracks);
             doc.extras.insert("unknown", QJsonArray{true, QJsonValue::Null, -2.5});
             return doc;
         });
@@ -634,6 +795,60 @@ private slots:
         QVERIFY(!typed.undoStack()->canRedo());
     }
 
+    // Astra F4: close and replacement release the previous root from the JSON caches.
+    void closedDocumentRootExpires() {
+        TimelineModel model;
+        load(model);
+        QVERIFY(model.applyEdit("test.rename", {}, [](QJsonObject doc, const QJsonObject&) { doc.insert("name", "edited"); return doc; }));
+        model.undoStack()->clear();
+        std::weak_ptr<const nt::schema::Document> closed = model.documentSnapshot();
+        QVERIFY(!model.documentJson().isEmpty());
+        QVERIFY(!model.clipsJson().isEmpty());  // json-boundary: fills the clip JSON cache
+        QVERIFY(!model.tracksJson().isEmpty());  // json-boundary: fills the track JSON cache
+        model.close();
+        QVERIFY(closed.expired());
+        load(model);
+        std::weak_ptr<const nt::schema::Document> replaced = model.documentSnapshot();
+        QVERIFY(!model.documentJson().isEmpty());
+        load(model);
+        QVERIFY(replaced.expired());
+    }
+    // Astra F1: a clip that the history rebase adds to every endpoint is held once.
+    void historyRebaseSharesAnAddedClip() {
+        TimelineModel model;
+        load(model);
+        for (int i = 0; i < 100; ++i) {
+            const auto name = QStringLiteral("edit %1").arg(i);
+            QVERIFY(model.applyEdit("test.rename", {}, [name](QJsonObject doc, const QJsonObject&) { doc.insert("name", name); return doc; }));
+        }
+        QCOMPARE(model.undoStack()->count(), 100);
+        const auto before = model.undoHistoryClipBytes();
+        QJsonArray notes;
+        for (int n = 0; n < 2000; ++n) {
+            notes.append(QJsonObject{{"id", QStringLiteral("n%1").arg(n)}, {"pitch", 60 + n % 12}, {"velocity", 90},
+                                     {"startTick", n * 120}, {"durationTick", 120}});
+        }
+        auto serverClip = model.clipObject(*model.findClip("clip-0-0"));  // json-boundary: the server clip arrives as JSON
+        serverClip.insert("id", "server-midi");
+        serverClip.insert("mediaType", "midi");
+        serverClip.insert("startMs", 9000);
+        serverClip.insert("notes", notes);
+        const auto addClip = [serverClip](QJsonObject doc) {
+            auto clips = doc.value("clips").toArray();
+            clips.append(serverClip);
+            doc.insert("clips", clips);
+            return doc;
+        };
+        const auto server = nt::parseTimeline(addClip(model.documentObject()));  // json-boundary: the server document arrives as JSON
+        QVERIFY(server.timeline);
+        model.adoptExternalTimeline(*server.timeline, [addClip](const QJsonObject& doc) { return addClip(doc); });
+        QCOMPARE(model.undoStack()->count(), 100);
+        const auto clipBytes = static_cast<qint64>(sizeof(nt::schema::TimelineClip) + 2000 * sizeof(nt::schema::MidiNote));
+        const auto added = model.undoHistoryClipBytes() - before;
+        QVERIFY2(added >= clipBytes && added < 2 * clipBytes, qPrintable(QStringLiteral("added %1, clip %2").arg(added).arg(clipBytes)));
+        model.undoStack()->undo();
+        QVERIFY(model.findClip("server-midi"));
+    }
     void metadataNotificationDoesNotScanClipEnds() {
         TimelineModel model;
         load(model);

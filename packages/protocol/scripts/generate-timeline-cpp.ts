@@ -255,6 +255,9 @@ const CPP_KEYWORDS = new Set([
 const RESERVED_MEMBER_NAMES = new Set([
   "extras",
   "omittedFields_",
+  "Field",
+  "has",
+  "setOmitted",
   "fromJson",
   "toJson"
 ]);
@@ -297,6 +300,11 @@ function toPascalCase(input: string): string {
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join("");
+}
+
+// The `Field` enumerator of a non-optional field: its bit in `omittedFields_`.
+function fieldEnumOf(f: { jsonKey: string }): string {
+  return `Field::${toPascalCase(f.jsonKey)}`;
 }
 
 function toCppIdentifier(name: string): string {
@@ -1023,7 +1031,6 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     "#include <QJsonArray>",
     "#include <QJsonObject>",
     "#include <QJsonValue>",
-    "#include <QAnyStringView>",
     "#include <QString>",
     "",
     "#include <immer/box.hpp>",
@@ -1070,15 +1077,16 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     "    return value.trimmed();",
     "}",
     "",
-    "// `object.value(key)` for any string view, as `json` reads `extras`.",
-    "inline QJsonValue jsonValueOf(const QJsonObject& object, QAnyStringView key) {",
-    "    return key.visit([&object](auto view) -> QJsonValue {",
-    "        if constexpr (std::is_same_v<decltype(view), QUtf8StringView>) {",
-    "            return object.value(QString::fromUtf8(view.data(), view.size()));",
-    "        } else {",
-    "            return object.value(view);",
-    "        }",
-    "    });",
+    "// Removes a key from `extras` and rebuilds the object. QJsonObject::remove",
+    "// keeps the removed value's bytes in the shared container, so a copy alone",
+    "// would keep a large malformed value alive.",
+    "inline void dropExtrasKey(QJsonObject& extras, const QString& key) {",
+    "    if (!extras.contains(key)) { return; }",
+    "    QJsonObject rebuilt;",
+    "    for (auto it = extras.constBegin(); it != extras.constEnd(); ++it) {",
+    "        if (it.key() != key) { rebuilt.insert(it.key(), it.value()); }",
+    "    }",
+    "    extras = std::move(rebuilt);",
     "}",
     ""
   );
@@ -1156,7 +1164,7 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     header: h.join("\n"),
     source: cpp.join("\n"),
     skippedRefinementsJson,
-    getterCheck: emitGetterCheck(walk.structs)
+    getterCheck: emitGetterCheck(walk.structs, walk.variants)
   };
 }
 
@@ -1247,9 +1255,9 @@ function scalarGetterOf(f: FieldDecl): ScalarGetter | undefined {
   } else if (f.optional) {
     body = `${f.cppName}.has_value() ? ${retType}(${present(`*${f.cppName}`)}) : ${convert(fb)}`;
   } else if (f.nullable) {
-    body = `!omittedFields_.test(${f.nonOptionalBitIndex}) && ${f.cppName}.has_value() ? ${retType}(${present(`*${f.cppName}`)}) : ${convert(fb)}`;
+    body = `has(${fieldEnumOf(f)}) && ${f.cppName}.has_value() ? ${retType}(${present(`*${f.cppName}`)}) : ${convert(fb)}`;
   } else {
-    body = `!omittedFields_.test(${f.nonOptionalBitIndex}) ? ${retType}(${present(f.cppName)}) : ${convert(fb)}`;
+    body = `has(${fieldEnumOf(f)}) ? ${retType}(${present(f.cppName)}) : ${convert(fb)}`;
   }
   const param = retType === "QString" ? `const QString& ${fb} = ${paramDefault}` : `${retType} ${fb} = ${paramDefault}`;
   return {
@@ -1277,8 +1285,36 @@ function emitScalarGetters(s: StructDecl): string[] {
   return lines;
 }
 
-// A header for the tests: each getter equals the old read of the source object.
-function emitGetterCheck(structs: StructDecl[]): string {
+// A statement that runs `checkTree` on each struct inside `valueExpr`, whose source is `srcExpr`, or undefined when the type holds no struct.
+function emitTreeCheckStmt(valueExpr: string, srcExpr: string, t: TypeIR, depth: number): string | undefined {
+  const fail = (call: string): string => `if (const QString e = ${call}; !e.isEmpty()) { return e; }`;
+  switch (t.kind) {
+    case "struct":
+      return fail(`checkTree(${valueExpr}, ${srcExpr}.toObject())`);
+    case "indirect":
+      return `if (${valueExpr}) { ${fail(`checkTree(*${valueExpr}, ${srcExpr}.toObject())`)} }`;
+    case "variant":
+      return fail(`checkTree(${valueExpr}, ${srcExpr})`);
+    case "nullable": {
+      const inner = emitTreeCheckStmt(`(*${valueExpr})`, srcExpr, t.inner, depth);
+      return inner === undefined ? undefined : `if ((${valueExpr}).has_value()) { ${inner} }`;
+    }
+    case "array": {
+      const el = `el${depth}`;
+      const arr = `a${depth}`;
+      const idx = `i${depth}`;
+      const inner = emitTreeCheckStmt(t.container === "rows" ? `${el}.get()` : el, `${arr}.at(${idx})`, t.element, depth + 1);
+      if (inner === undefined) return undefined;
+      return `{ const QJsonArray ${arr} = ${srcExpr}.toArray(); qsizetype ${idx} = 0; for (const auto& ${el} : ${valueExpr}) { ${inner} ++${idx}; } }`;
+    }
+    default:
+      return undefined;
+  }
+}
+
+// A header for the tests: each getter equals the old read of the source object,
+// and `checkTree` runs the getter and `extras` checks on every struct of a tree.
+function emitGetterCheck(structs: StructDecl[], variants: VariantDecl[]): string {
   const out: string[] = [
     "// GENERATED FILE — DO NOT EDIT. Tests only: every typed getter equals the old JSON read.",
     "#pragma once",
@@ -1302,6 +1338,88 @@ function emitGetterCheck(structs: StructDecl[]): string {
     }
     out.push("    return {};", "}", "");
   }
+
+  const withGetters = new Set(
+    structs.filter((s) => s.fields.some((f) => scalarGetterOf(f) !== undefined)).map((s) => s.name)
+  );
+  out.push(
+    "// Returns a failure when a source key is in both `extras` and the typed fields, in neither, or in `extras` with another value.",
+    "template <typename T>",
+    "QString checkExtras(const T& node, const QJsonObject& src, const QString& where) {",
+    "    T typed = node;",
+    "    typed.extras = {};",
+    "    const QJsonObject written = typed.toJson();",
+    "    for (auto it = src.constBegin(); it != src.constEnd(); ++it) {",
+    "        const bool inExtras = node.extras.contains(it.key());",
+    "        if (inExtras == written.contains(it.key())) { return where + QStringLiteral(\"::extras \") + it.key(); }",
+    "        if (inExtras && node.extras.value(it.key()) != it.value()) { return where + QStringLiteral(\"::extras value \") + it.key(); }",
+    "    }",
+    "    for (auto it = node.extras.constBegin(); it != node.extras.constEnd(); ++it) {",
+    "        if (!src.contains(it.key())) { return where + QStringLiteral(\"::extras extra key \") + it.key(); }",
+    "    }",
+    "    return {};",
+    "}",
+    ""
+  );
+  for (const s of structs) {
+    out.push(`QString checkTree(const ${s.name}& node, const QJsonObject& src);`);
+  }
+  // Two variant aliases can name the same std::variant type, so each type gets one overload.
+  const seenVariants = new Set<string>();
+  const uniqueVariants = variants.filter((v) => {
+    const key = getUniqueVariantOptions(v).map((o) => o.cppType).join(",");
+    if (seenVariants.has(key)) return false;
+    seenVariants.add(key);
+    return true;
+  });
+  for (const v of uniqueVariants) {
+    out.push(`QString checkTree(const ${v.name}& node, const QJsonValue& src);`);
+  }
+  out.push("");
+  for (const s of structs) {
+    out.push(`// Checks ${s.name} and each struct inside it against \`src\`.`);
+    out.push(`inline QString checkTree(const ${s.name}& node, const QJsonObject& src) {`);
+    if (withGetters.has(s.name)) {
+      out.push("    if (const QString e = checkGetters(node, src); !e.isEmpty()) { return e; }");
+    }
+    out.push(`    if (const QString e = checkExtras(node, src, QStringLiteral("${s.name}")); !e.isEmpty()) { return e; }`);
+    for (const f of s.fields) {
+      let cond: string;
+      let valueExpr: string;
+      const box = (x: string): string => (f.boxedSubObject ? `${x}.get()` : x);
+      if (f.optional && f.nullable) {
+        cond = `node.${f.cppName}.has_value() && node.${f.cppName}->value.has_value()`;
+        valueExpr = f.boxedSubObject ? `node.${f.cppName}->value->get()` : `(*node.${f.cppName}->value)`;
+      } else if (f.optional) {
+        cond = `node.${f.cppName}.has_value()`;
+        valueExpr = f.boxedSubObject ? `node.${f.cppName}->get()` : `(*node.${f.cppName})`;
+      } else if (f.nullable) {
+        cond = `node.has(nt::schema::${s.name}::${fieldEnumOf(f)}) && node.${f.cppName}.has_value()`;
+        valueExpr = f.boxedSubObject ? `node.${f.cppName}->get()` : `(*node.${f.cppName})`;
+      } else {
+        cond = `node.has(nt::schema::${s.name}::${fieldEnumOf(f)})`;
+        valueExpr = box(`node.${f.cppName}`);
+      }
+      const stmt = emitTreeCheckStmt(valueExpr, `src.value(QStringLiteral(${cppStringLiteral(f.jsonKey)}))`, f.typeNode, 0);
+      if (stmt !== undefined) {
+        out.push(`    if (${cond}) { ${stmt} }`);
+      }
+    }
+    out.push("    return {};", "}", "");
+  }
+  for (const v of uniqueVariants) {
+    out.push(`inline QString checkTree(const ${v.name}& node, const QJsonValue& src) {`);
+    out.push("    return std::visit([&src](const auto& alt) -> QString {");
+    out.push("        if constexpr (requires { checkTree(alt, src.toObject()); }) {");
+    out.push("            return checkTree(alt, src.toObject());");
+    out.push("        } else if constexpr (requires { checkTree(alt, src); }) {");
+    out.push("            return checkTree(alt, src);");
+    out.push("        } else {");
+    out.push("            return {};");
+    out.push("        }");
+    out.push("    }, node);");
+    out.push("}", "");
+  }
   out.push("}  // namespace nt::schema", "");
   return out.join("\n");
 }
@@ -1319,6 +1437,19 @@ function emitStructHeader(out: string[], s: StructDecl): void {
   out.push("    QJsonObject extras;");
   if (s.nonOptionalCount > 0) {
     out.push(`    std::bitset<${s.nonOptionalCount}> omittedFields_{};`);
+    out.push("");
+    out.push("    // One enumerator for each non-optional field: its bit in `omittedFields_`.");
+    const enumerators = s.fields
+      .filter((f) => f.nonOptionalBitIndex !== undefined)
+      .map((f) => `${toPascalCase(f.jsonKey)} = ${f.nonOptionalBitIndex}`);
+    const names = enumerators.map((e) => e.split(" ")[0]);
+    if (new Set(names).size !== names.length) {
+      throw new Error(`${s.name}: two non-optional fields map to the same Field enumerator (${names.join(", ")})`);
+    }
+    out.push(`    enum class Field : std::size_t { ${enumerators.join(", ")} };`);
+    out.push("    // True when the input had the key or C++ code set the field, so `toJson` writes it.");
+    out.push("    bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }");
+    out.push("    void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }");
   }
   out.push("");
   out.push(`    bool operator==(const ${s.name}&) const = default;`);
@@ -1330,10 +1461,11 @@ function emitStructHeader(out: string[], s: StructDecl): void {
       continue;
     }
     const setterName = `with${toPascalCase(f.jsonKey)}`;
+    // A malformed input value of the field stays in `extras` until a setter replaces it.
+    const keyLiteral = `QStringLiteral(${cppStringLiteral(f.jsonKey)})`;
     const clearBit =
-      f.nonOptionalBitIndex !== undefined
-        ? ` copy.omittedFields_.reset(${f.nonOptionalBitIndex});`
-        : "";
+      (f.nonOptionalBitIndex !== undefined ? ` copy.setOmitted(${fieldEnumOf(f)}, false);` : "") +
+      ` dropExtrasKey(copy.extras, ${keyLiteral});`;
     if (isBoxedString && !f.nullable && !f.optional) {
       out.push(
         `    ${s.name} ${setterName}(QString value) const { ${s.name} copy = *this; if (copy.${f.cppName}.get() != value) { copy.${f.cppName} = Box<QString>(std::move(value)); }${clearBit} return copy; }`
@@ -1358,8 +1490,6 @@ function emitStructHeader(out: string[], s: StructDecl): void {
   out.push("");
   out.push(`    static ${s.name} fromJson(const QJsonObject& obj);`);
   out.push("    QJsonObject toJson() const;");
-  out.push("    // A key that the schema does not name, as `extras` holds it. Read a schema field through its member or its `<name>Or` getter.");
-  out.push("    QJsonValue json(QAnyStringView key_) const { return jsonValueOf(extras, key_); }");
   for (const line of emitScalarGetters(s)) {
     out.push(line);
   }
@@ -1639,7 +1769,7 @@ function emitFieldParseBody(out: string[], f: FieldDecl): void {
   const indent = "            ";
   const clearOmitted =
     f.nonOptionalBitIndex !== undefined
-      ? `out.omittedFields_.reset(${f.nonOptionalBitIndex});`
+      ? `out.setOmitted(${fieldEnumOf(f)}, false);`
       : "";
   const rawBaseCpp = cppTypeOf(f.typeNode);
   const valueBaseCpp = f.boxedSubObject ? `Box<${rawBaseCpp}>` : rawBaseCpp;
@@ -1760,7 +1890,7 @@ function emitStructSource(out: string[], s: StructDecl): void {
       out.push("    }");
     } else if (f.nullable) {
       const valueExpr = f.boxedSubObject ? `(${f.cppName}->get())` : `*${f.cppName}`;
-      out.push(`    if (!omittedFields_.test(${f.nonOptionalBitIndex})) {`);
+      out.push(`    if (has(${fieldEnumOf(f)})) {`);
       out.push(`        if (${f.cppName}.has_value()) {`);
       out.push(
         `            obj.insert(QStringLiteral(${cppStringLiteral(f.jsonKey)}), ${emitToJsonValueExpr(valueExpr, f.typeNode)});`
@@ -1772,7 +1902,7 @@ function emitStructSource(out: string[], s: StructDecl): void {
       out.push("        }");
       out.push("    }");
     } else {
-      out.push(`    if (!omittedFields_.test(${f.nonOptionalBitIndex})) {`);
+      out.push(`    if (has(${fieldEnumOf(f)})) {`);
       out.push(
         `        obj.insert(QStringLiteral(${cppStringLiteral(f.jsonKey)}), ${emitToJsonValueExpr(f.cppName, f.typeNode)});`
       );

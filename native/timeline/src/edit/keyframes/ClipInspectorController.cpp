@@ -12,34 +12,24 @@ void ClipInspectorController::setTimeline(TimelineModel* model) {
     if (m_timeline) {
         disconnect(m_timeline, nullptr, this, nullptr);
     }
+    // The keyed connections belong to the previous model's notifiers.
+    for (auto* connection : {&m_clipConnection, &m_trackConnection, &m_beforeCommand}) {
+        disconnect(*connection);
+        *connection = {};
+    }
+    m_connectedClipId.clear();
+    m_connectedTrackId.clear();
     m_timeline = model;
     if (model) {
-        connect(model, &TimelineModel::beforeCommand, this, [this] {
-            if (m_gesturing) { cancelGesture(); m_ignoreCommit = true; }
-        });
-        connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
-            if (!m_active) { return; }
-            auto fields = changes.clips.value(m_clipId);
-            fields.remove("notes");
-            fields.remove("controllers");
-            if (!changes.fullReplacement && changes.clipChanged(m_clipId) && fields.isEmpty() &&
-                !changes.trackChanged(m_clip.value("trackId").toString())) {
-                // Notes and controller lanes are absent from every inspector property.
-                // Keep the internal document current without invalidating scalar bindings.
-                m_clip = selected();
-                return;
-            }
-            if (changes.clipChanged(m_clipId) || changes.trackChanged(m_clip.value("trackId").toString())) { refresh(); }
-        });
         connect(model, &TimelineModel::documentReplaced, this, [this] {
             m_ignoreCommit = m_gesturing;
-            m_gesturing = false;
+            setGesturing(false);
             m_before = {};
             m_preview = {};
             updatePlayhead(true);
         });
         connect(model, &QObject::destroyed, this, [this] {
-            m_gesturing = false;
+            setGesturing(false);
             m_clip = {};
             m_locked = true;
             m_clipMapValid = false;
@@ -50,11 +40,55 @@ void ClipInspectorController::setTimeline(TimelineModel* model) {
     refresh(true);
     updatePlayhead(true);
 }
+void ClipInspectorController::keyChanged(const ChangeSet& changes) {
+    auto fields = changes.clips.value(m_clipId);
+    fields.remove("notes");
+    fields.remove("controllers");
+    if (!changes.fullReplacement && changes.clipChanged(m_clipId) && fields.isEmpty() &&
+        !changes.trackChanged(m_clip.value("trackId").toString())) {
+        // Notes and controller lanes are absent from every inspector property.
+        // Keep the internal document current without invalidating scalar bindings.
+        m_clip = selected();
+        return;
+    }
+    refresh();
+}
+void ClipInspectorController::updateConnections() {
+    const bool listen = m_timeline && m_active && !m_clipId.isEmpty();
+    const QString clipId = listen ? m_clipId : QString{};
+    const QString trackId = listen ? m_clip.value("trackId").toString() : QString{};
+    if (clipId != m_connectedClipId || (!clipId.isEmpty() && !m_clipConnection)) {
+        disconnect(m_clipConnection);
+        m_clipConnection = clipId.isEmpty() ? QMetaObject::Connection{}
+            : connect(m_timeline->clipNotifier(clipId), &ChangeKeyNotifier::changed, this, &ClipInspectorController::keyChanged);
+        m_connectedClipId = clipId;
+    }
+    if (trackId != m_connectedTrackId || (!trackId.isEmpty() && !m_trackConnection)) {
+        disconnect(m_trackConnection);
+        m_trackConnection = trackId.isEmpty() ? QMetaObject::Connection{}
+            : connect(m_timeline->trackNotifier(trackId), &ChangeKeyNotifier::changed, this, &ClipInspectorController::keyChanged);
+        m_connectedTrackId = trackId;
+    }
+    const bool guard = m_timeline && m_gesturing;
+    if (guard && !m_beforeCommand) {
+        m_beforeCommand = connect(m_timeline, &TimelineModel::beforeCommand, this, [this] {
+            if (m_gesturing) { cancelGesture(); m_ignoreCommit = true; }
+        });
+    } else if (!guard && m_beforeCommand) {
+        disconnect(m_beforeCommand);
+        m_beforeCommand = {};
+    }
+}
+void ClipInspectorController::setGesturing(bool gesturing) {
+    m_gesturing = gesturing;
+    updateConnections();
+}
 void ClipInspectorController::setActive(bool active) {
     if (active == m_active) {
         return;
     }
     m_active = active;
+    updateConnections();
     emit activeChanged();
     if (active) {
         refresh();
@@ -69,6 +103,7 @@ void ClipInspectorController::refresh(bool force) {
     m_clip = next;
     m_locked = lockedNow;
     m_clipMapValid = false;
+    updateConnections();
     emit changed();
     updatePlayhead(false);
 }
@@ -252,7 +287,7 @@ void ClipInspectorController::beginGesture() {
     if (!m_timeline || locked()) {
         return;
     }
-    m_gesturing = true;
+    setGesturing(true);
     m_generation = m_timeline->documentGeneration();
     m_before = m_timeline->clipsJson();
     m_preview = m_before;
@@ -263,7 +298,7 @@ void ClipInspectorController::preview(const QVariantMap& value) {
     }
     if (m_generation != m_timeline->documentGeneration() || m_preview != m_timeline->clipsJson()) {
         m_ignoreCommit = true;
-        m_gesturing = false;
+        setGesturing(false);
         return;
     }
     if (locked()) {
@@ -288,7 +323,7 @@ void ClipInspectorController::commit(const QVariantMap& value) {
     if (!m_gesturing || !m_timeline) {
         return;
     }
-    m_gesturing = false;
+    setGesturing(false);
     m_timeline->commitEdit("Inspector", m_before, m_preview);
     m_before = {};
     m_preview = {};
@@ -297,7 +332,7 @@ void ClipInspectorController::cancelGesture() {
     if (!m_gesturing) {
         return;
     }
-    m_gesturing = false;
+    setGesturing(false);
     if (m_timeline && m_generation == m_timeline->documentGeneration() && m_preview == m_timeline->clipsJson()) {
         m_timeline->replaceClips(m_before);
     }

@@ -1,4 +1,4 @@
-#include "motion/TestDocumentJson.h"
+#include "TestDocument.h"
 #include "../../../tests/TestAssetCacheRoot.h"
 #include "edit/ClipGestureController.h"
 #include "model/TimelineJson.h"

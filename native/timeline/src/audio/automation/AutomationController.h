@@ -173,6 +173,12 @@ private:
     QHash<QString,QSet<QString>> recordingDeviceParams_;
     QSet<QString> previewMixerParams_;
     void cancelDevices();
+    // Connects externalEdit while a device or mixer preview is open, so an
+    // external edit cancels the preview, and disconnects it otherwise.
+    void syncExternalEditConnection();
+    QMetaObject::Connection externalEditConnection_;
+    // The model's externalEditGeneration() that the gesture generation saw.
+    quint64 seenExternalEdit_ = 0;
     quint64 gestureGeneration_ = 0;
     QString gestureTrackId_;
     bool gestureMaster_ = false;
@@ -239,6 +245,10 @@ private:
     std::optional<nt::schema::Box<nt::schema::TimelineTrack>> trackNode_;
     std::vector<Point> points_;
     double base_ = 0, value_ = 0;
+    // The connections to the keyed notifier of trackId_. The notifier belongs
+    // to the model, so they are disconnected explicitly on a change.
+    QMetaObject::Connection trackChanged_, trackPreviewed_;
+    void connectTrack();
     void compile();
     void update();
     void overrideChanged(const QString& trackId, const QString& param);

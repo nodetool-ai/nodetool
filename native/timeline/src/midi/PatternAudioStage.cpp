@@ -72,10 +72,10 @@ public:
         gain_ = std::pow(10.0, bounded(instrument, "gainDb", -6, -6000, maxGainDb) / 20.0);
         const double documentBpm = nt::doc::tempoBpm(timeline.document());
         const double bpm = std::isfinite(documentBpm) && documentBpm > 0 ? documentBpm : 120;
-        const nt::audio::nodejson::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
+        nt::doc::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
         for (const auto& clip : timeline.clips) {
             if (clip.trackId != track.id || clip.mediaType != MediaType::Midi || clip.muted || clip.hidden || clip.durationMs <= 0) { continue; }
-            const auto events = audio::vst::extractMidiNoteEvents(nt::audio::nodejson::clipJson(clip), bpm, 48000, clip.inPointMs, clip.durationMs, documentJson.get());  // json-boundary: extractMidiNoteEvents takes the clip JSON
+            const auto events = audio::vst::extractMidiNoteEvents(nt::doc::clipJson(clip), bpm, 48000, clip.inPointMs, clip.durationMs, documentJson.get());  // json-boundary: extractMidiNoteEvents takes the clip JSON
             const auto fades = audio::resolveClipFades(clip.fadeInMs, clip.fadeOutMs,
                 audio::parseFadeShape(clip.fadeInShape), audio::parseFadeShape(clip.fadeOutShape), clip.durationMs);
             for (const auto& event : events) {
@@ -308,11 +308,11 @@ void runSubtractiveInstrumentsStage(const Timeline& timeline, audio::MixPlan& pl
             processor = std::make_shared<MultisampleSamplerProcessor>(timeline, track);
         } else if (type == u"juce") {
             std::vector<jucebridge::Note> notes;
-            const nt::audio::nodejson::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
+            nt::doc::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
             const double bpm = nt::doc::tempoBpm(timeline.document());
             for (const auto& clip : timeline.clips) {
                 if (clip.trackId != track.id || clip.mediaType != MediaType::Midi || clip.muted || clip.hidden || clip.durationMs <= 0) { continue; }
-                for (const auto& note : audio::vst::extractMidiNoteEvents(nt::audio::nodejson::clipJson(clip), bpm, 48000, clip.inPointMs, clip.durationMs, documentJson.get())) {  // json-boundary: extractMidiNoteEvents takes the clip JSON
+                for (const auto& note : audio::vst::extractMidiNoteEvents(nt::doc::clipJson(clip), bpm, 48000, clip.inPointMs, clip.durationMs, documentJson.get())) {  // json-boundary: extractMidiNoteEvents takes the clip JSON
                     notes.push_back({clip.startMs + static_cast<double>(note.startFrame) / 48.0,
                                      clip.startMs + static_cast<double>(note.gateOffFrame) / 48.0, note.pitch, note.velocity});
                 }
@@ -571,8 +571,8 @@ bool trackHasPatternDeviceAutomation(const Timeline& timeline, const std::string
 }  // namespace
 
 void runPatternDeviceAutomationStage(const Timeline& timeline, audio::MixPlan& plan) {
-    const auto clipsArr = nt::audio::nodejson::clipsJson(timeline);  // json-boundary: deriveTrackAutomationFromPatterns takes the clips JSON
-    const nt::audio::nodejson::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
+    const auto clipsArr = nt::doc::clipsJson(timeline);  // json-boundary: deriveTrackAutomationFromPatterns takes the clips JSON
+    nt::doc::LazyDocumentJson documentJson(timeline);  // json-boundary: extractMidiNoteEvents takes the document JSON
     for (auto& bus : plan.tracks) {
         const Track* track = timeline.findTrack(bus.trackId);
         if (!track || track->node.get().automationModeOr() == u"off" ||
@@ -581,7 +581,7 @@ void runPatternDeviceAutomationStage(const Timeline& timeline, audio::MixPlan& p
         }
         if (!trackHasPatternDeviceAutomation(timeline, track->id)) continue;
 
-        const QJsonArray mergedLanes = deriveTrackAutomationFromPatterns(nt::audio::nodejson::trackJson(*track), clipsArr, documentJson.get());  // json-boundary: deriveTrackAutomationFromPatterns takes the track JSON
+        const QJsonArray mergedLanes = deriveTrackAutomationFromPatterns(nt::doc::trackJson(*track), clipsArr, documentJson.get());  // json-boundary: deriveTrackAutomationFromPatterns takes the track JSON
         if (mergedLanes.isEmpty()) continue;
 
         const auto& effects = nt::audio::nodejson::trackEffects(track->node.get());

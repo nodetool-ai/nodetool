@@ -41,6 +41,12 @@ using namespace nt::edit;
 namespace {
 bool hasFiniteSource(const QJsonObject& clip);
 
+// The typed track rows of the model's document, empty with no document. The
+// copy shares the rows, so an edit during a loop does not free them.
+nt::schema::Rows<nt::schema::TimelineTrack> documentTracks(const TimelineModel& model) {
+    return model.root() ? model.root()->tracks : nt::schema::Rows<nt::schema::TimelineTrack>{};
+}
+
 // clipSnap.ts
 constexpr double SNAP_THRESHOLD_PX = 8;
 constexpr double TICK_INTERVAL_MS = 1000;
@@ -1108,8 +1114,8 @@ bool ClipGestureController::beginRange(const QString& trackId, const QString& cl
     clearToolHover();
     if (parentItem()) { parentItem()->forceActiveFocus(Qt::MouseFocusReason); }
     bool hasTrack = false;
-    for (const auto& value : m_timeline->documentObject().value("tracks").toArray()) {
-        if (value.toObject().value("id").toString() == trackId) { hasTrack = true; break; }
+    for (const auto& track : documentTracks(*m_timeline)) {
+        if (track.get().idOr() == trackId) { hasTrack = true; break; }
     }
     const auto tempo = nt::music::sequenceTempo(m_timeline->documentObject());
     if (!hasTrack || !tempo) {
@@ -1241,8 +1247,8 @@ bool ClipGestureController::editMusicSection(const QString& action) {
         if (action == u"delete" || action == u"cut") { setSectionRange({}); }
         else {
             auto track = selectedRange.value("trackId").toString();
-            const auto tracks = m_timeline->documentObject().value("tracks").toArray();
-            if (track.isEmpty() && !tracks.isEmpty()) { track = tracks.first().toObject().value("id").toString(); }
+            const auto tracks = documentTracks(*m_timeline);
+            if (track.isEmpty() && !tracks.empty()) { track = tracks.front().get().idOr(); }
             setSectionRange({{"trackId", track}, {"fromMs", nextFrom}, {"toMs", nextTo}});
         }
         return true;
@@ -1270,16 +1276,16 @@ double ClipGestureController::resizedTrackHeight(const Gesture& g) const {
 bool ClipGestureController::pressTrack(const QString& id, const QString& kind, double sceneX, double sceneY) {
     if (!m_timeline || !m_rows || !m_view || (kind != u"resize" && kind != u"reorder")) { return false; }
     cancelGesture();
-    for (const auto& value : m_timeline->documentObject().value("tracks").toArray()) {
-        const auto track = value.toObject();
-        if (track.value("id") != id) { continue; }
+    for (const auto& box : documentTracks(*m_timeline)) {
+        const auto& track = box.get();
+        if (track.idOr() != id) { continue; }
         Gesture g;
         g.kind = kind;
         g.clipId = id;
         g.startX = g.lastX = sceneX;
         g.startY = g.lastY = sceneY;
-        g.trackHeightAtStart = track.value("heightPx").toDouble(64);
-        g.trackType = track.value("type").toString();
+        g.trackHeightAtStart = track.heightPxOr(64);
+        g.trackType = track.typeOr();
         g.generation = m_timeline->documentGeneration();
         m_gesture = std::move(g);
         m_trackDropY = -1;
@@ -1309,8 +1315,8 @@ void ClipGestureController::updateTrackDrag() {
         if (type != g.trackType || id == g.clipId) { break; }
         const bool after = y >= tops[i] + heights[i] / 2;
         QStringList original;
-        for (const auto& t : m_timeline->documentObject().value("tracks").toArray()) {
-            const auto trackId = t.toObject().value("id").toString();
+        for (const auto& t : documentTracks(*m_timeline)) {
+            const QString trackId = t.get().idOr();
             original.append(trackId);
             if (trackId != g.clipId) { m_trackOrder.append(trackId); }
         }
@@ -2021,8 +2027,8 @@ bool ClipGestureController::runBuiltinAction(const QString& action, bool autoRep
         }
         if (marked.empty()) {
             QHash<QString, int> order;
-            for (const QJsonValue& t : m_timeline->documentObject().value(u"tracks").toArray()) {
-                order.insert(t.toObject().value(u"id").toString(), t.toObject().value(u"index").toInt());
+            for (const auto& t : documentTracks(*m_timeline)) {
+                order.insert(t.get().idOr(), static_cast<int>(t.get().indexOr()));
             }
             const IdSet locked = lockedTrackIds(doc);
             const double at = playheadMs();

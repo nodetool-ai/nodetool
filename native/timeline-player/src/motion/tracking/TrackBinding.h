@@ -78,7 +78,7 @@ inline BindingFields bindingFields(const schema::TimelineClip& node) {
                 b.value(u"rotationOffset").toDouble()};
     }
     const auto& b = node.trackBinding->get();
-    out.trackId = b.omittedFields_.test(0) ? b.extras.value(u"trackId") : QJsonValue(b.trackId);
+    out.trackId = b.has(schema::TrackBinding::Field::TrackId) ? QJsonValue(b.trackId) : b.extras.value(u"trackId");
     out.mode = b.modeOr();
     out.smoothing = b.smoothing ? *b.smoothing : b.extras.value(u"smoothing").toDouble();
     if (b.offset) {

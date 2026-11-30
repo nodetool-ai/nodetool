@@ -102,7 +102,7 @@ void PianoRollController::setClipId(const QString& clipId) {
 bool PianoRollController::applyNotesOnlyChange(const ChangeSet& changes) {
     if (!m_valid || !m_timeline || m_clipId.isEmpty() || !m_hasPreviousNotes) { return false; }
     const auto* clip = m_timeline->findSchemaClip(m_clipId);
-    if (!clip || clip->omittedFields_.test(5) || clip->mediaType != nt::schema::TimelineClipMediaType::Midi) { return false; }
+    if (!clip || !clip->has(nt::schema::TimelineClip::Field::MediaType) || clip->mediaType != nt::schema::TimelineClipMediaType::Midi) { return false; }
     static const nt::schema::List<nt::schema::MidiNote> empty;
     const auto& nextNotes = clip->notes ? *clip->notes : empty;
     if (nextNotes.identity() == m_previousNotes.identity()) { return true; }
@@ -185,7 +185,7 @@ void PianoRollController::reload() {
             trackData = QJsonObject{
                 {QStringLiteral("name"), track->name},
                 {QStringLiteral("color"), track->extras.value(u"color")},
-                {QStringLiteral("locked"), !track->omittedFields_.test(5) && track->locked}};
+                {QStringLiteral("locked"), track->has(nt::schema::TimelineTrack::Field::Locked) && track->locked}};
         }
     }
     const QJsonObject inputs{{QStringLiteral("clip"), raw}, {QStringLiteral("track"), trackData},
@@ -216,7 +216,7 @@ void PianoRollController::reload() {
     m_reloadInputs = inputs;
     const auto controllerData = raw.value(u"controllers").toArray();
     const bool controllersDiffer = controllerData != m_controllerData;
-    m_valid = schemaClip && !schemaClip->omittedFields_.test(5) &&
+    m_valid = schemaClip && schemaClip->has(nt::schema::TimelineClip::Field::MediaType) &&
               schemaClip->mediaType == nt::schema::TimelineClipMediaType::Midi;
     m_regionParams.clear();
     for (const auto* key : {"transpose", "velocityOffset", "quantize"}) {
@@ -257,7 +257,7 @@ void PianoRollController::reload() {
     m_startMs = schemaClip ? schemaClip->startMs : 0.0;
     m_inPointMs = schemaClip ? schemaClip->inPointMs.value_or(0.0) : 0.0;
     m_durationMs = schemaClip ? schemaClip->durationMs : 0.0;
-    m_locked = schemaClip && !schemaClip->omittedFields_.test(8) && schemaClip->locked;
+    m_locked = schemaClip && schemaClip->has(nt::schema::TimelineClip::Field::Locked) && schemaClip->locked;
     m_clipColor = schemaClip
         ? schemaClip->labelColor.value_or(schemaClip->extras.value(u"color").toString())
         : QString();

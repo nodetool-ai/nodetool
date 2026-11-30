@@ -117,14 +117,14 @@ bool isClipLockedInRoot(const nt::schema::Root& root, const QSet<QString>& locke
         const auto& c = root->clips[idx].get();
         if (visited.contains(c.id)) { continue; }
         visited.insert(c.id);
-        if ((!c.omittedFields_.test(8) && c.locked) || lockedTracks.contains(c.trackId)) { return true; }
+        if ((c.has(nt::schema::TimelineClip::Field::Locked) && c.locked) || lockedTracks.contains(c.trackId)) { return true; }
         if (followLinks && c.linkId && !c.linkId->isEmpty()) {
             for (std::size_t j = 0; j < root->clips.size(); ++j) {
                 const auto& o = root->clips[j].get();
                 if (o.linkId && *o.linkId == *c.linkId) { pending.push_back(j); }
             }
         }
-        if (includeGroupDescendants && !c.omittedFields_.test(5) && c.mediaType == nt::schema::TimelineClipMediaType::Group) {
+        if (includeGroupDescendants && c.has(nt::schema::TimelineClip::Field::MediaType) && c.mediaType == nt::schema::TimelineClipMediaType::Group) {
             for (std::size_t j = 0; j < root->clips.size(); ++j) {
                 const auto& o = root->clips[j].get();
                 if (o.parentId && *o.parentId == c.id) { pending.push_back(j); }
@@ -137,9 +137,9 @@ bool isClipLockedInRoot(const nt::schema::Root& root, const QSet<QString>& locke
 bool canMoveTypedClipToTrack(const nt::schema::Root& root, const nt::schema::TimelineClip& clip, const QString& toTrackId) {
     if (toTrackId.isEmpty() || toTrackId == clip.trackId) { return true; }
     const auto* track = nt::app::findTrack(root, toTrackId);
-    if (!track || (!track->omittedFields_.test(5) && track->locked)) { return false; }
-    const QString mt = clip.omittedFields_.test(5) ? QString() : nt::schema::toJsonString(clip.mediaType);
-    const QString tt = track->omittedFields_.test(2) ? QString() : nt::schema::toJsonString(track->type);
+    if (!track || (track->has(nt::schema::TimelineTrack::Field::Locked) && track->locked)) { return false; }
+    const QString mt = !clip.has(nt::schema::TimelineClip::Field::MediaType) ? QString() : nt::schema::toJsonString(clip.mediaType);
+    const QString tt = !track->has(nt::schema::TimelineTrack::Field::Type) ? QString() : nt::schema::toJsonString(track->type);
     return clipFitsTrack(mt, tt);
 }
 
@@ -170,7 +170,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
     QSet<QString> lockedTracks;
     for (std::size_t i = 0; i < root->tracks.size(); ++i) {
         const auto& t = root->tracks[i].get();
-        if (!t.omittedFields_.test(5) && t.locked) { lockedTracks.insert(t.id); }
+        if (t.has(nt::schema::TimelineTrack::Field::Locked) && t.locked) { lockedTracks.insert(t.id); }
     }
     QHash<QString, std::size_t> clipById;
     clipById.reserve(static_cast<qsizetype>(root->clips.size()));
@@ -188,7 +188,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
         const auto it = clipById.constFind(id);
         if (it == clipById.cend()) { return {}; }
         const auto& clip = root->clips[*it].get();
-        if (!clip.omittedFields_.test(5) && clip.mediaType == nt::schema::TimelineClipMediaType::Group) { return {}; }
+        if (clip.has(nt::schema::TimelineClip::Field::MediaType) && clip.mediaType == nt::schema::TimelineClipMediaType::Group) { return {}; }
         if (isClipLockedInRoot(root, lockedTracks, clipById, id, linked, true)) { return {}; }
         if (!canMoveTypedClipToTrack(root, clip, toTrack)) { return {}; }
         double newStartMs = std::max(0.0, clip.startMs + delta);
@@ -225,7 +225,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
             updateAt(j, std::max(0.0, root->clips[j].get().startMs + appliedDelta), {});
         }
         if (!changed) { return {}; }
-        next.omittedFields_.reset(8);
+        next.setOmitted(nt::schema::Document::Field::Clips, false);
         return {std::make_shared<const nt::schema::Document>(std::move(next)), {}};
     }
 
@@ -233,7 +233,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
         if (name == u"nudge" && p.contains(u"frames")) {
             const auto it = clipById.constFind(id);
             if (it == clipById.cend()) { return {}; }
-            const double fps = root->omittedFields_.test(3) ? 30.0 : root->fps;
+            const double fps = !root->has(nt::schema::Document::Field::Fps) ? 30.0 : root->fps;
             const double start = root->clips[*it].get().startMs;
             delta = frameStepMs(start, p.value(u"frames").toDouble(), fps) - start;
         }
@@ -244,7 +244,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
             const auto it = clipById.constFind(sid);
             if (it == clipById.cend()) { continue; }
             const auto& c = root->clips[*it].get();
-            if (!c.omittedFields_.test(5) && c.mediaType == nt::schema::TimelineClipMediaType::Group) { continue; }
+            if (c.has(nt::schema::TimelineClip::Field::MediaType) && c.mediaType == nt::schema::TimelineClipMediaType::Group) { continue; }
             if (!isClipLockedInRoot(root, lockedTracks, clipById, sid, linked, true)) {
                 editableRoots.append(sid);
                 editableSet.insert(sid);
@@ -278,7 +278,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
             }
         }
         if (!changed) { return {}; }
-        next.omittedFields_.reset(8);
+        next.setOmitted(nt::schema::Document::Field::Clips, false);
         return {std::make_shared<const nt::schema::Document>(std::move(next)), {}};
     }
 
@@ -286,7 +286,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
         const auto it = clipById.constFind(id);
         if (it == clipById.cend()) { return {}; }
         const auto& primary = root->clips[*it].get();
-        if (!primary.omittedFields_.test(5) && primary.mediaType == nt::schema::TimelineClipMediaType::Group) { return {}; }
+        if (primary.has(nt::schema::TimelineClip::Field::MediaType) && primary.mediaType == nt::schema::TimelineClipMediaType::Group) { return {}; }
         if (isClipLockedInRoot(root, lockedTracks, clipById, id, linked, true)) { return {}; }
         const QString link = (linked && primary.linkId && !primary.linkId->isEmpty()) ? *primary.linkId : QString();
         const auto durVal = p.value(u"maxSourceDurationMs");
@@ -340,7 +340,7 @@ nt::app::EditResult typedHotClipEdit(const QString& name, const nt::schema::Root
             return {};
         }
         if (!changed) { return {}; }
-        next.omittedFields_.reset(8);
+        next.setOmitted(nt::schema::Document::Field::Clips, false);
         return {std::make_shared<const nt::schema::Document>(std::move(next)), {}};
     }
 

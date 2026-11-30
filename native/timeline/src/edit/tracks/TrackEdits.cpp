@@ -351,25 +351,26 @@ QJsonObject patchTrackJson(QJsonObject doc, const QJsonObject& payload, const QS
 namespace {
 // The JSON value of a required field: the typed value, or the key in `extras`
 // when the input had no such key or a wrong JSON type (D2).
-template <typename Bits>
-QJsonValue requiredValue(const QJsonValue& typed, const Bits& omitted, std::size_t bit, const QJsonObject& extras,
+using TrackField = nt::schema::TimelineTrack::Field;
+
+QJsonValue requiredValue(const QJsonValue& typed, const nt::schema::TimelineTrack& track, TrackField bit,
                          const QString& key) {
-    return omitted.test(bit) ? extras.value(key) : typed;
+    return track.has(bit) ? typed : track.extras.value(key);
 }
 
 // Writes `value` to a typed field as `fromJson(toJson() + {key: value})` would.
 // `accept` converts a value of the field's JSON type. False: wrong type.
-template <typename T, typename Bits, typename Accept>
-void writeRequired(T& field, Bits& omitted, std::size_t bit, QJsonObject& extras, const QString& key,
+template <typename T, typename Accept>
+void writeRequired(nt::schema::TimelineTrack& track, T& field, TrackField bit, const QString& key,
                    const QJsonValue& value, Accept accept) {
-    extras.remove(key);
+    track.extras.remove(key);
     if (accept(value, field)) {
-        omitted.reset(bit);
+        track.setOmitted(bit, false);
         return;
     }
     field = T{};
-    omitted.set(bit);
-    if (!value.isUndefined()) { extras.insert(key, value); }
+    track.setOmitted(bit);
+    if (!value.isUndefined()) { track.extras.insert(key, value); }
 }
 
 template <typename T, typename Accept>
@@ -408,9 +409,9 @@ bool acceptDouble(const QJsonValue& value, double& out) {
 
 // The current JSON value of a patchable field.
 QJsonValue trackFieldValue(const nt::schema::TimelineTrack& track, const QString& field) {
-    if (field == u"name") { return requiredValue(track.name, track.omittedFields_, 1, track.extras, field); }
-    if (field == u"visible") { return requiredValue(track.visible, track.omittedFields_, 4, track.extras, field); }
-    if (field == u"locked") { return requiredValue(track.locked, track.omittedFields_, 5, track.extras, field); }
+    if (field == u"name") { return requiredValue(track.name, track, TrackField::Name, field); }
+    if (field == u"visible") { return requiredValue(track.visible, track, TrackField::Visible, field); }
+    if (field == u"locked") { return requiredValue(track.locked, track, TrackField::Locked, field); }
     if (field == u"muted") { return optionalValue(track.muted, track.extras, field); }
     if (field == u"solo") { return optionalValue(track.solo, track.extras, field); }
     if (field == u"heightPx") { return optionalValue(track.heightPx, track.extras, field); }
@@ -420,11 +421,11 @@ QJsonValue trackFieldValue(const nt::schema::TimelineTrack& track, const QString
 nt::schema::TimelineTrack writeTrackField(nt::schema::TimelineTrack track, const QString& field,
                                           const QJsonValue& value) {
     if (field == u"name") {
-        writeRequired(track.name, track.omittedFields_, 1, track.extras, field, value, acceptString);
+        writeRequired(track, track.name, TrackField::Name, field, value, acceptString);
     } else if (field == u"visible") {
-        writeRequired(track.visible, track.omittedFields_, 4, track.extras, field, value, acceptBool);
+        writeRequired(track, track.visible, TrackField::Visible, field, value, acceptBool);
     } else if (field == u"locked") {
-        writeRequired(track.locked, track.omittedFields_, 5, track.extras, field, value, acceptBool);
+        writeRequired(track, track.locked, TrackField::Locked, field, value, acceptBool);
     } else if (field == u"muted") {
         writeOptional(track.muted, track.extras, field, value, acceptBool);
     } else if (field == u"solo") {
@@ -447,7 +448,7 @@ nt::app::EditResult patchTrack(const nt::schema::Root& root, const QJsonObject& 
     nt::schema::Root next = root;
     for (std::size_t i = 0; i < root->tracks.size(); ++i) {
         const auto& track = root->tracks[i].get();
-        const QJsonValue id = requiredValue(track.id, track.omittedFields_, 0, track.extras, QStringLiteral("id"));
+        const QJsonValue id = requiredValue(track.id, track, TrackField::Id, QStringLiteral("id"));
         if (id != trackId) { continue; }
         // The JSON edit returns the document unchanged at the first equal value.
         if (trackFieldValue(track, field) == value) { return {}; }

@@ -3,6 +3,8 @@
 #include "preview/layers/SceneHooks.h"
 #include "render2d/Rasterizer.h"
 #include "render2d/Paint.h"
+#include "render2d/LayerStyle.h"
+#include "HeapProbe.h"
 #include <QFile>
 #include <QDir>
 #include <QScopeGuard>
@@ -65,6 +67,38 @@ nt::ActiveLayer layerFor(const QJsonObject& fixture) {
 class TestRender2d : public QObject {
     Q_OBJECT
   private slots:
+    // Astra F5: the animation compile cache keeps only the fields a compile
+    // reads, so a dropped clip's unrelated `extras` bytes are released.
+    void styleCacheKeepsNoClipExtras() {
+        QVERIFY(nt::test::heapProbeAvailable());
+        constexpr int kClips = 32;
+        constexpr qsizetype kPayload = 1024 * 1024;
+        QJsonArray clips;
+        for (int i = 0; i < kClips; ++i) {
+            clips.append(QJsonObject{{"id", QStringLiteral("style-cache-%1").arg(i)}, {"trackId", "t"}, {"mediaType", "text"},
+                                     {"sourceType", "upload"}, {"status", "ready"}, {"versions", QJsonArray{}},
+                                     {"startMs", 0}, {"durationMs", 1000},
+                                     {"textStyle", QJsonObject{{"text", "hi"}, {"fontSizePx", 32}}},
+                                     {"unrelated", QString(kPayload, QLatin1Char(char('a' + i % 26)))}});
+        }
+        const QJsonObject json{{"tracks", QJsonArray{QJsonObject{{"id", "t"}, {"type", "video"}, {"index", 0}}}},
+                               {"clips", clips}, {"markers", QJsonArray{}}};
+        const std::size_t baseline = nt::test::heapBytesInUse();
+        {
+            auto parsed = nt::parseTimeline(json);
+            QVERIFY(parsed.timeline);
+            QCOMPARE(int(parsed.timeline->clips.size()), kClips);
+            for (const auto& clip : parsed.timeline->clips) {
+                nt::ActiveLayer layer;
+                layer.kind = "text";
+                layer.sourceWidth = 256;
+                layer.sourceHeight = 128;
+                nt::render2d::decorateLayer(layer, clip, 500);
+            }
+        }
+        const qint64 kept = qint64(nt::test::heapBytesInUse()) - qint64(baseline);
+        QVERIFY2(kept < kClips * kPayload / 4, qPrintable(QStringLiteral("kept %1 bytes").arg(kept)));
+    }
     void fallbackEmojiKeepsColor() {
         nt::ActiveLayer layer;
         layer.kind = "text";

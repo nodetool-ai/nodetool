@@ -74,7 +74,8 @@ void BeatVoicing::voice(const QString& clipId, const QString& provider, const QS
     if (!resolvedId) { fail("Choose an unambiguous voiceover beat."); return; }
     const auto* found = m_timeline->timeline().findClip(resolvedId->toStdString());
     if (!found || found->node.get().bindingKindOr() != "text-to-audio") { fail("Choose a voiceover beat."); return; }
-    m_observedClip = m_timeline->clipObject(*found);  // json-boundary: the stored observed clip is compared as JSON
+    m_observedClip = m_timeline->clipObject(*found);  // json-boundary: the checkpoint and the media request store the JSON clip
+    m_observedNode = found->node;
     m_candidate = {};
     m_candidateMedia.reset();
     const QString lineId = *resolvedId;
@@ -132,6 +133,7 @@ void BeatVoicing::cancel() {
     m_candidate = {};
     m_candidateMedia.reset();
     m_observedClip = {};
+    m_observedNode.reset();
     m_state = "cancelled";
     // Keep the socket until the cancellation frame leaves. Replies are ignored in this state.
     if (!cancellationSent) { m_transport.close(); }
@@ -239,7 +241,10 @@ bool BeatVoicing::apply() {
     const auto path = QString::fromStdString(m_candidateMedia->audioPath.empty() ? m_candidateMedia->mediaPath : m_candidateMedia->audioPath);
     if (path.isEmpty() || !QFileInfo::exists(path)) { fail("The generated audio is unavailable. Recover the take to resolve it again."); return false; }
     const auto* current = m_timeline->timeline().findClip(m_lineId.toStdString());
-    if (!current || m_timeline->clipObject(*current) != m_observedClip /* json-boundary: compared with the stored JSON clip */) { fail("The beat changed. Recover the take after reviewing the beat."); return false; }
+    // An edit of another clip can re-box this one, so compare the typed value
+    // after the address.
+    if (!current || !m_observedNode ||
+        (&current->node.get() != &m_observedNode->get() && current->node.get() != m_observedNode->get())) { fail("The beat changed. Recover the take after reviewing the beat."); return false; }
     if (!m_timeline->applyEdit("assist.applyBeatTake", m_candidate)) { fail("The beat cannot accept this take."); return false; }
     m_timeline->registerMedia(*m_candidateMedia);
     if (!m_checkpoint.isEmpty()) { QFile::remove(m_checkpoint); m_checkpoint.clear(); }
@@ -289,6 +294,13 @@ void BeatVoicing::recover(const QString& clipId) {
         m_plan.request = data.value("request").toObject();
         m_lineId = lineId;
         m_observedClip = data.value("observedClip").toObject();
+        // A recovered checkpoint holds JSON only. It binds to the current node
+        // when that node still encodes the stored clip.
+        m_observedNode.reset();
+        if (const auto* clip = m_timeline->timeline().findClip(lineId.toStdString());
+            clip && m_timeline->clipObject(*clip) == m_observedClip) {  // json-boundary: the checkpoint file stores the JSON clip
+            m_observedNode = clip->node;
+        }
         m_assetId = data.value("assetId").toString();
         m_generationRequestId = data.value("requestId").toString();
         m_generationResult = data.value("generation").toObject();

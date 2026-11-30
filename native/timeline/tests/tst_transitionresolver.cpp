@@ -359,7 +359,7 @@ private slots:
                     clip.transitionIn = nt::ClipTransitionIn{
                         types[random() % types.size()], static_cast<double>(static_cast<int>(random() % 8) * 200 - 200),
                         easings[random() % easings.size()]};
-                    setClipField(clip, QStringLiteral("transitionIn"), QJsonObject{
+                    nt::testjson::put(clip, QStringLiteral("transitionIn"), QJsonObject{
                         {QStringLiteral("blur"), 13.7}, {QStringLiteral("amount"), 0.73},
                         {QStringLiteral("color"), QStringLiteral("#123456")},
                         {QStringLiteral("map"), QStringLiteral("noise")}, {QStringLiteral("scale"), 2.3},

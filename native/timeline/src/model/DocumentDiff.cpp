@@ -32,21 +32,20 @@ bool listEqual(const schema::List<T>& a, const schema::List<T>& b) {
     return a == b;
 }
 
-template <std::size_t N, typename Field>
-bool requiredFieldDiffers(const std::bitset<N>& omittedA, const std::bitset<N>& omittedB,
-                          std::size_t bit, const Field& a, const Field& b) {
-    const bool omA = omittedA.test(bit);
-    const bool omB = omittedB.test(bit);
+template <typename Row, typename Value>
+bool requiredFieldDiffers(const Row& rowA, const Row& rowB, typename Row::Field field, const Value& a, const Value& b) {
+    const bool omA = !rowA.has(field);
+    const bool omB = !rowB.has(field);
     if (omA != omB) { return true; }
     if (omA) { return false; }
     return a != b;
 }
 
-template <std::size_t N, typename T>
-bool requiredListDiffers(const std::bitset<N>& omittedA, const std::bitset<N>& omittedB,
-                         std::size_t bit, const schema::List<T>& a, const schema::List<T>& b) {
-    const bool omA = omittedA.test(bit);
-    const bool omB = omittedB.test(bit);
+template <typename Row, typename T>
+bool requiredListDiffers(const Row& rowA, const Row& rowB, typename Row::Field field,
+                         const schema::List<T>& a, const schema::List<T>& b) {
+    const bool omA = !rowA.has(field);
+    const bool omB = !rowB.has(field);
     if (omA != omB) { return true; }
     if (omA) { return false; }
     return !listEqual(a, b);
@@ -85,16 +84,16 @@ void appendRange(QList<QPair<qsizetype, qsizetype>>& ranges, qsizetype first, qs
 
 QSet<QString> allClipFieldNames(const schema::TimelineClip& c) {
     QSet<QString> out;
-    if (!c.omittedFields_.test(0)) out.insert(QStringLiteral("id"));
-    if (!c.omittedFields_.test(1)) out.insert(QStringLiteral("trackId"));
-    if (!c.omittedFields_.test(2)) out.insert(QStringLiteral("name"));
-    if (!c.omittedFields_.test(3)) out.insert(QStringLiteral("startMs"));
-    if (!c.omittedFields_.test(4)) out.insert(QStringLiteral("durationMs"));
-    if (!c.omittedFields_.test(5)) out.insert(QStringLiteral("mediaType"));
-    if (!c.omittedFields_.test(6)) out.insert(QStringLiteral("sourceType"));
-    if (!c.omittedFields_.test(7)) out.insert(QStringLiteral("status"));
-    if (!c.omittedFields_.test(8)) out.insert(QStringLiteral("locked"));
-    if (!c.omittedFields_.test(9)) out.insert(QStringLiteral("versions"));
+    if (c.has(schema::TimelineClip::Field::Id)) out.insert(QStringLiteral("id"));
+    if (c.has(schema::TimelineClip::Field::TrackId)) out.insert(QStringLiteral("trackId"));
+    if (c.has(schema::TimelineClip::Field::Name)) out.insert(QStringLiteral("name"));
+    if (c.has(schema::TimelineClip::Field::StartMs)) out.insert(QStringLiteral("startMs"));
+    if (c.has(schema::TimelineClip::Field::DurationMs)) out.insert(QStringLiteral("durationMs"));
+    if (c.has(schema::TimelineClip::Field::MediaType)) out.insert(QStringLiteral("mediaType"));
+    if (c.has(schema::TimelineClip::Field::SourceType)) out.insert(QStringLiteral("sourceType"));
+    if (c.has(schema::TimelineClip::Field::Status)) out.insert(QStringLiteral("status"));
+    if (c.has(schema::TimelineClip::Field::Locked)) out.insert(QStringLiteral("locked"));
+    if (c.has(schema::TimelineClip::Field::Versions)) out.insert(QStringLiteral("versions"));
     if (c.inPointMs) out.insert(QStringLiteral("inPointMs"));
     if (c.outPointMs) out.insert(QStringLiteral("outPointMs"));
     if (c.loopLengthMs) out.insert(QStringLiteral("loopLengthMs"));
@@ -194,12 +193,12 @@ QSet<QString> allClipFieldNames(const schema::TimelineClip& c) {
 
 QSet<QString> allTrackFieldNames(const schema::TimelineTrack& t) {
     QSet<QString> out;
-    if (!t.omittedFields_.test(0)) out.insert(QStringLiteral("id"));
-    if (!t.omittedFields_.test(1)) out.insert(QStringLiteral("name"));
-    if (!t.omittedFields_.test(2)) out.insert(QStringLiteral("type"));
-    if (!t.omittedFields_.test(3)) out.insert(QStringLiteral("index"));
-    if (!t.omittedFields_.test(4)) out.insert(QStringLiteral("visible"));
-    if (!t.omittedFields_.test(5)) out.insert(QStringLiteral("locked"));
+    if (t.has(schema::TimelineTrack::Field::Id)) out.insert(QStringLiteral("id"));
+    if (t.has(schema::TimelineTrack::Field::Name)) out.insert(QStringLiteral("name"));
+    if (t.has(schema::TimelineTrack::Field::Type)) out.insert(QStringLiteral("type"));
+    if (t.has(schema::TimelineTrack::Field::Index)) out.insert(QStringLiteral("index"));
+    if (t.has(schema::TimelineTrack::Field::Visible)) out.insert(QStringLiteral("visible"));
+    if (t.has(schema::TimelineTrack::Field::Locked)) out.insert(QStringLiteral("locked"));
     if (t.folderId) out.insert(QStringLiteral("folderId"));
     if (t.muted) out.insert(QStringLiteral("muted"));
     if (t.solo) out.insert(QStringLiteral("solo"));
@@ -221,9 +220,9 @@ QSet<QString> allTrackFieldNames(const schema::TimelineTrack& t) {
 
 QSet<QString> allMarkerFieldNames(const schema::TimelineMarker& m) {
     QSet<QString> out;
-    if (!m.omittedFields_.test(0)) out.insert(QStringLiteral("id"));
-    if (!m.omittedFields_.test(1)) out.insert(QStringLiteral("timeMs"));
-    if (!m.omittedFields_.test(2)) out.insert(QStringLiteral("label"));
+    if (m.has(schema::TimelineMarker::Field::Id)) out.insert(QStringLiteral("id"));
+    if (m.has(schema::TimelineMarker::Field::TimeMs)) out.insert(QStringLiteral("timeMs"));
+    if (m.has(schema::TimelineMarker::Field::Label)) out.insert(QStringLiteral("label"));
     if (m.color) out.insert(QStringLiteral("color"));
     if (m.note) out.insert(QStringLiteral("note"));
     if (m.durationMs) out.insert(QStringLiteral("durationMs"));
@@ -237,18 +236,18 @@ QSet<QString> allMarkerFieldNames(const schema::TimelineMarker& m) {
 void diffDocumentFields(const schema::Document& a, const schema::Document& b, QSet<QString>& out) {
     if (a.workingColorSpaceVersion != b.workingColorSpaceVersion) out.insert(QStringLiteral("workingColorSpaceVersion"));
     if (a.dropFrame != b.dropFrame) out.insert(QStringLiteral("dropFrame"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 0, a.id, b.id)) out.insert(QStringLiteral("id"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 1, a.projectId, b.projectId)) out.insert(QStringLiteral("projectId"));
+    if (requiredFieldDiffers(a, b, schema::Document::Field::Id, a.id, b.id)) out.insert(QStringLiteral("id"));
+    if (requiredFieldDiffers(a, b, schema::Document::Field::ProjectId, a.projectId, b.projectId)) out.insert(QStringLiteral("projectId"));
     if (a.workflowId != b.workflowId) out.insert(QStringLiteral("workflowId"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 2, a.name, b.name)) out.insert(QStringLiteral("name"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 3, a.fps, b.fps)) out.insert(QStringLiteral("fps"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 4, a.width, b.width)) out.insert(QStringLiteral("width"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 5, a.height, b.height)) out.insert(QStringLiteral("height"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 6, a.durationMs, b.durationMs)) out.insert(QStringLiteral("durationMs"));
-    if (a.omittedFields_.test(7) != b.omittedFields_.test(7)) out.insert(QStringLiteral("tracks"));
+    if (requiredFieldDiffers(a, b, schema::Document::Field::Name, a.name, b.name)) out.insert(QStringLiteral("name"));
+    if (requiredFieldDiffers(a, b, schema::Document::Field::Fps, a.fps, b.fps)) out.insert(QStringLiteral("fps"));
+    if (requiredFieldDiffers(a, b, schema::Document::Field::Width, a.width, b.width)) out.insert(QStringLiteral("width"));
+    if (requiredFieldDiffers(a, b, schema::Document::Field::Height, a.height, b.height)) out.insert(QStringLiteral("height"));
+    if (requiredFieldDiffers(a, b, schema::Document::Field::DurationMs, a.durationMs, b.durationMs)) out.insert(QStringLiteral("durationMs"));
+    if (a.has(schema::Document::Field::Tracks) != b.has(schema::Document::Field::Tracks)) out.insert(QStringLiteral("tracks"));
     if (!optionalListEqual(a.trackFolders, b.trackFolders)) out.insert(QStringLiteral("trackFolders"));
-    if (a.omittedFields_.test(8) != b.omittedFields_.test(8)) out.insert(QStringLiteral("clips"));
-    if (a.omittedFields_.test(9) != b.omittedFields_.test(9)) out.insert(QStringLiteral("markers"));
+    if (a.has(schema::Document::Field::Clips) != b.has(schema::Document::Field::Clips)) out.insert(QStringLiteral("clips"));
+    if (a.has(schema::Document::Field::Markers) != b.has(schema::Document::Field::Markers)) out.insert(QStringLiteral("markers"));
     if (!optionalListEqual(a.storyboardMaterializations, b.storyboardMaterializations)) out.insert(QStringLiteral("storyboardMaterializations"));
     if (!optionalListEqual(a.transcript, b.transcript)) out.insert(QStringLiteral("transcript"));
     if (a.scriptEnabled != b.scriptEnabled) out.insert(QStringLiteral("scriptEnabled"));
@@ -260,8 +259,8 @@ void diffDocumentFields(const schema::Document& a, const schema::Document& b, QS
     if (a.source != b.source) out.insert(QStringLiteral("source"));
     if (!optionalListEqual(a.mediaTracks, b.mediaTracks)) out.insert(QStringLiteral("mediaTracks"));
     if (a.camera2d != b.camera2d) out.insert(QStringLiteral("camera2d"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 10, a.createdAt, b.createdAt)) out.insert(QStringLiteral("createdAt"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 11, a.updatedAt, b.updatedAt)) out.insert(QStringLiteral("updatedAt"));
+    if (requiredFieldDiffers(a, b, schema::Document::Field::CreatedAt, a.createdAt, b.createdAt)) out.insert(QStringLiteral("createdAt"));
+    if (requiredFieldDiffers(a, b, schema::Document::Field::UpdatedAt, a.updatedAt, b.updatedAt)) out.insert(QStringLiteral("updatedAt"));
     if (a.schemaVersion != b.schemaVersion) out.insert(QStringLiteral("schemaVersion"));
     diffExtras(a.extras, b.extras, out);
 }
@@ -554,9 +553,9 @@ void diffMarkers(const schema::List<schema::TimelineMarker>& a,
 
 QSet<QString> diffMarkerFields(const schema::TimelineMarker& a, const schema::TimelineMarker& b) {
     QSet<QString> out;
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 0, a.id, b.id)) out.insert(QStringLiteral("id"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 1, a.timeMs, b.timeMs)) out.insert(QStringLiteral("timeMs"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 2, a.label, b.label)) out.insert(QStringLiteral("label"));
+    if (requiredFieldDiffers(a, b, schema::TimelineMarker::Field::Id, a.id, b.id)) out.insert(QStringLiteral("id"));
+    if (requiredFieldDiffers(a, b, schema::TimelineMarker::Field::TimeMs, a.timeMs, b.timeMs)) out.insert(QStringLiteral("timeMs"));
+    if (requiredFieldDiffers(a, b, schema::TimelineMarker::Field::Label, a.label, b.label)) out.insert(QStringLiteral("label"));
     if (a.color != b.color) out.insert(QStringLiteral("color"));
     if (a.note != b.note) out.insert(QStringLiteral("note"));
     if (a.durationMs != b.durationMs) out.insert(QStringLiteral("durationMs"));
@@ -567,13 +566,13 @@ QSet<QString> diffMarkerFields(const schema::TimelineMarker& a, const schema::Ti
 
 QSet<QString> diffTrackFields(const schema::TimelineTrack& a, const schema::TimelineTrack& b) {
     QSet<QString> out;
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 0, a.id, b.id)) out.insert(QStringLiteral("id"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 1, a.name, b.name)) out.insert(QStringLiteral("name"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 2, a.type, b.type)) out.insert(QStringLiteral("type"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 3, a.index, b.index)) out.insert(QStringLiteral("index"));
+    if (requiredFieldDiffers(a, b, schema::TimelineTrack::Field::Id, a.id, b.id)) out.insert(QStringLiteral("id"));
+    if (requiredFieldDiffers(a, b, schema::TimelineTrack::Field::Name, a.name, b.name)) out.insert(QStringLiteral("name"));
+    if (requiredFieldDiffers(a, b, schema::TimelineTrack::Field::Type, a.type, b.type)) out.insert(QStringLiteral("type"));
+    if (requiredFieldDiffers(a, b, schema::TimelineTrack::Field::Index, a.index, b.index)) out.insert(QStringLiteral("index"));
     if (a.folderId != b.folderId) out.insert(QStringLiteral("folderId"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 4, a.visible, b.visible)) out.insert(QStringLiteral("visible"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 5, a.locked, b.locked)) out.insert(QStringLiteral("locked"));
+    if (requiredFieldDiffers(a, b, schema::TimelineTrack::Field::Visible, a.visible, b.visible)) out.insert(QStringLiteral("visible"));
+    if (requiredFieldDiffers(a, b, schema::TimelineTrack::Field::Locked, a.locked, b.locked)) out.insert(QStringLiteral("locked"));
     if (a.muted != b.muted) out.insert(QStringLiteral("muted"));
     if (a.solo != b.solo) out.insert(QStringLiteral("solo"));
     if (a.heightPx != b.heightPx) out.insert(QStringLiteral("heightPx"));
@@ -592,19 +591,19 @@ QSet<QString> diffTrackFields(const schema::TimelineTrack& a, const schema::Time
 
 QSet<QString> diffClipFields(const schema::TimelineClip& a, const schema::TimelineClip& b) {
     QSet<QString> out;
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 0, a.id, b.id)) out.insert(QStringLiteral("id"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 1, a.trackId, b.trackId)) out.insert(QStringLiteral("trackId"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 2, a.name, b.name)) out.insert(QStringLiteral("name"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 3, a.startMs, b.startMs)) out.insert(QStringLiteral("startMs"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 4, a.durationMs, b.durationMs)) out.insert(QStringLiteral("durationMs"));
+    if (requiredFieldDiffers(a, b, schema::TimelineClip::Field::Id, a.id, b.id)) out.insert(QStringLiteral("id"));
+    if (requiredFieldDiffers(a, b, schema::TimelineClip::Field::TrackId, a.trackId, b.trackId)) out.insert(QStringLiteral("trackId"));
+    if (requiredFieldDiffers(a, b, schema::TimelineClip::Field::Name, a.name, b.name)) out.insert(QStringLiteral("name"));
+    if (requiredFieldDiffers(a, b, schema::TimelineClip::Field::StartMs, a.startMs, b.startMs)) out.insert(QStringLiteral("startMs"));
+    if (requiredFieldDiffers(a, b, schema::TimelineClip::Field::DurationMs, a.durationMs, b.durationMs)) out.insert(QStringLiteral("durationMs"));
     if (a.inPointMs != b.inPointMs) out.insert(QStringLiteral("inPointMs"));
     if (a.outPointMs != b.outPointMs) out.insert(QStringLiteral("outPointMs"));
     if (a.loopLengthMs != b.loopLengthMs) out.insert(QStringLiteral("loopLengthMs"));
     if (a.transpose != b.transpose) out.insert(QStringLiteral("transpose"));
     if (a.velocityOffset != b.velocityOffset) out.insert(QStringLiteral("velocityOffset"));
     if (a.quantize != b.quantize) out.insert(QStringLiteral("quantize"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 5, a.mediaType, b.mediaType)) out.insert(QStringLiteral("mediaType"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 6, a.sourceType, b.sourceType)) out.insert(QStringLiteral("sourceType"));
+    if (requiredFieldDiffers(a, b, schema::TimelineClip::Field::MediaType, a.mediaType, b.mediaType)) out.insert(QStringLiteral("mediaType"));
+    if (requiredFieldDiffers(a, b, schema::TimelineClip::Field::SourceType, a.sourceType, b.sourceType)) out.insert(QStringLiteral("sourceType"));
     if (a.bindingKind != b.bindingKind) out.insert(QStringLiteral("bindingKind"));
     if (a.workflowId != b.workflowId) out.insert(QStringLiteral("workflowId"));
     if (a.selectedOutputNodeId != b.selectedOutputNodeId) out.insert(QStringLiteral("selectedOutputNodeId"));
@@ -639,11 +638,11 @@ QSet<QString> diffClipFields(const schema::TimelineClip& a, const schema::Timeli
     if (a.scriptId != b.scriptId) out.insert(QStringLiteral("scriptId"));
     if (a.scriptLineId != b.scriptLineId) out.insert(QStringLiteral("scriptLineId"));
     if (a.beatId != b.beatId) out.insert(QStringLiteral("beatId"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 7, a.status, b.status)) out.insert(QStringLiteral("status"));
-    if (requiredFieldDiffers(a.omittedFields_, b.omittedFields_, 8, a.locked, b.locked)) out.insert(QStringLiteral("locked"));
+    if (requiredFieldDiffers(a, b, schema::TimelineClip::Field::Status, a.status, b.status)) out.insert(QStringLiteral("status"));
+    if (requiredFieldDiffers(a, b, schema::TimelineClip::Field::Locked, a.locked, b.locked)) out.insert(QStringLiteral("locked"));
     if (a.muted != b.muted) out.insert(QStringLiteral("muted"));
     if (a.hidden != b.hidden) out.insert(QStringLiteral("hidden"));
-    if (requiredListDiffers(a.omittedFields_, b.omittedFields_, 9, a.versions, b.versions)) out.insert(QStringLiteral("versions"));
+    if (requiredListDiffers(a, b, schema::TimelineClip::Field::Versions, a.versions, b.versions)) out.insert(QStringLiteral("versions"));
     if (a.opacity != b.opacity) out.insert(QStringLiteral("opacity"));
     if (a.blendMode != b.blendMode) out.insert(QStringLiteral("blendMode"));
     if (a.speedMultiplier != b.speedMultiplier) out.insert(QStringLiteral("speedMultiplier"));

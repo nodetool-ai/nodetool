@@ -251,14 +251,20 @@ QVariantList StepSequencerController::addRowGroups() const {
 
 void StepSequencerController::setTimeline(TimelineModel* timeline) {
     if (m_timeline == timeline) return;
-    if (m_timeline) disconnect(m_timeline, nullptr, this, nullptr);
+    if (m_timeline) {
+        disconnect(m_timeline, nullptr, this, nullptr);
+        // The keyed notifiers belong to the model, so their connections go explicitly.
+        disconnect(m_timeline->trackListNotifier(), nullptr, this, nullptr);
+    }
     setLearnMode({});
     setStepRecording(false);
     m_timeline = timeline;
     if (m_timeline) {
-        connect(m_timeline, &TimelineModel::changed, this, &StepSequencerController::onTimelineChanged);
+        // Track rows and order: the first MIDI track and the clip's track.
+        connect(m_timeline->trackListNotifier(), &ChangeKeyNotifier::changed, this, &StepSequencerController::onTimelineChanged);
         connect(m_timeline, &TimelineModel::readOnlyChanged, this, &StepSequencerController::reload);
     }
+    connectClip();
     emit timelineChanged();
     updateFirstMidiTrack();
     reload();
@@ -313,8 +319,23 @@ void StepSequencerController::setClipId(const QString& clipId) {
     setStepRecording(false);
     setRecordStep(0);
     m_clipId = clipId;
+    connectClip();
     emit clipIdChanged();
     reload();
+}
+
+void StepSequencerController::connectClip() {
+    disconnect(m_clipConnection);
+    disconnect(m_tempoConnection);
+    m_clipConnection = {};
+    m_tempoConnection = {};
+    if (!m_timeline || m_clipId.isEmpty()) return;
+    // A settled edit of this clip, or a document replacement.
+    m_clipConnection = connect(m_timeline->clipNotifier(m_clipId), &ChangeKeyNotifier::changed, this,
+                               &StepSequencerController::onTimelineChanged);
+    // The step spans depend on the tempo. A full replacement reaches the clip notifier too.
+    m_tempoConnection = connect(m_timeline->documentFieldNotifier(QStringLiteral("tempo")), &ChangeKeyNotifier::changed, this,
+                                [this](const ChangeSet& changes) { if (!changes.fullReplacement) { onTimelineChanged(); } });
 }
 
 bool StepSequencerController::editable() const { return m_valid && !m_locked && m_timeline && !m_timeline->readOnly(); }
@@ -371,7 +392,7 @@ void StepSequencerController::onTimelineChanged() {
 }
 
 QJsonObject StepSequencerController::tempoDoc() const {
-    return m_timeline ? QJsonObject{{QStringLiteral("tempo"), m_timeline->documentObject().value(u"tempo")}} : QJsonObject{};  // json-boundary: tempoDoc feeds patternStepSpans, which takes JSON
+    return m_timeline ? QJsonObject{{QStringLiteral("tempo"), nt::doc::tempoJson(m_timeline->timeline().document())}} : QJsonObject{};
 }
 
 std::optional<nt::schema::Box<nt::schema::TimelineTrack>> StepSequencerController::trackNode() const {
@@ -411,7 +432,7 @@ void StepSequencerController::reload() {
         }
     }
     m_tempoDoc = tempoDoc();
-    const auto pattern = m_valid ? nt::midi::normalizePattern(nt::audio::nodejson::patternJson(clipNode)) : QJsonObject{};  // json-boundary: normalizePattern takes the pattern JSON
+    const auto pattern = m_valid ? nt::midi::normalizePattern(nt::doc::patternJson(clipNode)) : QJsonObject{};  // json-boundary: normalizePattern takes the pattern JSON
     m_settings.clear();
     m_patternText.clear();
     QVariantList rows;

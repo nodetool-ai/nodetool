@@ -2129,7 +2129,7 @@ TrackGainEffect TrackGainEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2137,7 +2137,7 @@ TrackGainEffect TrackGainEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2145,7 +2145,7 @@ TrackGainEffect TrackGainEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2153,7 +2153,7 @@ TrackGainEffect TrackGainEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("gainDb")) {
             if (val.isDouble()) {
                 out.gainDb = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::GainDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2167,16 +2167,16 @@ TrackGainEffect TrackGainEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject TrackGainEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::GainDb)) {
         obj.insert(QStringLiteral("gainDb"), QJsonValue(gainDb));
     }
     return obj;
@@ -2191,7 +2191,7 @@ TrackEq3Effect TrackEq3Effect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2199,7 +2199,7 @@ TrackEq3Effect TrackEq3Effect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2207,7 +2207,7 @@ TrackEq3Effect TrackEq3Effect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2215,7 +2215,7 @@ TrackEq3Effect TrackEq3Effect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("lowFreq")) {
             if (val.isDouble()) {
                 out.lowFreq = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::LowFreq, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2223,7 +2223,7 @@ TrackEq3Effect TrackEq3Effect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("lowGainDb")) {
             if (val.isDouble()) {
                 out.lowGainDb = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::LowGainDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2231,7 +2231,7 @@ TrackEq3Effect TrackEq3Effect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("midFreq")) {
             if (val.isDouble()) {
                 out.midFreq = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::MidFreq, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2239,7 +2239,7 @@ TrackEq3Effect TrackEq3Effect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("midQ")) {
             if (val.isDouble()) {
                 out.midQ = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::MidQ, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2247,7 +2247,7 @@ TrackEq3Effect TrackEq3Effect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("midGainDb")) {
             if (val.isDouble()) {
                 out.midGainDb = val.toDouble();
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::MidGainDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2255,7 +2255,7 @@ TrackEq3Effect TrackEq3Effect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("highFreq")) {
             if (val.isDouble()) {
                 out.highFreq = val.toDouble();
-                out.omittedFields_.reset(8);
+                out.setOmitted(Field::HighFreq, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2263,7 +2263,7 @@ TrackEq3Effect TrackEq3Effect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("highGainDb")) {
             if (val.isDouble()) {
                 out.highGainDb = val.toDouble();
-                out.omittedFields_.reset(9);
+                out.setOmitted(Field::HighGainDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2277,34 +2277,34 @@ TrackEq3Effect TrackEq3Effect::fromJson(const QJsonObject& obj) {
 
 QJsonObject TrackEq3Effect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::LowFreq)) {
         obj.insert(QStringLiteral("lowFreq"), QJsonValue(lowFreq));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::LowGainDb)) {
         obj.insert(QStringLiteral("lowGainDb"), QJsonValue(lowGainDb));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::MidFreq)) {
         obj.insert(QStringLiteral("midFreq"), QJsonValue(midFreq));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::MidQ)) {
         obj.insert(QStringLiteral("midQ"), QJsonValue(midQ));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::MidGainDb)) {
         obj.insert(QStringLiteral("midGainDb"), QJsonValue(midGainDb));
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::HighFreq)) {
         obj.insert(QStringLiteral("highFreq"), QJsonValue(highFreq));
     }
-    if (!omittedFields_.test(9)) {
+    if (has(Field::HighGainDb)) {
         obj.insert(QStringLiteral("highGainDb"), QJsonValue(highGainDb));
     }
     return obj;
@@ -2319,7 +2319,7 @@ TrackFilterEffect TrackFilterEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2327,7 +2327,7 @@ TrackFilterEffect TrackFilterEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2335,7 +2335,7 @@ TrackFilterEffect TrackFilterEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2344,7 +2344,7 @@ TrackFilterEffect TrackFilterEffect::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TrackFilterEffectMode(val.toString())) {
                     out.mode = *parsed;
-                    out.omittedFields_.reset(3);
+                    out.setOmitted(Field::Mode, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -2355,7 +2355,7 @@ TrackFilterEffect TrackFilterEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("frequency")) {
             if (val.isDouble()) {
                 out.frequency = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Frequency, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2363,7 +2363,7 @@ TrackFilterEffect TrackFilterEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("q")) {
             if (val.isDouble()) {
                 out.q = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Q, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2377,22 +2377,22 @@ TrackFilterEffect TrackFilterEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject TrackFilterEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Mode)) {
         obj.insert(QStringLiteral("mode"), QJsonValue(toJsonString(mode)));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Frequency)) {
         obj.insert(QStringLiteral("frequency"), QJsonValue(frequency));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Q)) {
         obj.insert(QStringLiteral("q"), QJsonValue(q));
     }
     return obj;
@@ -2407,7 +2407,7 @@ TrackCompressorEffect TrackCompressorEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2415,7 +2415,7 @@ TrackCompressorEffect TrackCompressorEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2423,7 +2423,7 @@ TrackCompressorEffect TrackCompressorEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2431,7 +2431,7 @@ TrackCompressorEffect TrackCompressorEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("thresholdDb")) {
             if (val.isDouble()) {
                 out.thresholdDb = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::ThresholdDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2439,7 +2439,7 @@ TrackCompressorEffect TrackCompressorEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("ratio")) {
             if (val.isDouble()) {
                 out.ratio = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Ratio, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2447,7 +2447,7 @@ TrackCompressorEffect TrackCompressorEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("attackMs")) {
             if (val.isDouble()) {
                 out.attackMs = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::AttackMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2455,7 +2455,7 @@ TrackCompressorEffect TrackCompressorEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("releaseMs")) {
             if (val.isDouble()) {
                 out.releaseMs = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::ReleaseMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2463,7 +2463,7 @@ TrackCompressorEffect TrackCompressorEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("kneeDb")) {
             if (val.isDouble()) {
                 out.kneeDb = val.toDouble();
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::KneeDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2477,28 +2477,28 @@ TrackCompressorEffect TrackCompressorEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject TrackCompressorEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::ThresholdDb)) {
         obj.insert(QStringLiteral("thresholdDb"), QJsonValue(thresholdDb));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Ratio)) {
         obj.insert(QStringLiteral("ratio"), QJsonValue(ratio));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::AttackMs)) {
         obj.insert(QStringLiteral("attackMs"), QJsonValue(attackMs));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::ReleaseMs)) {
         obj.insert(QStringLiteral("releaseMs"), QJsonValue(releaseMs));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::KneeDb)) {
         obj.insert(QStringLiteral("kneeDb"), QJsonValue(kneeDb));
     }
     return obj;
@@ -2513,7 +2513,7 @@ TrackFableEffect TrackFableEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2521,7 +2521,7 @@ TrackFableEffect TrackFableEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2529,7 +2529,7 @@ TrackFableEffect TrackFableEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2538,7 +2538,7 @@ TrackFableEffect TrackFableEffect::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TrackFableEffectKind(val.toString())) {
                     out.kind = *parsed;
-                    out.omittedFields_.reset(3);
+                    out.setOmitted(Field::Kind, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -2548,7 +2548,7 @@ TrackFableEffect TrackFableEffect::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("params")) {
             out.params = val;
-            out.omittedFields_.reset(4);
+            out.setOmitted(Field::Params, false);
         }
         else {
             out.extras.insert(key, val);
@@ -2559,19 +2559,19 @@ TrackFableEffect TrackFableEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject TrackFableEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(toJsonString(kind)));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Params)) {
         obj.insert(QStringLiteral("params"), params);
     }
     return obj;
@@ -2586,7 +2586,7 @@ VstPluginRef VstPluginRef::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("uid")) {
             if (val.isString()) {
                 out.uid = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Uid, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2594,7 +2594,7 @@ VstPluginRef VstPluginRef::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("name")) {
             if (val.isString()) {
                 out.name = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Name, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2602,7 +2602,7 @@ VstPluginRef VstPluginRef::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("vendor")) {
             if (val.isString()) {
                 out.vendor = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Vendor, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2610,7 +2610,7 @@ VstPluginRef VstPluginRef::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("path")) {
             if (val.isString()) {
                 out.path = val.toString();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Path, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2635,16 +2635,16 @@ VstPluginRef VstPluginRef::fromJson(const QJsonObject& obj) {
 
 QJsonObject VstPluginRef::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Uid)) {
         obj.insert(QStringLiteral("uid"), QJsonValue(uid));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Name)) {
         obj.insert(QStringLiteral("name"), QJsonValue(name));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Vendor)) {
         obj.insert(QStringLiteral("vendor"), QJsonValue(vendor));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Path)) {
         obj.insert(QStringLiteral("path"), QJsonValue(path));
     }
     if (format.has_value()) {
@@ -2662,7 +2662,7 @@ TrackVstEffect TrackVstEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2670,7 +2670,7 @@ TrackVstEffect TrackVstEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2678,7 +2678,7 @@ TrackVstEffect TrackVstEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2686,11 +2686,11 @@ TrackVstEffect TrackVstEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("plugin")) {
             if (val.isNull()) {
                 out.plugin = std::nullopt;
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Plugin, false);
             } else {
                 if (val.isObject()) {
                     out.plugin = Box<VstPluginRef>(VstPluginRef::fromJson(val.toObject()));
-                    out.omittedFields_.reset(3);
+                    out.setOmitted(Field::Plugin, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -2699,11 +2699,11 @@ TrackVstEffect TrackVstEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("state")) {
             if (val.isNull()) {
                 out.state = std::nullopt;
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::State, false);
             } else {
                 if (val.isString()) {
                     out.state = Box<QString>(val.toString());
-                    out.omittedFields_.reset(4);
+                    out.setOmitted(Field::State, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -2712,7 +2712,7 @@ TrackVstEffect TrackVstEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("wet")) {
             if (val.isDouble()) {
                 out.wet = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Wet, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2726,30 +2726,30 @@ TrackVstEffect TrackVstEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject TrackVstEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Plugin)) {
         if (plugin.has_value()) {
             obj.insert(QStringLiteral("plugin"), QJsonValue(((plugin->get())).toJson()));
         } else {
             obj.insert(QStringLiteral("plugin"), QJsonValue(QJsonValue::Null));
         }
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::State)) {
         if (state.has_value()) {
             obj.insert(QStringLiteral("state"), QJsonValue((*state).get()));
         } else {
             obj.insert(QStringLiteral("state"), QJsonValue(QJsonValue::Null));
         }
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Wet)) {
         obj.insert(QStringLiteral("wet"), QJsonValue(wet));
     }
     return obj;
@@ -2785,7 +2785,7 @@ TrackColorCorrectionEffect TrackColorCorrectionEffect::fromJson(const QJsonObjec
         else if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2793,7 +2793,7 @@ TrackColorCorrectionEffect TrackColorCorrectionEffect::fromJson(const QJsonObjec
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2801,7 +2801,7 @@ TrackColorCorrectionEffect TrackColorCorrectionEffect::fromJson(const QJsonObjec
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2809,7 +2809,7 @@ TrackColorCorrectionEffect TrackColorCorrectionEffect::fromJson(const QJsonObjec
         else if (key == QStringLiteral("brightness")) {
             if (val.isDouble()) {
                 out.brightness = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Brightness, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2817,7 +2817,7 @@ TrackColorCorrectionEffect TrackColorCorrectionEffect::fromJson(const QJsonObjec
         else if (key == QStringLiteral("contrast")) {
             if (val.isDouble()) {
                 out.contrast = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Contrast, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2825,7 +2825,7 @@ TrackColorCorrectionEffect TrackColorCorrectionEffect::fromJson(const QJsonObjec
         else if (key == QStringLiteral("saturation")) {
             if (val.isDouble()) {
                 out.saturation = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Saturation, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2833,7 +2833,7 @@ TrackColorCorrectionEffect TrackColorCorrectionEffect::fromJson(const QJsonObjec
         else if (key == QStringLiteral("hue")) {
             if (val.isDouble()) {
                 out.hue = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::Hue, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2841,7 +2841,7 @@ TrackColorCorrectionEffect TrackColorCorrectionEffect::fromJson(const QJsonObjec
         else if (key == QStringLiteral("temperature")) {
             if (val.isDouble()) {
                 out.temperature = val.toDouble();
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::Temperature, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2849,7 +2849,7 @@ TrackColorCorrectionEffect TrackColorCorrectionEffect::fromJson(const QJsonObjec
         else if (key == QStringLiteral("tint")) {
             if (val.isDouble()) {
                 out.tint = val.toDouble();
-                out.omittedFields_.reset(8);
+                out.setOmitted(Field::Tint, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2857,7 +2857,7 @@ TrackColorCorrectionEffect TrackColorCorrectionEffect::fromJson(const QJsonObjec
         else if (key == QStringLiteral("shadows")) {
             if (val.isDouble()) {
                 out.shadows = val.toDouble();
-                out.omittedFields_.reset(9);
+                out.setOmitted(Field::Shadows, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2865,7 +2865,7 @@ TrackColorCorrectionEffect TrackColorCorrectionEffect::fromJson(const QJsonObjec
         else if (key == QStringLiteral("highlights")) {
             if (val.isDouble()) {
                 out.highlights = val.toDouble();
-                out.omittedFields_.reset(10);
+                out.setOmitted(Field::Highlights, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2888,37 +2888,37 @@ QJsonObject TrackColorCorrectionEffect::toJson() const {
     if (whites.has_value()) {
         obj.insert(QStringLiteral("whites"), QJsonValue(*whites));
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Brightness)) {
         obj.insert(QStringLiteral("brightness"), QJsonValue(brightness));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Contrast)) {
         obj.insert(QStringLiteral("contrast"), QJsonValue(contrast));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Saturation)) {
         obj.insert(QStringLiteral("saturation"), QJsonValue(saturation));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::Hue)) {
         obj.insert(QStringLiteral("hue"), QJsonValue(hue));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::Temperature)) {
         obj.insert(QStringLiteral("temperature"), QJsonValue(temperature));
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::Tint)) {
         obj.insert(QStringLiteral("tint"), QJsonValue(tint));
     }
-    if (!omittedFields_.test(9)) {
+    if (has(Field::Shadows)) {
         obj.insert(QStringLiteral("shadows"), QJsonValue(shadows));
     }
-    if (!omittedFields_.test(10)) {
+    if (has(Field::Highlights)) {
         obj.insert(QStringLiteral("highlights"), QJsonValue(highlights));
     }
     return obj;
@@ -2933,7 +2933,7 @@ TrackVideoBlurEffect TrackVideoBlurEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2941,7 +2941,7 @@ TrackVideoBlurEffect TrackVideoBlurEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2949,7 +2949,7 @@ TrackVideoBlurEffect TrackVideoBlurEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2957,7 +2957,7 @@ TrackVideoBlurEffect TrackVideoBlurEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("radius")) {
             if (val.isDouble()) {
                 out.radius = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Radius, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -2971,16 +2971,16 @@ TrackVideoBlurEffect TrackVideoBlurEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject TrackVideoBlurEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Radius)) {
         obj.insert(QStringLiteral("radius"), QJsonValue(radius));
     }
     return obj;
@@ -2995,7 +2995,7 @@ TrackSharpenEffect TrackSharpenEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3003,7 +3003,7 @@ TrackSharpenEffect TrackSharpenEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3011,7 +3011,7 @@ TrackSharpenEffect TrackSharpenEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3019,7 +3019,7 @@ TrackSharpenEffect TrackSharpenEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("amount")) {
             if (val.isDouble()) {
                 out.amount = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Amount, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3027,7 +3027,7 @@ TrackSharpenEffect TrackSharpenEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("threshold")) {
             if (val.isDouble()) {
                 out.threshold = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Threshold, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3041,19 +3041,19 @@ TrackSharpenEffect TrackSharpenEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject TrackSharpenEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Amount)) {
         obj.insert(QStringLiteral("amount"), QJsonValue(amount));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Threshold)) {
         obj.insert(QStringLiteral("threshold"), QJsonValue(threshold));
     }
     return obj;
@@ -3068,7 +3068,7 @@ TrackVignetteEffect TrackVignetteEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3076,7 +3076,7 @@ TrackVignetteEffect TrackVignetteEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3084,7 +3084,7 @@ TrackVignetteEffect TrackVignetteEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3092,7 +3092,7 @@ TrackVignetteEffect TrackVignetteEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("intensity")) {
             if (val.isDouble()) {
                 out.intensity = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Intensity, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3100,7 +3100,7 @@ TrackVignetteEffect TrackVignetteEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("radius")) {
             if (val.isDouble()) {
                 out.radius = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Radius, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3108,7 +3108,7 @@ TrackVignetteEffect TrackVignetteEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("softness")) {
             if (val.isDouble()) {
                 out.softness = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Softness, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3143,22 +3143,22 @@ TrackVignetteEffect TrackVignetteEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject TrackVignetteEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Intensity)) {
         obj.insert(QStringLiteral("intensity"), QJsonValue(intensity));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Radius)) {
         obj.insert(QStringLiteral("radius"), QJsonValue(radius));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Softness)) {
         obj.insert(QStringLiteral("softness"), QJsonValue(softness));
     }
     if (centerX.has_value()) {
@@ -3182,7 +3182,7 @@ TrackChromaKeyEffect TrackChromaKeyEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3190,7 +3190,7 @@ TrackChromaKeyEffect TrackChromaKeyEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3198,7 +3198,7 @@ TrackChromaKeyEffect TrackChromaKeyEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3206,7 +3206,7 @@ TrackChromaKeyEffect TrackChromaKeyEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("keyColor")) {
             if (val.isString()) {
                 out.keyColor = val.toString();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::KeyColor, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3214,7 +3214,7 @@ TrackChromaKeyEffect TrackChromaKeyEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("tolerance")) {
             if (val.isDouble()) {
                 out.tolerance = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Tolerance, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3222,7 +3222,7 @@ TrackChromaKeyEffect TrackChromaKeyEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("softness")) {
             if (val.isDouble()) {
                 out.softness = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Softness, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3230,7 +3230,7 @@ TrackChromaKeyEffect TrackChromaKeyEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("spill")) {
             if (val.isDouble()) {
                 out.spill = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::Spill, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3244,25 +3244,25 @@ TrackChromaKeyEffect TrackChromaKeyEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject TrackChromaKeyEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::KeyColor)) {
         obj.insert(QStringLiteral("keyColor"), QJsonValue(keyColor));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Tolerance)) {
         obj.insert(QStringLiteral("tolerance"), QJsonValue(tolerance));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Softness)) {
         obj.insert(QStringLiteral("softness"), QJsonValue(softness));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::Spill)) {
         obj.insert(QStringLiteral("spill"), QJsonValue(spill));
     }
     return obj;
@@ -3361,7 +3361,7 @@ JuceMidiInstrument JuceMidiInstrument::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3370,7 +3370,7 @@ JuceMidiInstrument JuceMidiInstrument::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_JuceMidiInstrumentDevice(val.toString())) {
                     out.device = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Device, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -3381,7 +3381,7 @@ JuceMidiInstrument JuceMidiInstrument::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("state")) {
             if (val.isString()) {
                 out.state = Box<QString>(val.toString());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::State, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3389,7 +3389,7 @@ JuceMidiInstrument JuceMidiInstrument::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("gainDb")) {
             if (val.isDouble()) {
                 out.gainDb = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::GainDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3403,16 +3403,16 @@ JuceMidiInstrument JuceMidiInstrument::fromJson(const QJsonObject& obj) {
 
 QJsonObject JuceMidiInstrument::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Device)) {
         obj.insert(QStringLiteral("device"), QJsonValue(toJsonString(device)));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::State)) {
         obj.insert(QStringLiteral("state"), QJsonValue((state).get()));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::GainDb)) {
         obj.insert(QStringLiteral("gainDb"), QJsonValue(gainDb));
     }
     return obj;
@@ -3427,7 +3427,7 @@ SamplerZone SamplerZone::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3435,7 +3435,7 @@ SamplerZone SamplerZone::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("name")) {
             if (val.isString()) {
                 out.name = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Name, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3443,7 +3443,7 @@ SamplerZone SamplerZone::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("assetId")) {
             if (val.isString()) {
                 out.assetId = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::AssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3458,7 +3458,7 @@ SamplerZone SamplerZone::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("rootNote")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.rootNote = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::RootNote, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3466,7 +3466,7 @@ SamplerZone SamplerZone::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("lowNote")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.lowNote = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::LowNote, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3474,7 +3474,7 @@ SamplerZone SamplerZone::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("highNote")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.highNote = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::HighNote, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3496,7 +3496,7 @@ SamplerZone SamplerZone::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("gainDb")) {
             if (val.isDouble()) {
                 out.gainDb = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::GainDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3577,25 +3577,25 @@ SamplerZone SamplerZone::fromJson(const QJsonObject& obj) {
 
 QJsonObject SamplerZone::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Name)) {
         obj.insert(QStringLiteral("name"), QJsonValue(name));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::AssetId)) {
         obj.insert(QStringLiteral("assetId"), QJsonValue(assetId));
     }
     if (mediaPath.has_value()) {
         obj.insert(QStringLiteral("mediaPath"), QJsonValue(*mediaPath));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::RootNote)) {
         obj.insert(QStringLiteral("rootNote"), QJsonValue(static_cast<qint64>(rootNote)));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::LowNote)) {
         obj.insert(QStringLiteral("lowNote"), QJsonValue(static_cast<qint64>(lowNote)));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::HighNote)) {
         obj.insert(QStringLiteral("highNote"), QJsonValue(static_cast<qint64>(highNote)));
     }
     if (lowVelocity.has_value()) {
@@ -3604,7 +3604,7 @@ QJsonObject SamplerZone::toJson() const {
     if (highVelocity.has_value()) {
         obj.insert(QStringLiteral("highVelocity"), QJsonValue(static_cast<qint64>(*highVelocity)));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::GainDb)) {
         obj.insert(QStringLiteral("gainDb"), QJsonValue(gainDb));
     }
     if (pan.has_value()) {
@@ -3646,7 +3646,7 @@ SamplerMidiInstrument SamplerMidiInstrument::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3654,7 +3654,7 @@ SamplerMidiInstrument SamplerMidiInstrument::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("zones")) {
             if (val.isArray()) {
                 out.zones = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<SamplerZone>{}; std::vector<SamplerZone> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(SamplerZone::fromJson(el.toObject())); } return List<SamplerZone>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Zones, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3662,7 +3662,7 @@ SamplerMidiInstrument SamplerMidiInstrument::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("oneShot")) {
             if (val.isBool()) {
                 out.oneShot = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::OneShot, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3670,7 +3670,7 @@ SamplerMidiInstrument SamplerMidiInstrument::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("attackMs")) {
             if (val.isDouble()) {
                 out.attackMs = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::AttackMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3692,7 +3692,7 @@ SamplerMidiInstrument SamplerMidiInstrument::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("releaseMs")) {
             if (val.isDouble()) {
                 out.releaseMs = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::ReleaseMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3728,7 +3728,7 @@ SamplerMidiInstrument SamplerMidiInstrument::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("gainDb")) {
             if (val.isDouble()) {
                 out.gainDb = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::GainDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -3742,16 +3742,16 @@ SamplerMidiInstrument SamplerMidiInstrument::fromJson(const QJsonObject& obj) {
 
 QJsonObject SamplerMidiInstrument::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Zones)) {
         obj.insert(QStringLiteral("zones"), [&]() { QJsonArray a; for (const auto& el : (zones)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::OneShot)) {
         obj.insert(QStringLiteral("oneShot"), QJsonValue(oneShot));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::AttackMs)) {
         obj.insert(QStringLiteral("attackMs"), QJsonValue(attackMs));
     }
     if (decayMs.has_value()) {
@@ -3760,7 +3760,7 @@ QJsonObject SamplerMidiInstrument::toJson() const {
     if (sustain.has_value()) {
         obj.insert(QStringLiteral("sustain"), QJsonValue(*sustain));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::ReleaseMs)) {
         obj.insert(QStringLiteral("releaseMs"), QJsonValue(releaseMs));
     }
     if (velocityCurve.has_value()) {
@@ -3775,7 +3775,7 @@ QJsonObject SamplerMidiInstrument::toJson() const {
     if (pitchBendRange.has_value()) {
         obj.insert(QStringLiteral("pitchBendRange"), QJsonValue(*pitchBendRange));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::GainDb)) {
         obj.insert(QStringLiteral("gainDb"), QJsonValue(gainDb));
     }
     return obj;
@@ -3790,7 +3790,7 @@ ModalMidiInstrument ModalMidiInstrument::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4349,7 +4349,7 @@ ModalMidiInstrument ModalMidiInstrument::fromJson(const QJsonObject& obj) {
 
 QJsonObject ModalMidiInstrument::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
     if (preset.has_value()) {
@@ -4589,7 +4589,7 @@ VstMidiInstrument VstMidiInstrument::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4597,11 +4597,11 @@ VstMidiInstrument VstMidiInstrument::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("plugin")) {
             if (val.isNull()) {
                 out.plugin = std::nullopt;
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Plugin, false);
             } else {
                 if (val.isObject()) {
                     out.plugin = Box<VstPluginRef>(VstPluginRef::fromJson(val.toObject()));
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Plugin, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -4610,11 +4610,11 @@ VstMidiInstrument VstMidiInstrument::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("state")) {
             if (val.isNull()) {
                 out.state = std::nullopt;
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::State, false);
             } else {
                 if (val.isString()) {
                     out.state = Box<QString>(val.toString());
-                    out.omittedFields_.reset(2);
+                    out.setOmitted(Field::State, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -4623,7 +4623,7 @@ VstMidiInstrument VstMidiInstrument::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("gainDb")) {
             if (val.isDouble()) {
                 out.gainDb = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::GainDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4637,24 +4637,24 @@ VstMidiInstrument VstMidiInstrument::fromJson(const QJsonObject& obj) {
 
 QJsonObject VstMidiInstrument::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Plugin)) {
         if (plugin.has_value()) {
             obj.insert(QStringLiteral("plugin"), QJsonValue(((plugin->get())).toJson()));
         } else {
             obj.insert(QStringLiteral("plugin"), QJsonValue(QJsonValue::Null));
         }
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::State)) {
         if (state.has_value()) {
             obj.insert(QStringLiteral("state"), QJsonValue((*state).get()));
         } else {
             obj.insert(QStringLiteral("state"), QJsonValue(QJsonValue::Null));
         }
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::GainDb)) {
         obj.insert(QStringLiteral("gainDb"), QJsonValue(gainDb));
     }
     return obj;
@@ -4669,7 +4669,7 @@ MidiInstrumentSubtractive MidiInstrumentSubtractive::fromJson(const QJsonObject&
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4678,7 +4678,7 @@ MidiInstrumentSubtractive MidiInstrumentSubtractive::fromJson(const QJsonObject&
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_MidiInstrumentSubtractiveWaveform(val.toString())) {
                     out.waveform = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Waveform, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -4689,7 +4689,7 @@ MidiInstrumentSubtractive MidiInstrumentSubtractive::fromJson(const QJsonObject&
         else if (key == QStringLiteral("attackMs")) {
             if (val.isDouble()) {
                 out.attackMs = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::AttackMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4697,7 +4697,7 @@ MidiInstrumentSubtractive MidiInstrumentSubtractive::fromJson(const QJsonObject&
         else if (key == QStringLiteral("decayMs")) {
             if (val.isDouble()) {
                 out.decayMs = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::DecayMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4705,7 +4705,7 @@ MidiInstrumentSubtractive MidiInstrumentSubtractive::fromJson(const QJsonObject&
         else if (key == QStringLiteral("sustain")) {
             if (val.isDouble()) {
                 out.sustain = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Sustain, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4713,7 +4713,7 @@ MidiInstrumentSubtractive MidiInstrumentSubtractive::fromJson(const QJsonObject&
         else if (key == QStringLiteral("releaseMs")) {
             if (val.isDouble()) {
                 out.releaseMs = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::ReleaseMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4721,7 +4721,7 @@ MidiInstrumentSubtractive MidiInstrumentSubtractive::fromJson(const QJsonObject&
         else if (key == QStringLiteral("cutoffHz")) {
             if (val.isDouble()) {
                 out.cutoffHz = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::CutoffHz, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4729,7 +4729,7 @@ MidiInstrumentSubtractive MidiInstrumentSubtractive::fromJson(const QJsonObject&
         else if (key == QStringLiteral("resonance")) {
             if (val.isDouble()) {
                 out.resonance = val.toDouble();
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::Resonance, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4737,7 +4737,7 @@ MidiInstrumentSubtractive MidiInstrumentSubtractive::fromJson(const QJsonObject&
         else if (key == QStringLiteral("gainDb")) {
             if (val.isDouble()) {
                 out.gainDb = val.toDouble();
-                out.omittedFields_.reset(8);
+                out.setOmitted(Field::GainDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4751,31 +4751,31 @@ MidiInstrumentSubtractive MidiInstrumentSubtractive::fromJson(const QJsonObject&
 
 QJsonObject MidiInstrumentSubtractive::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Waveform)) {
         obj.insert(QStringLiteral("waveform"), QJsonValue(toJsonString(waveform)));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::AttackMs)) {
         obj.insert(QStringLiteral("attackMs"), QJsonValue(attackMs));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::DecayMs)) {
         obj.insert(QStringLiteral("decayMs"), QJsonValue(decayMs));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Sustain)) {
         obj.insert(QStringLiteral("sustain"), QJsonValue(sustain));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::ReleaseMs)) {
         obj.insert(QStringLiteral("releaseMs"), QJsonValue(releaseMs));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::CutoffHz)) {
         obj.insert(QStringLiteral("cutoffHz"), QJsonValue(cutoffHz));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::Resonance)) {
         obj.insert(QStringLiteral("resonance"), QJsonValue(resonance));
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::GainDb)) {
         obj.insert(QStringLiteral("gainDb"), QJsonValue(gainDb));
     }
     return obj;
@@ -4947,7 +4947,7 @@ WavetableOscillator WavetableOscillator::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_MidiWavetableName(val.toString())) {
                     out.table = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.setOmitted(Field::Table, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -4958,7 +4958,7 @@ WavetableOscillator WavetableOscillator::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("position")) {
             if (val.isDouble()) {
                 out.position = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Position, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4966,7 +4966,7 @@ WavetableOscillator WavetableOscillator::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("semitones")) {
             if (val.isDouble()) {
                 out.semitones = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Semitones, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4974,7 +4974,7 @@ WavetableOscillator WavetableOscillator::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("fine")) {
             if (val.isDouble()) {
                 out.fine = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Fine, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4982,7 +4982,7 @@ WavetableOscillator WavetableOscillator::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("level")) {
             if (val.isDouble()) {
                 out.level = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Level, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4990,7 +4990,7 @@ WavetableOscillator WavetableOscillator::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("unison")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.unison = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Unison, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -4998,7 +4998,7 @@ WavetableOscillator WavetableOscillator::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("detune")) {
             if (val.isDouble()) {
                 out.detune = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::Detune, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5027,25 +5027,25 @@ QJsonObject WavetableOscillator::toJson() const {
     if (pan.has_value()) {
         obj.insert(QStringLiteral("pan"), QJsonValue(*pan));
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Table)) {
         obj.insert(QStringLiteral("table"), QJsonValue(toJsonString(table)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Position)) {
         obj.insert(QStringLiteral("position"), QJsonValue(position));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Semitones)) {
         obj.insert(QStringLiteral("semitones"), QJsonValue(semitones));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Fine)) {
         obj.insert(QStringLiteral("fine"), QJsonValue(fine));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Level)) {
         obj.insert(QStringLiteral("level"), QJsonValue(level));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Unison)) {
         obj.insert(QStringLiteral("unison"), QJsonValue(static_cast<qint64>(unison)));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::Detune)) {
         obj.insert(QStringLiteral("detune"), QJsonValue(detune));
     }
     return obj;
@@ -5060,7 +5060,7 @@ MidiEnvelope MidiEnvelope::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("attackMs")) {
             if (val.isDouble()) {
                 out.attackMs = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::AttackMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5068,7 +5068,7 @@ MidiEnvelope MidiEnvelope::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("decayMs")) {
             if (val.isDouble()) {
                 out.decayMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DecayMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5076,7 +5076,7 @@ MidiEnvelope MidiEnvelope::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("sustain")) {
             if (val.isDouble()) {
                 out.sustain = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Sustain, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5084,7 +5084,7 @@ MidiEnvelope MidiEnvelope::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("releaseMs")) {
             if (val.isDouble()) {
                 out.releaseMs = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::ReleaseMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5098,16 +5098,16 @@ MidiEnvelope MidiEnvelope::fromJson(const QJsonObject& obj) {
 
 QJsonObject MidiEnvelope::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::AttackMs)) {
         obj.insert(QStringLiteral("attackMs"), QJsonValue(attackMs));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DecayMs)) {
         obj.insert(QStringLiteral("decayMs"), QJsonValue(decayMs));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Sustain)) {
         obj.insert(QStringLiteral("sustain"), QJsonValue(sustain));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::ReleaseMs)) {
         obj.insert(QStringLiteral("releaseMs"), QJsonValue(releaseMs));
     }
     return obj;
@@ -5122,7 +5122,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5246,7 +5246,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("oscA")) {
             if (val.isObject()) {
                 out.oscA = WavetableOscillator::fromJson(val.toObject());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::OscA, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5254,7 +5254,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("oscB")) {
             if (val.isObject()) {
                 out.oscB = WavetableOscillator::fromJson(val.toObject());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::OscB, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5262,7 +5262,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("subLevel")) {
             if (val.isDouble()) {
                 out.subLevel = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::SubLevel, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5270,7 +5270,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("subOctave")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.subOctave = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::SubOctave, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5278,7 +5278,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("noiseLevel")) {
             if (val.isDouble()) {
                 out.noiseLevel = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::NoiseLevel, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5287,7 +5287,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_MidiFilterType(val.toString())) {
                     out.filterType = *parsed;
-                    out.omittedFields_.reset(6);
+                    out.setOmitted(Field::FilterType, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -5298,7 +5298,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("cutoffHz")) {
             if (val.isDouble()) {
                 out.cutoffHz = val.toDouble();
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::CutoffHz, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5306,7 +5306,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("resonance")) {
             if (val.isDouble()) {
                 out.resonance = val.toDouble();
-                out.omittedFields_.reset(8);
+                out.setOmitted(Field::Resonance, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5314,7 +5314,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("drive")) {
             if (val.isDouble()) {
                 out.drive = val.toDouble();
-                out.omittedFields_.reset(9);
+                out.setOmitted(Field::Drive, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5322,7 +5322,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("filterEnvAmount")) {
             if (val.isDouble()) {
                 out.filterEnvAmount = val.toDouble();
-                out.omittedFields_.reset(10);
+                out.setOmitted(Field::FilterEnvAmount, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5330,7 +5330,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("keyTrack")) {
             if (val.isDouble()) {
                 out.keyTrack = val.toDouble();
-                out.omittedFields_.reset(11);
+                out.setOmitted(Field::KeyTrack, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5338,7 +5338,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("ampEnv")) {
             if (val.isObject()) {
                 out.ampEnv = MidiEnvelope::fromJson(val.toObject());
-                out.omittedFields_.reset(12);
+                out.setOmitted(Field::AmpEnv, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5346,7 +5346,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("modEnv")) {
             if (val.isObject()) {
                 out.modEnv = MidiEnvelope::fromJson(val.toObject());
-                out.omittedFields_.reset(13);
+                out.setOmitted(Field::ModEnv, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5354,7 +5354,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("gainDb")) {
             if (val.isDouble()) {
                 out.gainDb = val.toDouble();
-                out.omittedFields_.reset(14);
+                out.setOmitted(Field::GainDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5368,7 +5368,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
 
 QJsonObject MidiInstrumentWavetable::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
     if (preset.has_value()) {
@@ -5419,46 +5419,46 @@ QJsonObject MidiInstrumentWavetable::toJson() const {
     if (fableParams.has_value()) {
         obj.insert(QStringLiteral("fableParams"), *fableParams);
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::OscA)) {
         obj.insert(QStringLiteral("oscA"), QJsonValue((oscA).toJson()));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::OscB)) {
         obj.insert(QStringLiteral("oscB"), QJsonValue((oscB).toJson()));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::SubLevel)) {
         obj.insert(QStringLiteral("subLevel"), QJsonValue(subLevel));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::SubOctave)) {
         obj.insert(QStringLiteral("subOctave"), QJsonValue(static_cast<qint64>(subOctave)));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::NoiseLevel)) {
         obj.insert(QStringLiteral("noiseLevel"), QJsonValue(noiseLevel));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::FilterType)) {
         obj.insert(QStringLiteral("filterType"), QJsonValue(toJsonString(filterType)));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::CutoffHz)) {
         obj.insert(QStringLiteral("cutoffHz"), QJsonValue(cutoffHz));
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::Resonance)) {
         obj.insert(QStringLiteral("resonance"), QJsonValue(resonance));
     }
-    if (!omittedFields_.test(9)) {
+    if (has(Field::Drive)) {
         obj.insert(QStringLiteral("drive"), QJsonValue(drive));
     }
-    if (!omittedFields_.test(10)) {
+    if (has(Field::FilterEnvAmount)) {
         obj.insert(QStringLiteral("filterEnvAmount"), QJsonValue(filterEnvAmount));
     }
-    if (!omittedFields_.test(11)) {
+    if (has(Field::KeyTrack)) {
         obj.insert(QStringLiteral("keyTrack"), QJsonValue(keyTrack));
     }
-    if (!omittedFields_.test(12)) {
+    if (has(Field::AmpEnv)) {
         obj.insert(QStringLiteral("ampEnv"), QJsonValue((ampEnv).toJson()));
     }
-    if (!omittedFields_.test(13)) {
+    if (has(Field::ModEnv)) {
         obj.insert(QStringLiteral("modEnv"), QJsonValue((modEnv).toJson()));
     }
-    if (!omittedFields_.test(14)) {
+    if (has(Field::GainDb)) {
         obj.insert(QStringLiteral("gainDb"), QJsonValue(gainDb));
     }
     return obj;
@@ -5473,7 +5473,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5573,7 +5573,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_MidiWavetableName(val.toString())) {
                     out.table = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Table, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -5584,7 +5584,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("position")) {
             if (val.isDouble()) {
                 out.position = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Position, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5592,7 +5592,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("semitones")) {
             if (val.isDouble()) {
                 out.semitones = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Semitones, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5601,7 +5601,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_MidiInstrumentBassSubShape(val.toString())) {
                     out.subShape = *parsed;
-                    out.omittedFields_.reset(4);
+                    out.setOmitted(Field::SubShape, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -5612,7 +5612,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("subOctave")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.subOctave = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::SubOctave, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5620,7 +5620,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("subLevel")) {
             if (val.isDouble()) {
                 out.subLevel = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::SubLevel, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5629,7 +5629,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_MidiFilterType(val.toString())) {
                     out.filterType = *parsed;
-                    out.omittedFields_.reset(7);
+                    out.setOmitted(Field::FilterType, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -5640,7 +5640,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("cutoffHz")) {
             if (val.isDouble()) {
                 out.cutoffHz = val.toDouble();
-                out.omittedFields_.reset(8);
+                out.setOmitted(Field::CutoffHz, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5648,7 +5648,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("resonance")) {
             if (val.isDouble()) {
                 out.resonance = val.toDouble();
-                out.omittedFields_.reset(9);
+                out.setOmitted(Field::Resonance, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5656,7 +5656,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("drive")) {
             if (val.isDouble()) {
                 out.drive = val.toDouble();
-                out.omittedFields_.reset(10);
+                out.setOmitted(Field::Drive, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5664,7 +5664,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("filterEnvAmount")) {
             if (val.isDouble()) {
                 out.filterEnvAmount = val.toDouble();
-                out.omittedFields_.reset(11);
+                out.setOmitted(Field::FilterEnvAmount, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5672,7 +5672,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("keyTrack")) {
             if (val.isDouble()) {
                 out.keyTrack = val.toDouble();
-                out.omittedFields_.reset(12);
+                out.setOmitted(Field::KeyTrack, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5680,7 +5680,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("filterAttackMs")) {
             if (val.isDouble()) {
                 out.filterAttackMs = val.toDouble();
-                out.omittedFields_.reset(13);
+                out.setOmitted(Field::FilterAttackMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5688,7 +5688,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("filterDecayMs")) {
             if (val.isDouble()) {
                 out.filterDecayMs = val.toDouble();
-                out.omittedFields_.reset(14);
+                out.setOmitted(Field::FilterDecayMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5696,7 +5696,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("ampEnv")) {
             if (val.isObject()) {
                 out.ampEnv = MidiEnvelope::fromJson(val.toObject());
-                out.omittedFields_.reset(15);
+                out.setOmitted(Field::AmpEnv, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5704,7 +5704,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("accentAmount")) {
             if (val.isDouble()) {
                 out.accentAmount = val.toDouble();
-                out.omittedFields_.reset(16);
+                out.setOmitted(Field::AccentAmount, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5712,7 +5712,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("accentVelocity")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.accentVelocity = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(17);
+                out.setOmitted(Field::AccentVelocity, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5720,7 +5720,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("slideMs")) {
             if (val.isDouble()) {
                 out.slideMs = val.toDouble();
-                out.omittedFields_.reset(18);
+                out.setOmitted(Field::SlideMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5728,7 +5728,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("gainDb")) {
             if (val.isDouble()) {
                 out.gainDb = val.toDouble();
-                out.omittedFields_.reset(19);
+                out.setOmitted(Field::GainDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5742,7 +5742,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
 
 QJsonObject MidiInstrumentBass::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
     if (preset.has_value()) {
@@ -5784,61 +5784,61 @@ QJsonObject MidiInstrumentBass::toJson() const {
     if (fableParams.has_value()) {
         obj.insert(QStringLiteral("fableParams"), *fableParams);
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Table)) {
         obj.insert(QStringLiteral("table"), QJsonValue(toJsonString(table)));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Position)) {
         obj.insert(QStringLiteral("position"), QJsonValue(position));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Semitones)) {
         obj.insert(QStringLiteral("semitones"), QJsonValue(semitones));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::SubShape)) {
         obj.insert(QStringLiteral("subShape"), QJsonValue(toJsonString(subShape)));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::SubOctave)) {
         obj.insert(QStringLiteral("subOctave"), QJsonValue(static_cast<qint64>(subOctave)));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::SubLevel)) {
         obj.insert(QStringLiteral("subLevel"), QJsonValue(subLevel));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::FilterType)) {
         obj.insert(QStringLiteral("filterType"), QJsonValue(toJsonString(filterType)));
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::CutoffHz)) {
         obj.insert(QStringLiteral("cutoffHz"), QJsonValue(cutoffHz));
     }
-    if (!omittedFields_.test(9)) {
+    if (has(Field::Resonance)) {
         obj.insert(QStringLiteral("resonance"), QJsonValue(resonance));
     }
-    if (!omittedFields_.test(10)) {
+    if (has(Field::Drive)) {
         obj.insert(QStringLiteral("drive"), QJsonValue(drive));
     }
-    if (!omittedFields_.test(11)) {
+    if (has(Field::FilterEnvAmount)) {
         obj.insert(QStringLiteral("filterEnvAmount"), QJsonValue(filterEnvAmount));
     }
-    if (!omittedFields_.test(12)) {
+    if (has(Field::KeyTrack)) {
         obj.insert(QStringLiteral("keyTrack"), QJsonValue(keyTrack));
     }
-    if (!omittedFields_.test(13)) {
+    if (has(Field::FilterAttackMs)) {
         obj.insert(QStringLiteral("filterAttackMs"), QJsonValue(filterAttackMs));
     }
-    if (!omittedFields_.test(14)) {
+    if (has(Field::FilterDecayMs)) {
         obj.insert(QStringLiteral("filterDecayMs"), QJsonValue(filterDecayMs));
     }
-    if (!omittedFields_.test(15)) {
+    if (has(Field::AmpEnv)) {
         obj.insert(QStringLiteral("ampEnv"), QJsonValue((ampEnv).toJson()));
     }
-    if (!omittedFields_.test(16)) {
+    if (has(Field::AccentAmount)) {
         obj.insert(QStringLiteral("accentAmount"), QJsonValue(accentAmount));
     }
-    if (!omittedFields_.test(17)) {
+    if (has(Field::AccentVelocity)) {
         obj.insert(QStringLiteral("accentVelocity"), QJsonValue(static_cast<qint64>(accentVelocity)));
     }
-    if (!omittedFields_.test(18)) {
+    if (has(Field::SlideMs)) {
         obj.insert(QStringLiteral("slideMs"), QJsonValue(slideMs));
     }
-    if (!omittedFields_.test(19)) {
+    if (has(Field::GainDb)) {
         obj.insert(QStringLiteral("gainDb"), QJsonValue(gainDb));
     }
     return obj;
@@ -5884,7 +5884,7 @@ DrumPadFilter DrumPadFilter::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_MidiFilterType(val.toString())) {
                     out.type = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.setOmitted(Field::Type, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -5895,7 +5895,7 @@ DrumPadFilter DrumPadFilter::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("cutoffHz")) {
             if (val.isDouble()) {
                 out.cutoffHz = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::CutoffHz, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5903,7 +5903,7 @@ DrumPadFilter DrumPadFilter::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("resonance")) {
             if (val.isDouble()) {
                 out.resonance = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Resonance, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5917,13 +5917,13 @@ DrumPadFilter DrumPadFilter::fromJson(const QJsonObject& obj) {
 
 QJsonObject DrumPadFilter::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(toJsonString(type)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::CutoffHz)) {
         obj.insert(QStringLiteral("cutoffHz"), QJsonValue(cutoffHz));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Resonance)) {
         obj.insert(QStringLiteral("resonance"), QJsonValue(resonance));
     }
     return obj;
@@ -5966,19 +5966,19 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("name")) {
             if (val.isString()) {
                 out.name = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Name, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("table")) {
             out.table = fromJson_DrumPadTable(val);
-            out.omittedFields_.reset(1);
+            out.setOmitted(Field::Table, false);
         }
         else if (key == QStringLiteral("position")) {
             if (val.isDouble()) {
                 out.position = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Position, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5986,7 +5986,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("semitones")) {
             if (val.isDouble()) {
                 out.semitones = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Semitones, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -5994,7 +5994,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("pitchEnvAmount")) {
             if (val.isDouble()) {
                 out.pitchEnvAmount = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::PitchEnvAmount, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6002,7 +6002,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("pitchEnvDecayMs")) {
             if (val.isDouble()) {
                 out.pitchEnvDecayMs = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::PitchEnvDecayMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6010,7 +6010,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("noiseLevel")) {
             if (val.isDouble()) {
                 out.noiseLevel = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::NoiseLevel, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6018,7 +6018,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("noiseColor")) {
             if (val.isDouble()) {
                 out.noiseColor = val.toDouble();
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::NoiseColor, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6026,7 +6026,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("ringHz")) {
             if (val.isDouble()) {
                 out.ringHz = val.toDouble();
-                out.omittedFields_.reset(8);
+                out.setOmitted(Field::RingHz, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6034,7 +6034,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("ringMix")) {
             if (val.isDouble()) {
                 out.ringMix = val.toDouble();
-                out.omittedFields_.reset(9);
+                out.setOmitted(Field::RingMix, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6042,7 +6042,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("attackMs")) {
             if (val.isDouble()) {
                 out.attackMs = val.toDouble();
-                out.omittedFields_.reset(10);
+                out.setOmitted(Field::AttackMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6050,7 +6050,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("holdMs")) {
             if (val.isDouble()) {
                 out.holdMs = val.toDouble();
-                out.omittedFields_.reset(11);
+                out.setOmitted(Field::HoldMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6058,7 +6058,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("decayMs")) {
             if (val.isDouble()) {
                 out.decayMs = val.toDouble();
-                out.omittedFields_.reset(12);
+                out.setOmitted(Field::DecayMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6066,7 +6066,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("curve")) {
             if (val.isDouble()) {
                 out.curve = val.toDouble();
-                out.omittedFields_.reset(13);
+                out.setOmitted(Field::Curve, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6074,11 +6074,11 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("filter")) {
             if (val.isNull()) {
                 out.filter = std::nullopt;
-                out.omittedFields_.reset(14);
+                out.setOmitted(Field::Filter, false);
             } else {
                 if (val.isObject()) {
                     out.filter = Box<DrumPadFilter>(DrumPadFilter::fromJson(val.toObject()));
-                    out.omittedFields_.reset(14);
+                    out.setOmitted(Field::Filter, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -6087,7 +6087,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("level")) {
             if (val.isDouble()) {
                 out.level = val.toDouble();
-                out.omittedFields_.reset(15);
+                out.setOmitted(Field::Level, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6095,7 +6095,7 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("velocityToLevel")) {
             if (val.isDouble()) {
                 out.velocityToLevel = val.toDouble();
-                out.omittedFields_.reset(16);
+                out.setOmitted(Field::VelocityToLevel, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6121,59 +6121,59 @@ QJsonObject DrumPad::toJson() const {
     if (choke.has_value()) {
         obj.insert(QStringLiteral("choke"), QJsonValue(static_cast<qint64>(*choke)));
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Name)) {
         obj.insert(QStringLiteral("name"), QJsonValue(name));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Table)) {
         obj.insert(QStringLiteral("table"), toJson_DrumPadTable(table));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Position)) {
         obj.insert(QStringLiteral("position"), QJsonValue(position));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Semitones)) {
         obj.insert(QStringLiteral("semitones"), QJsonValue(semitones));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::PitchEnvAmount)) {
         obj.insert(QStringLiteral("pitchEnvAmount"), QJsonValue(pitchEnvAmount));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::PitchEnvDecayMs)) {
         obj.insert(QStringLiteral("pitchEnvDecayMs"), QJsonValue(pitchEnvDecayMs));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::NoiseLevel)) {
         obj.insert(QStringLiteral("noiseLevel"), QJsonValue(noiseLevel));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::NoiseColor)) {
         obj.insert(QStringLiteral("noiseColor"), QJsonValue(noiseColor));
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::RingHz)) {
         obj.insert(QStringLiteral("ringHz"), QJsonValue(ringHz));
     }
-    if (!omittedFields_.test(9)) {
+    if (has(Field::RingMix)) {
         obj.insert(QStringLiteral("ringMix"), QJsonValue(ringMix));
     }
-    if (!omittedFields_.test(10)) {
+    if (has(Field::AttackMs)) {
         obj.insert(QStringLiteral("attackMs"), QJsonValue(attackMs));
     }
-    if (!omittedFields_.test(11)) {
+    if (has(Field::HoldMs)) {
         obj.insert(QStringLiteral("holdMs"), QJsonValue(holdMs));
     }
-    if (!omittedFields_.test(12)) {
+    if (has(Field::DecayMs)) {
         obj.insert(QStringLiteral("decayMs"), QJsonValue(decayMs));
     }
-    if (!omittedFields_.test(13)) {
+    if (has(Field::Curve)) {
         obj.insert(QStringLiteral("curve"), QJsonValue(curve));
     }
-    if (!omittedFields_.test(14)) {
+    if (has(Field::Filter)) {
         if (filter.has_value()) {
             obj.insert(QStringLiteral("filter"), QJsonValue(((filter->get())).toJson()));
         } else {
             obj.insert(QStringLiteral("filter"), QJsonValue(QJsonValue::Null));
         }
     }
-    if (!omittedFields_.test(15)) {
+    if (has(Field::Level)) {
         obj.insert(QStringLiteral("level"), QJsonValue(level));
     }
-    if (!omittedFields_.test(16)) {
+    if (has(Field::VelocityToLevel)) {
         obj.insert(QStringLiteral("velocityToLevel"), QJsonValue(velocityToLevel));
     }
     return obj;
@@ -6188,7 +6188,7 @@ MidiInstrumentDrum MidiInstrumentDrum::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6235,7 +6235,7 @@ MidiInstrumentDrum MidiInstrumentDrum::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("baseNote")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.baseNote = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::BaseNote, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6243,7 +6243,7 @@ MidiInstrumentDrum MidiInstrumentDrum::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("pads")) {
             if (val.isArray()) {
                 out.pads = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<DrumPad>{}; std::vector<DrumPad> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(DrumPad::fromJson(el.toObject())); } return List<DrumPad>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Pads, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6251,7 +6251,7 @@ MidiInstrumentDrum MidiInstrumentDrum::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("gainDb")) {
             if (val.isDouble()) {
                 out.gainDb = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::GainDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6265,7 +6265,7 @@ MidiInstrumentDrum MidiInstrumentDrum::fromJson(const QJsonObject& obj) {
 
 QJsonObject MidiInstrumentDrum::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
     if (kit.has_value()) {
@@ -6283,13 +6283,13 @@ QJsonObject MidiInstrumentDrum::toJson() const {
     if (fableParams.has_value()) {
         obj.insert(QStringLiteral("fableParams"), *fableParams);
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::BaseNote)) {
         obj.insert(QStringLiteral("baseNote"), QJsonValue(static_cast<qint64>(baseNote)));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Pads)) {
         obj.insert(QStringLiteral("pads"), [&]() { QJsonArray a; for (const auto& el : (pads)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::GainDb)) {
         obj.insert(QStringLiteral("gainDb"), QJsonValue(gainDb));
     }
     return obj;
@@ -6370,7 +6370,7 @@ TimelineChord TimelineChord::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6378,7 +6378,7 @@ TimelineChord TimelineChord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("startTick")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.startTick = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::StartTick, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6386,7 +6386,7 @@ TimelineChord TimelineChord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("durationTick")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.durationTick = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::DurationTick, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6394,7 +6394,7 @@ TimelineChord TimelineChord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("root")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.root = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Root, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6403,7 +6403,7 @@ TimelineChord TimelineChord::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ChordQuality(val.toString())) {
                     out.quality = *parsed;
-                    out.omittedFields_.reset(4);
+                    out.setOmitted(Field::Quality, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -6414,7 +6414,7 @@ TimelineChord TimelineChord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("inversion")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.inversion = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Inversion, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6428,22 +6428,22 @@ TimelineChord TimelineChord::fromJson(const QJsonObject& obj) {
 
 QJsonObject TimelineChord::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::StartTick)) {
         obj.insert(QStringLiteral("startTick"), QJsonValue(static_cast<qint64>(startTick)));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::DurationTick)) {
         obj.insert(QStringLiteral("durationTick"), QJsonValue(static_cast<qint64>(durationTick)));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Root)) {
         obj.insert(QStringLiteral("root"), QJsonValue(static_cast<qint64>(root)));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Quality)) {
         obj.insert(QStringLiteral("quality"), QJsonValue(toJsonString(quality)));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Inversion)) {
         obj.insert(QStringLiteral("inversion"), QJsonValue(static_cast<qint64>(inversion)));
     }
     return obj;
@@ -6458,7 +6458,7 @@ AutomationTargetMixer AutomationTargetMixer::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6467,7 +6467,7 @@ AutomationTargetMixer AutomationTargetMixer::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_AutomationTargetMixerParam(val.toString())) {
                     out.param = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Param, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -6484,10 +6484,10 @@ AutomationTargetMixer AutomationTargetMixer::fromJson(const QJsonObject& obj) {
 
 QJsonObject AutomationTargetMixer::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Param)) {
         obj.insert(QStringLiteral("param"), QJsonValue(toJsonString(param)));
     }
     return obj;
@@ -6502,7 +6502,7 @@ AutomationTargetDevice AutomationTargetDevice::fromJson(const QJsonObject& obj) 
         if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6510,7 +6510,7 @@ AutomationTargetDevice AutomationTargetDevice::fromJson(const QJsonObject& obj) 
         else if (key == QStringLiteral("deviceId")) {
             if (val.isString()) {
                 out.deviceId = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DeviceId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6518,7 +6518,7 @@ AutomationTargetDevice AutomationTargetDevice::fromJson(const QJsonObject& obj) 
         else if (key == QStringLiteral("param")) {
             if (val.isString()) {
                 out.param = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Param, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6532,13 +6532,13 @@ AutomationTargetDevice AutomationTargetDevice::fromJson(const QJsonObject& obj) 
 
 QJsonObject AutomationTargetDevice::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DeviceId)) {
         obj.insert(QStringLiteral("deviceId"), QJsonValue(deviceId));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Param)) {
         obj.insert(QStringLiteral("param"), QJsonValue(param));
     }
     return obj;
@@ -6553,7 +6553,7 @@ AutomationTargetClip AutomationTargetClip::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6561,7 +6561,7 @@ AutomationTargetClip AutomationTargetClip::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("property")) {
             if (val.isString()) {
                 out.property = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Property, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6575,10 +6575,10 @@ AutomationTargetClip AutomationTargetClip::fromJson(const QJsonObject& obj) {
 
 QJsonObject AutomationTargetClip::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Property)) {
         obj.insert(QStringLiteral("property"), QJsonValue(property));
     }
     return obj;
@@ -6629,7 +6629,7 @@ AutomationLanePointsItem AutomationLanePointsItem::fromJson(const QJsonObject& o
         if (key == QStringLiteral("timeMs")) {
             if (val.isDouble()) {
                 out.timeMs = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::TimeMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6637,7 +6637,7 @@ AutomationLanePointsItem AutomationLanePointsItem::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("value")) {
             if (val.isDouble()) {
                 out.value = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Value, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6658,10 +6658,10 @@ AutomationLanePointsItem AutomationLanePointsItem::fromJson(const QJsonObject& o
 
 QJsonObject AutomationLanePointsItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::TimeMs)) {
         obj.insert(QStringLiteral("timeMs"), QJsonValue(timeMs));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Value)) {
         obj.insert(QStringLiteral("value"), QJsonValue(value));
     }
     if (easing.has_value()) {
@@ -6679,19 +6679,19 @@ AutomationLane AutomationLane::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("target")) {
             out.target = fromJson_AutomationTarget(val);
-            out.omittedFields_.reset(1);
+            out.setOmitted(Field::Target, false);
         }
         else if (key == QStringLiteral("points")) {
             if (val.isArray()) {
                 out.points = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<AutomationLanePointsItem>{}; std::vector<AutomationLanePointsItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AutomationLanePointsItem::fromJson(el.toObject())); } return List<AutomationLanePointsItem>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Points, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6712,13 +6712,13 @@ AutomationLane AutomationLane::fromJson(const QJsonObject& obj) {
 
 QJsonObject AutomationLane::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Target)) {
         obj.insert(QStringLiteral("target"), toJson_AutomationTarget(target));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Points)) {
         obj.insert(QStringLiteral("points"), [&]() { QJsonArray a; for (const auto& el : (points)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (enabled.has_value()) {
@@ -6736,7 +6736,7 @@ StepKey StepKey::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("tonic")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.tonic = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Tonic, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6745,7 +6745,7 @@ StepKey StepKey::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_StepKeyMode(val.toString())) {
                     out.mode = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Mode, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -6762,10 +6762,10 @@ StepKey StepKey::fromJson(const QJsonObject& obj) {
 
 QJsonObject StepKey::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Tonic)) {
         obj.insert(QStringLiteral("tonic"), QJsonValue(static_cast<qint64>(tonic)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Mode)) {
         obj.insert(QStringLiteral("mode"), QJsonValue(toJsonString(mode)));
     }
     return obj;
@@ -6780,7 +6780,7 @@ StepRowAssignmentNote StepRowAssignmentNote::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6788,7 +6788,7 @@ StepRowAssignmentNote StepRowAssignmentNote::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("pitch")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.pitch = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Pitch, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6802,10 +6802,10 @@ StepRowAssignmentNote StepRowAssignmentNote::fromJson(const QJsonObject& obj) {
 
 QJsonObject StepRowAssignmentNote::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Pitch)) {
         obj.insert(QStringLiteral("pitch"), QJsonValue(static_cast<qint64>(pitch)));
     }
     return obj;
@@ -6820,7 +6820,7 @@ StepRowAssignmentMelodic StepRowAssignmentMelodic::fromJson(const QJsonObject& o
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6828,7 +6828,7 @@ StepRowAssignmentMelodic StepRowAssignmentMelodic::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("pitch")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.pitch = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Pitch, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6842,10 +6842,10 @@ StepRowAssignmentMelodic StepRowAssignmentMelodic::fromJson(const QJsonObject& o
 
 QJsonObject StepRowAssignmentMelodic::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Pitch)) {
         obj.insert(QStringLiteral("pitch"), QJsonValue(static_cast<qint64>(pitch)));
     }
     return obj;
@@ -6860,7 +6860,7 @@ StepRowAssignmentKit StepRowAssignmentKit::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6868,7 +6868,7 @@ StepRowAssignmentKit StepRowAssignmentKit::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("pad")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.pad = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Pad, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6882,10 +6882,10 @@ StepRowAssignmentKit StepRowAssignmentKit::fromJson(const QJsonObject& obj) {
 
 QJsonObject StepRowAssignmentKit::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Pad)) {
         obj.insert(QStringLiteral("pad"), QJsonValue(static_cast<qint64>(pad)));
     }
     return obj;
@@ -6900,7 +6900,7 @@ StepRowAssignmentDegree StepRowAssignmentDegree::fromJson(const QJsonObject& obj
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6909,7 +6909,7 @@ StepRowAssignmentDegree StepRowAssignmentDegree::fromJson(const QJsonObject& obj
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_StepDegree(val.toString())) {
                     out.degree = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Degree, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -6920,7 +6920,7 @@ StepRowAssignmentDegree StepRowAssignmentDegree::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("octave")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.octave = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Octave, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6934,13 +6934,13 @@ StepRowAssignmentDegree StepRowAssignmentDegree::fromJson(const QJsonObject& obj
 
 QJsonObject StepRowAssignmentDegree::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Degree)) {
         obj.insert(QStringLiteral("degree"), QJsonValue(toJsonString(degree)));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Octave)) {
         obj.insert(QStringLiteral("octave"), QJsonValue(static_cast<qint64>(octave)));
     }
     return obj;
@@ -6955,7 +6955,7 @@ StepAutomationTargetCc StepAutomationTargetCc::fromJson(const QJsonObject& obj) 
         if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6963,7 +6963,7 @@ StepAutomationTargetCc StepAutomationTargetCc::fromJson(const QJsonObject& obj) 
         else if (key == QStringLiteral("cc")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.cc = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Cc, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -6977,10 +6977,10 @@ StepAutomationTargetCc StepAutomationTargetCc::fromJson(const QJsonObject& obj) 
 
 QJsonObject StepAutomationTargetCc::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Cc)) {
         obj.insert(QStringLiteral("cc"), QJsonValue(static_cast<qint64>(cc)));
     }
     return obj;
@@ -6995,7 +6995,7 @@ StepAutomationTargetPitchBend StepAutomationTargetPitchBend::fromJson(const QJso
         if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7009,7 +7009,7 @@ StepAutomationTargetPitchBend StepAutomationTargetPitchBend::fromJson(const QJso
 
 QJsonObject StepAutomationTargetPitchBend::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
     return obj;
@@ -7024,7 +7024,7 @@ StepAutomationTargetChannelPressure StepAutomationTargetChannelPressure::fromJso
         if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7038,7 +7038,7 @@ StepAutomationTargetChannelPressure StepAutomationTargetChannelPressure::fromJso
 
 QJsonObject StepAutomationTargetChannelPressure::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
     return obj;
@@ -7053,7 +7053,7 @@ StepAutomationTargetDevice StepAutomationTargetDevice::fromJson(const QJsonObjec
         if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7061,7 +7061,7 @@ StepAutomationTargetDevice StepAutomationTargetDevice::fromJson(const QJsonObjec
         else if (key == QStringLiteral("deviceId")) {
             if (val.isString()) {
                 out.deviceId = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DeviceId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7069,7 +7069,7 @@ StepAutomationTargetDevice StepAutomationTargetDevice::fromJson(const QJsonObjec
         else if (key == QStringLiteral("param")) {
             if (val.isString()) {
                 out.param = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Param, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7083,13 +7083,13 @@ StepAutomationTargetDevice StepAutomationTargetDevice::fromJson(const QJsonObjec
 
 QJsonObject StepAutomationTargetDevice::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DeviceId)) {
         obj.insert(QStringLiteral("deviceId"), QJsonValue(deviceId));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Param)) {
         obj.insert(QStringLiteral("param"), QJsonValue(param));
     }
     return obj;
@@ -7146,14 +7146,14 @@ StepRowAssignmentAutomation StepRowAssignmentAutomation::fromJson(const QJsonObj
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("target")) {
             out.target = fromJson_StepAutomationTarget(val);
-            out.omittedFields_.reset(1);
+            out.setOmitted(Field::Target, false);
         }
         else {
             out.extras.insert(key, val);
@@ -7164,10 +7164,10 @@ StepRowAssignmentAutomation StepRowAssignmentAutomation::fromJson(const QJsonObj
 
 QJsonObject StepRowAssignmentAutomation::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Target)) {
         obj.insert(QStringLiteral("target"), toJson_StepAutomationTarget(target));
     }
     return obj;
@@ -7230,7 +7230,7 @@ StepConditionAlways StepConditionAlways::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7244,7 +7244,7 @@ StepConditionAlways StepConditionAlways::fromJson(const QJsonObject& obj) {
 
 QJsonObject StepConditionAlways::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
     return obj;
@@ -7259,7 +7259,7 @@ StepConditionRecurrence StepConditionRecurrence::fromJson(const QJsonObject& obj
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7267,7 +7267,7 @@ StepConditionRecurrence StepConditionRecurrence::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("iteration")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.iteration = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Iteration, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7275,7 +7275,7 @@ StepConditionRecurrence StepConditionRecurrence::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("cycles")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.cycles = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Cycles, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7289,13 +7289,13 @@ StepConditionRecurrence StepConditionRecurrence::fromJson(const QJsonObject& obj
 
 QJsonObject StepConditionRecurrence::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Iteration)) {
         obj.insert(QStringLiteral("iteration"), QJsonValue(static_cast<qint64>(iteration)));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Cycles)) {
         obj.insert(QStringLiteral("cycles"), QJsonValue(static_cast<qint64>(cycles)));
     }
     return obj;
@@ -7310,7 +7310,7 @@ StepConditionFirst StepConditionFirst::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7324,7 +7324,7 @@ StepConditionFirst StepConditionFirst::fromJson(const QJsonObject& obj) {
 
 QJsonObject StepConditionFirst::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
     return obj;
@@ -7339,7 +7339,7 @@ StepConditionLast StepConditionLast::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7353,7 +7353,7 @@ StepConditionLast StepConditionLast::fromJson(const QJsonObject& obj) {
 
 QJsonObject StepConditionLast::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
     return obj;
@@ -7607,14 +7607,14 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("assignment")) {
             out.assignment = fromJson_StepRowAssignment(val);
-            out.omittedFields_.reset(1);
+            out.setOmitted(Field::Assignment, false);
         }
         else if (key == QStringLiteral("name")) {
             if (val.isString()) {
@@ -7633,7 +7633,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("mute")) {
             if (val.isBool()) {
                 out.mute = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Mute, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7641,7 +7641,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("solo")) {
             if (val.isBool()) {
                 out.solo = val.toBool();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Solo, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7649,7 +7649,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("lengthSteps")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.lengthSteps = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::LengthSteps, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7657,7 +7657,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("loopStart")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.loopStart = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::LoopStart, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7665,7 +7665,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("loopEnd")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.loopEnd = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::LoopEnd, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7674,7 +7674,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_StepRate(val.toString())) {
                     out.stepRate = *parsed;
-                    out.omittedFields_.reset(7);
+                    out.setOmitted(Field::StepRate, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -7686,7 +7686,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_StepPlaybackMode(val.toString())) {
                     out.playback = *parsed;
-                    out.omittedFields_.reset(8);
+                    out.setOmitted(Field::Playback, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -7697,7 +7697,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("midiChannel")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.midiChannel = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(9);
+                out.setOmitted(Field::MidiChannel, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7706,7 +7706,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_StepAutomationMode(val.toString())) {
                     out.automationMode = *parsed;
-                    out.omittedFields_.reset(10);
+                    out.setOmitted(Field::AutomationMode, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -7717,7 +7717,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("subrows")) {
             if (val.isArray()) {
                 out.subrows = [&]() { std::vector<StepEditMode> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJsonString_StepEditMode(el.toString()).value_or(StepEditMode{})); } return v; }();
-                out.omittedFields_.reset(11);
+                out.setOmitted(Field::Subrows, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7732,7 +7732,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("steps")) {
             if (val.isArray()) {
                 out.steps = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<StepCell>{}; std::vector<StepCell> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(StepCell::fromJson(el.toObject())); } return List<StepCell>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(12);
+                out.setOmitted(Field::Steps, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7746,10 +7746,10 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
 
 QJsonObject StepRow::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Assignment)) {
         obj.insert(QStringLiteral("assignment"), toJson_StepRowAssignment(assignment));
     }
     if (name.has_value()) {
@@ -7758,40 +7758,40 @@ QJsonObject StepRow::toJson() const {
     if (color.has_value()) {
         obj.insert(QStringLiteral("color"), QJsonValue(*color));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Mute)) {
         obj.insert(QStringLiteral("mute"), QJsonValue(mute));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Solo)) {
         obj.insert(QStringLiteral("solo"), QJsonValue(solo));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::LengthSteps)) {
         obj.insert(QStringLiteral("lengthSteps"), QJsonValue(static_cast<qint64>(lengthSteps)));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::LoopStart)) {
         obj.insert(QStringLiteral("loopStart"), QJsonValue(static_cast<qint64>(loopStart)));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::LoopEnd)) {
         obj.insert(QStringLiteral("loopEnd"), QJsonValue(static_cast<qint64>(loopEnd)));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::StepRate)) {
         obj.insert(QStringLiteral("stepRate"), QJsonValue(toJsonString(stepRate)));
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::Playback)) {
         obj.insert(QStringLiteral("playback"), QJsonValue(toJsonString(playback)));
     }
-    if (!omittedFields_.test(9)) {
+    if (has(Field::MidiChannel)) {
         obj.insert(QStringLiteral("midiChannel"), QJsonValue(static_cast<qint64>(midiChannel)));
     }
-    if (!omittedFields_.test(10)) {
+    if (has(Field::AutomationMode)) {
         obj.insert(QStringLiteral("automationMode"), QJsonValue(toJsonString(automationMode)));
     }
-    if (!omittedFields_.test(11)) {
+    if (has(Field::Subrows)) {
         obj.insert(QStringLiteral("subrows"), [&]() { QJsonArray a; for (const auto& el : (subrows)) { a.append(QJsonValue(toJsonString(el))); } return QJsonValue(a); }());
     }
     if (subrowsExpanded.has_value()) {
         obj.insert(QStringLiteral("subrowsExpanded"), QJsonValue(*subrowsExpanded));
     }
-    if (!omittedFields_.test(12)) {
+    if (has(Field::Steps)) {
         obj.insert(QStringLiteral("steps"), [&]() { QJsonArray a; for (const auto& el : (steps)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     return obj;
@@ -7806,7 +7806,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("version")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.version = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Version, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7814,7 +7814,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("seed")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.seed = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Seed, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7822,7 +7822,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("lengthSteps")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.lengthSteps = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::LengthSteps, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7831,7 +7831,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_StepRate(val.toString())) {
                     out.stepRate = *parsed;
-                    out.omittedFields_.reset(3);
+                    out.setOmitted(Field::StepRate, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -7843,7 +7843,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_StepPlaybackMode(val.toString())) {
                     out.playback = *parsed;
-                    out.omittedFields_.reset(4);
+                    out.setOmitted(Field::Playback, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -7854,7 +7854,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("legato")) {
             if (val.isBool()) {
                 out.legato = val.toBool();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Legato, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7862,7 +7862,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("swing")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.swing = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::Swing, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7871,7 +7871,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_StepSwingDivision(val.toString())) {
                     out.swingDivision = *parsed;
-                    out.omittedFields_.reset(7);
+                    out.setOmitted(Field::SwingDivision, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -7883,7 +7883,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_StepPitchSource(val.toString())) {
                     out.pitchSource = *parsed;
-                    out.omittedFields_.reset(8);
+                    out.setOmitted(Field::PitchSource, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -7902,7 +7902,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_StepScaleId(val.toString())) {
                     out.scale = *parsed;
-                    out.omittedFields_.reset(9);
+                    out.setOmitted(Field::Scale, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -7913,7 +7913,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("noTranspose")) {
             if (val.isBool()) {
                 out.noTranspose = val.toBool();
-                out.omittedFields_.reset(10);
+                out.setOmitted(Field::NoTranspose, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7921,7 +7921,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("scaleQuantize")) {
             if (val.isBool()) {
                 out.scaleQuantize = val.toBool();
-                out.omittedFields_.reset(11);
+                out.setOmitted(Field::ScaleQuantize, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7929,7 +7929,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("midiChannel")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.midiChannel = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(12);
+                out.setOmitted(Field::MidiChannel, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7938,7 +7938,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_StepAutomationMode(val.toString())) {
                     out.automationMode = *parsed;
-                    out.omittedFields_.reset(13);
+                    out.setOmitted(Field::AutomationMode, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -7949,7 +7949,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("mono")) {
             if (val.isBool()) {
                 out.mono = val.toBool();
-                out.omittedFields_.reset(14);
+                out.setOmitted(Field::Mono, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7957,7 +7957,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("name")) {
             if (val.isString()) {
                 out.name = val.toString();
-                out.omittedFields_.reset(15);
+                out.setOmitted(Field::Name, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7976,7 +7976,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("rows")) {
             if (val.isArray()) {
                 out.rows = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<StepRow>{}; std::vector<StepRow> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(StepRow::fromJson(el.toObject())); } return List<StepRow>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(16);
+                out.setOmitted(Field::Rows, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -7990,61 +7990,61 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
 
 QJsonObject StepPattern::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Version)) {
         obj.insert(QStringLiteral("version"), QJsonValue(static_cast<qint64>(version)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Seed)) {
         obj.insert(QStringLiteral("seed"), QJsonValue(static_cast<qint64>(seed)));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::LengthSteps)) {
         obj.insert(QStringLiteral("lengthSteps"), QJsonValue(static_cast<qint64>(lengthSteps)));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::StepRate)) {
         obj.insert(QStringLiteral("stepRate"), QJsonValue(toJsonString(stepRate)));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Playback)) {
         obj.insert(QStringLiteral("playback"), QJsonValue(toJsonString(playback)));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Legato)) {
         obj.insert(QStringLiteral("legato"), QJsonValue(legato));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::Swing)) {
         obj.insert(QStringLiteral("swing"), QJsonValue(static_cast<qint64>(swing)));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::SwingDivision)) {
         obj.insert(QStringLiteral("swingDivision"), QJsonValue(toJsonString(swingDivision)));
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::PitchSource)) {
         obj.insert(QStringLiteral("pitchSource"), QJsonValue(toJsonString(pitchSource)));
     }
     if (key.has_value()) {
         obj.insert(QStringLiteral("key"), QJsonValue(((key->get())).toJson()));
     }
-    if (!omittedFields_.test(9)) {
+    if (has(Field::Scale)) {
         obj.insert(QStringLiteral("scale"), QJsonValue(toJsonString(scale)));
     }
-    if (!omittedFields_.test(10)) {
+    if (has(Field::NoTranspose)) {
         obj.insert(QStringLiteral("noTranspose"), QJsonValue(noTranspose));
     }
-    if (!omittedFields_.test(11)) {
+    if (has(Field::ScaleQuantize)) {
         obj.insert(QStringLiteral("scaleQuantize"), QJsonValue(scaleQuantize));
     }
-    if (!omittedFields_.test(12)) {
+    if (has(Field::MidiChannel)) {
         obj.insert(QStringLiteral("midiChannel"), QJsonValue(static_cast<qint64>(midiChannel)));
     }
-    if (!omittedFields_.test(13)) {
+    if (has(Field::AutomationMode)) {
         obj.insert(QStringLiteral("automationMode"), QJsonValue(toJsonString(automationMode)));
     }
-    if (!omittedFields_.test(14)) {
+    if (has(Field::Mono)) {
         obj.insert(QStringLiteral("mono"), QJsonValue(mono));
     }
-    if (!omittedFields_.test(15)) {
+    if (has(Field::Name)) {
         obj.insert(QStringLiteral("name"), QJsonValue(name));
     }
     if (rowSort.has_value()) {
         obj.insert(QStringLiteral("rowSort"), QJsonValue(toJsonString(*rowSort)));
     }
-    if (!omittedFields_.test(16)) {
+    if (has(Field::Rows)) {
         obj.insert(QStringLiteral("rows"), [&]() { QJsonArray a; for (const auto& el : (rows)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     return obj;
@@ -8059,7 +8059,7 @@ TimelineTrack TimelineTrack::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8067,7 +8067,7 @@ TimelineTrack TimelineTrack::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("name")) {
             if (val.isString()) {
                 out.name = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Name, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8076,7 +8076,7 @@ TimelineTrack TimelineTrack::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TimelineTrackType(val.toString())) {
                     out.type = *parsed;
-                    out.omittedFields_.reset(2);
+                    out.setOmitted(Field::Type, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -8087,7 +8087,7 @@ TimelineTrack TimelineTrack::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("index")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.index = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Index, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8102,7 +8102,7 @@ TimelineTrack TimelineTrack::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("visible")) {
             if (val.isBool()) {
                 out.visible = val.toBool();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Visible, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8110,7 +8110,7 @@ TimelineTrack TimelineTrack::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("locked")) {
             if (val.isBool()) {
                 out.locked = val.toBool();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Locked, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8212,25 +8212,25 @@ TimelineTrack TimelineTrack::fromJson(const QJsonObject& obj) {
 
 QJsonObject TimelineTrack::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Name)) {
         obj.insert(QStringLiteral("name"), QJsonValue(name));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(toJsonString(type)));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Index)) {
         obj.insert(QStringLiteral("index"), QJsonValue(static_cast<qint64>(index)));
     }
     if (folderId.has_value()) {
         obj.insert(QStringLiteral("folderId"), QJsonValue(*folderId));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Visible)) {
         obj.insert(QStringLiteral("visible"), QJsonValue(visible));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Locked)) {
         obj.insert(QStringLiteral("locked"), QJsonValue(locked));
     }
     if (muted.has_value()) {
@@ -8281,7 +8281,7 @@ TimelineTrackFolder TimelineTrackFolder::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8289,7 +8289,7 @@ TimelineTrackFolder TimelineTrackFolder::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("name")) {
             if (val.isString()) {
                 out.name = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Name, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8303,10 +8303,10 @@ TimelineTrackFolder TimelineTrackFolder::fromJson(const QJsonObject& obj) {
 
 QJsonObject TimelineTrackFolder::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Name)) {
         obj.insert(QStringLiteral("name"), QJsonValue(name));
     }
     return obj;
@@ -8322,7 +8322,7 @@ TimelineClipQuantize TimelineClipQuantize::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TimelineClipQuantizeGrid(val.toString())) {
                     out.grid = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.setOmitted(Field::Grid, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -8333,7 +8333,7 @@ TimelineClipQuantize TimelineClipQuantize::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("strength")) {
             if (val.isDouble()) {
                 out.strength = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Strength, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8347,10 +8347,10 @@ TimelineClipQuantize TimelineClipQuantize::fromJson(const QJsonObject& obj) {
 
 QJsonObject TimelineClipQuantize::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Grid)) {
         obj.insert(QStringLiteral("grid"), QJsonValue(toJsonString(grid)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Strength)) {
         obj.insert(QStringLiteral("strength"), QJsonValue(strength));
     }
     return obj;
@@ -8366,7 +8366,7 @@ ProductionGenerationSnapshotReferencesItem ProductionGenerationSnapshotReference
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ProductionReferenceKind(val.toString())) {
                     out.kind = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.setOmitted(Field::Kind, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -8377,7 +8377,7 @@ ProductionGenerationSnapshotReferencesItem ProductionGenerationSnapshotReference
         else if (key == QStringLiteral("assetId")) {
             if (val.isString()) {
                 out.assetId = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::AssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8392,7 +8392,7 @@ ProductionGenerationSnapshotReferencesItem ProductionGenerationSnapshotReference
         else if (key == QStringLiteral("descriptor")) {
             if (val.isString()) {
                 out.descriptor = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Descriptor, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8413,16 +8413,16 @@ ProductionGenerationSnapshotReferencesItem ProductionGenerationSnapshotReference
 
 QJsonObject ProductionGenerationSnapshotReferencesItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(toJsonString(kind)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::AssetId)) {
         obj.insert(QStringLiteral("assetId"), QJsonValue(assetId));
     }
     if (entityId.has_value()) {
         obj.insert(QStringLiteral("entityId"), QJsonValue(*entityId));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Descriptor)) {
         obj.insert(QStringLiteral("descriptor"), QJsonValue(descriptor));
     }
     if (revision.has_value()) {
@@ -8543,7 +8543,7 @@ ProductionPlayableWindow ProductionPlayableWindow::fromJson(const QJsonObject& o
         if (key == QStringLiteral("startMs")) {
             if (val.isDouble()) {
                 out.startMs = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::StartMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8551,7 +8551,7 @@ ProductionPlayableWindow ProductionPlayableWindow::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("endMs")) {
             if (val.isDouble()) {
                 out.endMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::EndMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8565,10 +8565,10 @@ ProductionPlayableWindow ProductionPlayableWindow::fromJson(const QJsonObject& o
 
 QJsonObject ProductionPlayableWindow::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::StartMs)) {
         obj.insert(QStringLiteral("startMs"), QJsonValue(startMs));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::EndMs)) {
         obj.insert(QStringLiteral("endMs"), QJsonValue(endMs));
     }
     return obj;
@@ -8583,7 +8583,7 @@ ProductionGenerationSnapshotSourceContext ProductionGenerationSnapshotSourceCont
         if (key == QStringLiteral("sequenceId")) {
             if (val.isString()) {
                 out.sequenceId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::SequenceId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8591,7 +8591,7 @@ ProductionGenerationSnapshotSourceContext ProductionGenerationSnapshotSourceCont
         else if (key == QStringLiteral("clipId")) {
             if (val.isString()) {
                 out.clipId = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::ClipId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8599,7 +8599,7 @@ ProductionGenerationSnapshotSourceContext ProductionGenerationSnapshotSourceCont
         else if (key == QStringLiteral("sourceAssetId")) {
             if (val.isString()) {
                 out.sourceAssetId = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::SourceAssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8614,7 +8614,7 @@ ProductionGenerationSnapshotSourceContext ProductionGenerationSnapshotSourceCont
         else if (key == QStringLiteral("sourceStartMs")) {
             if (val.isDouble()) {
                 out.sourceStartMs = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::SourceStartMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8622,7 +8622,7 @@ ProductionGenerationSnapshotSourceContext ProductionGenerationSnapshotSourceCont
         else if (key == QStringLiteral("sourceEndMs")) {
             if (val.isDouble()) {
                 out.sourceEndMs = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::SourceEndMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8630,7 +8630,7 @@ ProductionGenerationSnapshotSourceContext ProductionGenerationSnapshotSourceCont
         else if (key == QStringLiteral("timelineStartMs")) {
             if (val.isDouble()) {
                 out.timelineStartMs = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::TimelineStartMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8638,7 +8638,7 @@ ProductionGenerationSnapshotSourceContext ProductionGenerationSnapshotSourceCont
         else if (key == QStringLiteral("timelineDurationMs")) {
             if (val.isDouble()) {
                 out.timelineDurationMs = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::TimelineDurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8646,7 +8646,7 @@ ProductionGenerationSnapshotSourceContext ProductionGenerationSnapshotSourceCont
         else if (key == QStringLiteral("speedMultiplier")) {
             if (val.isDouble()) {
                 out.speedMultiplier = val.toDouble();
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::SpeedMultiplier, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8660,31 +8660,31 @@ ProductionGenerationSnapshotSourceContext ProductionGenerationSnapshotSourceCont
 
 QJsonObject ProductionGenerationSnapshotSourceContext::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::SequenceId)) {
         obj.insert(QStringLiteral("sequenceId"), QJsonValue(sequenceId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::ClipId)) {
         obj.insert(QStringLiteral("clipId"), QJsonValue(clipId));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::SourceAssetId)) {
         obj.insert(QStringLiteral("sourceAssetId"), QJsonValue(sourceAssetId));
     }
     if (sourceTakeId.has_value()) {
         obj.insert(QStringLiteral("sourceTakeId"), QJsonValue(*sourceTakeId));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::SourceStartMs)) {
         obj.insert(QStringLiteral("sourceStartMs"), QJsonValue(sourceStartMs));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::SourceEndMs)) {
         obj.insert(QStringLiteral("sourceEndMs"), QJsonValue(sourceEndMs));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::TimelineStartMs)) {
         obj.insert(QStringLiteral("timelineStartMs"), QJsonValue(timelineStartMs));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::TimelineDurationMs)) {
         obj.insert(QStringLiteral("timelineDurationMs"), QJsonValue(timelineDurationMs));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::SpeedMultiplier)) {
         obj.insert(QStringLiteral("speedMultiplier"), QJsonValue(speedMultiplier));
     }
     return obj;
@@ -8699,7 +8699,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         if (key == QStringLiteral("schemaVersion")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.schemaVersion = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::SchemaVersion, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8707,7 +8707,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         else if (key == QStringLiteral("batchId")) {
             if (val.isString()) {
                 out.batchId = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::BatchId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8715,7 +8715,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         else if (key == QStringLiteral("requestId")) {
             if (val.isString()) {
                 out.requestId = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::RequestId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8723,7 +8723,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         else if (key == QStringLiteral("candidateId")) {
             if (val.isString()) {
                 out.candidateId = val.toString();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::CandidateId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8731,7 +8731,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         else if (key == QStringLiteral("variationId")) {
             if (val.isString()) {
                 out.variationId = val.toString();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::VariationId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8739,7 +8739,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         else if (key == QStringLiteral("variationIndex")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.variationIndex = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::VariationIndex, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8748,7 +8748,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ProductionDestinationKind(val.toString())) {
                     out.destinationKind = *parsed;
-                    out.omittedFields_.reset(6);
+                    out.setOmitted(Field::DestinationKind, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -8759,7 +8759,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         else if (key == QStringLiteral("destinationId")) {
             if (val.isString()) {
                 out.destinationId = val.toString();
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::DestinationId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -8810,7 +8810,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ProductionOperation(val.toString())) {
                     out.operation = *parsed;
-                    out.omittedFields_.reset(8);
+                    out.setOmitted(Field::Operation, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -8935,28 +8935,28 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
 
 QJsonObject ProductionGenerationSnapshot::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::SchemaVersion)) {
         obj.insert(QStringLiteral("schemaVersion"), QJsonValue(static_cast<qint64>(schemaVersion)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::BatchId)) {
         obj.insert(QStringLiteral("batchId"), QJsonValue(batchId));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::RequestId)) {
         obj.insert(QStringLiteral("requestId"), QJsonValue(requestId));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::CandidateId)) {
         obj.insert(QStringLiteral("candidateId"), QJsonValue(candidateId));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::VariationId)) {
         obj.insert(QStringLiteral("variationId"), QJsonValue(variationId));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::VariationIndex)) {
         obj.insert(QStringLiteral("variationIndex"), QJsonValue(static_cast<qint64>(variationIndex)));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::DestinationKind)) {
         obj.insert(QStringLiteral("destinationKind"), QJsonValue(toJsonString(destinationKind)));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::DestinationId)) {
         obj.insert(QStringLiteral("destinationId"), QJsonValue(destinationId));
     }
     if (ownerId.has_value()) {
@@ -8977,7 +8977,7 @@ QJsonObject ProductionGenerationSnapshot::toJson() const {
     if (originatingShotId.has_value()) {
         obj.insert(QStringLiteral("originatingShotId"), QJsonValue(*originatingShotId));
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::Operation)) {
         obj.insert(QStringLiteral("operation"), QJsonValue(toJsonString(operation)));
     }
     if (authoringFingerprint.has_value()) {
@@ -9040,7 +9040,7 @@ CaptionWord CaptionWord::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("word")) {
             if (val.isString()) {
                 out.word = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Word, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9048,7 +9048,7 @@ CaptionWord CaptionWord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("startMs")) {
             if (val.isDouble()) {
                 out.startMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::StartMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9056,7 +9056,7 @@ CaptionWord CaptionWord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("endMs")) {
             if (val.isDouble()) {
                 out.endMs = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::EndMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9099,13 +9099,13 @@ CaptionWord CaptionWord::fromJson(const QJsonObject& obj) {
 
 QJsonObject CaptionWord::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Word)) {
         obj.insert(QStringLiteral("word"), QJsonValue(word));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::StartMs)) {
         obj.insert(QStringLiteral("startMs"), QJsonValue(startMs));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::EndMs)) {
         obj.insert(QStringLiteral("endMs"), QJsonValue(endMs));
     }
     if (kind.has_value()) {
@@ -9129,7 +9129,7 @@ ProductionCandidateResultAudio ProductionCandidateResultAudio::fromJson(const QJ
         if (key == QStringLiteral("assetId")) {
             if (val.isString()) {
                 out.assetId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::AssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9137,7 +9137,7 @@ ProductionCandidateResultAudio ProductionCandidateResultAudio::fromJson(const QJ
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9146,7 +9146,7 @@ ProductionCandidateResultAudio ProductionCandidateResultAudio::fromJson(const QJ
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ProductionCandidateResultAudioPlayback(val.toString())) {
                     out.playback = *parsed;
-                    out.omittedFields_.reset(2);
+                    out.setOmitted(Field::Playback, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -9157,7 +9157,7 @@ ProductionCandidateResultAudio ProductionCandidateResultAudio::fromJson(const QJ
         else if (key == QStringLiteral("words")) {
             if (val.isArray()) {
                 out.words = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<CaptionWord>{}; std::vector<CaptionWord> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CaptionWord::fromJson(el.toObject())); } return List<CaptionWord>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Words, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9171,16 +9171,16 @@ ProductionCandidateResultAudio ProductionCandidateResultAudio::fromJson(const QJ
 
 QJsonObject ProductionCandidateResultAudio::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::AssetId)) {
         obj.insert(QStringLiteral("assetId"), QJsonValue(assetId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Playback)) {
         obj.insert(QStringLiteral("playback"), QJsonValue(toJsonString(playback)));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Words)) {
         obj.insert(QStringLiteral("words"), [&]() { QJsonArray a; for (const auto& el : (words)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     return obj;
@@ -9195,7 +9195,7 @@ ProductionCandidateResult ProductionCandidateResult::fromJson(const QJsonObject&
         if (key == QStringLiteral("sourceDurationMs")) {
             if (val.isDouble()) {
                 out.sourceDurationMs = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::SourceDurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9203,7 +9203,7 @@ ProductionCandidateResult ProductionCandidateResult::fromJson(const QJsonObject&
         else if (key == QStringLiteral("playableWindow")) {
             if (val.isObject()) {
                 out.playableWindow = ProductionPlayableWindow::fromJson(val.toObject());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::PlayableWindow, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9224,10 +9224,10 @@ ProductionCandidateResult ProductionCandidateResult::fromJson(const QJsonObject&
 
 QJsonObject ProductionCandidateResult::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::SourceDurationMs)) {
         obj.insert(QStringLiteral("sourceDurationMs"), QJsonValue(sourceDurationMs));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::PlayableWindow)) {
         obj.insert(QStringLiteral("playableWindow"), QJsonValue((playableWindow).toJson()));
     }
     if (audio.has_value()) {
@@ -9245,7 +9245,7 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
         if (key == QStringLiteral("schemaVersion")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.schemaVersion = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::SchemaVersion, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9253,7 +9253,7 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
         else if (key == QStringLiteral("task")) {
             if (val.isString()) {
                 out.task = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Task, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9261,7 +9261,7 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
         else if (key == QStringLiteral("prompt")) {
             if (val.isString()) {
                 out.prompt = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Prompt, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9269,7 +9269,7 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
         else if (key == QStringLiteral("provider")) {
             if (val.isString()) {
                 out.provider = val.toString();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Provider, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9277,7 +9277,7 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
         else if (key == QStringLiteral("model")) {
             if (val.isString()) {
                 out.model = val.toString();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Model, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9285,7 +9285,7 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9362,22 +9362,22 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
 
 QJsonObject ClipVersionGenerationRecipe::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::SchemaVersion)) {
         obj.insert(QStringLiteral("schemaVersion"), QJsonValue(static_cast<qint64>(schemaVersion)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Task)) {
         obj.insert(QStringLiteral("task"), QJsonValue(task));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Prompt)) {
         obj.insert(QStringLiteral("prompt"), QJsonValue(prompt));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Provider)) {
         obj.insert(QStringLiteral("provider"), QJsonValue(provider));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Model)) {
         obj.insert(QStringLiteral("model"), QJsonValue(model));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
     if (negativePrompt.has_value()) {
@@ -9419,7 +9419,7 @@ ClipVersionLineDeliverySourceContextVoice ClipVersionLineDeliverySourceContextVo
         if (key == QStringLiteral("provider")) {
             if (val.isString()) {
                 out.provider = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Provider, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9427,7 +9427,7 @@ ClipVersionLineDeliverySourceContextVoice ClipVersionLineDeliverySourceContextVo
         else if (key == QStringLiteral("model")) {
             if (val.isString()) {
                 out.model = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Model, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9435,7 +9435,7 @@ ClipVersionLineDeliverySourceContextVoice ClipVersionLineDeliverySourceContextVo
         else if (key == QStringLiteral("voice")) {
             if (val.isString()) {
                 out.voice = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Voice, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9449,13 +9449,13 @@ ClipVersionLineDeliverySourceContextVoice ClipVersionLineDeliverySourceContextVo
 
 QJsonObject ClipVersionLineDeliverySourceContextVoice::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Provider)) {
         obj.insert(QStringLiteral("provider"), QJsonValue(provider));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Model)) {
         obj.insert(QStringLiteral("model"), QJsonValue(model));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Voice)) {
         obj.insert(QStringLiteral("voice"), QJsonValue(voice));
     }
     return obj;
@@ -9470,7 +9470,7 @@ ClipVersionLineDeliverySourceContext ClipVersionLineDeliverySourceContext::fromJ
         if (key == QStringLiteral("scriptId")) {
             if (val.isString()) {
                 out.scriptId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::ScriptId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9478,7 +9478,7 @@ ClipVersionLineDeliverySourceContext ClipVersionLineDeliverySourceContext::fromJ
         else if (key == QStringLiteral("lineId")) {
             if (val.isString()) {
                 out.lineId = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::LineId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9493,7 +9493,7 @@ ClipVersionLineDeliverySourceContext ClipVersionLineDeliverySourceContext::fromJ
         else if (key == QStringLiteral("text")) {
             if (val.isString()) {
                 out.text = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Text, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9501,7 +9501,7 @@ ClipVersionLineDeliverySourceContext ClipVersionLineDeliverySourceContext::fromJ
         else if (key == QStringLiteral("voice")) {
             if (val.isObject()) {
                 out.voice = ClipVersionLineDeliverySourceContextVoice::fromJson(val.toObject());
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Voice, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9547,19 +9547,19 @@ ClipVersionLineDeliverySourceContext ClipVersionLineDeliverySourceContext::fromJ
 
 QJsonObject ClipVersionLineDeliverySourceContext::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::ScriptId)) {
         obj.insert(QStringLiteral("scriptId"), QJsonValue(scriptId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::LineId)) {
         obj.insert(QStringLiteral("lineId"), QJsonValue(lineId));
     }
     if (speakerId.has_value()) {
         obj.insert(QStringLiteral("speakerId"), QJsonValue(*speakerId));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Text)) {
         obj.insert(QStringLiteral("text"), QJsonValue(text));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Voice)) {
         obj.insert(QStringLiteral("voice"), QJsonValue((voice).toJson()));
     }
     if (direction.has_value()) {
@@ -9586,7 +9586,7 @@ ClipVersionLineDelivery ClipVersionLineDelivery::fromJson(const QJsonObject& obj
         if (key == QStringLiteral("action")) {
             if (val.isString()) {
                 out.action = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Action, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9594,7 +9594,7 @@ ClipVersionLineDelivery ClipVersionLineDelivery::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("modelTask")) {
             if (val.isString()) {
                 out.modelTask = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::ModelTask, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9602,7 +9602,7 @@ ClipVersionLineDelivery ClipVersionLineDelivery::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("requestId")) {
             if (val.isString()) {
                 out.requestId = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::RequestId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9610,7 +9610,7 @@ ClipVersionLineDelivery ClipVersionLineDelivery::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("sourceContext")) {
             if (val.isObject()) {
                 out.sourceContext = ClipVersionLineDeliverySourceContext::fromJson(val.toObject());
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::SourceContext, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9638,16 +9638,16 @@ ClipVersionLineDelivery ClipVersionLineDelivery::fromJson(const QJsonObject& obj
 
 QJsonObject ClipVersionLineDelivery::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Action)) {
         obj.insert(QStringLiteral("action"), QJsonValue(action));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::ModelTask)) {
         obj.insert(QStringLiteral("modelTask"), QJsonValue(modelTask));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::RequestId)) {
         obj.insert(QStringLiteral("requestId"), QJsonValue(requestId));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::SourceContext)) {
         obj.insert(QStringLiteral("sourceContext"), QJsonValue((sourceContext).toJson()));
     }
     if (instructions.has_value()) {
@@ -9725,7 +9725,7 @@ ClipVersionMediaEditSourceContext ClipVersionMediaEditSourceContext::fromJson(co
         if (key == QStringLiteral("sequenceId")) {
             if (val.isString()) {
                 out.sequenceId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::SequenceId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9733,7 +9733,7 @@ ClipVersionMediaEditSourceContext ClipVersionMediaEditSourceContext::fromJson(co
         else if (key == QStringLiteral("clipId")) {
             if (val.isString()) {
                 out.clipId = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::ClipId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9741,7 +9741,7 @@ ClipVersionMediaEditSourceContext ClipVersionMediaEditSourceContext::fromJson(co
         else if (key == QStringLiteral("sourceAssetId")) {
             if (val.isString()) {
                 out.sourceAssetId = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::SourceAssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9756,7 +9756,7 @@ ClipVersionMediaEditSourceContext ClipVersionMediaEditSourceContext::fromJson(co
         else if (key == QStringLiteral("sourceStartMs")) {
             if (val.isDouble()) {
                 out.sourceStartMs = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::SourceStartMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9764,7 +9764,7 @@ ClipVersionMediaEditSourceContext ClipVersionMediaEditSourceContext::fromJson(co
         else if (key == QStringLiteral("sourceEndMs")) {
             if (val.isDouble()) {
                 out.sourceEndMs = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::SourceEndMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9772,7 +9772,7 @@ ClipVersionMediaEditSourceContext ClipVersionMediaEditSourceContext::fromJson(co
         else if (key == QStringLiteral("timelineStartMs")) {
             if (val.isDouble()) {
                 out.timelineStartMs = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::TimelineStartMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9780,7 +9780,7 @@ ClipVersionMediaEditSourceContext ClipVersionMediaEditSourceContext::fromJson(co
         else if (key == QStringLiteral("timelineDurationMs")) {
             if (val.isDouble()) {
                 out.timelineDurationMs = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::TimelineDurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9788,7 +9788,7 @@ ClipVersionMediaEditSourceContext ClipVersionMediaEditSourceContext::fromJson(co
         else if (key == QStringLiteral("speedMultiplier")) {
             if (val.isDouble()) {
                 out.speedMultiplier = val.toDouble();
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::SpeedMultiplier, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9802,31 +9802,31 @@ ClipVersionMediaEditSourceContext ClipVersionMediaEditSourceContext::fromJson(co
 
 QJsonObject ClipVersionMediaEditSourceContext::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::SequenceId)) {
         obj.insert(QStringLiteral("sequenceId"), QJsonValue(sequenceId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::ClipId)) {
         obj.insert(QStringLiteral("clipId"), QJsonValue(clipId));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::SourceAssetId)) {
         obj.insert(QStringLiteral("sourceAssetId"), QJsonValue(sourceAssetId));
     }
     if (sourceTakeId.has_value()) {
         obj.insert(QStringLiteral("sourceTakeId"), QJsonValue(*sourceTakeId));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::SourceStartMs)) {
         obj.insert(QStringLiteral("sourceStartMs"), QJsonValue(sourceStartMs));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::SourceEndMs)) {
         obj.insert(QStringLiteral("sourceEndMs"), QJsonValue(sourceEndMs));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::TimelineStartMs)) {
         obj.insert(QStringLiteral("timelineStartMs"), QJsonValue(timelineStartMs));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::TimelineDurationMs)) {
         obj.insert(QStringLiteral("timelineDurationMs"), QJsonValue(timelineDurationMs));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::SpeedMultiplier)) {
         obj.insert(QStringLiteral("speedMultiplier"), QJsonValue(speedMultiplier));
     }
     return obj;
@@ -9841,7 +9841,7 @@ ClipVersionMediaEdit ClipVersionMediaEdit::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("action")) {
             if (val.isString()) {
                 out.action = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Action, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9849,7 +9849,7 @@ ClipVersionMediaEdit ClipVersionMediaEdit::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("modelTask")) {
             if (val.isString()) {
                 out.modelTask = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::ModelTask, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9871,7 +9871,7 @@ ClipVersionMediaEdit ClipVersionMediaEdit::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("requestId")) {
             if (val.isString()) {
                 out.requestId = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::RequestId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9879,7 +9879,7 @@ ClipVersionMediaEdit ClipVersionMediaEdit::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("instruction")) {
             if (val.isString()) {
                 out.instruction = val.toString();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Instruction, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9887,7 +9887,7 @@ ClipVersionMediaEdit ClipVersionMediaEdit::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("provider")) {
             if (val.isString()) {
                 out.provider = val.toString();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Provider, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9895,7 +9895,7 @@ ClipVersionMediaEdit ClipVersionMediaEdit::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("model")) {
             if (val.isString()) {
                 out.model = val.toString();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Model, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9903,7 +9903,7 @@ ClipVersionMediaEdit ClipVersionMediaEdit::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("sourceContext")) {
             if (val.isObject()) {
                 out.sourceContext = ClipVersionMediaEditSourceContext::fromJson(val.toObject());
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::SourceContext, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -9931,10 +9931,10 @@ ClipVersionMediaEdit ClipVersionMediaEdit::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipVersionMediaEdit::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Action)) {
         obj.insert(QStringLiteral("action"), QJsonValue(action));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::ModelTask)) {
         obj.insert(QStringLiteral("modelTask"), QJsonValue(modelTask));
     }
     if (referenceAssetIds.has_value()) {
@@ -9943,19 +9943,19 @@ QJsonObject ClipVersionMediaEdit::toJson() const {
     if (entityIds.has_value()) {
         obj.insert(QStringLiteral("entityIds"), [&]() { QJsonArray a; for (const auto& el : (*entityIds)) { a.append(QJsonValue(el)); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::RequestId)) {
         obj.insert(QStringLiteral("requestId"), QJsonValue(requestId));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Instruction)) {
         obj.insert(QStringLiteral("instruction"), QJsonValue(instruction));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Provider)) {
         obj.insert(QStringLiteral("provider"), QJsonValue(provider));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Model)) {
         obj.insert(QStringLiteral("model"), QJsonValue(model));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::SourceContext)) {
         obj.insert(QStringLiteral("sourceContext"), QJsonValue((sourceContext).toJson()));
     }
     if (strength.has_value()) {
@@ -9977,7 +9977,7 @@ MusicKey MusicKey::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_MusicKeyTonic(val.toString())) {
                     out.tonic = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.setOmitted(Field::Tonic, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -9989,7 +9989,7 @@ MusicKey MusicKey::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_MusicKeyMode(val.toString())) {
                     out.mode = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Mode, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -10006,10 +10006,10 @@ MusicKey MusicKey::fromJson(const QJsonObject& obj) {
 
 QJsonObject MusicKey::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Tonic)) {
         obj.insert(QStringLiteral("tonic"), QJsonValue(toJsonString(tonic)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Mode)) {
         obj.insert(QStringLiteral("mode"), QJsonValue(toJsonString(mode)));
     }
     return obj;
@@ -10024,7 +10024,7 @@ MusicGenerationRecordSplice MusicGenerationRecordSplice::fromJson(const QJsonObj
         if (key == QStringLiteral("parentAssetId")) {
             if (val.isString()) {
                 out.parentAssetId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::ParentAssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10032,7 +10032,7 @@ MusicGenerationRecordSplice MusicGenerationRecordSplice::fromJson(const QJsonObj
         else if (key == QStringLiteral("startFrame")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.startFrame = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::StartFrame, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10040,7 +10040,7 @@ MusicGenerationRecordSplice MusicGenerationRecordSplice::fromJson(const QJsonObj
         else if (key == QStringLiteral("endFrame")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.endFrame = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::EndFrame, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10048,7 +10048,7 @@ MusicGenerationRecordSplice MusicGenerationRecordSplice::fromJson(const QJsonObj
         else if (key == QStringLiteral("crossfadeFrames")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.crossfadeFrames = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::CrossfadeFrames, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10069,16 +10069,16 @@ MusicGenerationRecordSplice MusicGenerationRecordSplice::fromJson(const QJsonObj
 
 QJsonObject MusicGenerationRecordSplice::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::ParentAssetId)) {
         obj.insert(QStringLiteral("parentAssetId"), QJsonValue(parentAssetId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::StartFrame)) {
         obj.insert(QStringLiteral("startFrame"), QJsonValue(static_cast<qint64>(startFrame)));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::EndFrame)) {
         obj.insert(QStringLiteral("endFrame"), QJsonValue(static_cast<qint64>(endFrame)));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::CrossfadeFrames)) {
         obj.insert(QStringLiteral("crossfadeFrames"), QJsonValue(static_cast<qint64>(crossfadeFrames)));
     }
     if (parentResampled.has_value()) {
@@ -10096,7 +10096,7 @@ MusicGenerationRecordAlignment MusicGenerationRecordAlignment::fromJson(const QJ
         if (key == QStringLiteral("offsetFrames")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.offsetFrames = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::OffsetFrames, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10104,7 +10104,7 @@ MusicGenerationRecordAlignment MusicGenerationRecordAlignment::fromJson(const QJ
         else if (key == QStringLiteral("corrected")) {
             if (val.isBool()) {
                 out.corrected = val.toBool();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Corrected, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10112,7 +10112,7 @@ MusicGenerationRecordAlignment MusicGenerationRecordAlignment::fromJson(const QJ
         else if (key == QStringLiteral("confidence")) {
             if (val.isDouble()) {
                 out.confidence = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Confidence, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10120,7 +10120,7 @@ MusicGenerationRecordAlignment MusicGenerationRecordAlignment::fromJson(const QJ
         else if (key == QStringLiteral("tempoRatio")) {
             if (val.isDouble()) {
                 out.tempoRatio = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::TempoRatio, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10128,7 +10128,7 @@ MusicGenerationRecordAlignment MusicGenerationRecordAlignment::fromJson(const QJ
         else if (key == QStringLiteral("lastBeatErrorMs")) {
             if (val.isDouble()) {
                 out.lastBeatErrorMs = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::LastBeatErrorMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10149,19 +10149,19 @@ MusicGenerationRecordAlignment MusicGenerationRecordAlignment::fromJson(const QJ
 
 QJsonObject MusicGenerationRecordAlignment::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::OffsetFrames)) {
         obj.insert(QStringLiteral("offsetFrames"), QJsonValue(static_cast<qint64>(offsetFrames)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Corrected)) {
         obj.insert(QStringLiteral("corrected"), QJsonValue(corrected));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Confidence)) {
         obj.insert(QStringLiteral("confidence"), QJsonValue(confidence));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::TempoRatio)) {
         obj.insert(QStringLiteral("tempoRatio"), QJsonValue(tempoRatio));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::LastBeatErrorMs)) {
         obj.insert(QStringLiteral("lastBeatErrorMs"), QJsonValue(lastBeatErrorMs));
     }
     if (drifting.has_value()) {
@@ -10180,7 +10180,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_MusicTask(val.toString())) {
                     out.task = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.setOmitted(Field::Task, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -10191,7 +10191,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("backend")) {
             if (val.isString()) {
                 out.backend = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Backend, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10206,7 +10206,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("steps")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.steps = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Steps, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10232,7 +10232,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("bpm")) {
             if (val.isDouble()) {
                 out.bpm = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Bpm, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10247,7 +10247,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("beatsPerBar")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.beatsPerBar = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::BeatsPerBar, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10255,7 +10255,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("beatUnit")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.beatUnit = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::BeatUnit, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10263,7 +10263,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("seed")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.seed = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::Seed, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10278,7 +10278,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("candidateIndex")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.candidateIndex = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::CandidateIndex, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10286,7 +10286,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("segmentIndex")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.segmentIndex = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(8);
+                out.setOmitted(Field::SegmentIndex, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10294,7 +10294,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("targetStartFrame")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.targetStartFrame = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(9);
+                out.setOmitted(Field::TargetStartFrame, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10302,7 +10302,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("targetEndFrame")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.targetEndFrame = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(10);
+                out.setOmitted(Field::TargetEndFrame, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10331,7 +10331,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("requestFrames")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.requestFrames = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(11);
+                out.setOmitted(Field::RequestFrames, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10366,16 +10366,16 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
 
 QJsonObject MusicGenerationRecord::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Task)) {
         obj.insert(QStringLiteral("task"), QJsonValue(toJsonString(task)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Backend)) {
         obj.insert(QStringLiteral("backend"), QJsonValue(backend));
     }
     if (lmModel.has_value()) {
         obj.insert(QStringLiteral("lmModel"), QJsonValue(*lmModel));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Steps)) {
         obj.insert(QStringLiteral("steps"), QJsonValue(static_cast<qint64>(steps)));
     }
     if (instruction.has_value()) {
@@ -10384,34 +10384,34 @@ QJsonObject MusicGenerationRecord::toJson() const {
     if (trackRole.has_value()) {
         obj.insert(QStringLiteral("trackRole"), QJsonValue(toJsonString(*trackRole)));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Bpm)) {
         obj.insert(QStringLiteral("bpm"), QJsonValue(bpm));
     }
     if (key.has_value()) {
         obj.insert(QStringLiteral("key"), QJsonValue(((key->get())).toJson()));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::BeatsPerBar)) {
         obj.insert(QStringLiteral("beatsPerBar"), QJsonValue(static_cast<qint64>(beatsPerBar)));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::BeatUnit)) {
         obj.insert(QStringLiteral("beatUnit"), QJsonValue(static_cast<qint64>(beatUnit)));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::Seed)) {
         obj.insert(QStringLiteral("seed"), QJsonValue(static_cast<qint64>(seed)));
     }
     if (audioCodes.has_value()) {
         obj.insert(QStringLiteral("audioCodes"), QJsonValue(*audioCodes));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::CandidateIndex)) {
         obj.insert(QStringLiteral("candidateIndex"), QJsonValue(static_cast<qint64>(candidateIndex)));
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::SegmentIndex)) {
         obj.insert(QStringLiteral("segmentIndex"), QJsonValue(static_cast<qint64>(segmentIndex)));
     }
-    if (!omittedFields_.test(9)) {
+    if (has(Field::TargetStartFrame)) {
         obj.insert(QStringLiteral("targetStartFrame"), QJsonValue(static_cast<qint64>(targetStartFrame)));
     }
-    if (!omittedFields_.test(10)) {
+    if (has(Field::TargetEndFrame)) {
         obj.insert(QStringLiteral("targetEndFrame"), QJsonValue(static_cast<qint64>(targetEndFrame)));
     }
     if (contextAssetId.has_value()) {
@@ -10423,7 +10423,7 @@ QJsonObject MusicGenerationRecord::toJson() const {
     if (contextEndFrame.has_value()) {
         obj.insert(QStringLiteral("contextEndFrame"), QJsonValue(static_cast<qint64>(*contextEndFrame)));
     }
-    if (!omittedFields_.test(11)) {
+    if (has(Field::RequestFrames)) {
         obj.insert(QStringLiteral("requestFrames"), QJsonValue(static_cast<qint64>(requestFrames)));
     }
     if (splice.has_value()) {
@@ -10447,7 +10447,7 @@ ClipVersion ClipVersion::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10455,7 +10455,7 @@ ClipVersion ClipVersion::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("createdAt")) {
             if (val.isString()) {
                 out.createdAt = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::CreatedAt, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10463,7 +10463,7 @@ ClipVersion ClipVersion::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("jobId")) {
             if (val.isString()) {
                 out.jobId = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::JobId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10471,7 +10471,7 @@ ClipVersion ClipVersion::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("assetId")) {
             if (val.isString()) {
                 out.assetId = val.toString();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::AssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10479,7 +10479,7 @@ ClipVersion ClipVersion::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("workflowUpdatedAt")) {
             if (val.isString()) {
                 out.workflowUpdatedAt = val.toString();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::WorkflowUpdatedAt, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10487,14 +10487,14 @@ ClipVersion ClipVersion::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("dependencyHash")) {
             if (val.isString()) {
                 out.dependencyHash = val.toString();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::DependencyHash, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("paramOverridesSnapshot")) {
             out.paramOverridesSnapshot = val;
-            out.omittedFields_.reset(6);
+            out.setOmitted(Field::ParamOverridesSnapshot, false);
         }
         else if (key == QStringLiteral("costCredits")) {
             if (val.isDouble()) {
@@ -10514,7 +10514,7 @@ ClipVersion ClipVersion::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipVersionStatus(val.toString())) {
                     out.status = *parsed;
-                    out.omittedFields_.reset(7);
+                    out.setOmitted(Field::Status, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -10675,25 +10675,25 @@ ClipVersion ClipVersion::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipVersion::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::CreatedAt)) {
         obj.insert(QStringLiteral("createdAt"), QJsonValue(createdAt));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::JobId)) {
         obj.insert(QStringLiteral("jobId"), QJsonValue(jobId));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::AssetId)) {
         obj.insert(QStringLiteral("assetId"), QJsonValue(assetId));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::WorkflowUpdatedAt)) {
         obj.insert(QStringLiteral("workflowUpdatedAt"), QJsonValue(workflowUpdatedAt));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::DependencyHash)) {
         obj.insert(QStringLiteral("dependencyHash"), QJsonValue(dependencyHash));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::ParamOverridesSnapshot)) {
         obj.insert(QStringLiteral("paramOverridesSnapshot"), paramOverridesSnapshot);
     }
     if (costCredits.has_value()) {
@@ -10702,7 +10702,7 @@ QJsonObject ClipVersion::toJson() const {
     if (durationMs.has_value()) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(*durationMs));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::Status)) {
         obj.insert(QStringLiteral("status"), QJsonValue(toJsonString(status)));
     }
     if (favorite.has_value()) {
@@ -10777,7 +10777,7 @@ ClipEchoEffect ClipEchoEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10785,7 +10785,7 @@ ClipEchoEffect ClipEchoEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10793,7 +10793,7 @@ ClipEchoEffect ClipEchoEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10801,7 +10801,7 @@ ClipEchoEffect ClipEchoEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("delayMs")) {
             if (val.isDouble()) {
                 out.delayMs = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::DelayMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10809,7 +10809,7 @@ ClipEchoEffect ClipEchoEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("feedback")) {
             if (val.isDouble()) {
                 out.feedback = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Feedback, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10817,7 +10817,7 @@ ClipEchoEffect ClipEchoEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("mix")) {
             if (val.isDouble()) {
                 out.mix = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Mix, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10831,22 +10831,22 @@ ClipEchoEffect ClipEchoEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipEchoEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::DelayMs)) {
         obj.insert(QStringLiteral("delayMs"), QJsonValue(delayMs));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Feedback)) {
         obj.insert(QStringLiteral("feedback"), QJsonValue(feedback));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Mix)) {
         obj.insert(QStringLiteral("mix"), QJsonValue(mix));
     }
     return obj;
@@ -10861,7 +10861,7 @@ ClipReverbEffect ClipReverbEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10869,7 +10869,7 @@ ClipReverbEffect ClipReverbEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10877,7 +10877,7 @@ ClipReverbEffect ClipReverbEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10885,7 +10885,7 @@ ClipReverbEffect ClipReverbEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("decaySec")) {
             if (val.isDouble()) {
                 out.decaySec = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::DecaySec, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10893,7 +10893,7 @@ ClipReverbEffect ClipReverbEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("mix")) {
             if (val.isDouble()) {
                 out.mix = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Mix, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10907,19 +10907,19 @@ ClipReverbEffect ClipReverbEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipReverbEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::DecaySec)) {
         obj.insert(QStringLiteral("decaySec"), QJsonValue(decaySec));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Mix)) {
         obj.insert(QStringLiteral("mix"), QJsonValue(mix));
     }
     return obj;
@@ -10934,7 +10934,7 @@ ClipDistortionEffect ClipDistortionEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10942,7 +10942,7 @@ ClipDistortionEffect ClipDistortionEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10950,7 +10950,7 @@ ClipDistortionEffect ClipDistortionEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10958,7 +10958,7 @@ ClipDistortionEffect ClipDistortionEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("driveDb")) {
             if (val.isDouble()) {
                 out.driveDb = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::DriveDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10966,7 +10966,7 @@ ClipDistortionEffect ClipDistortionEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("outputDb")) {
             if (val.isDouble()) {
                 out.outputDb = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::OutputDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -10980,19 +10980,19 @@ ClipDistortionEffect ClipDistortionEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipDistortionEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::DriveDb)) {
         obj.insert(QStringLiteral("driveDb"), QJsonValue(driveDb));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::OutputDb)) {
         obj.insert(QStringLiteral("outputDb"), QJsonValue(outputDb));
     }
     return obj;
@@ -11067,7 +11067,7 @@ ClipTransformPosition ClipTransformPosition::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11075,7 +11075,7 @@ ClipTransformPosition ClipTransformPosition::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11089,10 +11089,10 @@ ClipTransformPosition ClipTransformPosition::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipTransformPosition::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
     return obj;
@@ -11107,7 +11107,7 @@ ClipTransformScale ClipTransformScale::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11115,7 +11115,7 @@ ClipTransformScale ClipTransformScale::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11129,10 +11129,10 @@ ClipTransformScale ClipTransformScale::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipTransformScale::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
     return obj;
@@ -11147,7 +11147,7 @@ ClipTransformAnchor ClipTransformAnchor::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11155,7 +11155,7 @@ ClipTransformAnchor ClipTransformAnchor::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11169,10 +11169,10 @@ ClipTransformAnchor ClipTransformAnchor::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipTransformAnchor::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
     return obj;
@@ -11187,7 +11187,7 @@ ClipTransform ClipTransform::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("position")) {
             if (val.isObject()) {
                 out.position = ClipTransformPosition::fromJson(val.toObject());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Position, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11195,7 +11195,7 @@ ClipTransform ClipTransform::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("scale")) {
             if (val.isObject()) {
                 out.scale = ClipTransformScale::fromJson(val.toObject());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Scale, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11203,7 +11203,7 @@ ClipTransform ClipTransform::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("rotation")) {
             if (val.isDouble()) {
                 out.rotation = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Rotation, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11239,7 +11239,7 @@ ClipTransform ClipTransform::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("anchor")) {
             if (val.isObject()) {
                 out.anchor = ClipTransformAnchor::fromJson(val.toObject());
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Anchor, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11253,13 +11253,13 @@ ClipTransform ClipTransform::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipTransform::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Position)) {
         obj.insert(QStringLiteral("position"), QJsonValue((position).toJson()));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Scale)) {
         obj.insert(QStringLiteral("scale"), QJsonValue((scale).toJson()));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Rotation)) {
         obj.insert(QStringLiteral("rotation"), QJsonValue(rotation));
     }
     if (rotationX.has_value()) {
@@ -11274,7 +11274,7 @@ QJsonObject ClipTransform::toJson() const {
     if (depthPx.has_value()) {
         obj.insert(QStringLiteral("depthPx"), QJsonValue(*depthPx));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Anchor)) {
         obj.insert(QStringLiteral("anchor"), QJsonValue((anchor).toJson()));
     }
     return obj;
@@ -11289,7 +11289,7 @@ AnimationKeyframe AnimationKeyframe::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("t")) {
             if (val.isDouble()) {
                 out.t = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::T, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11297,7 +11297,7 @@ AnimationKeyframe AnimationKeyframe::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("value")) {
             if (val.isDouble()) {
                 out.value = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Value, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11325,10 +11325,10 @@ AnimationKeyframe AnimationKeyframe::fromJson(const QJsonObject& obj) {
 
 QJsonObject AnimationKeyframe::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::T)) {
         obj.insert(QStringLiteral("t"), QJsonValue(t));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Value)) {
         obj.insert(QStringLiteral("value"), QJsonValue(value));
     }
     if (easing.has_value()) {
@@ -11349,7 +11349,7 @@ AnimationPropertyCurve AnimationPropertyCurve::fromJson(const QJsonObject& obj) 
         if (key == QStringLiteral("property")) {
             if (val.isString()) {
                 out.property = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Property, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11357,7 +11357,7 @@ AnimationPropertyCurve AnimationPropertyCurve::fromJson(const QJsonObject& obj) 
         else if (key == QStringLiteral("keyframes")) {
             if (val.isArray()) {
                 out.keyframes = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<AnimationKeyframe>{}; std::vector<AnimationKeyframe> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationKeyframe::fromJson(el.toObject())); } return List<AnimationKeyframe>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Keyframes, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11371,10 +11371,10 @@ AnimationPropertyCurve AnimationPropertyCurve::fromJson(const QJsonObject& obj) 
 
 QJsonObject AnimationPropertyCurve::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Property)) {
         obj.insert(QStringLiteral("property"), QJsonValue(property));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Keyframes)) {
         obj.insert(QStringLiteral("keyframes"), [&]() { QJsonArray a; for (const auto& el : (keyframes)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     return obj;
@@ -11648,7 +11648,7 @@ ClipLayout ClipLayout::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("display")) {
             if (val.isString()) {
                 out.display = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Display, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11759,7 +11759,7 @@ ClipLayout ClipLayout::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipLayout::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Display)) {
         obj.insert(QStringLiteral("display"), QJsonValue(display));
     }
     if (flexDirection.has_value()) {
@@ -11958,7 +11958,7 @@ ClipRepeaterPositionStep ClipRepeaterPositionStep::fromJson(const QJsonObject& o
         if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11966,7 +11966,7 @@ ClipRepeaterPositionStep ClipRepeaterPositionStep::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -11980,10 +11980,10 @@ ClipRepeaterPositionStep ClipRepeaterPositionStep::fromJson(const QJsonObject& o
 
 QJsonObject ClipRepeaterPositionStep::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
     return obj;
@@ -11998,7 +11998,7 @@ ClipRepeaterRowStep ClipRepeaterRowStep::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12006,7 +12006,7 @@ ClipRepeaterRowStep ClipRepeaterRowStep::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12020,10 +12020,10 @@ ClipRepeaterRowStep ClipRepeaterRowStep::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipRepeaterRowStep::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
     return obj;
@@ -12038,7 +12038,7 @@ ClipRepeaterColorStep ClipRepeaterColorStep::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("hueDegrees")) {
             if (val.isDouble()) {
                 out.hueDegrees = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::HueDegrees, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12059,7 +12059,7 @@ ClipRepeaterColorStep ClipRepeaterColorStep::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipRepeaterColorStep::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::HueDegrees)) {
         obj.insert(QStringLiteral("hueDegrees"), QJsonValue(hueDegrees));
     }
     if (brightness.has_value()) {
@@ -12077,7 +12077,7 @@ ClipRepeater ClipRepeater::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("count")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.count = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Count, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12085,7 +12085,7 @@ ClipRepeater ClipRepeater::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("positionStep")) {
             if (val.isObject()) {
                 out.positionStep = ClipRepeaterPositionStep::fromJson(val.toObject());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::PositionStep, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12107,7 +12107,7 @@ ClipRepeater ClipRepeater::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("timeStepMs")) {
             if (val.isDouble()) {
                 out.timeStepMs = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::TimeStepMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12128,10 +12128,10 @@ ClipRepeater ClipRepeater::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipRepeater::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Count)) {
         obj.insert(QStringLiteral("count"), QJsonValue(static_cast<qint64>(count)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::PositionStep)) {
         obj.insert(QStringLiteral("positionStep"), QJsonValue((positionStep).toJson()));
     }
     if (columns.has_value()) {
@@ -12140,7 +12140,7 @@ QJsonObject ClipRepeater::toJson() const {
     if (rowStep.has_value()) {
         obj.insert(QStringLiteral("rowStep"), QJsonValue(((rowStep->get())).toJson()));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::TimeStepMs)) {
         obj.insert(QStringLiteral("timeStepMs"), QJsonValue(timeStepMs));
     }
     if (colorStep.has_value()) {
@@ -12158,7 +12158,7 @@ TimelineClipMotionBlur TimelineClipMotionBlur::fromJson(const QJsonObject& obj) 
         if (key == QStringLiteral("samplesPerFrame")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.samplesPerFrame = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::SamplesPerFrame, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12166,7 +12166,7 @@ TimelineClipMotionBlur TimelineClipMotionBlur::fromJson(const QJsonObject& obj) 
         else if (key == QStringLiteral("shutterAngle")) {
             if (val.isDouble()) {
                 out.shutterAngle = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::ShutterAngle, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12180,10 +12180,10 @@ TimelineClipMotionBlur TimelineClipMotionBlur::fromJson(const QJsonObject& obj) 
 
 QJsonObject TimelineClipMotionBlur::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::SamplesPerFrame)) {
         obj.insert(QStringLiteral("samplesPerFrame"), QJsonValue(static_cast<qint64>(samplesPerFrame)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::ShutterAngle)) {
         obj.insert(QStringLiteral("shutterAngle"), QJsonValue(shutterAngle));
     }
     return obj;
@@ -12198,7 +12198,7 @@ TimelineClipSteppedTime TimelineClipSteppedTime::fromJson(const QJsonObject& obj
         if (key == QStringLiteral("fps")) {
             if (val.isDouble()) {
                 out.fps = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Fps, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12212,7 +12212,7 @@ TimelineClipSteppedTime TimelineClipSteppedTime::fromJson(const QJsonObject& obj
 
 QJsonObject TimelineClipSteppedTime::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Fps)) {
         obj.insert(QStringLiteral("fps"), QJsonValue(fps));
     }
     return obj;
@@ -12227,7 +12227,7 @@ TimelineClipTemporalEcho TimelineClipTemporalEcho::fromJson(const QJsonObject& o
         if (key == QStringLiteral("copies")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.copies = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Copies, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12235,7 +12235,7 @@ TimelineClipTemporalEcho TimelineClipTemporalEcho::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("intervalMs")) {
             if (val.isDouble()) {
                 out.intervalMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::IntervalMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12243,7 +12243,7 @@ TimelineClipTemporalEcho TimelineClipTemporalEcho::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("opacityDecay")) {
             if (val.isDouble()) {
                 out.opacityDecay = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::OpacityDecay, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12257,13 +12257,13 @@ TimelineClipTemporalEcho TimelineClipTemporalEcho::fromJson(const QJsonObject& o
 
 QJsonObject TimelineClipTemporalEcho::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Copies)) {
         obj.insert(QStringLiteral("copies"), QJsonValue(static_cast<qint64>(copies)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::IntervalMs)) {
         obj.insert(QStringLiteral("intervalMs"), QJsonValue(intervalMs));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::OpacityDecay)) {
         obj.insert(QStringLiteral("opacityDecay"), QJsonValue(opacityDecay));
     }
     return obj;
@@ -12278,7 +12278,7 @@ ClipCrop ClipCrop::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("left")) {
             if (val.isDouble()) {
                 out.left = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Left, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12286,7 +12286,7 @@ ClipCrop ClipCrop::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("right")) {
             if (val.isDouble()) {
                 out.right = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Right, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12294,7 +12294,7 @@ ClipCrop ClipCrop::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("top")) {
             if (val.isDouble()) {
                 out.top = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Top, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12302,7 +12302,7 @@ ClipCrop ClipCrop::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("bottom")) {
             if (val.isDouble()) {
                 out.bottom = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Bottom, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12316,16 +12316,16 @@ ClipCrop ClipCrop::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipCrop::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Left)) {
         obj.insert(QStringLiteral("left"), QJsonValue(left));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Right)) {
         obj.insert(QStringLiteral("right"), QJsonValue(right));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Top)) {
         obj.insert(QStringLiteral("top"), QJsonValue(top));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Bottom)) {
         obj.insert(QStringLiteral("bottom"), QJsonValue(bottom));
     }
     return obj;
@@ -12340,7 +12340,7 @@ ClipDenoiseEffect ClipDenoiseEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12348,7 +12348,7 @@ ClipDenoiseEffect ClipDenoiseEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12356,7 +12356,7 @@ ClipDenoiseEffect ClipDenoiseEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12398,13 +12398,13 @@ ClipDenoiseEffect ClipDenoiseEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipDenoiseEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
     if (lumaStrength.has_value()) {
@@ -12431,7 +12431,7 @@ ClipStabilizeAnalysisSource ClipStabilizeAnalysisSource::fromJson(const QJsonObj
         if (key == QStringLiteral("assetId")) {
             if (val.isString()) {
                 out.assetId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::AssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12439,7 +12439,7 @@ ClipStabilizeAnalysisSource ClipStabilizeAnalysisSource::fromJson(const QJsonObj
         else if (key == QStringLiteral("mediaPath")) {
             if (val.isString()) {
                 out.mediaPath = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::MediaPath, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12453,10 +12453,10 @@ ClipStabilizeAnalysisSource ClipStabilizeAnalysisSource::fromJson(const QJsonObj
 
 QJsonObject ClipStabilizeAnalysisSource::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::AssetId)) {
         obj.insert(QStringLiteral("assetId"), QJsonValue(assetId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::MediaPath)) {
         obj.insert(QStringLiteral("mediaPath"), QJsonValue(mediaPath));
     }
     return obj;
@@ -12471,7 +12471,7 @@ ClipStabilizeAnalysisSamplesItem ClipStabilizeAnalysisSamplesItem::fromJson(cons
         if (key == QStringLiteral("timeMs")) {
             if (val.isDouble()) {
                 out.timeMs = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::TimeMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12479,7 +12479,7 @@ ClipStabilizeAnalysisSamplesItem ClipStabilizeAnalysisSamplesItem::fromJson(cons
         else if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12487,7 +12487,7 @@ ClipStabilizeAnalysisSamplesItem ClipStabilizeAnalysisSamplesItem::fromJson(cons
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12495,7 +12495,7 @@ ClipStabilizeAnalysisSamplesItem ClipStabilizeAnalysisSamplesItem::fromJson(cons
         else if (key == QStringLiteral("angle")) {
             if (val.isDouble()) {
                 out.angle = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Angle, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12503,7 +12503,7 @@ ClipStabilizeAnalysisSamplesItem ClipStabilizeAnalysisSamplesItem::fromJson(cons
         else if (key == QStringLiteral("scale")) {
             if (val.isDouble()) {
                 out.scale = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Scale, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12517,19 +12517,19 @@ ClipStabilizeAnalysisSamplesItem ClipStabilizeAnalysisSamplesItem::fromJson(cons
 
 QJsonObject ClipStabilizeAnalysisSamplesItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::TimeMs)) {
         obj.insert(QStringLiteral("timeMs"), QJsonValue(timeMs));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Angle)) {
         obj.insert(QStringLiteral("angle"), QJsonValue(angle));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Scale)) {
         obj.insert(QStringLiteral("scale"), QJsonValue(scale));
     }
     return obj;
@@ -12544,7 +12544,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("version")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.version = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Version, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12552,7 +12552,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12560,7 +12560,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("source")) {
             if (val.isObject()) {
                 out.source = ClipStabilizeAnalysisSource::fromJson(val.toObject());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Source, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12568,7 +12568,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("rangeStartMs")) {
             if (val.isDouble()) {
                 out.rangeStartMs = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::RangeStartMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12576,7 +12576,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("rangeEndMs")) {
             if (val.isDouble()) {
                 out.rangeEndMs = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::RangeEndMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12584,7 +12584,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("windowMs")) {
             if (val.isDouble()) {
                 out.windowMs = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::WindowMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12592,7 +12592,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("frameRate")) {
             if (val.isDouble()) {
                 out.frameRate = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::FrameRate, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12600,7 +12600,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("width")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.width = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::Width, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12608,7 +12608,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("height")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.height = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(8);
+                out.setOmitted(Field::Height, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12616,7 +12616,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("requiredZoom")) {
             if (val.isDouble()) {
                 out.requiredZoom = val.toDouble();
-                out.omittedFields_.reset(9);
+                out.setOmitted(Field::RequiredZoom, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12624,7 +12624,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("trackedFrames")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.trackedFrames = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(10);
+                out.setOmitted(Field::TrackedFrames, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12632,7 +12632,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("samples")) {
             if (val.isArray()) {
                 out.samples = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipStabilizeAnalysisSamplesItem>{}; std::vector<ClipStabilizeAnalysisSamplesItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipStabilizeAnalysisSamplesItem::fromJson(el.toObject())); } return List<ClipStabilizeAnalysisSamplesItem>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(11);
+                out.setOmitted(Field::Samples, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12646,40 +12646,40 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipStabilizeAnalysis::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Version)) {
         obj.insert(QStringLiteral("version"), QJsonValue(static_cast<qint64>(version)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Source)) {
         obj.insert(QStringLiteral("source"), QJsonValue((source).toJson()));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::RangeStartMs)) {
         obj.insert(QStringLiteral("rangeStartMs"), QJsonValue(rangeStartMs));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::RangeEndMs)) {
         obj.insert(QStringLiteral("rangeEndMs"), QJsonValue(rangeEndMs));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::WindowMs)) {
         obj.insert(QStringLiteral("windowMs"), QJsonValue(windowMs));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::FrameRate)) {
         obj.insert(QStringLiteral("frameRate"), QJsonValue(frameRate));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::Width)) {
         obj.insert(QStringLiteral("width"), QJsonValue(static_cast<qint64>(width)));
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::Height)) {
         obj.insert(QStringLiteral("height"), QJsonValue(static_cast<qint64>(height)));
     }
-    if (!omittedFields_.test(9)) {
+    if (has(Field::RequiredZoom)) {
         obj.insert(QStringLiteral("requiredZoom"), QJsonValue(requiredZoom));
     }
-    if (!omittedFields_.test(10)) {
+    if (has(Field::TrackedFrames)) {
         obj.insert(QStringLiteral("trackedFrames"), QJsonValue(static_cast<qint64>(trackedFrames)));
     }
-    if (!omittedFields_.test(11)) {
+    if (has(Field::Samples)) {
         obj.insert(QStringLiteral("samples"), [&]() { QJsonArray a; for (const auto& el : (samples)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     return obj;
@@ -12694,7 +12694,7 @@ ClipStabilizeEffect ClipStabilizeEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12702,7 +12702,7 @@ ClipStabilizeEffect ClipStabilizeEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12710,7 +12710,7 @@ ClipStabilizeEffect ClipStabilizeEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12752,13 +12752,13 @@ ClipStabilizeEffect ClipStabilizeEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipStabilizeEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
     if (strength.has_value()) {
@@ -12785,7 +12785,7 @@ ClipDeflickerAnalysisSource ClipDeflickerAnalysisSource::fromJson(const QJsonObj
         if (key == QStringLiteral("assetId")) {
             if (val.isString()) {
                 out.assetId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::AssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12793,7 +12793,7 @@ ClipDeflickerAnalysisSource ClipDeflickerAnalysisSource::fromJson(const QJsonObj
         else if (key == QStringLiteral("mediaPath")) {
             if (val.isString()) {
                 out.mediaPath = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::MediaPath, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12807,10 +12807,10 @@ ClipDeflickerAnalysisSource ClipDeflickerAnalysisSource::fromJson(const QJsonObj
 
 QJsonObject ClipDeflickerAnalysisSource::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::AssetId)) {
         obj.insert(QStringLiteral("assetId"), QJsonValue(assetId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::MediaPath)) {
         obj.insert(QStringLiteral("mediaPath"), QJsonValue(mediaPath));
     }
     return obj;
@@ -12825,7 +12825,7 @@ ClipDeflickerAnalysisSamplesItem ClipDeflickerAnalysisSamplesItem::fromJson(cons
         if (key == QStringLiteral("timeMs")) {
             if (val.isDouble()) {
                 out.timeMs = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::TimeMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12833,7 +12833,7 @@ ClipDeflickerAnalysisSamplesItem ClipDeflickerAnalysisSamplesItem::fromJson(cons
         else if (key == QStringLiteral("stops")) {
             if (val.isDouble()) {
                 out.stops = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Stops, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12847,10 +12847,10 @@ ClipDeflickerAnalysisSamplesItem ClipDeflickerAnalysisSamplesItem::fromJson(cons
 
 QJsonObject ClipDeflickerAnalysisSamplesItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::TimeMs)) {
         obj.insert(QStringLiteral("timeMs"), QJsonValue(timeMs));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Stops)) {
         obj.insert(QStringLiteral("stops"), QJsonValue(stops));
     }
     return obj;
@@ -12865,7 +12865,7 @@ ClipDeflickerAnalysis ClipDeflickerAnalysis::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("version")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.version = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Version, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12873,7 +12873,7 @@ ClipDeflickerAnalysis ClipDeflickerAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("source")) {
             if (val.isObject()) {
                 out.source = ClipDeflickerAnalysisSource::fromJson(val.toObject());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Source, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12881,7 +12881,7 @@ ClipDeflickerAnalysis ClipDeflickerAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("rangeStartMs")) {
             if (val.isDouble()) {
                 out.rangeStartMs = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::RangeStartMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12889,7 +12889,7 @@ ClipDeflickerAnalysis ClipDeflickerAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("rangeEndMs")) {
             if (val.isDouble()) {
                 out.rangeEndMs = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::RangeEndMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12897,7 +12897,7 @@ ClipDeflickerAnalysis ClipDeflickerAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("windowMs")) {
             if (val.isDouble()) {
                 out.windowMs = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::WindowMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12905,7 +12905,7 @@ ClipDeflickerAnalysis ClipDeflickerAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("maxCorrection")) {
             if (val.isDouble()) {
                 out.maxCorrection = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::MaxCorrection, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12913,7 +12913,7 @@ ClipDeflickerAnalysis ClipDeflickerAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("frameRate")) {
             if (val.isDouble()) {
                 out.frameRate = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::FrameRate, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12921,7 +12921,7 @@ ClipDeflickerAnalysis ClipDeflickerAnalysis::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("samples")) {
             if (val.isArray()) {
                 out.samples = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipDeflickerAnalysisSamplesItem>{}; std::vector<ClipDeflickerAnalysisSamplesItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipDeflickerAnalysisSamplesItem::fromJson(el.toObject())); } return List<ClipDeflickerAnalysisSamplesItem>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::Samples, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12935,28 +12935,28 @@ ClipDeflickerAnalysis ClipDeflickerAnalysis::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipDeflickerAnalysis::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Version)) {
         obj.insert(QStringLiteral("version"), QJsonValue(static_cast<qint64>(version)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Source)) {
         obj.insert(QStringLiteral("source"), QJsonValue((source).toJson()));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::RangeStartMs)) {
         obj.insert(QStringLiteral("rangeStartMs"), QJsonValue(rangeStartMs));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::RangeEndMs)) {
         obj.insert(QStringLiteral("rangeEndMs"), QJsonValue(rangeEndMs));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::WindowMs)) {
         obj.insert(QStringLiteral("windowMs"), QJsonValue(windowMs));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::MaxCorrection)) {
         obj.insert(QStringLiteral("maxCorrection"), QJsonValue(maxCorrection));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::FrameRate)) {
         obj.insert(QStringLiteral("frameRate"), QJsonValue(frameRate));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::Samples)) {
         obj.insert(QStringLiteral("samples"), [&]() { QJsonArray a; for (const auto& el : (samples)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     return obj;
@@ -12971,7 +12971,7 @@ ClipDeflickerEffect ClipDeflickerEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12979,7 +12979,7 @@ ClipDeflickerEffect ClipDeflickerEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -12987,7 +12987,7 @@ ClipDeflickerEffect ClipDeflickerEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13029,13 +13029,13 @@ ClipDeflickerEffect ClipDeflickerEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipDeflickerEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
     if (strength.has_value()) {
@@ -13062,7 +13062,7 @@ ClipDebandEffect ClipDebandEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13070,7 +13070,7 @@ ClipDebandEffect ClipDebandEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13078,7 +13078,7 @@ ClipDebandEffect ClipDebandEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13120,13 +13120,13 @@ ClipDebandEffect ClipDebandEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipDebandEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
     if (strength.has_value()) {
@@ -13153,7 +13153,7 @@ EffectMaskVertex EffectMaskVertex::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13161,7 +13161,7 @@ EffectMaskVertex EffectMaskVertex::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13203,10 +13203,10 @@ EffectMaskVertex EffectMaskVertex::fromJson(const QJsonObject& obj) {
 
 QJsonObject EffectMaskVertex::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
     if (inX.has_value()) {
@@ -13233,7 +13233,7 @@ EffectMask EffectMask::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13241,7 +13241,7 @@ EffectMask EffectMask::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("shape")) {
             if (val.isString()) {
                 out.shape = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Shape, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13249,7 +13249,7 @@ EffectMask EffectMask::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("vertices")) {
             if (val.isArray()) {
                 out.vertices = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<EffectMaskVertex>{}; std::vector<EffectMaskVertex> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(EffectMaskVertex::fromJson(el.toObject())); } return List<EffectMaskVertex>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Vertices, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13316,13 +13316,13 @@ EffectMask EffectMask::fromJson(const QJsonObject& obj) {
 
 QJsonObject EffectMask::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Shape)) {
         obj.insert(QStringLiteral("shape"), QJsonValue(shape));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Vertices)) {
         obj.insert(QStringLiteral("vertices"), [&]() { QJsonArray a; for (const auto& el : (vertices)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (feather.has_value()) {
@@ -13358,7 +13358,7 @@ ClipSecondaryColorEffectHueCurveItem ClipSecondaryColorEffectHueCurveItem::fromJ
         if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13366,7 +13366,7 @@ ClipSecondaryColorEffectHueCurveItem ClipSecondaryColorEffectHueCurveItem::fromJ
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13380,10 +13380,10 @@ ClipSecondaryColorEffectHueCurveItem ClipSecondaryColorEffectHueCurveItem::fromJ
 
 QJsonObject ClipSecondaryColorEffectHueCurveItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
     return obj;
@@ -13405,7 +13405,7 @@ ClipSecondaryColorEffect ClipSecondaryColorEffect::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13413,7 +13413,7 @@ ClipSecondaryColorEffect ClipSecondaryColorEffect::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13421,7 +13421,7 @@ ClipSecondaryColorEffect ClipSecondaryColorEffect::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13529,13 +13529,13 @@ QJsonObject ClipSecondaryColorEffect::toJson() const {
     if (masks.has_value()) {
         obj.insert(QStringLiteral("masks"), [&]() { QJsonArray a; for (const auto& el : (*masks)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
     if (hueCenter.has_value()) {
@@ -13596,7 +13596,7 @@ ClipExposureEffect ClipExposureEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13604,7 +13604,7 @@ ClipExposureEffect ClipExposureEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13612,7 +13612,7 @@ ClipExposureEffect ClipExposureEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13657,13 +13657,13 @@ QJsonObject ClipExposureEffect::toJson() const {
     if (masks.has_value()) {
         obj.insert(QStringLiteral("masks"), [&]() { QJsonArray a; for (const auto& el : (*masks)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
     if (exposure.has_value()) {
@@ -13697,7 +13697,7 @@ ClipHueSatCurvesEffect ClipHueSatCurvesEffect::fromJson(const QJsonObject& obj) 
         else if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13705,7 +13705,7 @@ ClipHueSatCurvesEffect ClipHueSatCurvesEffect::fromJson(const QJsonObject& obj) 
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13713,7 +13713,7 @@ ClipHueSatCurvesEffect ClipHueSatCurvesEffect::fromJson(const QJsonObject& obj) 
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13765,13 +13765,13 @@ QJsonObject ClipHueSatCurvesEffect::toJson() const {
     if (masks.has_value()) {
         obj.insert(QStringLiteral("masks"), [&]() { QJsonArray a; for (const auto& el : (*masks)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
     if (hueVsSat.has_value()) {
@@ -13808,7 +13808,7 @@ ClipColorEffect ClipColorEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13816,7 +13816,7 @@ ClipColorEffect ClipColorEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13824,7 +13824,7 @@ ClipColorEffect ClipColorEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13897,13 +13897,13 @@ QJsonObject ClipColorEffect::toJson() const {
     if (masks.has_value()) {
         obj.insert(QStringLiteral("masks"), [&]() { QJsonArray a; for (const auto& el : (*masks)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
     if (brightness.has_value()) {
@@ -13949,7 +13949,7 @@ ClipBlurEffect ClipBlurEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13957,7 +13957,7 @@ ClipBlurEffect ClipBlurEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13965,7 +13965,7 @@ ClipBlurEffect ClipBlurEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13973,7 +13973,7 @@ ClipBlurEffect ClipBlurEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("radius")) {
             if (val.isDouble()) {
                 out.radius = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Radius, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -13997,16 +13997,16 @@ QJsonObject ClipBlurEffect::toJson() const {
     if (masks.has_value()) {
         obj.insert(QStringLiteral("masks"), [&]() { QJsonArray a; for (const auto& el : (*masks)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Radius)) {
         obj.insert(QStringLiteral("radius"), QJsonValue(radius));
     }
     if (sigma.has_value()) {
@@ -14024,7 +14024,7 @@ ClipPixelateEffect ClipPixelateEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14032,7 +14032,7 @@ ClipPixelateEffect ClipPixelateEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14040,7 +14040,7 @@ ClipPixelateEffect ClipPixelateEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14048,7 +14048,7 @@ ClipPixelateEffect ClipPixelateEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("cellSize")) {
             if (val.isDouble()) {
                 out.cellSize = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::CellSize, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14062,16 +14062,16 @@ ClipPixelateEffect ClipPixelateEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipPixelateEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::CellSize)) {
         obj.insert(QStringLiteral("cellSize"), QJsonValue(cellSize));
     }
     return obj;
@@ -14086,7 +14086,7 @@ ClipPosterizeEffect ClipPosterizeEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14094,7 +14094,7 @@ ClipPosterizeEffect ClipPosterizeEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14102,7 +14102,7 @@ ClipPosterizeEffect ClipPosterizeEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14110,7 +14110,7 @@ ClipPosterizeEffect ClipPosterizeEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("levels")) {
             if (val.isDouble()) {
                 out.levels = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Levels, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14124,16 +14124,16 @@ ClipPosterizeEffect ClipPosterizeEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipPosterizeEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Levels)) {
         obj.insert(QStringLiteral("levels"), QJsonValue(levels));
     }
     return obj;
@@ -14148,7 +14148,7 @@ ClipDirectionalBlurEffect ClipDirectionalBlurEffect::fromJson(const QJsonObject&
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14156,7 +14156,7 @@ ClipDirectionalBlurEffect ClipDirectionalBlurEffect::fromJson(const QJsonObject&
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14164,7 +14164,7 @@ ClipDirectionalBlurEffect ClipDirectionalBlurEffect::fromJson(const QJsonObject&
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14172,7 +14172,7 @@ ClipDirectionalBlurEffect ClipDirectionalBlurEffect::fromJson(const QJsonObject&
         else if (key == QStringLiteral("radius")) {
             if (val.isDouble()) {
                 out.radius = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Radius, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14180,7 +14180,7 @@ ClipDirectionalBlurEffect ClipDirectionalBlurEffect::fromJson(const QJsonObject&
         else if (key == QStringLiteral("angle")) {
             if (val.isDouble()) {
                 out.angle = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Angle, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14194,19 +14194,19 @@ ClipDirectionalBlurEffect ClipDirectionalBlurEffect::fromJson(const QJsonObject&
 
 QJsonObject ClipDirectionalBlurEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Radius)) {
         obj.insert(QStringLiteral("radius"), QJsonValue(radius));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Angle)) {
         obj.insert(QStringLiteral("angle"), QJsonValue(angle));
     }
     return obj;
@@ -14221,7 +14221,7 @@ ClipLensDistortionEffect ClipLensDistortionEffect::fromJson(const QJsonObject& o
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14229,7 +14229,7 @@ ClipLensDistortionEffect ClipLensDistortionEffect::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14237,7 +14237,7 @@ ClipLensDistortionEffect ClipLensDistortionEffect::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14245,7 +14245,7 @@ ClipLensDistortionEffect ClipLensDistortionEffect::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("amount")) {
             if (val.isDouble()) {
                 out.amount = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Amount, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14259,16 +14259,16 @@ ClipLensDistortionEffect ClipLensDistortionEffect::fromJson(const QJsonObject& o
 
 QJsonObject ClipLensDistortionEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Amount)) {
         obj.insert(QStringLiteral("amount"), QJsonValue(amount));
     }
     return obj;
@@ -14283,7 +14283,7 @@ ClipStylizeEffect ClipStylizeEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14291,7 +14291,7 @@ ClipStylizeEffect ClipStylizeEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14299,7 +14299,7 @@ ClipStylizeEffect ClipStylizeEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14308,7 +14308,7 @@ ClipStylizeEffect ClipStylizeEffect::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipStylizeEffectMode(val.toString())) {
                     out.mode = *parsed;
-                    out.omittedFields_.reset(3);
+                    out.setOmitted(Field::Mode, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -14319,7 +14319,7 @@ ClipStylizeEffect ClipStylizeEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("amount")) {
             if (val.isDouble()) {
                 out.amount = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Amount, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14382,19 +14382,19 @@ ClipStylizeEffect ClipStylizeEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipStylizeEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Mode)) {
         obj.insert(QStringLiteral("mode"), QJsonValue(toJsonString(mode)));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Amount)) {
         obj.insert(QStringLiteral("amount"), QJsonValue(amount));
     }
     if (scale.has_value()) {
@@ -14430,7 +14430,7 @@ ClipGeneratorEffect ClipGeneratorEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14438,7 +14438,7 @@ ClipGeneratorEffect ClipGeneratorEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14446,7 +14446,7 @@ ClipGeneratorEffect ClipGeneratorEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14455,7 +14455,7 @@ ClipGeneratorEffect ClipGeneratorEffect::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipGeneratorEffectMode(val.toString())) {
                     out.mode = *parsed;
-                    out.omittedFields_.reset(3);
+                    out.setOmitted(Field::Mode, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -14528,16 +14528,16 @@ ClipGeneratorEffect ClipGeneratorEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipGeneratorEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Mode)) {
         obj.insert(QStringLiteral("mode"), QJsonValue(toJsonString(mode)));
     }
     if (amount.has_value()) {
@@ -14576,7 +14576,7 @@ ClipLutEffect ClipLutEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14584,7 +14584,7 @@ ClipLutEffect ClipLutEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14592,7 +14592,7 @@ ClipLutEffect ClipLutEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14600,7 +14600,7 @@ ClipLutEffect ClipLutEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("cube")) {
             if (val.isString()) {
                 out.cube = val.toString();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Cube, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14621,16 +14621,16 @@ ClipLutEffect ClipLutEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipLutEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Cube)) {
         obj.insert(QStringLiteral("cube"), QJsonValue(cube));
     }
     if (intensity.has_value()) {
@@ -14648,7 +14648,7 @@ ClipGlowEffect ClipGlowEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14656,7 +14656,7 @@ ClipGlowEffect ClipGlowEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14664,7 +14664,7 @@ ClipGlowEffect ClipGlowEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14672,7 +14672,7 @@ ClipGlowEffect ClipGlowEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("radius")) {
             if (val.isDouble()) {
                 out.radius = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Radius, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14680,7 +14680,7 @@ ClipGlowEffect ClipGlowEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("intensity")) {
             if (val.isDouble()) {
                 out.intensity = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Intensity, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14701,19 +14701,19 @@ ClipGlowEffect ClipGlowEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipGlowEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Radius)) {
         obj.insert(QStringLiteral("radius"), QJsonValue(radius));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Intensity)) {
         obj.insert(QStringLiteral("intensity"), QJsonValue(intensity));
     }
     if (color.has_value()) {
@@ -14731,7 +14731,7 @@ ClipDropShadowEffect ClipDropShadowEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14739,7 +14739,7 @@ ClipDropShadowEffect ClipDropShadowEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14747,7 +14747,7 @@ ClipDropShadowEffect ClipDropShadowEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14755,7 +14755,7 @@ ClipDropShadowEffect ClipDropShadowEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("offsetX")) {
             if (val.isDouble()) {
                 out.offsetX = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::OffsetX, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14763,7 +14763,7 @@ ClipDropShadowEffect ClipDropShadowEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("offsetY")) {
             if (val.isDouble()) {
                 out.offsetY = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::OffsetY, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14771,7 +14771,7 @@ ClipDropShadowEffect ClipDropShadowEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("blur")) {
             if (val.isDouble()) {
                 out.blur = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Blur, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14779,7 +14779,7 @@ ClipDropShadowEffect ClipDropShadowEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14800,25 +14800,25 @@ ClipDropShadowEffect ClipDropShadowEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipDropShadowEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::OffsetX)) {
         obj.insert(QStringLiteral("offsetX"), QJsonValue(offsetX));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::OffsetY)) {
         obj.insert(QStringLiteral("offsetY"), QJsonValue(offsetY));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Blur)) {
         obj.insert(QStringLiteral("blur"), QJsonValue(blur));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
     if (opacity.has_value()) {
@@ -14843,7 +14843,7 @@ ClipVignetteEffect ClipVignetteEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14851,7 +14851,7 @@ ClipVignetteEffect ClipVignetteEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14859,7 +14859,7 @@ ClipVignetteEffect ClipVignetteEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14867,7 +14867,7 @@ ClipVignetteEffect ClipVignetteEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("amount")) {
             if (val.isDouble()) {
                 out.amount = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Amount, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14875,7 +14875,7 @@ ClipVignetteEffect ClipVignetteEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("softness")) {
             if (val.isDouble()) {
                 out.softness = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Softness, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14920,19 +14920,19 @@ QJsonObject ClipVignetteEffect::toJson() const {
     if (masks.has_value()) {
         obj.insert(QStringLiteral("masks"), [&]() { QJsonArray a; for (const auto& el : (*masks)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Amount)) {
         obj.insert(QStringLiteral("amount"), QJsonValue(amount));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Softness)) {
         obj.insert(QStringLiteral("softness"), QJsonValue(softness));
     }
     if (radius.has_value()) {
@@ -14966,7 +14966,7 @@ ClipSharpenEffect ClipSharpenEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14974,7 +14974,7 @@ ClipSharpenEffect ClipSharpenEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14982,7 +14982,7 @@ ClipSharpenEffect ClipSharpenEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -14990,7 +14990,7 @@ ClipSharpenEffect ClipSharpenEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("amount")) {
             if (val.isDouble()) {
                 out.amount = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Amount, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15021,16 +15021,16 @@ QJsonObject ClipSharpenEffect::toJson() const {
     if (masks.has_value()) {
         obj.insert(QStringLiteral("masks"), [&]() { QJsonArray a; for (const auto& el : (*masks)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Amount)) {
         obj.insert(QStringLiteral("amount"), QJsonValue(amount));
     }
     if (radius.has_value()) {
@@ -15051,7 +15051,7 @@ ClipChromaKeyEffect ClipChromaKeyEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15059,7 +15059,7 @@ ClipChromaKeyEffect ClipChromaKeyEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15067,7 +15067,7 @@ ClipChromaKeyEffect ClipChromaKeyEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15075,7 +15075,7 @@ ClipChromaKeyEffect ClipChromaKeyEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15083,7 +15083,7 @@ ClipChromaKeyEffect ClipChromaKeyEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("tolerance")) {
             if (val.isDouble()) {
                 out.tolerance = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Tolerance, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15091,7 +15091,7 @@ ClipChromaKeyEffect ClipChromaKeyEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("softness")) {
             if (val.isDouble()) {
                 out.softness = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Softness, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15112,22 +15112,22 @@ ClipChromaKeyEffect ClipChromaKeyEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipChromaKeyEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Tolerance)) {
         obj.insert(QStringLiteral("tolerance"), QJsonValue(tolerance));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Softness)) {
         obj.insert(QStringLiteral("softness"), QJsonValue(softness));
     }
     if (spill.has_value()) {
@@ -15145,7 +15145,7 @@ CurvePoint CurvePoint::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15153,7 +15153,7 @@ CurvePoint CurvePoint::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15167,10 +15167,10 @@ CurvePoint CurvePoint::fromJson(const QJsonObject& obj) {
 
 QJsonObject CurvePoint::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
     return obj;
@@ -15192,7 +15192,7 @@ ClipCurvesEffect ClipCurvesEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15200,7 +15200,7 @@ ClipCurvesEffect ClipCurvesEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15208,7 +15208,7 @@ ClipCurvesEffect ClipCurvesEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15216,7 +15216,7 @@ ClipCurvesEffect ClipCurvesEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("master")) {
             if (val.isArray()) {
                 out.master = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<CurvePoint>{}; std::vector<CurvePoint> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CurvePoint::fromJson(el.toObject())); } return List<CurvePoint>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Master, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15254,16 +15254,16 @@ QJsonObject ClipCurvesEffect::toJson() const {
     if (masks.has_value()) {
         obj.insert(QStringLiteral("masks"), [&]() { QJsonArray a; for (const auto& el : (*masks)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Master)) {
         obj.insert(QStringLiteral("master"), [&]() { QJsonArray a; for (const auto& el : (master)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (r.has_value()) {
@@ -15287,7 +15287,7 @@ ClipLevelsEffect ClipLevelsEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15295,7 +15295,7 @@ ClipLevelsEffect ClipLevelsEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15303,7 +15303,7 @@ ClipLevelsEffect ClipLevelsEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15311,7 +15311,7 @@ ClipLevelsEffect ClipLevelsEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("inBlack")) {
             if (val.isDouble()) {
                 out.inBlack = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::InBlack, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15319,7 +15319,7 @@ ClipLevelsEffect ClipLevelsEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("inWhite")) {
             if (val.isDouble()) {
                 out.inWhite = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::InWhite, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15327,7 +15327,7 @@ ClipLevelsEffect ClipLevelsEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("gamma")) {
             if (val.isDouble()) {
                 out.gamma = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Gamma, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15335,7 +15335,7 @@ ClipLevelsEffect ClipLevelsEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("outBlack")) {
             if (val.isDouble()) {
                 out.outBlack = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::OutBlack, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15343,7 +15343,7 @@ ClipLevelsEffect ClipLevelsEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("outWhite")) {
             if (val.isDouble()) {
                 out.outWhite = val.toDouble();
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::OutWhite, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15357,28 +15357,28 @@ ClipLevelsEffect ClipLevelsEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipLevelsEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::InBlack)) {
         obj.insert(QStringLiteral("inBlack"), QJsonValue(inBlack));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::InWhite)) {
         obj.insert(QStringLiteral("inWhite"), QJsonValue(inWhite));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Gamma)) {
         obj.insert(QStringLiteral("gamma"), QJsonValue(gamma));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::OutBlack)) {
         obj.insert(QStringLiteral("outBlack"), QJsonValue(outBlack));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::OutWhite)) {
         obj.insert(QStringLiteral("outWhite"), QJsonValue(outWhite));
     }
     return obj;
@@ -15400,7 +15400,7 @@ ClipLiftGammaGainEffect ClipLiftGammaGainEffect::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15408,7 +15408,7 @@ ClipLiftGammaGainEffect ClipLiftGammaGainEffect::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15416,7 +15416,7 @@ ClipLiftGammaGainEffect ClipLiftGammaGainEffect::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15424,7 +15424,7 @@ ClipLiftGammaGainEffect ClipLiftGammaGainEffect::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("lift")) {
             if ((val.isArray() && val.toArray().size() == 3)) {
                 out.lift = [&]() { const QJsonArray a = val.toArray(); return std::array<double, 3>{a.at(0).toDouble(), a.at(1).toDouble(), a.at(2).toDouble()}; }();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Lift, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15432,7 +15432,7 @@ ClipLiftGammaGainEffect ClipLiftGammaGainEffect::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("gamma")) {
             if ((val.isArray() && val.toArray().size() == 3)) {
                 out.gamma = [&]() { const QJsonArray a = val.toArray(); return std::array<double, 3>{a.at(0).toDouble(), a.at(1).toDouble(), a.at(2).toDouble()}; }();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Gamma, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15440,7 +15440,7 @@ ClipLiftGammaGainEffect ClipLiftGammaGainEffect::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("gain")) {
             if ((val.isArray() && val.toArray().size() == 3)) {
                 out.gain = [&]() { const QJsonArray a = val.toArray(); return std::array<double, 3>{a.at(0).toDouble(), a.at(1).toDouble(), a.at(2).toDouble()}; }();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Gain, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15457,22 +15457,22 @@ QJsonObject ClipLiftGammaGainEffect::toJson() const {
     if (masks.has_value()) {
         obj.insert(QStringLiteral("masks"), [&]() { QJsonArray a; for (const auto& el : (*masks)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Lift)) {
         obj.insert(QStringLiteral("lift"), [&]() { const auto& tup = (lift); QJsonArray a; a.append(QJsonValue(std::get<0>(tup))); a.append(QJsonValue(std::get<1>(tup))); a.append(QJsonValue(std::get<2>(tup))); return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Gamma)) {
         obj.insert(QStringLiteral("gamma"), [&]() { const auto& tup = (gamma); QJsonArray a; a.append(QJsonValue(std::get<0>(tup))); a.append(QJsonValue(std::get<1>(tup))); a.append(QJsonValue(std::get<2>(tup))); return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Gain)) {
         obj.insert(QStringLiteral("gain"), [&]() { const auto& tup = (gain); QJsonArray a; a.append(QJsonValue(std::get<0>(tup))); a.append(QJsonValue(std::get<1>(tup))); a.append(QJsonValue(std::get<2>(tup))); return QJsonValue(a); }());
     }
     return obj;
@@ -15487,7 +15487,7 @@ ClipGrainEffect ClipGrainEffect::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15495,7 +15495,7 @@ ClipGrainEffect ClipGrainEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15503,7 +15503,7 @@ ClipGrainEffect ClipGrainEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15511,7 +15511,7 @@ ClipGrainEffect ClipGrainEffect::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("amount")) {
             if (val.isDouble()) {
                 out.amount = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Amount, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15567,16 +15567,16 @@ ClipGrainEffect ClipGrainEffect::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipGrainEffect::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Amount)) {
         obj.insert(QStringLiteral("amount"), QJsonValue(amount));
     }
     if (size.has_value()) {
@@ -15777,7 +15777,7 @@ ClipEffectOption1 ClipEffectOption1::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15785,7 +15785,7 @@ ClipEffectOption1 ClipEffectOption1::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15793,7 +15793,7 @@ ClipEffectOption1 ClipEffectOption1::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("enabled")) {
             if (val.isBool()) {
                 out.enabled = val.toBool();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Enabled, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15807,13 +15807,13 @@ ClipEffectOption1 ClipEffectOption1::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipEffectOption1::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Enabled)) {
         obj.insert(QStringLiteral("enabled"), QJsonValue(enabled));
     }
     return obj;
@@ -15855,7 +15855,7 @@ ClipTransitionOption0Crossfade ClipTransitionOption0Crossfade::fromJson(const QJ
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15863,7 +15863,7 @@ ClipTransitionOption0Crossfade ClipTransitionOption0Crossfade::fromJson(const QJ
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15884,10 +15884,10 @@ ClipTransitionOption0Crossfade ClipTransitionOption0Crossfade::fromJson(const QJ
 
 QJsonObject ClipTransitionOption0Crossfade::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
     if (easing.has_value()) {
@@ -15905,7 +15905,7 @@ ClipTransitionOption0DipToColor ClipTransitionOption0DipToColor::fromJson(const 
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15913,7 +15913,7 @@ ClipTransitionOption0DipToColor ClipTransitionOption0DipToColor::fromJson(const 
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15921,7 +15921,7 @@ ClipTransitionOption0DipToColor ClipTransitionOption0DipToColor::fromJson(const 
         else if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15942,13 +15942,13 @@ ClipTransitionOption0DipToColor ClipTransitionOption0DipToColor::fromJson(const 
 
 QJsonObject ClipTransitionOption0DipToColor::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
     if (easing.has_value()) {
@@ -15966,7 +15966,7 @@ ClipTransitionOption0Wipe ClipTransitionOption0Wipe::fromJson(const QJsonObject&
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15974,7 +15974,7 @@ ClipTransitionOption0Wipe ClipTransitionOption0Wipe::fromJson(const QJsonObject&
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -15982,7 +15982,7 @@ ClipTransitionOption0Wipe ClipTransitionOption0Wipe::fromJson(const QJsonObject&
         else if (key == QStringLiteral("direction")) {
             if (val.isString()) {
                 out.direction = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Direction, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16010,13 +16010,13 @@ ClipTransitionOption0Wipe ClipTransitionOption0Wipe::fromJson(const QJsonObject&
 
 QJsonObject ClipTransitionOption0Wipe::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Direction)) {
         obj.insert(QStringLiteral("direction"), QJsonValue(direction));
     }
     if (softness.has_value()) {
@@ -16037,7 +16037,7 @@ ClipTransitionOption0Push ClipTransitionOption0Push::fromJson(const QJsonObject&
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16045,7 +16045,7 @@ ClipTransitionOption0Push ClipTransitionOption0Push::fromJson(const QJsonObject&
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16053,7 +16053,7 @@ ClipTransitionOption0Push ClipTransitionOption0Push::fromJson(const QJsonObject&
         else if (key == QStringLiteral("direction")) {
             if (val.isString()) {
                 out.direction = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Direction, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16074,13 +16074,13 @@ ClipTransitionOption0Push ClipTransitionOption0Push::fromJson(const QJsonObject&
 
 QJsonObject ClipTransitionOption0Push::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Direction)) {
         obj.insert(QStringLiteral("direction"), QJsonValue(direction));
     }
     if (easing.has_value()) {
@@ -16098,7 +16098,7 @@ ClipTransitionOption0Slide ClipTransitionOption0Slide::fromJson(const QJsonObjec
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16106,7 +16106,7 @@ ClipTransitionOption0Slide ClipTransitionOption0Slide::fromJson(const QJsonObjec
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16114,7 +16114,7 @@ ClipTransitionOption0Slide ClipTransitionOption0Slide::fromJson(const QJsonObjec
         else if (key == QStringLiteral("direction")) {
             if (val.isString()) {
                 out.direction = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Direction, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16135,13 +16135,13 @@ ClipTransitionOption0Slide ClipTransitionOption0Slide::fromJson(const QJsonObjec
 
 QJsonObject ClipTransitionOption0Slide::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Direction)) {
         obj.insert(QStringLiteral("direction"), QJsonValue(direction));
     }
     if (easing.has_value()) {
@@ -16159,7 +16159,7 @@ ClipTransitionOption0Zoom ClipTransitionOption0Zoom::fromJson(const QJsonObject&
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16167,7 +16167,7 @@ ClipTransitionOption0Zoom ClipTransitionOption0Zoom::fromJson(const QJsonObject&
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16188,10 +16188,10 @@ ClipTransitionOption0Zoom ClipTransitionOption0Zoom::fromJson(const QJsonObject&
 
 QJsonObject ClipTransitionOption0Zoom::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
     if (easing.has_value()) {
@@ -16209,7 +16209,7 @@ ClipTransitionOption0Whip ClipTransitionOption0Whip::fromJson(const QJsonObject&
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16217,7 +16217,7 @@ ClipTransitionOption0Whip ClipTransitionOption0Whip::fromJson(const QJsonObject&
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16225,7 +16225,7 @@ ClipTransitionOption0Whip ClipTransitionOption0Whip::fromJson(const QJsonObject&
         else if (key == QStringLiteral("direction")) {
             if (val.isString()) {
                 out.direction = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Direction, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16253,13 +16253,13 @@ ClipTransitionOption0Whip ClipTransitionOption0Whip::fromJson(const QJsonObject&
 
 QJsonObject ClipTransitionOption0Whip::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Direction)) {
         obj.insert(QStringLiteral("direction"), QJsonValue(direction));
     }
     if (blur.has_value()) {
@@ -16280,7 +16280,7 @@ ClipTransitionOption0ZoomBlur ClipTransitionOption0ZoomBlur::fromJson(const QJso
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16288,7 +16288,7 @@ ClipTransitionOption0ZoomBlur ClipTransitionOption0ZoomBlur::fromJson(const QJso
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16316,10 +16316,10 @@ ClipTransitionOption0ZoomBlur ClipTransitionOption0ZoomBlur::fromJson(const QJso
 
 QJsonObject ClipTransitionOption0ZoomBlur::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
     if (blur.has_value()) {
@@ -16340,7 +16340,7 @@ ClipTransitionOption0Glitch ClipTransitionOption0Glitch::fromJson(const QJsonObj
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16348,7 +16348,7 @@ ClipTransitionOption0Glitch ClipTransitionOption0Glitch::fromJson(const QJsonObj
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16376,10 +16376,10 @@ ClipTransitionOption0Glitch ClipTransitionOption0Glitch::fromJson(const QJsonObj
 
 QJsonObject ClipTransitionOption0Glitch::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
     if (amount.has_value()) {
@@ -16400,7 +16400,7 @@ ClipTransitionOption0GradientWipe ClipTransitionOption0GradientWipe::fromJson(co
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16408,7 +16408,7 @@ ClipTransitionOption0GradientWipe ClipTransitionOption0GradientWipe::fromJson(co
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16416,7 +16416,7 @@ ClipTransitionOption0GradientWipe ClipTransitionOption0GradientWipe::fromJson(co
         else if (key == QStringLiteral("direction")) {
             if (val.isString()) {
                 out.direction = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Direction, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16469,13 +16469,13 @@ ClipTransitionOption0GradientWipe ClipTransitionOption0GradientWipe::fromJson(co
 
 QJsonObject ClipTransitionOption0GradientWipe::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Direction)) {
         obj.insert(QStringLiteral("direction"), QJsonValue(direction));
     }
     if (softness.has_value()) {
@@ -16505,7 +16505,7 @@ ClipTransitionOption0Iris ClipTransitionOption0Iris::fromJson(const QJsonObject&
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16513,7 +16513,7 @@ ClipTransitionOption0Iris ClipTransitionOption0Iris::fromJson(const QJsonObject&
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16541,10 +16541,10 @@ ClipTransitionOption0Iris ClipTransitionOption0Iris::fromJson(const QJsonObject&
 
 QJsonObject ClipTransitionOption0Iris::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
     if (softness.has_value()) {
@@ -16565,7 +16565,7 @@ ClipTransitionOption0LightLeak ClipTransitionOption0LightLeak::fromJson(const QJ
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16573,7 +16573,7 @@ ClipTransitionOption0LightLeak ClipTransitionOption0LightLeak::fromJson(const QJ
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16615,10 +16615,10 @@ ClipTransitionOption0LightLeak ClipTransitionOption0LightLeak::fromJson(const QJ
 
 QJsonObject ClipTransitionOption0LightLeak::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
     if (color.has_value()) {
@@ -16735,7 +16735,7 @@ ClipTransitionOption1 ClipTransitionOption1::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16743,7 +16743,7 @@ ClipTransitionOption1 ClipTransitionOption1::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16764,10 +16764,10 @@ ClipTransitionOption1 ClipTransitionOption1::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipTransitionOption1::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
     if (easing.has_value()) {
@@ -16812,7 +16812,7 @@ ClipTextStyleStroke ClipTextStyleStroke::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16820,7 +16820,7 @@ ClipTextStyleStroke ClipTextStyleStroke::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("widthPx")) {
             if (val.isDouble()) {
                 out.widthPx = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::WidthPx, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16834,10 +16834,10 @@ ClipTextStyleStroke ClipTextStyleStroke::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipTextStyleStroke::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::WidthPx)) {
         obj.insert(QStringLiteral("widthPx"), QJsonValue(widthPx));
     }
     return obj;
@@ -16852,7 +16852,7 @@ ClipTextStyleShadow ClipTextStyleShadow::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16860,7 +16860,7 @@ ClipTextStyleShadow ClipTextStyleShadow::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("blurPx")) {
             if (val.isDouble()) {
                 out.blurPx = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::BlurPx, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16868,7 +16868,7 @@ ClipTextStyleShadow ClipTextStyleShadow::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("offsetX")) {
             if (val.isDouble()) {
                 out.offsetX = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::OffsetX, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16876,7 +16876,7 @@ ClipTextStyleShadow ClipTextStyleShadow::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("offsetY")) {
             if (val.isDouble()) {
                 out.offsetY = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::OffsetY, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16890,16 +16890,16 @@ ClipTextStyleShadow ClipTextStyleShadow::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipTextStyleShadow::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::BlurPx)) {
         obj.insert(QStringLiteral("blurPx"), QJsonValue(blurPx));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::OffsetX)) {
         obj.insert(QStringLiteral("offsetX"), QJsonValue(offsetX));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::OffsetY)) {
         obj.insert(QStringLiteral("offsetY"), QJsonValue(offsetY));
     }
     return obj;
@@ -16914,7 +16914,7 @@ ClipTextStyleBackground ClipTextStyleBackground::fromJson(const QJsonObject& obj
         if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16922,7 +16922,7 @@ ClipTextStyleBackground ClipTextStyleBackground::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("paddingPx")) {
             if (val.isDouble()) {
                 out.paddingPx = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::PaddingPx, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16943,10 +16943,10 @@ ClipTextStyleBackground ClipTextStyleBackground::fromJson(const QJsonObject& obj
 
 QJsonObject ClipTextStyleBackground::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::PaddingPx)) {
         obj.insert(QStringLiteral("paddingPx"), QJsonValue(paddingPx));
     }
     if (radiusPx.has_value()) {
@@ -16964,7 +16964,7 @@ ShapeFillSolid ShapeFillSolid::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16972,7 +16972,7 @@ ShapeFillSolid ShapeFillSolid::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -16986,10 +16986,10 @@ ShapeFillSolid ShapeFillSolid::fromJson(const QJsonObject& obj) {
 
 QJsonObject ShapeFillSolid::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
     return obj;
@@ -17004,7 +17004,7 @@ ShapeFillLinearStopsItem ShapeFillLinearStopsItem::fromJson(const QJsonObject& o
         if (key == QStringLiteral("offset")) {
             if (val.isDouble()) {
                 out.offset = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Offset, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17012,7 +17012,7 @@ ShapeFillLinearStopsItem ShapeFillLinearStopsItem::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17026,10 +17026,10 @@ ShapeFillLinearStopsItem ShapeFillLinearStopsItem::fromJson(const QJsonObject& o
 
 QJsonObject ShapeFillLinearStopsItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Offset)) {
         obj.insert(QStringLiteral("offset"), QJsonValue(offset));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
     return obj;
@@ -17044,7 +17044,7 @@ ShapeFillLinear ShapeFillLinear::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17052,7 +17052,7 @@ ShapeFillLinear ShapeFillLinear::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("angle")) {
             if (val.isDouble()) {
                 out.angle = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Angle, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17060,7 +17060,7 @@ ShapeFillLinear ShapeFillLinear::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("stops")) {
             if (val.isArray()) {
                 out.stops = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ShapeFillLinearStopsItem>{}; std::vector<ShapeFillLinearStopsItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ShapeFillLinearStopsItem::fromJson(el.toObject())); } return List<ShapeFillLinearStopsItem>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Stops, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17074,13 +17074,13 @@ ShapeFillLinear ShapeFillLinear::fromJson(const QJsonObject& obj) {
 
 QJsonObject ShapeFillLinear::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Angle)) {
         obj.insert(QStringLiteral("angle"), QJsonValue(angle));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Stops)) {
         obj.insert(QStringLiteral("stops"), [&]() { QJsonArray a; for (const auto& el : (stops)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     return obj;
@@ -17095,7 +17095,7 @@ ShapeFillRadialStopsItem ShapeFillRadialStopsItem::fromJson(const QJsonObject& o
         if (key == QStringLiteral("offset")) {
             if (val.isDouble()) {
                 out.offset = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Offset, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17103,7 +17103,7 @@ ShapeFillRadialStopsItem ShapeFillRadialStopsItem::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17117,10 +17117,10 @@ ShapeFillRadialStopsItem ShapeFillRadialStopsItem::fromJson(const QJsonObject& o
 
 QJsonObject ShapeFillRadialStopsItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Offset)) {
         obj.insert(QStringLiteral("offset"), QJsonValue(offset));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
     return obj;
@@ -17135,7 +17135,7 @@ ShapeFillRadial ShapeFillRadial::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("type")) {
             if (val.isString()) {
                 out.type = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Type, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17143,7 +17143,7 @@ ShapeFillRadial ShapeFillRadial::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("stops")) {
             if (val.isArray()) {
                 out.stops = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ShapeFillRadialStopsItem>{}; std::vector<ShapeFillRadialStopsItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ShapeFillRadialStopsItem::fromJson(el.toObject())); } return List<ShapeFillRadialStopsItem>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Stops, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17157,10 +17157,10 @@ ShapeFillRadial ShapeFillRadial::fromJson(const QJsonObject& obj) {
 
 QJsonObject ShapeFillRadial::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Type)) {
         obj.insert(QStringLiteral("type"), QJsonValue(type));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Stops)) {
         obj.insert(QStringLiteral("stops"), [&]() { QJsonArray a; for (const auto& el : (stops)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     return obj;
@@ -17211,7 +17211,7 @@ ClipTextStyle ClipTextStyle::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("text")) {
             if (val.isString()) {
                 out.text = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Text, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17233,7 +17233,7 @@ ClipTextStyle ClipTextStyle::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("fontSizePx")) {
             if (val.isDouble()) {
                 out.fontSizePx = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::FontSizePx, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17248,7 +17248,7 @@ ClipTextStyle ClipTextStyle::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17339,7 +17339,7 @@ ClipTextStyle ClipTextStyle::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipTextStyle::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Text)) {
         obj.insert(QStringLiteral("text"), QJsonValue(text));
     }
     if (path.has_value()) {
@@ -17348,13 +17348,13 @@ QJsonObject ClipTextStyle::toJson() const {
     if (fontFamily.has_value()) {
         obj.insert(QStringLiteral("fontFamily"), QJsonValue(*fontFamily));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::FontSizePx)) {
         obj.insert(QStringLiteral("fontSizePx"), QJsonValue(fontSizePx));
     }
     if (fontWeight.has_value()) {
         obj.insert(QStringLiteral("fontWeight"), QJsonValue(*fontWeight));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
     if (align.has_value()) {
@@ -17429,7 +17429,7 @@ ClipShapeStyle ClipShapeStyle::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17568,7 +17568,7 @@ ClipShapeStyle ClipShapeStyle::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipShapeStyle::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
     if (fill.has_value()) {
@@ -17641,7 +17641,7 @@ ClipModel3DCamera ClipModel3DCamera::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipModel3DCameraMode(val.toString())) {
                     out.mode = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.setOmitted(Field::Mode, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -17652,7 +17652,7 @@ ClipModel3DCamera ClipModel3DCamera::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("azimuthDeg")) {
             if (val.isDouble()) {
                 out.azimuthDeg = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::AzimuthDeg, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17660,7 +17660,7 @@ ClipModel3DCamera ClipModel3DCamera::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("elevationDeg")) {
             if (val.isDouble()) {
                 out.elevationDeg = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::ElevationDeg, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17668,7 +17668,7 @@ ClipModel3DCamera ClipModel3DCamera::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("fovDeg")) {
             if (val.isDouble()) {
                 out.fovDeg = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::FovDeg, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17676,7 +17676,7 @@ ClipModel3DCamera ClipModel3DCamera::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("zoom")) {
             if (val.isDouble()) {
                 out.zoom = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Zoom, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17725,19 +17725,19 @@ ClipModel3DCamera ClipModel3DCamera::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipModel3DCamera::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Mode)) {
         obj.insert(QStringLiteral("mode"), QJsonValue(toJsonString(mode)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::AzimuthDeg)) {
         obj.insert(QStringLiteral("azimuthDeg"), QJsonValue(azimuthDeg));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::ElevationDeg)) {
         obj.insert(QStringLiteral("elevationDeg"), QJsonValue(elevationDeg));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::FovDeg)) {
         obj.insert(QStringLiteral("fovDeg"), QJsonValue(fovDeg));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Zoom)) {
         obj.insert(QStringLiteral("zoom"), QJsonValue(zoom));
     }
     if (targetOffset.has_value()) {
@@ -17774,7 +17774,7 @@ ClipModel3DAnimation ClipModel3DAnimation::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("loop")) {
             if (val.isBool()) {
                 out.loop = val.toBool();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Loop, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17782,7 +17782,7 @@ ClipModel3DAnimation ClipModel3DAnimation::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("speed")) {
             if (val.isDouble()) {
                 out.speed = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Speed, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17799,10 +17799,10 @@ QJsonObject ClipModel3DAnimation::toJson() const {
     if (clipName.has_value()) {
         obj.insert(QStringLiteral("clipName"), QJsonValue(*clipName));
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Loop)) {
         obj.insert(QStringLiteral("loop"), QJsonValue(loop));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Speed)) {
         obj.insert(QStringLiteral("speed"), QJsonValue(speed));
     }
     return obj;
@@ -17817,7 +17817,7 @@ ClipModel3DStyleBackgroundTrue ClipModel3DStyleBackgroundTrue::fromJson(const QJ
         if (key == QStringLiteral("transparent")) {
             if (val.isBool()) {
                 out.transparent = val.toBool();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Transparent, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17831,7 +17831,7 @@ ClipModel3DStyleBackgroundTrue ClipModel3DStyleBackgroundTrue::fromJson(const QJ
 
 QJsonObject ClipModel3DStyleBackgroundTrue::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Transparent)) {
         obj.insert(QStringLiteral("transparent"), QJsonValue(transparent));
     }
     return obj;
@@ -17846,7 +17846,7 @@ ClipModel3DStyleBackgroundFalse ClipModel3DStyleBackgroundFalse::fromJson(const 
         if (key == QStringLiteral("transparent")) {
             if (val.isBool()) {
                 out.transparent = val.toBool();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Transparent, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17854,7 +17854,7 @@ ClipModel3DStyleBackgroundFalse ClipModel3DStyleBackgroundFalse::fromJson(const 
         else if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17868,10 +17868,10 @@ ClipModel3DStyleBackgroundFalse ClipModel3DStyleBackgroundFalse::fromJson(const 
 
 QJsonObject ClipModel3DStyleBackgroundFalse::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Transparent)) {
         obj.insert(QStringLiteral("transparent"), QJsonValue(transparent));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
     return obj;
@@ -17916,7 +17916,7 @@ ClipModel3DStyleBake ClipModel3DStyleBake::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("assetId")) {
             if (val.isString()) {
                 out.assetId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::AssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17924,7 +17924,7 @@ ClipModel3DStyleBake ClipModel3DStyleBake::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("dependencyHash")) {
             if (val.isString()) {
                 out.dependencyHash = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DependencyHash, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17938,10 +17938,10 @@ ClipModel3DStyleBake ClipModel3DStyleBake::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipModel3DStyleBake::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::AssetId)) {
         obj.insert(QStringLiteral("assetId"), QJsonValue(assetId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DependencyHash)) {
         obj.insert(QStringLiteral("dependencyHash"), QJsonValue(dependencyHash));
     }
     return obj;
@@ -17956,7 +17956,7 @@ ClipModel3DStyleReference ClipModel3DStyleReference::fromJson(const QJsonObject&
         if (key == QStringLiteral("assetId")) {
             if (val.isString()) {
                 out.assetId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::AssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17964,7 +17964,7 @@ ClipModel3DStyleReference ClipModel3DStyleReference::fromJson(const QJsonObject&
         else if (key == QStringLiteral("dependencyHash")) {
             if (val.isString()) {
                 out.dependencyHash = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DependencyHash, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -17973,7 +17973,7 @@ ClipModel3DStyleReference ClipModel3DStyleReference::fromJson(const QJsonObject&
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipModel3DStyleReferencePass(val.toString())) {
                     out.pass = *parsed;
-                    out.omittedFields_.reset(2);
+                    out.setOmitted(Field::Pass, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -17997,13 +17997,13 @@ ClipModel3DStyleReference ClipModel3DStyleReference::fromJson(const QJsonObject&
 
 QJsonObject ClipModel3DStyleReference::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::AssetId)) {
         obj.insert(QStringLiteral("assetId"), QJsonValue(assetId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DependencyHash)) {
         obj.insert(QStringLiteral("dependencyHash"), QJsonValue(dependencyHash));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Pass)) {
         obj.insert(QStringLiteral("pass"), QJsonValue(toJsonString(pass)));
     }
     if (assetRevision.has_value()) {
@@ -18021,7 +18021,7 @@ ClipModel3DStyle ClipModel3DStyle::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("camera")) {
             if (val.isObject()) {
                 out.camera = ClipModel3DCamera::fromJson(val.toObject());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Camera, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18029,7 +18029,7 @@ ClipModel3DStyle ClipModel3DStyle::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("animation")) {
             if (val.isObject()) {
                 out.animation = ClipModel3DAnimation::fromJson(val.toObject());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Animation, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18038,7 +18038,7 @@ ClipModel3DStyle ClipModel3DStyle::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipModel3DStyleLighting(val.toString())) {
                     out.lighting = *parsed;
-                    out.omittedFields_.reset(2);
+                    out.setOmitted(Field::Lighting, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -18049,14 +18049,14 @@ ClipModel3DStyle ClipModel3DStyle::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("lightIntensity")) {
             if (val.isDouble()) {
                 out.lightIntensity = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::LightIntensity, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("background")) {
             out.background = fromJson_ClipModel3DStyleBackground(val);
-            out.omittedFields_.reset(4);
+            out.setOmitted(Field::Background, false);
         }
         else if (key == QStringLiteral("bake")) {
             if (val.isObject()) {
@@ -18081,19 +18081,19 @@ ClipModel3DStyle ClipModel3DStyle::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipModel3DStyle::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Camera)) {
         obj.insert(QStringLiteral("camera"), QJsonValue((camera).toJson()));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Animation)) {
         obj.insert(QStringLiteral("animation"), QJsonValue((animation).toJson()));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Lighting)) {
         obj.insert(QStringLiteral("lighting"), QJsonValue(toJsonString(lighting)));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::LightIntensity)) {
         obj.insert(QStringLiteral("lightIntensity"), QJsonValue(lightIntensity));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Background)) {
         obj.insert(QStringLiteral("background"), toJson_ClipModel3DStyleBackground(background));
     }
     if (bake.has_value()) {
@@ -18114,7 +18114,7 @@ CaptionStyleOutline CaptionStyleOutline::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18122,7 +18122,7 @@ CaptionStyleOutline CaptionStyleOutline::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("widthPx")) {
             if (val.isDouble()) {
                 out.widthPx = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::WidthPx, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18136,10 +18136,10 @@ CaptionStyleOutline CaptionStyleOutline::fromJson(const QJsonObject& obj) {
 
 QJsonObject CaptionStyleOutline::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::WidthPx)) {
         obj.insert(QStringLiteral("widthPx"), QJsonValue(widthPx));
     }
     return obj;
@@ -18154,7 +18154,7 @@ CaptionStyleBackground CaptionStyleBackground::fromJson(const QJsonObject& obj) 
         if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18162,7 +18162,7 @@ CaptionStyleBackground CaptionStyleBackground::fromJson(const QJsonObject& obj) 
         else if (key == QStringLiteral("paddingPx")) {
             if (val.isDouble()) {
                 out.paddingPx = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::PaddingPx, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18183,10 +18183,10 @@ CaptionStyleBackground CaptionStyleBackground::fromJson(const QJsonObject& obj) 
 
 QJsonObject CaptionStyleBackground::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::PaddingPx)) {
         obj.insert(QStringLiteral("paddingPx"), QJsonValue(paddingPx));
     }
     if (radiusPx.has_value()) {
@@ -18291,7 +18291,7 @@ ClipCaption ClipCaption::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("words")) {
             if (val.isArray()) {
                 out.words = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<CaptionWord>{}; std::vector<CaptionWord> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(CaptionWord::fromJson(el.toObject())); } return List<CaptionWord>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Words, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18312,7 +18312,7 @@ ClipCaption ClipCaption::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipCaption::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Words)) {
         obj.insert(QStringLiteral("words"), [&]() { QJsonArray a; for (const auto& el : (words)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (style.has_value()) {
@@ -18330,7 +18330,7 @@ ClipAnimationBeat ClipAnimationBeat::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("index")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.index = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Index, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18339,7 +18339,7 @@ ClipAnimationBeat ClipAnimationBeat::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipAnimationBeatScope(val.toString())) {
                     out.scope = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Scope, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -18363,10 +18363,10 @@ ClipAnimationBeat ClipAnimationBeat::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipAnimationBeat::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Index)) {
         obj.insert(QStringLiteral("index"), QJsonValue(static_cast<qint64>(index)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Scope)) {
         obj.insert(QStringLiteral("scope"), QJsonValue(toJsonString(scope)));
     }
     if (offsetMs.has_value()) {
@@ -18410,7 +18410,7 @@ CustomClipAnimationMask CustomClipAnimationMask::fromJson(const QJsonObject& obj
         if (key == QStringLiteral("direction")) {
             if (val.isString()) {
                 out.direction = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Direction, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18418,7 +18418,7 @@ CustomClipAnimationMask CustomClipAnimationMask::fromJson(const QJsonObject& obj
         else if (key == QStringLiteral("softness")) {
             if (val.isDouble()) {
                 out.softness = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Softness, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18432,10 +18432,10 @@ CustomClipAnimationMask CustomClipAnimationMask::fromJson(const QJsonObject& obj
 
 QJsonObject CustomClipAnimationMask::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Direction)) {
         obj.insert(QStringLiteral("direction"), QJsonValue(direction));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Softness)) {
         obj.insert(QStringLiteral("softness"), QJsonValue(softness));
     }
     return obj;
@@ -18476,7 +18476,7 @@ CustomClipAnimationBakedFrom CustomClipAnimationBakedFrom::fromJson(const QJsonO
         if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18507,7 +18507,7 @@ CustomClipAnimationBakedFrom CustomClipAnimationBakedFrom::fromJson(const QJsonO
 
 QJsonObject CustomClipAnimationBakedFrom::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
     if (clipId.has_value()) {
@@ -18563,7 +18563,7 @@ CustomClipAnimation CustomClipAnimation::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("curves")) {
             if (val.isArray()) {
                 out.curves = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<AnimationPropertyCurve>{}; std::vector<AnimationPropertyCurve> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationPropertyCurve::fromJson(el.toObject())); } return List<AnimationPropertyCurve>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Curves, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18603,7 +18603,7 @@ QJsonObject CustomClipAnimation::toJson() const {
     if (timeBase.has_value()) {
         obj.insert(QStringLiteral("timeBase"), QJsonValue(toJsonString(*timeBase)));
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Curves)) {
         obj.insert(QStringLiteral("curves"), [&]() { QJsonArray a; for (const auto& el : (curves)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (mask.has_value()) {
@@ -18646,14 +18646,14 @@ ClipAnimationStyleTracksItemKeyframesItem ClipAnimationStyleTracksItemKeyframesI
         if (key == QStringLiteral("t")) {
             if (val.isDouble()) {
                 out.t = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::T, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("value")) {
             out.value = fromJson_ClipAnimationStyleTracksItemKeyframesItemValue(val);
-            out.omittedFields_.reset(1);
+            out.setOmitted(Field::Value, false);
         }
         else if (key == QStringLiteral("easing")) {
             if (val.isString()) {
@@ -18671,10 +18671,10 @@ ClipAnimationStyleTracksItemKeyframesItem ClipAnimationStyleTracksItemKeyframesI
 
 QJsonObject ClipAnimationStyleTracksItemKeyframesItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::T)) {
         obj.insert(QStringLiteral("t"), QJsonValue(t));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Value)) {
         obj.insert(QStringLiteral("value"), toJson_ClipAnimationStyleTracksItemKeyframesItemValue(value));
     }
     if (easing.has_value()) {
@@ -18692,7 +18692,7 @@ ClipAnimationStyleTracksItem ClipAnimationStyleTracksItem::fromJson(const QJsonO
         if (key == QStringLiteral("target")) {
             if (val.isString()) {
                 out.target = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Target, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18700,7 +18700,7 @@ ClipAnimationStyleTracksItem ClipAnimationStyleTracksItem::fromJson(const QJsonO
         else if (key == QStringLiteral("keyframes")) {
             if (val.isArray()) {
                 out.keyframes = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipAnimationStyleTracksItemKeyframesItem>{}; std::vector<ClipAnimationStyleTracksItemKeyframesItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipAnimationStyleTracksItemKeyframesItem::fromJson(el.toObject())); } return List<ClipAnimationStyleTracksItemKeyframesItem>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Keyframes, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18714,10 +18714,10 @@ ClipAnimationStyleTracksItem ClipAnimationStyleTracksItem::fromJson(const QJsonO
 
 QJsonObject ClipAnimationStyleTracksItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Target)) {
         obj.insert(QStringLiteral("target"), QJsonValue(target));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Keyframes)) {
         obj.insert(QStringLiteral("keyframes"), [&]() { QJsonArray a; for (const auto& el : (keyframes)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     return obj;
@@ -18732,7 +18732,7 @@ ClipAnimationTextAnimatorOption0 ClipAnimationTextAnimatorOption0::fromJson(cons
         if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18740,7 +18740,7 @@ ClipAnimationTextAnimatorOption0 ClipAnimationTextAnimatorOption0::fromJson(cons
         else if (key == QStringLiteral("from")) {
             if (val.isDouble()) {
                 out.from = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::From, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18748,7 +18748,7 @@ ClipAnimationTextAnimatorOption0 ClipAnimationTextAnimatorOption0::fromJson(cons
         else if (key == QStringLiteral("to")) {
             if (val.isDouble()) {
                 out.to = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::To, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18797,13 +18797,13 @@ ClipAnimationTextAnimatorOption0 ClipAnimationTextAnimatorOption0::fromJson(cons
 
 QJsonObject ClipAnimationTextAnimatorOption0::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::From)) {
         obj.insert(QStringLiteral("from"), QJsonValue(from));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::To)) {
         obj.insert(QStringLiteral("to"), QJsonValue(to));
     }
     if (decimals.has_value()) {
@@ -18833,7 +18833,7 @@ ClipAnimationTextAnimatorOption1 ClipAnimationTextAnimatorOption1::fromJson(cons
         if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18861,7 +18861,7 @@ ClipAnimationTextAnimatorOption1 ClipAnimationTextAnimatorOption1::fromJson(cons
 
 QJsonObject ClipAnimationTextAnimatorOption1::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
     if (charset.has_value()) {
@@ -18914,7 +18914,7 @@ ClipAnimationStagger ClipAnimationStagger::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("unit")) {
             if (val.isString()) {
                 out.unit = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Unit, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18922,7 +18922,7 @@ ClipAnimationStagger ClipAnimationStagger::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("offsetMs")) {
             if (val.isDouble()) {
                 out.offsetMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::OffsetMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18947,10 +18947,10 @@ ClipAnimationStagger ClipAnimationStagger::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipAnimationStagger::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Unit)) {
         obj.insert(QStringLiteral("unit"), QJsonValue(unit));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::OffsetMs)) {
         obj.insert(QStringLiteral("offsetMs"), QJsonValue(offsetMs));
     }
     if (from.has_value()) {
@@ -18968,7 +18968,7 @@ ClipAnimationCaret ClipAnimationCaret::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("color")) {
             if (val.isString()) {
                 out.color = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Color, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18976,7 +18976,7 @@ ClipAnimationCaret ClipAnimationCaret::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("widthPx")) {
             if (val.isDouble()) {
                 out.widthPx = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::WidthPx, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18984,7 +18984,7 @@ ClipAnimationCaret ClipAnimationCaret::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("blinkPeriodMs")) {
             if (val.isDouble()) {
                 out.blinkPeriodMs = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::BlinkPeriodMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -18998,13 +18998,13 @@ ClipAnimationCaret ClipAnimationCaret::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipAnimationCaret::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Color)) {
         obj.insert(QStringLiteral("color"), QJsonValue(color));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::WidthPx)) {
         obj.insert(QStringLiteral("widthPx"), QJsonValue(widthPx));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::BlinkPeriodMs)) {
         obj.insert(QStringLiteral("blinkPeriodMs"), QJsonValue(blinkPeriodMs));
     }
     return obj;
@@ -19019,7 +19019,7 @@ ClipAnimation ClipAnimation::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19028,7 +19028,7 @@ ClipAnimation ClipAnimation::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipAnimationRole(val.toString())) {
                     out.role = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Role, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -19039,7 +19039,7 @@ ClipAnimation ClipAnimation::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("preset")) {
             if (val.isString()) {
                 out.preset = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Preset, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19047,7 +19047,7 @@ ClipAnimation ClipAnimation::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19123,16 +19123,16 @@ ClipAnimation ClipAnimation::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipAnimation::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Role)) {
         obj.insert(QStringLiteral("role"), QJsonValue(toJsonString(role)));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Preset)) {
         obj.insert(QStringLiteral("preset"), QJsonValue(preset));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
     if (delayMs.has_value()) {
@@ -19178,7 +19178,7 @@ TimelineClipAnimationLinksItemOption0 TimelineClipAnimationLinksItemOption0::fro
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TimelineClipAnimationLinksItemOption0Target(val.toString())) {
                     out.target = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.setOmitted(Field::Target, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -19189,7 +19189,7 @@ TimelineClipAnimationLinksItemOption0 TimelineClipAnimationLinksItemOption0::fro
         else if (key == QStringLiteral("sourceClipId")) {
             if (val.isString()) {
                 out.sourceClipId = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::SourceClipId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19198,7 +19198,7 @@ TimelineClipAnimationLinksItemOption0 TimelineClipAnimationLinksItemOption0::fro
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TimelineClipAnimationLinksItemOption0Source(val.toString())) {
                     out.source = *parsed;
-                    out.omittedFields_.reset(2);
+                    out.setOmitted(Field::Source, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -19243,13 +19243,13 @@ TimelineClipAnimationLinksItemOption0 TimelineClipAnimationLinksItemOption0::fro
 
 QJsonObject TimelineClipAnimationLinksItemOption0::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Target)) {
         obj.insert(QStringLiteral("target"), QJsonValue(toJsonString(target)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::SourceClipId)) {
         obj.insert(QStringLiteral("sourceClipId"), QJsonValue(sourceClipId));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Source)) {
         obj.insert(QStringLiteral("source"), QJsonValue(toJsonString(source)));
     }
     if (timeOffsetMs.has_value()) {
@@ -19276,7 +19276,7 @@ TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem TimelineClipAnimatio
         if (key == QStringLiteral("timeMs")) {
             if (val.isDouble()) {
                 out.timeMs = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::TimeMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19284,7 +19284,7 @@ TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem TimelineClipAnimatio
         else if (key == QStringLiteral("value")) {
             if (val.isDouble()) {
                 out.value = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Value, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19298,10 +19298,10 @@ TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem TimelineClipAnimatio
 
 QJsonObject TimelineClipAnimationLinksItemOption1AmplitudeKeyframesItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::TimeMs)) {
         obj.insert(QStringLiteral("timeMs"), QJsonValue(timeMs));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Value)) {
         obj.insert(QStringLiteral("value"), QJsonValue(value));
     }
     return obj;
@@ -19317,7 +19317,7 @@ TimelineClipAnimationLinksItemOption1 TimelineClipAnimationLinksItemOption1::fro
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TimelineClipAnimationLinksItemOption1Target(val.toString())) {
                     out.target = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.setOmitted(Field::Target, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -19328,7 +19328,7 @@ TimelineClipAnimationLinksItemOption1 TimelineClipAnimationLinksItemOption1::fro
         else if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19336,7 +19336,7 @@ TimelineClipAnimationLinksItemOption1 TimelineClipAnimationLinksItemOption1::fro
         else if (key == QStringLiteral("amplitude")) {
             if (val.isDouble()) {
                 out.amplitude = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Amplitude, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19351,7 +19351,7 @@ TimelineClipAnimationLinksItemOption1 TimelineClipAnimationLinksItemOption1::fro
         else if (key == QStringLiteral("frequencyHz")) {
             if (val.isDouble()) {
                 out.frequencyHz = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::FrequencyHz, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19372,19 +19372,19 @@ TimelineClipAnimationLinksItemOption1 TimelineClipAnimationLinksItemOption1::fro
 
 QJsonObject TimelineClipAnimationLinksItemOption1::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Target)) {
         obj.insert(QStringLiteral("target"), QJsonValue(toJsonString(target)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Amplitude)) {
         obj.insert(QStringLiteral("amplitude"), QJsonValue(amplitude));
     }
     if (amplitudeKeyframes.has_value()) {
         obj.insert(QStringLiteral("amplitudeKeyframes"), [&]() { QJsonArray a; for (const auto& el : (*amplitudeKeyframes)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::FrequencyHz)) {
         obj.insert(QStringLiteral("frequencyHz"), QJsonValue(frequencyHz));
     }
     if (seed.has_value()) {
@@ -19429,7 +19429,7 @@ ClipMask ClipMask::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("kind")) {
             if (val.isString()) {
                 out.kind = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Kind, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19499,7 +19499,7 @@ ClipMask ClipMask::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipMask::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(kind));
     }
     if (x.has_value()) {
@@ -19538,7 +19538,7 @@ ClipMatte ClipMatte::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("sourceClipId")) {
             if (val.isString()) {
                 out.sourceClipId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::SourceClipId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19546,7 +19546,7 @@ ClipMatte ClipMatte::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("mode")) {
             if (val.isString()) {
                 out.mode = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Mode, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19567,10 +19567,10 @@ ClipMatte ClipMatte::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipMatte::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::SourceClipId)) {
         obj.insert(QStringLiteral("sourceClipId"), QJsonValue(sourceClipId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Mode)) {
         obj.insert(QStringLiteral("mode"), QJsonValue(mode));
     }
     if (invert.has_value()) {
@@ -19588,7 +19588,7 @@ ClipGeneratedMatteSourceRange ClipGeneratedMatteSourceRange::fromJson(const QJso
         if (key == QStringLiteral("fromMs")) {
             if (val.isDouble()) {
                 out.fromMs = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::FromMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19596,7 +19596,7 @@ ClipGeneratedMatteSourceRange ClipGeneratedMatteSourceRange::fromJson(const QJso
         else if (key == QStringLiteral("toMs")) {
             if (val.isDouble()) {
                 out.toMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::ToMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19610,10 +19610,10 @@ ClipGeneratedMatteSourceRange ClipGeneratedMatteSourceRange::fromJson(const QJso
 
 QJsonObject ClipGeneratedMatteSourceRange::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::FromMs)) {
         obj.insert(QStringLiteral("fromMs"), QJsonValue(fromMs));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::ToMs)) {
         obj.insert(QStringLiteral("toMs"), QJsonValue(toMs));
     }
     return obj;
@@ -19654,7 +19654,7 @@ ClipGeneratedMatteVersionsItem ClipGeneratedMatteVersionsItem::fromJson(const QJ
         if (key == QStringLiteral("assetId")) {
             if (val.isString()) {
                 out.assetId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::AssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19662,7 +19662,7 @@ ClipGeneratedMatteVersionsItem ClipGeneratedMatteVersionsItem::fromJson(const QJ
         else if (key == QStringLiteral("sourceAssetId")) {
             if (val.isString()) {
                 out.sourceAssetId = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::SourceAssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19670,7 +19670,7 @@ ClipGeneratedMatteVersionsItem ClipGeneratedMatteVersionsItem::fromJson(const QJ
         else if (key == QStringLiteral("createdAt")) {
             if (val.isString()) {
                 out.createdAt = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::CreatedAt, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19684,7 +19684,7 @@ ClipGeneratedMatteVersionsItem ClipGeneratedMatteVersionsItem::fromJson(const QJ
         }
         else if (key == QStringLiteral("settings")) {
             out.settings = val;
-            out.omittedFields_.reset(3);
+            out.setOmitted(Field::Settings, false);
         }
         else {
             out.extras.insert(key, val);
@@ -19695,19 +19695,19 @@ ClipGeneratedMatteVersionsItem ClipGeneratedMatteVersionsItem::fromJson(const QJ
 
 QJsonObject ClipGeneratedMatteVersionsItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::AssetId)) {
         obj.insert(QStringLiteral("assetId"), QJsonValue(assetId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::SourceAssetId)) {
         obj.insert(QStringLiteral("sourceAssetId"), QJsonValue(sourceAssetId));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::CreatedAt)) {
         obj.insert(QStringLiteral("createdAt"), QJsonValue(createdAt));
     }
     if (jobId.has_value()) {
         obj.insert(QStringLiteral("jobId"), QJsonValue(*jobId));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Settings)) {
         obj.insert(QStringLiteral("settings"), settings);
     }
     return obj;
@@ -19722,7 +19722,7 @@ ClipGeneratedMatte ClipGeneratedMatte::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("assetId")) {
             if (val.isString()) {
                 out.assetId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::AssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19730,7 +19730,7 @@ ClipGeneratedMatte ClipGeneratedMatte::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("sourceAssetId")) {
             if (val.isString()) {
                 out.sourceAssetId = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::SourceAssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19738,14 +19738,14 @@ ClipGeneratedMatte ClipGeneratedMatte::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("sourceRange")) {
             if (val.isObject()) {
                 out.sourceRange = ClipGeneratedMatteSourceRange::fromJson(val.toObject());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::SourceRange, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("settings")) {
             out.settings = val;
-            out.omittedFields_.reset(3);
+            out.setOmitted(Field::Settings, false);
         }
         else if (key == QStringLiteral("invert")) {
             if (val.isBool()) {
@@ -19802,16 +19802,16 @@ ClipGeneratedMatte ClipGeneratedMatte::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipGeneratedMatte::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::AssetId)) {
         obj.insert(QStringLiteral("assetId"), QJsonValue(assetId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::SourceAssetId)) {
         obj.insert(QStringLiteral("sourceAssetId"), QJsonValue(sourceAssetId));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::SourceRange)) {
         obj.insert(QStringLiteral("sourceRange"), QJsonValue((sourceRange).toJson()));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Settings)) {
         obj.insert(QStringLiteral("settings"), settings);
     }
     if (invert.has_value()) {
@@ -19844,7 +19844,7 @@ TrackBindingOffset TrackBindingOffset::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19852,7 +19852,7 @@ TrackBindingOffset TrackBindingOffset::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19866,10 +19866,10 @@ TrackBindingOffset TrackBindingOffset::fromJson(const QJsonObject& obj) {
 
 QJsonObject TrackBindingOffset::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
     return obj;
@@ -19884,7 +19884,7 @@ TrackBinding TrackBinding::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("trackId")) {
             if (val.isString()) {
                 out.trackId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::TrackId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19893,7 +19893,7 @@ TrackBinding TrackBinding::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TrackBindingMode(val.toString())) {
                     out.mode = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Mode, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -19938,10 +19938,10 @@ TrackBinding TrackBinding::fromJson(const QJsonObject& obj) {
 
 QJsonObject TrackBinding::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::TrackId)) {
         obj.insert(QStringLiteral("trackId"), QJsonValue(trackId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Mode)) {
         obj.insert(QStringLiteral("mode"), QJsonValue(toJsonString(mode)));
     }
     if (offset.has_value()) {
@@ -19968,7 +19968,7 @@ ReframeSample ReframeSample::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("sourceMs")) {
             if (val.isDouble()) {
                 out.sourceMs = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::SourceMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19976,7 +19976,7 @@ ReframeSample ReframeSample::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -19984,7 +19984,7 @@ ReframeSample ReframeSample::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20019,13 +20019,13 @@ ReframeSample ReframeSample::fromJson(const QJsonObject& obj) {
 
 QJsonObject ReframeSample::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::SourceMs)) {
         obj.insert(QStringLiteral("sourceMs"), QJsonValue(sourceMs));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
     if (width.has_value()) {
@@ -20049,7 +20049,7 @@ ReframeKeyframe ReframeKeyframe::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("sourceMs")) {
             if (val.isDouble()) {
                 out.sourceMs = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::SourceMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20057,7 +20057,7 @@ ReframeKeyframe ReframeKeyframe::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20065,7 +20065,7 @@ ReframeKeyframe ReframeKeyframe::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20086,13 +20086,13 @@ ReframeKeyframe ReframeKeyframe::fromJson(const QJsonObject& obj) {
 
 QJsonObject ReframeKeyframe::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::SourceMs)) {
         obj.insert(QStringLiteral("sourceMs"), QJsonValue(sourceMs));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
     if (zoom.has_value()) {
@@ -20111,7 +20111,7 @@ ClipReframe ClipReframe::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipReframeMode(val.toString())) {
                     out.mode = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.setOmitted(Field::Mode, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -20184,7 +20184,7 @@ ClipReframe ClipReframe::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipReframe::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Mode)) {
         obj.insert(QStringLiteral("mode"), QJsonValue(toJsonString(mode)));
     }
     if (trackId.has_value()) {
@@ -20223,7 +20223,7 @@ ClipTimeRemapKeyframesItem ClipTimeRemapKeyframesItem::fromJson(const QJsonObjec
         if (key == QStringLiteral("t")) {
             if (val.isDouble()) {
                 out.t = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::T, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20231,7 +20231,7 @@ ClipTimeRemapKeyframesItem ClipTimeRemapKeyframesItem::fromJson(const QJsonObjec
         else if (key == QStringLiteral("sourceMs")) {
             if (val.isDouble()) {
                 out.sourceMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::SourceMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20252,10 +20252,10 @@ ClipTimeRemapKeyframesItem ClipTimeRemapKeyframesItem::fromJson(const QJsonObjec
 
 QJsonObject ClipTimeRemapKeyframesItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::T)) {
         obj.insert(QStringLiteral("t"), QJsonValue(t));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::SourceMs)) {
         obj.insert(QStringLiteral("sourceMs"), QJsonValue(sourceMs));
     }
     if (easing.has_value()) {
@@ -20273,7 +20273,7 @@ ClipTimeRemap ClipTimeRemap::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("keyframes")) {
             if (val.isArray()) {
                 out.keyframes = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipTimeRemapKeyframesItem>{}; std::vector<ClipTimeRemapKeyframesItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipTimeRemapKeyframesItem::fromJson(el.toObject())); } return List<ClipTimeRemapKeyframesItem>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Keyframes, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20287,7 +20287,7 @@ ClipTimeRemap ClipTimeRemap::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipTimeRemap::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Keyframes)) {
         obj.insert(QStringLiteral("keyframes"), [&]() { QJsonArray a; for (const auto& el : (keyframes)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     return obj;
@@ -20328,7 +20328,7 @@ MidiExpressionPoint MidiExpressionPoint::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("tick")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.tick = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Tick, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20336,7 +20336,7 @@ MidiExpressionPoint MidiExpressionPoint::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("value")) {
             if (val.isDouble()) {
                 out.value = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Value, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20350,10 +20350,10 @@ MidiExpressionPoint MidiExpressionPoint::fromJson(const QJsonObject& obj) {
 
 QJsonObject MidiExpressionPoint::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Tick)) {
         obj.insert(QStringLiteral("tick"), QJsonValue(static_cast<qint64>(tick)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Value)) {
         obj.insert(QStringLiteral("value"), QJsonValue(value));
     }
     return obj;
@@ -20425,7 +20425,7 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20433,7 +20433,7 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("pitch")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.pitch = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Pitch, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20441,7 +20441,7 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("velocity")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.velocity = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Velocity, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20449,7 +20449,7 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("startTick")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.startTick = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::StartTick, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20457,7 +20457,7 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("durationTick")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.durationTick = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::DurationTick, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20499,19 +20499,19 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
 
 QJsonObject MidiNote::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Pitch)) {
         obj.insert(QStringLiteral("pitch"), QJsonValue(static_cast<qint64>(pitch)));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Velocity)) {
         obj.insert(QStringLiteral("velocity"), QJsonValue(static_cast<qint64>(velocity)));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::StartTick)) {
         obj.insert(QStringLiteral("startTick"), QJsonValue(static_cast<qint64>(startTick)));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::DurationTick)) {
         obj.insert(QStringLiteral("durationTick"), QJsonValue(static_cast<qint64>(durationTick)));
     }
     if (muted.has_value()) {
@@ -20538,7 +20538,7 @@ MidiControllerPoint MidiControllerPoint::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20546,7 +20546,7 @@ MidiControllerPoint MidiControllerPoint::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("tick")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.tick = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Tick, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20554,7 +20554,7 @@ MidiControllerPoint MidiControllerPoint::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("value")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.value = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Value, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20568,13 +20568,13 @@ MidiControllerPoint MidiControllerPoint::fromJson(const QJsonObject& obj) {
 
 QJsonObject MidiControllerPoint::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Tick)) {
         obj.insert(QStringLiteral("tick"), QJsonValue(static_cast<qint64>(tick)));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Value)) {
         obj.insert(QStringLiteral("value"), QJsonValue(static_cast<qint64>(value)));
     }
     return obj;
@@ -20589,7 +20589,7 @@ MidiControllerLane MidiControllerLane::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20598,7 +20598,7 @@ MidiControllerLane MidiControllerLane::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_MidiControllerKind(val.toString())) {
                     out.kind = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Kind, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -20641,7 +20641,7 @@ MidiControllerLane MidiControllerLane::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("points")) {
             if (val.isArray()) {
                 out.points = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MidiControllerPoint>{}; std::vector<MidiControllerPoint> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MidiControllerPoint::fromJson(el.toObject())); } return List<MidiControllerPoint>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Points, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20655,10 +20655,10 @@ MidiControllerLane MidiControllerLane::fromJson(const QJsonObject& obj) {
 
 QJsonObject MidiControllerLane::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(toJsonString(kind)));
     }
     if (cc.has_value()) {
@@ -20673,7 +20673,7 @@ QJsonObject MidiControllerLane::toJson() const {
     if (interpolation.has_value()) {
         obj.insert(QStringLiteral("interpolation"), QJsonValue(toJsonString(*interpolation)));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Points)) {
         obj.insert(QStringLiteral("points"), [&]() { QJsonArray a; for (const auto& el : (points)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     return obj;
@@ -20689,7 +20689,7 @@ ClipHarmony ClipHarmony::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipHarmonyStyle(val.toString())) {
                     out.style = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.setOmitted(Field::Style, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -20701,7 +20701,7 @@ ClipHarmony ClipHarmony::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipHarmonyInput(val.toString())) {
                     out.input = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Input, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -20857,10 +20857,10 @@ ClipHarmony ClipHarmony::fromJson(const QJsonObject& obj) {
 
 QJsonObject ClipHarmony::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Style)) {
         obj.insert(QStringLiteral("style"), QJsonValue(toJsonString(style)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Input)) {
         obj.insert(QStringLiteral("input"), QJsonValue(toJsonString(input)));
     }
     if (chordTrackId.has_value()) {
@@ -20926,7 +20926,7 @@ TimelineClipPatternRowCyclesValue TimelineClipPatternRowCyclesValue::fromJson(co
         if (key == QStringLiteral("cycleOffset")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.cycleOffset = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::CycleOffset, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20954,7 +20954,7 @@ TimelineClipPatternRowCyclesValue TimelineClipPatternRowCyclesValue::fromJson(co
 
 QJsonObject TimelineClipPatternRowCyclesValue::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::CycleOffset)) {
         obj.insert(QStringLiteral("cycleOffset"), QJsonValue(static_cast<qint64>(cycleOffset)));
     }
     if (lastCycle.has_value()) {
@@ -20975,7 +20975,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20983,7 +20983,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("trackId")) {
             if (val.isString()) {
                 out.trackId = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::TrackId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20991,7 +20991,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("name")) {
             if (val.isString()) {
                 out.name = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Name, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -20999,7 +20999,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("startMs")) {
             if (val.isDouble()) {
                 out.startMs = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::StartMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -21007,7 +21007,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -21058,7 +21058,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TimelineClipMediaType(val.toString())) {
                     out.mediaType = *parsed;
-                    out.omittedFields_.reset(5);
+                    out.setOmitted(Field::MediaType, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -21070,7 +21070,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TimelineClipSourceType(val.toString())) {
                     out.sourceType = *parsed;
-                    out.omittedFields_.reset(6);
+                    out.setOmitted(Field::SourceType, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -21324,7 +21324,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TimelineClipStatus(val.toString())) {
                     out.status = *parsed;
-                    out.omittedFields_.reset(7);
+                    out.setOmitted(Field::Status, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -21335,7 +21335,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("locked")) {
             if (val.isBool()) {
                 out.locked = val.toBool();
-                out.omittedFields_.reset(8);
+                out.setOmitted(Field::Locked, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -21357,7 +21357,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("versions")) {
             if (val.isArray()) {
                 out.versions = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipVersion>{}; std::vector<ClipVersion> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipVersion::fromJson(el.toObject())); } return List<ClipVersion>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(9);
+                out.setOmitted(Field::Versions, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -21718,19 +21718,19 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
 
 QJsonObject TimelineClip::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::TrackId)) {
         obj.insert(QStringLiteral("trackId"), QJsonValue(trackId));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Name)) {
         obj.insert(QStringLiteral("name"), QJsonValue(name));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::StartMs)) {
         obj.insert(QStringLiteral("startMs"), QJsonValue(startMs));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
     if (inPointMs.has_value()) {
@@ -21751,10 +21751,10 @@ QJsonObject TimelineClip::toJson() const {
     if (quantize.has_value()) {
         obj.insert(QStringLiteral("quantize"), QJsonValue(((quantize->get())).toJson()));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::MediaType)) {
         obj.insert(QStringLiteral("mediaType"), QJsonValue(toJsonString(mediaType)));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::SourceType)) {
         obj.insert(QStringLiteral("sourceType"), QJsonValue(toJsonString(sourceType)));
     }
     if (bindingKind.has_value()) {
@@ -21863,10 +21863,10 @@ QJsonObject TimelineClip::toJson() const {
     if (beatId.has_value()) {
         obj.insert(QStringLiteral("beatId"), QJsonValue(*beatId));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::Status)) {
         obj.insert(QStringLiteral("status"), QJsonValue(toJsonString(status)));
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::Locked)) {
         obj.insert(QStringLiteral("locked"), QJsonValue(locked));
     }
     if (muted.has_value()) {
@@ -21875,7 +21875,7 @@ QJsonObject TimelineClip::toJson() const {
     if (hidden.has_value()) {
         obj.insert(QStringLiteral("hidden"), QJsonValue(*hidden));
     }
-    if (!omittedFields_.test(9)) {
+    if (has(Field::Versions)) {
         obj.insert(QStringLiteral("versions"), [&]() { QJsonArray a; for (const auto& el : (versions)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (opacity.has_value()) {
@@ -22037,7 +22037,7 @@ TimelineMarker TimelineMarker::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22045,7 +22045,7 @@ TimelineMarker TimelineMarker::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("timeMs")) {
             if (val.isDouble()) {
                 out.timeMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::TimeMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22053,7 +22053,7 @@ TimelineMarker TimelineMarker::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("label")) {
             if (val.isString()) {
                 out.label = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Label, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22095,13 +22095,13 @@ TimelineMarker TimelineMarker::fromJson(const QJsonObject& obj) {
 
 QJsonObject TimelineMarker::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::TimeMs)) {
         obj.insert(QStringLiteral("timeMs"), QJsonValue(timeMs));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Label)) {
         obj.insert(QStringLiteral("label"), QJsonValue(label));
     }
     if (color.has_value()) {
@@ -22128,7 +22128,7 @@ TimelineDocumentStoryboardMaterializationsItem TimelineDocumentStoryboardMateria
         if (key == QStringLiteral("boardId")) {
             if (val.isString()) {
                 out.boardId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::BoardId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22136,7 +22136,7 @@ TimelineDocumentStoryboardMaterializationsItem TimelineDocumentStoryboardMateria
         else if (key == QStringLiteral("elementKeys")) {
             if (val.isArray()) {
                 out.elementKeys = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::ElementKeys, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22161,10 +22161,10 @@ TimelineDocumentStoryboardMaterializationsItem TimelineDocumentStoryboardMateria
 
 QJsonObject TimelineDocumentStoryboardMaterializationsItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::BoardId)) {
         obj.insert(QStringLiteral("boardId"), QJsonValue(boardId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::ElementKeys)) {
         obj.insert(QStringLiteral("elementKeys"), [&]() { QJsonArray a; for (const auto& el : (elementKeys)) { a.append(QJsonValue(el)); } return QJsonValue(a); }());
     }
     if (stage.has_value()) {
@@ -22182,7 +22182,7 @@ TranscriptLine TranscriptLine::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22190,7 +22190,7 @@ TranscriptLine TranscriptLine::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("text")) {
             if (val.isString()) {
                 out.text = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Text, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22198,7 +22198,7 @@ TranscriptLine TranscriptLine::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("beatStartMs")) {
             if (val.isDouble()) {
                 out.beatStartMs = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::BeatStartMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22206,7 +22206,7 @@ TranscriptLine TranscriptLine::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("clipIds")) {
             if (val.isArray()) {
                 out.clipIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::ClipIds, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22220,16 +22220,16 @@ TranscriptLine TranscriptLine::fromJson(const QJsonObject& obj) {
 
 QJsonObject TranscriptLine::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Text)) {
         obj.insert(QStringLiteral("text"), QJsonValue(text));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::BeatStartMs)) {
         obj.insert(QStringLiteral("beatStartMs"), QJsonValue(beatStartMs));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::ClipIds)) {
         obj.insert(QStringLiteral("clipIds"), [&]() { QJsonArray a; for (const auto& el : (clipIds)) { a.append(QJsonValue(el)); } return QJsonValue(a); }());
     }
     return obj;
@@ -22244,7 +22244,7 @@ TimelineTempoTimeSignature TimelineTempoTimeSignature::fromJson(const QJsonObjec
         if (key == QStringLiteral("beatsPerBar")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.beatsPerBar = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::BeatsPerBar, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22252,7 +22252,7 @@ TimelineTempoTimeSignature TimelineTempoTimeSignature::fromJson(const QJsonObjec
         else if (key == QStringLiteral("beatUnit")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.beatUnit = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::BeatUnit, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22266,10 +22266,10 @@ TimelineTempoTimeSignature TimelineTempoTimeSignature::fromJson(const QJsonObjec
 
 QJsonObject TimelineTempoTimeSignature::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::BeatsPerBar)) {
         obj.insert(QStringLiteral("beatsPerBar"), QJsonValue(static_cast<qint64>(beatsPerBar)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::BeatUnit)) {
         obj.insert(QStringLiteral("beatUnit"), QJsonValue(static_cast<qint64>(beatUnit)));
     }
     return obj;
@@ -22284,7 +22284,7 @@ TimelineTempo TimelineTempo::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("bpm")) {
             if (val.isDouble()) {
                 out.bpm = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Bpm, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22292,7 +22292,7 @@ TimelineTempo TimelineTempo::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("offsetMs")) {
             if (val.isDouble()) {
                 out.offsetMs = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::OffsetMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22300,7 +22300,7 @@ TimelineTempo TimelineTempo::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("timeSignature")) {
             if (val.isObject()) {
                 out.timeSignature = TimelineTempoTimeSignature::fromJson(val.toObject());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::TimeSignature, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22321,13 +22321,13 @@ TimelineTempo TimelineTempo::fromJson(const QJsonObject& obj) {
 
 QJsonObject TimelineTempo::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Bpm)) {
         obj.insert(QStringLiteral("bpm"), QJsonValue(bpm));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::OffsetMs)) {
         obj.insert(QStringLiteral("offsetMs"), QJsonValue(offsetMs));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::TimeSignature)) {
         obj.insert(QStringLiteral("timeSignature"), QJsonValue((timeSignature).toJson()));
     }
     if (key.has_value()) {
@@ -22345,7 +22345,7 @@ TimelineMasterChannel TimelineMasterChannel::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("volumeDb")) {
             if (val.isDouble()) {
                 out.volumeDb = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::VolumeDb, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22380,7 +22380,7 @@ TimelineMasterChannel TimelineMasterChannel::fromJson(const QJsonObject& obj) {
 
 QJsonObject TimelineMasterChannel::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::VolumeDb)) {
         obj.insert(QStringLiteral("volumeDb"), QJsonValue(volumeDb));
     }
     if (pan.has_value()) {
@@ -22442,7 +22442,7 @@ ProductionReferenceBinding ProductionReferenceBinding::fromJson(const QJsonObjec
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ProductionReferenceKind(val.toString())) {
                     out.kind = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.setOmitted(Field::Kind, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -22453,7 +22453,7 @@ ProductionReferenceBinding ProductionReferenceBinding::fromJson(const QJsonObjec
         else if (key == QStringLiteral("asset_id")) {
             if (val.isString()) {
                 out.asset_id = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::AssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22481,10 +22481,10 @@ ProductionReferenceBinding ProductionReferenceBinding::fromJson(const QJsonObjec
 
 QJsonObject ProductionReferenceBinding::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(toJsonString(kind)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::AssetId)) {
         obj.insert(QStringLiteral("asset_id"), QJsonValue(asset_id));
     }
     if (entity_id.has_value()) {
@@ -22505,7 +22505,7 @@ CreativeContextOrigin CreativeContextOrigin::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("document_id")) {
             if (val.isString()) {
                 out.document_id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::DocumentId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22514,7 +22514,7 @@ CreativeContextOrigin CreativeContextOrigin::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_CreativeContextOriginDocumentKind(val.toString())) {
                     out.document_kind = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::DocumentKind, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -22538,10 +22538,10 @@ CreativeContextOrigin CreativeContextOrigin::fromJson(const QJsonObject& obj) {
 
 QJsonObject CreativeContextOrigin::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::DocumentId)) {
         obj.insert(QStringLiteral("document_id"), QJsonValue(document_id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DocumentKind)) {
         obj.insert(QStringLiteral("document_kind"), QJsonValue(toJsonString(document_kind)));
     }
     if (authoring_fingerprint.has_value()) {
@@ -22559,7 +22559,7 @@ CreativeContext CreativeContext::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("schema_version")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.schema_version = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::SchemaVersion, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22636,7 +22636,7 @@ CreativeContext CreativeContext::fromJson(const QJsonObject& obj) {
 
 QJsonObject CreativeContext::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::SchemaVersion)) {
         obj.insert(QStringLiteral("schema_version"), QJsonValue(static_cast<qint64>(schema_version)));
     }
     if (product_name.has_value()) {
@@ -22678,7 +22678,7 @@ TimelineSetupGenerationSettingsVideo TimelineSetupGenerationSettingsVideo::fromJ
         if (key == QStringLiteral("provider")) {
             if (val.isString()) {
                 out.provider = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Provider, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22686,7 +22686,7 @@ TimelineSetupGenerationSettingsVideo TimelineSetupGenerationSettingsVideo::fromJ
         else if (key == QStringLiteral("model")) {
             if (val.isString()) {
                 out.model = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Model, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22700,10 +22700,10 @@ TimelineSetupGenerationSettingsVideo TimelineSetupGenerationSettingsVideo::fromJ
 
 QJsonObject TimelineSetupGenerationSettingsVideo::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Provider)) {
         obj.insert(QStringLiteral("provider"), QJsonValue(provider));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Model)) {
         obj.insert(QStringLiteral("model"), QJsonValue(model));
     }
     return obj;
@@ -22718,7 +22718,7 @@ TimelineSetupGenerationSettingsVoice TimelineSetupGenerationSettingsVoice::fromJ
         if (key == QStringLiteral("provider")) {
             if (val.isString()) {
                 out.provider = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Provider, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22726,7 +22726,7 @@ TimelineSetupGenerationSettingsVoice TimelineSetupGenerationSettingsVoice::fromJ
         else if (key == QStringLiteral("model")) {
             if (val.isString()) {
                 out.model = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Model, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22734,7 +22734,7 @@ TimelineSetupGenerationSettingsVoice TimelineSetupGenerationSettingsVoice::fromJ
         else if (key == QStringLiteral("voice")) {
             if (val.isString()) {
                 out.voice = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Voice, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22748,13 +22748,13 @@ TimelineSetupGenerationSettingsVoice TimelineSetupGenerationSettingsVoice::fromJ
 
 QJsonObject TimelineSetupGenerationSettingsVoice::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Provider)) {
         obj.insert(QStringLiteral("provider"), QJsonValue(provider));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Model)) {
         obj.insert(QStringLiteral("model"), QJsonValue(model));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Voice)) {
         obj.insert(QStringLiteral("voice"), QJsonValue(voice));
     }
     return obj;
@@ -22806,7 +22806,7 @@ TimelineSetupPreparedGenerationRequestsItem TimelineSetupPreparedGenerationReque
         if (key == QStringLiteral("clip_id")) {
             if (val.isString()) {
                 out.clip_id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::ClipId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22814,7 +22814,7 @@ TimelineSetupPreparedGenerationRequestsItem TimelineSetupPreparedGenerationReque
         else if (key == QStringLiteral("request_id")) {
             if (val.isString()) {
                 out.request_id = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::RequestId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22823,7 +22823,7 @@ TimelineSetupPreparedGenerationRequestsItem TimelineSetupPreparedGenerationReque
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TimelineSetupPreparedGenerationRequestsItemKind(val.toString())) {
                     out.kind = *parsed;
-                    out.omittedFields_.reset(2);
+                    out.setOmitted(Field::Kind, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -22854,13 +22854,13 @@ TimelineSetupPreparedGenerationRequestsItem TimelineSetupPreparedGenerationReque
 
 QJsonObject TimelineSetupPreparedGenerationRequestsItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::ClipId)) {
         obj.insert(QStringLiteral("clip_id"), QJsonValue(clip_id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::RequestId)) {
         obj.insert(QStringLiteral("request_id"), QJsonValue(request_id));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(toJsonString(kind)));
     }
     if (beat_id.has_value()) {
@@ -22881,7 +22881,7 @@ TimelineSetupPreparedGeneration TimelineSetupPreparedGeneration::fromJson(const 
         if (key == QStringLiteral("batch_id")) {
             if (val.isString()) {
                 out.batch_id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::BatchId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22889,7 +22889,7 @@ TimelineSetupPreparedGeneration TimelineSetupPreparedGeneration::fromJson(const 
         else if (key == QStringLiteral("fingerprint")) {
             if (val.isString()) {
                 out.fingerprint = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Fingerprint, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22898,7 +22898,7 @@ TimelineSetupPreparedGeneration TimelineSetupPreparedGeneration::fromJson(const 
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TimelineSetupPreparedGenerationStatus(val.toString())) {
                     out.status = *parsed;
-                    out.omittedFields_.reset(2);
+                    out.setOmitted(Field::Status, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -22909,7 +22909,7 @@ TimelineSetupPreparedGeneration TimelineSetupPreparedGeneration::fromJson(const 
         else if (key == QStringLiteral("requests")) {
             if (val.isArray()) {
                 out.requests = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineSetupPreparedGenerationRequestsItem>{}; std::vector<TimelineSetupPreparedGenerationRequestsItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineSetupPreparedGenerationRequestsItem::fromJson(el.toObject())); } return List<TimelineSetupPreparedGenerationRequestsItem>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Requests, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22923,16 +22923,16 @@ TimelineSetupPreparedGeneration TimelineSetupPreparedGeneration::fromJson(const 
 
 QJsonObject TimelineSetupPreparedGeneration::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::BatchId)) {
         obj.insert(QStringLiteral("batch_id"), QJsonValue(batch_id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Fingerprint)) {
         obj.insert(QStringLiteral("fingerprint"), QJsonValue(fingerprint));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Status)) {
         obj.insert(QStringLiteral("status"), QJsonValue(toJsonString(status)));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Requests)) {
         obj.insert(QStringLiteral("requests"), [&]() { QJsonArray a; for (const auto& el : (requests)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     return obj;
@@ -22947,7 +22947,7 @@ ProductionSpeechBindingVoice ProductionSpeechBindingVoice::fromJson(const QJsonO
         if (key == QStringLiteral("provider")) {
             if (val.isString()) {
                 out.provider = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Provider, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22955,7 +22955,7 @@ ProductionSpeechBindingVoice ProductionSpeechBindingVoice::fromJson(const QJsonO
         else if (key == QStringLiteral("model")) {
             if (val.isString()) {
                 out.model = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Model, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22963,7 +22963,7 @@ ProductionSpeechBindingVoice ProductionSpeechBindingVoice::fromJson(const QJsonO
         else if (key == QStringLiteral("voice")) {
             if (val.isString()) {
                 out.voice = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Voice, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -22980,13 +22980,13 @@ ProductionSpeechBindingVoice ProductionSpeechBindingVoice::fromJson(const QJsonO
 
 QJsonObject ProductionSpeechBindingVoice::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Provider)) {
         obj.insert(QStringLiteral("provider"), QJsonValue(provider));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Model)) {
         obj.insert(QStringLiteral("model"), QJsonValue(model));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Voice)) {
         obj.insert(QStringLiteral("voice"), QJsonValue(voice));
     }
     if (settings.has_value()) {
@@ -23091,7 +23091,7 @@ ProductionReference ProductionReference::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("uri")) {
             if (val.isString()) {
                 out.uri = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Uri, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23119,7 +23119,7 @@ ProductionReference ProductionReference::fromJson(const QJsonObject& obj) {
 
 QJsonObject ProductionReference::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Uri)) {
         obj.insert(QStringLiteral("uri"), QJsonValue(uri));
     }
     if (name.has_value()) {
@@ -23140,7 +23140,7 @@ ProductionProtectedInput ProductionProtectedInput::fromJson(const QJsonObject& o
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23149,7 +23149,7 @@ ProductionProtectedInput ProductionProtectedInput::fromJson(const QJsonObject& o
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ProductionProtectedContentKind(val.toString())) {
                     out.kind = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::Kind, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -23181,7 +23181,7 @@ ProductionProtectedInput ProductionProtectedInput::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("allowed_transformations")) {
             if (val.isArray()) {
                 out.allowed_transformations = [&]() { std::vector<ProductionProtectedTransformation> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJsonString_ProductionProtectedTransformation(el.toString()).value_or(ProductionProtectedTransformation{})); } return v; }();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::AllowedTransformations, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23195,10 +23195,10 @@ ProductionProtectedInput ProductionProtectedInput::fromJson(const QJsonObject& o
 
 QJsonObject ProductionProtectedInput::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(toJsonString(kind)));
     }
     if (asset_id.has_value()) {
@@ -23210,7 +23210,7 @@ QJsonObject ProductionProtectedInput::toJson() const {
     if (value.has_value()) {
         obj.insert(QStringLiteral("value"), QJsonValue(*value));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::AllowedTransformations)) {
         obj.insert(QStringLiteral("allowed_transformations"), [&]() { QJsonArray a; for (const auto& el : (allowed_transformations)) { a.append(QJsonValue(toJsonString(el))); } return QJsonValue(a); }());
     }
     return obj;
@@ -23225,7 +23225,7 @@ Production Production::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("schema_version")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.schema_version = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::SchemaVersion, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23256,7 +23256,7 @@ Production Production::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ProductionSpeechMode(val.toString())) {
                     out.speech_mode = *parsed;
-                    out.omittedFields_.reset(1);
+                    out.setOmitted(Field::SpeechMode, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -23327,7 +23327,7 @@ Production Production::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("requested_take_count")) {
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.requested_take_count = static_cast<int64_t>(val.toInteger());
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::RequestedTakeCount, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23341,7 +23341,7 @@ Production Production::fromJson(const QJsonObject& obj) {
 
 QJsonObject Production::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::SchemaVersion)) {
         obj.insert(QStringLiteral("schema_version"), QJsonValue(static_cast<qint64>(schema_version)));
     }
     if (editorial_purpose.has_value()) {
@@ -23350,7 +23350,7 @@ QJsonObject Production::toJson() const {
     if (visual_treatment.has_value()) {
         obj.insert(QStringLiteral("visual_treatment"), QJsonValue(toJsonString(*visual_treatment)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::SpeechMode)) {
         obj.insert(QStringLiteral("speech_mode"), QJsonValue(toJsonString(speech_mode)));
     }
     if (speech_binding.has_value()) {
@@ -23377,7 +23377,7 @@ QJsonObject Production::toJson() const {
     if (local_direction.has_value()) {
         obj.insert(QStringLiteral("local_direction"), QJsonValue(*local_direction));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::RequestedTakeCount)) {
         obj.insert(QStringLiteral("requested_take_count"), QJsonValue(static_cast<qint64>(requested_take_count)));
     }
     return obj;
@@ -23392,7 +23392,7 @@ TimelineBeat TimelineBeat::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23400,7 +23400,7 @@ TimelineBeat TimelineBeat::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("prompt")) {
             if (val.isString()) {
                 out.prompt = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Prompt, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23408,7 +23408,7 @@ TimelineBeat TimelineBeat::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("duration_ms")) {
             if (val.isDouble()) {
                 out.duration_ms = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23464,13 +23464,13 @@ TimelineBeat TimelineBeat::fromJson(const QJsonObject& obj) {
 
 QJsonObject TimelineBeat::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Prompt)) {
         obj.insert(QStringLiteral("prompt"), QJsonValue(prompt));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("duration_ms"), QJsonValue(duration_ms));
     }
     if (transition.has_value()) {
@@ -23503,7 +23503,7 @@ TimelineSetupDirectorModel TimelineSetupDirectorModel::fromJson(const QJsonObjec
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23511,7 +23511,7 @@ TimelineSetupDirectorModel TimelineSetupDirectorModel::fromJson(const QJsonObjec
         else if (key == QStringLiteral("provider")) {
             if (val.isString()) {
                 out.provider = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Provider, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23532,10 +23532,10 @@ TimelineSetupDirectorModel TimelineSetupDirectorModel::fromJson(const QJsonObjec
 
 QJsonObject TimelineSetupDirectorModel::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Provider)) {
         obj.insert(QStringLiteral("provider"), QJsonValue(provider));
     }
     if (name.has_value()) {
@@ -23554,7 +23554,7 @@ TimelineSetup TimelineSetup::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TimelineSetupStage(val.toString())) {
                     out.stage = *parsed;
-                    out.omittedFields_.reset(0);
+                    out.setOmitted(Field::Stage, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -23565,7 +23565,7 @@ TimelineSetup TimelineSetup::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("brief")) {
             if (val.isString()) {
                 out.brief = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Brief, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23635,10 +23635,10 @@ TimelineSetup TimelineSetup::fromJson(const QJsonObject& obj) {
 
 QJsonObject TimelineSetup::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Stage)) {
         obj.insert(QStringLiteral("stage"), QJsonValue(toJsonString(stage)));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Brief)) {
         obj.insert(QStringLiteral("brief"), QJsonValue(brief));
     }
     if (format.has_value()) {
@@ -23677,7 +23677,7 @@ TimelineSourceScenesValue TimelineSourceScenesValue::fromJson(const QJsonObject&
         if (key == QStringLiteral("groupId")) {
             if (val.isString()) {
                 out.groupId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::GroupId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23685,7 +23685,7 @@ TimelineSourceScenesValue TimelineSourceScenesValue::fromJson(const QJsonObject&
         else if (key == QStringLiteral("hash")) {
             if (val.isString()) {
                 out.hash = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Hash, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23699,10 +23699,10 @@ TimelineSourceScenesValue TimelineSourceScenesValue::fromJson(const QJsonObject&
 
 QJsonObject TimelineSourceScenesValue::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::GroupId)) {
         obj.insert(QStringLiteral("groupId"), QJsonValue(groupId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Hash)) {
         obj.insert(QStringLiteral("hash"), QJsonValue(hash));
     }
     return obj;
@@ -23717,7 +23717,7 @@ TimelineSource TimelineSource::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("lang")) {
             if (val.isString()) {
                 out.lang = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Lang, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23725,7 +23725,7 @@ TimelineSource TimelineSource::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("code")) {
             if (val.isString()) {
                 out.code = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Code, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23733,14 +23733,14 @@ TimelineSource TimelineSource::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("bakedAt")) {
             if (val.isString()) {
                 out.bakedAt = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::BakedAt, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("scenes")) {
             out.scenes = val;
-            out.omittedFields_.reset(3);
+            out.setOmitted(Field::Scenes, false);
         }
         else {
             out.extras.insert(key, val);
@@ -23751,16 +23751,16 @@ TimelineSource TimelineSource::fromJson(const QJsonObject& obj) {
 
 QJsonObject TimelineSource::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Lang)) {
         obj.insert(QStringLiteral("lang"), QJsonValue(lang));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Code)) {
         obj.insert(QStringLiteral("code"), QJsonValue(code));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::BakedAt)) {
         obj.insert(QStringLiteral("bakedAt"), QJsonValue(bakedAt));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Scenes)) {
         obj.insert(QStringLiteral("scenes"), scenes);
     }
     return obj;
@@ -23775,7 +23775,7 @@ MediaTrackSample MediaTrackSample::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("sourceMs")) {
             if (val.isDouble()) {
                 out.sourceMs = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::SourceMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23845,7 +23845,7 @@ MediaTrackSample MediaTrackSample::fromJson(const QJsonObject& obj) {
 
 QJsonObject MediaTrackSample::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::SourceMs)) {
         obj.insert(QStringLiteral("sourceMs"), QJsonValue(sourceMs));
     }
     if (x.has_value()) {
@@ -23927,7 +23927,7 @@ MediaTrack MediaTrack::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23935,7 +23935,7 @@ MediaTrack MediaTrack::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("clipId")) {
             if (val.isString()) {
                 out.clipId = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::ClipId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23943,7 +23943,7 @@ MediaTrack MediaTrack::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("sourceAssetId")) {
             if (val.isString()) {
                 out.sourceAssetId = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::SourceAssetId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23951,7 +23951,7 @@ MediaTrack MediaTrack::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("name")) {
             if (val.isString()) {
                 out.name = val.toString();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Name, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23960,7 +23960,7 @@ MediaTrack MediaTrack::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_MediaTrackKind(val.toString())) {
                     out.kind = *parsed;
-                    out.omittedFields_.reset(4);
+                    out.setOmitted(Field::Kind, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -23971,7 +23971,7 @@ MediaTrack MediaTrack::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("sourceStartMs")) {
             if (val.isDouble()) {
                 out.sourceStartMs = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::SourceStartMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23979,7 +23979,7 @@ MediaTrack MediaTrack::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("sourceEndMs")) {
             if (val.isDouble()) {
                 out.sourceEndMs = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::SourceEndMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -23987,7 +23987,7 @@ MediaTrack MediaTrack::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("samples")) {
             if (val.isArray()) {
                 out.samples = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MediaTrackSample>{}; std::vector<MediaTrackSample> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MediaTrackSample::fromJson(el.toObject())); } return List<MediaTrackSample>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::Samples, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24003,7 +24003,7 @@ MediaTrack MediaTrack::fromJson(const QJsonObject& obj) {
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_MediaTrackStatus(val.toString())) {
                     out.status = *parsed;
-                    out.omittedFields_.reset(8);
+                    out.setOmitted(Field::Status, false);
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -24027,34 +24027,34 @@ MediaTrack MediaTrack::fromJson(const QJsonObject& obj) {
 
 QJsonObject MediaTrack::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::ClipId)) {
         obj.insert(QStringLiteral("clipId"), QJsonValue(clipId));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::SourceAssetId)) {
         obj.insert(QStringLiteral("sourceAssetId"), QJsonValue(sourceAssetId));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Name)) {
         obj.insert(QStringLiteral("name"), QJsonValue(name));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Kind)) {
         obj.insert(QStringLiteral("kind"), QJsonValue(toJsonString(kind)));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::SourceStartMs)) {
         obj.insert(QStringLiteral("sourceStartMs"), QJsonValue(sourceStartMs));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::SourceEndMs)) {
         obj.insert(QStringLiteral("sourceEndMs"), QJsonValue(sourceEndMs));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::Samples)) {
         obj.insert(QStringLiteral("samples"), [&]() { QJsonArray a; for (const auto& el : (samples)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (confidence.has_value()) {
         obj.insert(QStringLiteral("confidence"), QJsonValue(*confidence));
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::Status)) {
         obj.insert(QStringLiteral("status"), QJsonValue(toJsonString(status)));
     }
     if (provenance.has_value()) {
@@ -24072,7 +24072,7 @@ TimelineCamera2dPosition TimelineCamera2dPosition::fromJson(const QJsonObject& o
         if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24080,7 +24080,7 @@ TimelineCamera2dPosition TimelineCamera2dPosition::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24094,10 +24094,10 @@ TimelineCamera2dPosition TimelineCamera2dPosition::fromJson(const QJsonObject& o
 
 QJsonObject TimelineCamera2dPosition::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
     return obj;
@@ -24112,7 +24112,7 @@ TimelineCamera2dKeyframesItemPosition TimelineCamera2dKeyframesItemPosition::fro
         if (key == QStringLiteral("x")) {
             if (val.isDouble()) {
                 out.x = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::X, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24120,7 +24120,7 @@ TimelineCamera2dKeyframesItemPosition TimelineCamera2dKeyframesItemPosition::fro
         else if (key == QStringLiteral("y")) {
             if (val.isDouble()) {
                 out.y = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Y, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24134,10 +24134,10 @@ TimelineCamera2dKeyframesItemPosition TimelineCamera2dKeyframesItemPosition::fro
 
 QJsonObject TimelineCamera2dKeyframesItemPosition::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::X)) {
         obj.insert(QStringLiteral("x"), QJsonValue(x));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Y)) {
         obj.insert(QStringLiteral("y"), QJsonValue(y));
     }
     return obj;
@@ -24152,7 +24152,7 @@ TimelineCamera2dKeyframesItem TimelineCamera2dKeyframesItem::fromJson(const QJso
         if (key == QStringLiteral("timeMs")) {
             if (val.isDouble()) {
                 out.timeMs = val.toDouble();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::TimeMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24160,7 +24160,7 @@ TimelineCamera2dKeyframesItem TimelineCamera2dKeyframesItem::fromJson(const QJso
         else if (key == QStringLiteral("position")) {
             if (val.isObject()) {
                 out.position = TimelineCamera2dKeyframesItemPosition::fromJson(val.toObject());
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Position, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24168,7 +24168,7 @@ TimelineCamera2dKeyframesItem TimelineCamera2dKeyframesItem::fromJson(const QJso
         else if (key == QStringLiteral("depthPx")) {
             if (val.isDouble()) {
                 out.depthPx = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::DepthPx, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24196,13 +24196,13 @@ TimelineCamera2dKeyframesItem TimelineCamera2dKeyframesItem::fromJson(const QJso
 
 QJsonObject TimelineCamera2dKeyframesItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::TimeMs)) {
         obj.insert(QStringLiteral("timeMs"), QJsonValue(timeMs));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Position)) {
         obj.insert(QStringLiteral("position"), QJsonValue((position).toJson()));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::DepthPx)) {
         obj.insert(QStringLiteral("depthPx"), QJsonValue(depthPx));
     }
     if (focusDepthPx.has_value()) {
@@ -24223,7 +24223,7 @@ TimelineCamera2d TimelineCamera2d::fromJson(const QJsonObject& obj) {
         if (key == QStringLiteral("position")) {
             if (val.isObject()) {
                 out.position = TimelineCamera2dPosition::fromJson(val.toObject());
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Position, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24231,7 +24231,7 @@ TimelineCamera2d TimelineCamera2d::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("depthPx")) {
             if (val.isDouble()) {
                 out.depthPx = val.toDouble();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::DepthPx, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24239,7 +24239,7 @@ TimelineCamera2d TimelineCamera2d::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("focalLengthPx")) {
             if (val.isDouble()) {
                 out.focalLengthPx = val.toDouble();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::FocalLengthPx, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24274,13 +24274,13 @@ TimelineCamera2d TimelineCamera2d::fromJson(const QJsonObject& obj) {
 
 QJsonObject TimelineCamera2d::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Position)) {
         obj.insert(QStringLiteral("position"), QJsonValue((position).toJson()));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::DepthPx)) {
         obj.insert(QStringLiteral("depthPx"), QJsonValue(depthPx));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::FocalLengthPx)) {
         obj.insert(QStringLiteral("focalLengthPx"), QJsonValue(focalLengthPx));
     }
     if (focusDepthPx.has_value()) {
@@ -24318,7 +24318,7 @@ TimelineDocument TimelineDocument::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("tracks")) {
             if (val.isArray()) {
                 out.tracks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return Rows<TimelineTrack>{}; std::vector<Box<TimelineTrack>> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(Box<TimelineTrack>(TimelineTrack::fromJson(el.toObject()))); } return Rows<TimelineTrack>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Tracks, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24333,7 +24333,7 @@ TimelineDocument TimelineDocument::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("clips")) {
             if (val.isArray()) {
                 out.clips = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return Rows<TimelineClip>{}; std::vector<Box<TimelineClip>> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(Box<TimelineClip>(TimelineClip::fromJson(el.toObject()))); } return Rows<TimelineClip>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::Clips, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24341,7 +24341,7 @@ TimelineDocument TimelineDocument::fromJson(const QJsonObject& obj) {
         else if (key == QStringLiteral("markers")) {
             if (val.isArray()) {
                 out.markers = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineMarker>{}; std::vector<TimelineMarker> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineMarker::fromJson(el.toObject())); } return List<TimelineMarker>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Markers, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24450,16 +24450,16 @@ QJsonObject TimelineDocument::toJson() const {
     if (dropFrame.has_value()) {
         obj.insert(QStringLiteral("dropFrame"), QJsonValue(*dropFrame));
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Tracks)) {
         obj.insert(QStringLiteral("tracks"), [&]() { QJsonArray a; for (const auto& el : (tracks)) { a.append(QJsonValue((el.get()).toJson())); } return QJsonValue(a); }());
     }
     if (trackFolders.has_value()) {
         obj.insert(QStringLiteral("trackFolders"), [&]() { QJsonArray a; for (const auto& el : (*trackFolders)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::Clips)) {
         obj.insert(QStringLiteral("clips"), [&]() { QJsonArray a; for (const auto& el : (clips)) { a.append(QJsonValue((el.get()).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Markers)) {
         obj.insert(QStringLiteral("markers"), [&]() { QJsonArray a; for (const auto& el : (markers)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (storyboardMaterializations.has_value()) {
@@ -24519,7 +24519,7 @@ TimelineSequenceResponseStoryboardMaterializationsItem TimelineSequenceResponseS
         if (key == QStringLiteral("boardId")) {
             if (val.isString()) {
                 out.boardId = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::BoardId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24527,7 +24527,7 @@ TimelineSequenceResponseStoryboardMaterializationsItem TimelineSequenceResponseS
         else if (key == QStringLiteral("elementKeys")) {
             if (val.isArray()) {
                 out.elementKeys = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::ElementKeys, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24552,10 +24552,10 @@ TimelineSequenceResponseStoryboardMaterializationsItem TimelineSequenceResponseS
 
 QJsonObject TimelineSequenceResponseStoryboardMaterializationsItem::toJson() const {
     QJsonObject obj = extras;
-    if (!omittedFields_.test(0)) {
+    if (has(Field::BoardId)) {
         obj.insert(QStringLiteral("boardId"), QJsonValue(boardId));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::ElementKeys)) {
         obj.insert(QStringLiteral("elementKeys"), [&]() { QJsonArray a; for (const auto& el : (elementKeys)) { a.append(QJsonValue(el)); } return QJsonValue(a); }());
     }
     if (stage.has_value()) {
@@ -24587,7 +24587,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("id")) {
             if (val.isString()) {
                 out.id = val.toString();
-                out.omittedFields_.reset(0);
+                out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24595,7 +24595,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("projectId")) {
             if (val.isString()) {
                 out.projectId = val.toString();
-                out.omittedFields_.reset(1);
+                out.setOmitted(Field::ProjectId, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24610,7 +24610,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("name")) {
             if (val.isString()) {
                 out.name = val.toString();
-                out.omittedFields_.reset(2);
+                out.setOmitted(Field::Name, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24618,7 +24618,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("fps")) {
             if (val.isDouble()) {
                 out.fps = val.toDouble();
-                out.omittedFields_.reset(3);
+                out.setOmitted(Field::Fps, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24626,7 +24626,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("width")) {
             if (val.isDouble()) {
                 out.width = val.toDouble();
-                out.omittedFields_.reset(4);
+                out.setOmitted(Field::Width, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24634,7 +24634,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("height")) {
             if (val.isDouble()) {
                 out.height = val.toDouble();
-                out.omittedFields_.reset(5);
+                out.setOmitted(Field::Height, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24642,7 +24642,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("durationMs")) {
             if (val.isDouble()) {
                 out.durationMs = val.toDouble();
-                out.omittedFields_.reset(6);
+                out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24650,7 +24650,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("tracks")) {
             if (val.isArray()) {
                 out.tracks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return Rows<TimelineTrack>{}; std::vector<Box<TimelineTrack>> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(Box<TimelineTrack>(TimelineTrack::fromJson(el.toObject()))); } return Rows<TimelineTrack>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(7);
+                out.setOmitted(Field::Tracks, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24665,7 +24665,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("clips")) {
             if (val.isArray()) {
                 out.clips = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return Rows<TimelineClip>{}; std::vector<Box<TimelineClip>> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(Box<TimelineClip>(TimelineClip::fromJson(el.toObject()))); } return Rows<TimelineClip>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(8);
+                out.setOmitted(Field::Clips, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24673,7 +24673,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("markers")) {
             if (val.isArray()) {
                 out.markers = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineMarker>{}; std::vector<TimelineMarker> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineMarker::fromJson(el.toObject())); } return List<TimelineMarker>(v.begin(), v.end()); }();
-                out.omittedFields_.reset(9);
+                out.setOmitted(Field::Markers, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24770,7 +24770,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("createdAt")) {
             if (val.isString()) {
                 out.createdAt = val.toString();
-                out.omittedFields_.reset(10);
+                out.setOmitted(Field::CreatedAt, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24778,7 +24778,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         else if (key == QStringLiteral("updatedAt")) {
             if (val.isString()) {
                 out.updatedAt = val.toString();
-                out.omittedFields_.reset(11);
+                out.setOmitted(Field::UpdatedAt, false);
             } else {
                 out.extras.insert(key, val);
             }
@@ -24805,40 +24805,40 @@ QJsonObject TimelineSequenceResponse::toJson() const {
     if (dropFrame.has_value()) {
         obj.insert(QStringLiteral("dropFrame"), QJsonValue(*dropFrame));
     }
-    if (!omittedFields_.test(0)) {
+    if (has(Field::Id)) {
         obj.insert(QStringLiteral("id"), QJsonValue(id));
     }
-    if (!omittedFields_.test(1)) {
+    if (has(Field::ProjectId)) {
         obj.insert(QStringLiteral("projectId"), QJsonValue(projectId));
     }
     if (workflowId.has_value()) {
         obj.insert(QStringLiteral("workflowId"), QJsonValue(*workflowId));
     }
-    if (!omittedFields_.test(2)) {
+    if (has(Field::Name)) {
         obj.insert(QStringLiteral("name"), QJsonValue(name));
     }
-    if (!omittedFields_.test(3)) {
+    if (has(Field::Fps)) {
         obj.insert(QStringLiteral("fps"), QJsonValue(fps));
     }
-    if (!omittedFields_.test(4)) {
+    if (has(Field::Width)) {
         obj.insert(QStringLiteral("width"), QJsonValue(width));
     }
-    if (!omittedFields_.test(5)) {
+    if (has(Field::Height)) {
         obj.insert(QStringLiteral("height"), QJsonValue(height));
     }
-    if (!omittedFields_.test(6)) {
+    if (has(Field::DurationMs)) {
         obj.insert(QStringLiteral("durationMs"), QJsonValue(durationMs));
     }
-    if (!omittedFields_.test(7)) {
+    if (has(Field::Tracks)) {
         obj.insert(QStringLiteral("tracks"), [&]() { QJsonArray a; for (const auto& el : (tracks)) { a.append(QJsonValue((el.get()).toJson())); } return QJsonValue(a); }());
     }
     if (trackFolders.has_value()) {
         obj.insert(QStringLiteral("trackFolders"), [&]() { QJsonArray a; for (const auto& el : (*trackFolders)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(8)) {
+    if (has(Field::Clips)) {
         obj.insert(QStringLiteral("clips"), [&]() { QJsonArray a; for (const auto& el : (clips)) { a.append(QJsonValue((el.get()).toJson())); } return QJsonValue(a); }());
     }
-    if (!omittedFields_.test(9)) {
+    if (has(Field::Markers)) {
         obj.insert(QStringLiteral("markers"), [&]() { QJsonArray a; for (const auto& el : (markers)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (storyboardMaterializations.has_value()) {
@@ -24886,10 +24886,10 @@ QJsonObject TimelineSequenceResponse::toJson() const {
             obj.insert(QStringLiteral("camera2d"), QJsonValue(QJsonValue::Null));
         }
     }
-    if (!omittedFields_.test(10)) {
+    if (has(Field::CreatedAt)) {
         obj.insert(QStringLiteral("createdAt"), QJsonValue(createdAt));
     }
-    if (!omittedFields_.test(11)) {
+    if (has(Field::UpdatedAt)) {
         obj.insert(QStringLiteral("updatedAt"), QJsonValue(updatedAt));
     }
     if (schemaVersion.has_value()) {

@@ -233,12 +233,12 @@ bool validFableEffectKind(const QString& kind) {
 }
 
 bool validFableEffect(const schema::TrackFableEffect& eff) {
-    if (eff.omittedFields_.test(3) || eff.extras.contains(QStringLiteral("kind"))) {
+    if (!eff.has(schema::TrackFableEffect::Field::Kind) || eff.extras.contains(QStringLiteral("kind"))) {
         // Unknown kind string would be routed to extras by generated enum parser.
         return false;
     }
     if (!validFableEffectKind(schema::toJsonString(eff.kind))) { return false; }
-    if (!eff.omittedFields_.test(4) && !eff.params.isUndefined()) {
+    if (eff.has(schema::TrackFableEffect::Field::Params) && !eff.params.isUndefined()) {
         if (!eff.params.isObject()) { return false; }
         const QJsonObject obj = eff.params.toObject();
         for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
@@ -294,7 +294,7 @@ QString validateExpressionCurve(const std::optional<schema::List<schema::MidiExp
 }
 
 QString validateTrack(const schema::TimelineTrack& track) {
-    if (track.omittedFields_.test(2) || track.extras.contains(QStringLiteral("type"))) {
+    if (!track.has(schema::TimelineTrack::Field::Type) || track.extras.contains(QStringLiteral("type"))) {
         return QStringLiteral("track %1: unknown type").arg(track.id);
     }
     if (track.extras.contains(QStringLiteral("automationMode"))) {
@@ -345,7 +345,7 @@ QString validateSingleMidiNote(const schema::MidiNote& n) {
 QString validateClip(const schema::TimelineClip& clip, const QSet<QString>& trackIds,
                      bool checkNotes, bool checkControllers,
                      const QList<QPair<qsizetype, qsizetype>>* noteRanges = nullptr) {
-    if (clip.omittedFields_.test(5) || clip.extras.contains(QStringLiteral("mediaType"))) {
+    if (!clip.has(schema::TimelineClip::Field::MediaType) || clip.extras.contains(QStringLiteral("mediaType"))) {
         return QStringLiteral("clip %1: unknown mediaType").arg(clip.id);
     }
     if (!trackIds.contains(clip.trackId)) {
@@ -467,7 +467,7 @@ schema::Root updateClipAt(const schema::Root& root,
     if (updated == oldBox.get()) { return root; }
     schema::Document next = *root;
     next.clips = next.clips.set(index, schema::Box<schema::TimelineClip>(std::move(updated)));
-    next.omittedFields_.reset(8);
+    next.setOmitted(schema::Document::Field::Clips, false);
     return std::make_shared<const schema::Document>(std::move(next));
 }
 
@@ -488,7 +488,7 @@ schema::Root updateTrackAt(const schema::Root& root,
     if (updated == oldBox.get()) { return root; }
     schema::Document next = *root;
     next.tracks = next.tracks.set(index, schema::Box<schema::TimelineTrack>(std::move(updated)));
-    next.omittedFields_.reset(7);
+    next.setOmitted(schema::Document::Field::Tracks, false);
     return std::make_shared<const schema::Document>(std::move(next));
 }
 
@@ -510,7 +510,7 @@ schema::Root insertClip(const schema::Root& root,
     } else {
         next.clips = next.clips.push_back(std::move(boxed));
     }
-    next.omittedFields_.reset(8);
+    next.setOmitted(schema::Document::Field::Clips, false);
     return std::make_shared<const schema::Document>(std::move(next));
 }
 
@@ -519,7 +519,7 @@ schema::Root eraseClip(const schema::Root& root, const QString& id) {
     if (!idx) { return root; }
     schema::Document next = *root;
     next.clips = next.clips.erase(*idx);
-    next.omittedFields_.reset(8);
+    next.setOmitted(schema::Document::Field::Clips, false);
     return std::make_shared<const schema::Document>(std::move(next));
 }
 
@@ -627,7 +627,7 @@ schema::Root reconcile(const schema::Root& oldRoot, const schema::Root& freshRoo
 }
 
 QString mediaKey(const schema::TimelineClip& clip) {
-    const QString mediaType = clip.omittedFields_.test(5)
+    const QString mediaType = !clip.has(schema::TimelineClip::Field::MediaType)
         ? clip.extras.value(u"mediaType").toString()
         : schema::toJsonString(clip.mediaType);
     return mediaType + QChar(0x1f) + clip.extras.value(u"mediaPath").toString() + QChar(0x1f) +
@@ -659,9 +659,9 @@ schema::Document normalizeDocument(schema::Document doc) {
     for (std::size_t i = 0; i < doc.clips.size(); ++i) {
         const auto& box = doc.clips[i];
         const auto& c = box.get();
-        const bool needSourceType = c.omittedFields_.test(6) || c.extras.contains(QStringLiteral("sourceType"));
-        const bool needStatus = c.omittedFields_.test(7) || c.extras.contains(QStringLiteral("status"));
-        const bool needVersions = c.omittedFields_.test(9) || c.extras.contains(QStringLiteral("versions"));
+        const bool needSourceType = !c.has(schema::TimelineClip::Field::SourceType) || c.extras.contains(QStringLiteral("sourceType"));
+        const bool needStatus = !c.has(schema::TimelineClip::Field::Status) || c.extras.contains(QStringLiteral("status"));
+        const bool needVersions = !c.has(schema::TimelineClip::Field::Versions) || c.extras.contains(QStringLiteral("versions"));
         if (!needSourceType && !needStatus && !needVersions) {
             if (clipsChanged) { normClips.push_back(box); }
             continue;
@@ -681,7 +681,7 @@ schema::Document normalizeDocument(schema::Document doc) {
         if (needStatus) {
             copy.extras.remove(QStringLiteral("status"));
             const bool isGenerated = copy.sourceType == schema::TimelineClipSourceType::Imported ||
-                (!copy.omittedFields_.test(5) && copy.mediaType == schema::TimelineClipMediaType::Midi) ||
+                (copy.has(schema::TimelineClip::Field::MediaType) && copy.mediaType == schema::TimelineClipMediaType::Midi) ||
                 copy.currentAssetId.has_value();
             copy = copy.withStatus(isGenerated ? schema::TimelineClipStatus::Generated
                                                : schema::TimelineClipStatus::Draft);
@@ -701,9 +701,9 @@ schema::Document normalizeDocument(schema::Document doc) {
 namespace {
 
 schema::TimelineClip normalizeLoadedClip(schema::TimelineClip copy) {
-    const bool needSourceType = copy.omittedFields_.test(6) || copy.extras.contains(QStringLiteral("sourceType"));
-    const bool needStatus = copy.omittedFields_.test(7) || copy.extras.contains(QStringLiteral("status"));
-    const bool needVersions = copy.omittedFields_.test(9) || copy.extras.contains(QStringLiteral("versions"));
+    const bool needSourceType = !copy.has(schema::TimelineClip::Field::SourceType) || copy.extras.contains(QStringLiteral("sourceType"));
+    const bool needStatus = !copy.has(schema::TimelineClip::Field::Status) || copy.extras.contains(QStringLiteral("status"));
+    const bool needVersions = !copy.has(schema::TimelineClip::Field::Versions) || copy.extras.contains(QStringLiteral("versions"));
     if (needSourceType) {
         copy.extras.remove(QStringLiteral("sourceType"));
         copy = copy.withSourceType(copy.workflowId.has_value()
@@ -713,7 +713,7 @@ schema::TimelineClip normalizeLoadedClip(schema::TimelineClip copy) {
     if (needStatus) {
         copy.extras.remove(QStringLiteral("status"));
         const bool isGenerated = copy.sourceType == schema::TimelineClipSourceType::Imported ||
-            (!copy.omittedFields_.test(5) && copy.mediaType == schema::TimelineClipMediaType::Midi) ||
+            (copy.has(schema::TimelineClip::Field::MediaType) && copy.mediaType == schema::TimelineClipMediaType::Midi) ||
             copy.currentAssetId.has_value();
         copy = copy.withStatus(isGenerated ? schema::TimelineClipStatus::Generated
                                            : schema::TimelineClipStatus::Draft);
@@ -758,9 +758,9 @@ nt::Track projectTrack(const schema::TimelineTrack& t, std::size_t ordinal) {
     out.id = t.id.toStdString();
     out.name = t.name.toStdString();
     out.type = toPlayerTrackType(t.type);
-    out.index = t.omittedFields_.test(3) ? static_cast<int>(ordinal) : static_cast<int>(t.index);
-    out.visible = t.omittedFields_.test(4) ? true : t.visible;
-    out.locked = t.omittedFields_.test(5) ? false : t.locked;
+    out.index = !t.has(schema::TimelineTrack::Field::Index) ? static_cast<int>(ordinal) : static_cast<int>(t.index);
+    out.visible = !t.has(schema::TimelineTrack::Field::Visible) ? true : t.visible;
+    out.locked = !t.has(schema::TimelineTrack::Field::Locked) ? false : t.locked;
     out.muted = t.muted.value_or(false);
     out.solo = t.solo.value_or(false);
     out.volumeDb = t.volumeDb.value_or(0.0);
@@ -841,23 +841,23 @@ nt::Clip projectClip(const schema::TimelineClip& c,
     out.speedBaked = c.speedBaked.value_or(false);
     out.volumeDb = c.volumeDb.value_or(0.0);
     if (c.linkId) out.linkId = c.linkId->toStdString();
-    if (!c.omittedFields_.test(7)) out.status = schema::toJsonString(c.status).toStdString();
+    if (c.has(schema::TimelineClip::Field::Status)) out.status = schema::toJsonString(c.status).toStdString();
 
     if (c.transform) {
         const auto& t = c.transform->get();
         nt::ClipTransform xf;
-        if (!t.omittedFields_.test(0)) {
-            xf.position = {t.position.omittedFields_.test(0) ? 0.0 : t.position.x,
-                           t.position.omittedFields_.test(1) ? 0.0 : t.position.y};
+        if (t.has(schema::ClipTransform::Field::Position)) {
+            xf.position = {!t.position.has(schema::ClipTransformPosition::Field::X) ? 0.0 : t.position.x,
+                           !t.position.has(schema::ClipTransformPosition::Field::Y) ? 0.0 : t.position.y};
         }
-        if (!t.omittedFields_.test(1)) {
-            xf.scale = {t.scale.omittedFields_.test(0) ? 1.0 : t.scale.x,
-                        t.scale.omittedFields_.test(1) ? 1.0 : t.scale.y};
+        if (t.has(schema::ClipTransform::Field::Scale)) {
+            xf.scale = {!t.scale.has(schema::ClipTransformScale::Field::X) ? 1.0 : t.scale.x,
+                        !t.scale.has(schema::ClipTransformScale::Field::Y) ? 1.0 : t.scale.y};
         }
-        xf.rotation = t.omittedFields_.test(2) ? 0.0 : t.rotation;
-        if (!t.omittedFields_.test(3)) {
-            xf.anchor = {t.anchor.omittedFields_.test(0) ? 0.5 : t.anchor.x,
-                         t.anchor.omittedFields_.test(1) ? 0.5 : t.anchor.y};
+        xf.rotation = !t.has(schema::ClipTransform::Field::Rotation) ? 0.0 : t.rotation;
+        if (t.has(schema::ClipTransform::Field::Anchor)) {
+            xf.anchor = {!t.anchor.has(schema::ClipTransformAnchor::Field::X) ? 0.5 : t.anchor.x,
+                         !t.anchor.has(schema::ClipTransformAnchor::Field::Y) ? 0.5 : t.anchor.y};
         }
         xf.rotationX = t.rotationX;
         xf.rotationY = t.rotationY;
@@ -1022,29 +1022,29 @@ schema::Root parseAndReconcileFromRaw(const schema::Root& prevRoot,
     schema::Document doc = schema::Document::fromJson(slim);
     if (reuseClips) {
         doc.clips = prevRoot->clips;
-        if (!prevRoot->omittedFields_.test(8)) { doc.omittedFields_.reset(8); }
+        if (prevRoot->has(schema::Document::Field::Clips)) { doc.setOmitted(schema::Document::Field::Clips, false); }
         if (prevRoot->extras.contains(u"clips")) {
             doc.extras.insert(QStringLiteral("clips"), prevRoot->extras.value(u"clips"));
         }
     } else if (parsedClips) {
         doc.clips = std::move(*parsedClips);
-        doc.omittedFields_.reset(8);
+        doc.setOmitted(schema::Document::Field::Clips, false);
     }
 
     if (reuseTracks) {
         doc.tracks = prevRoot->tracks;
-        if (!prevRoot->omittedFields_.test(7)) { doc.omittedFields_.reset(7); }
+        if (prevRoot->has(schema::Document::Field::Tracks)) { doc.setOmitted(schema::Document::Field::Tracks, false); }
         if (prevRoot->extras.contains(u"tracks")) {
             doc.extras.insert(QStringLiteral("tracks"), prevRoot->extras.value(u"tracks"));
         }
     } else if (parsedTracks) {
         doc.tracks = std::move(*parsedTracks);
-        doc.omittedFields_.reset(7);
+        doc.setOmitted(schema::Document::Field::Tracks, false);
     }
 
     if (reuseMarkers) {
         doc.markers = prevRoot->markers;
-        if (!prevRoot->omittedFields_.test(9)) { doc.omittedFields_.reset(9); }
+        if (prevRoot->has(schema::Document::Field::Markers)) { doc.setOmitted(schema::Document::Field::Markers, false); }
         if (prevRoot->extras.contains(u"markers")) {
             doc.extras.insert(QStringLiteral("markers"), prevRoot->extras.value(u"markers"));
         }
@@ -1068,12 +1068,12 @@ std::shared_ptr<const nt::Timeline> projectTimeline(
     next->root = nextRoot;
     next->id = doc.id.toStdString();
     next->name = doc.name.toStdString();
-    next->fps = doc.omittedFields_.test(3) ? 30.0 : doc.fps;
+    next->fps = !doc.has(schema::Document::Field::Fps) ? 30.0 : doc.fps;
     next->dropFrame = doc.dropFrame.value_or(false);
-    next->width = doc.omittedFields_.test(4) ? 1920 : static_cast<int>(doc.width);
-    next->height = doc.omittedFields_.test(5) ? 1080 : static_cast<int>(doc.height);
-    next->durationMs = doc.omittedFields_.test(6) ? 0.0 : doc.durationMs;
-    next->masterVolumeDb = (doc.master && !doc.master->get().omittedFields_.test(0))
+    next->width = !doc.has(schema::Document::Field::Width) ? 1920 : static_cast<int>(doc.width);
+    next->height = !doc.has(schema::Document::Field::Height) ? 1080 : static_cast<int>(doc.height);
+    next->durationMs = !doc.has(schema::Document::Field::DurationMs) ? 0.0 : doc.durationMs;
+    next->masterVolumeDb = (doc.master && doc.master->get().has(schema::TimelineMasterChannel::Field::VolumeDb))
         ? doc.master->get().volumeDb : 0.0;
     if (prevTimeline) {
         next->matteClipId = prevTimeline->matteClipId;
@@ -1101,7 +1101,7 @@ std::shared_ptr<const nt::Timeline> projectTimeline(
             const auto found = prevTrackByPtr.constFind(&t);
             if (found != prevTrackByPtr.cend()) {
                 nt::Track reused = prevTimeline->tracks[*found];
-                if (t.omittedFields_.test(3)) {
+                if (!t.has(schema::TimelineTrack::Field::Index)) {
                     reused.index = static_cast<int>(i);
                 }
                 next->tracks.push_back(std::move(reused));
@@ -1292,9 +1292,9 @@ QString validate(const schema::Document& doc, const ChangeSet* changes) {
 
     if (fieldChanged(QStringLiteral("fps")) || fieldChanged(QStringLiteral("width")) ||
         fieldChanged(QStringLiteral("height"))) {
-        const double fps = doc.omittedFields_.test(3) ? 30.0 : doc.fps;
-        const int width = doc.omittedFields_.test(4) ? 1920 : static_cast<int>(doc.width);
-        const int height = doc.omittedFields_.test(5) ? 1080 : static_cast<int>(doc.height);
+        const double fps = !doc.has(schema::Document::Field::Fps) ? 30.0 : doc.fps;
+        const int width = !doc.has(schema::Document::Field::Width) ? 1920 : static_cast<int>(doc.width);
+        const int height = !doc.has(schema::Document::Field::Height) ? 1080 : static_cast<int>(doc.height);
         if (!std::isfinite(fps) || fps <= 0.0 || width <= 0 || height <= 0) {
             return QStringLiteral("fps, width and height must be positive");
         }

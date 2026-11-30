@@ -991,13 +991,12 @@ for line in sys.stdin:
         model.undoStack()->undo();
         {
             // The state is an explicit null: present (omitted bit clear) with no value, not absent or "".
-            constexpr std::size_t kStateBit = 2;
             const auto& track = model.timeline().findTrack("m1")->node.get();
             QVERIFY(track.instrument);
             const auto* vst = std::get_if<nt::schema::VstMidiInstrument>(&track.instrument->get());
             QVERIFY(vst);
             QVERIFY(!vst->state.has_value());
-            QVERIFY(!vst->omittedFields_.test(kStateBit));
+            QVERIFY(vst->has(nt::schema::VstMidiInstrument::Field::State));
         }
     }
 
@@ -2307,7 +2306,7 @@ for line in sys.stdin:
 
             // Live AudioEngine bypass toggle on VST effect: PDC drops 512 -> 0 -> 512 in place!
             auto activeTl = std::make_shared<nt::Timeline>(makeTl(state512));
-            auto bypassedRaw = nt::audio::nodejson::documentJson(*activeTl);  // json-boundary: the test edits the document JSON and parses it again
+            auto bypassedRaw = nt::doc::documentJson(*activeTl);  // json-boundary: the test edits the document JSON and parses it again
             auto tracks = bypassedRaw.value(u"tracks").toArray();
             auto t0 = tracks[0].toObject();
             auto fxArr = t0.value(u"effects").toArray();
@@ -3420,7 +3419,7 @@ for line in sys.stdin:
         };
 
         auto buildIsolatedLivePlan = [&](const nt::Timeline& tl, VstLivePool& pool) {
-            QJsonObject rawNoInst = nt::audio::nodejson::documentJson(tl);  // json-boundary: the test edits the document JSON and parses it again
+            QJsonObject rawNoInst = nt::doc::documentJson(tl);  // json-boundary: the test edits the document JSON and parses it again
             auto tracks = rawNoInst.value(u"tracks").toArray();
             for (int i = 0; i < tracks.size(); ++i) {
                 auto t = tracks[i].toObject();
@@ -3498,7 +3497,7 @@ for line in sys.stdin:
 
             auto tlMixed = makeMidiTl(true, false, true);
             // Pan armed track m1 hard left (-1.0) and playback track m2 hard right (+1.0).
-            QJsonObject mixedRaw = nt::audio::nodejson::documentJson(tlMixed);  // json-boundary: the test edits the document JSON and parses it again
+            QJsonObject mixedRaw = nt::doc::documentJson(tlMixed);  // json-boundary: the test edits the document JSON and parses it again
             QJsonArray mixedTracks = mixedRaw.value(u"tracks").toArray();
             auto tr0 = mixedTracks[0].toObject();
             tr0.insert(QStringLiteral("pan"), -1.0);
@@ -3800,7 +3799,7 @@ for line in sys.stdin:
                                                                  {"startTick", 0}, {"durationTick", 5760}}}}}}}});
         };
         auto buildLivePlan = [&](const nt::Timeline& tl, VstLivePool& pool) {
-            QJsonObject rawNoInst = nt::audio::nodejson::documentJson(tl);  // json-boundary: the test edits the document JSON and parses it again
+            QJsonObject rawNoInst = nt::doc::documentJson(tl);  // json-boundary: the test edits the document JSON and parses it again
             auto tracks = rawNoInst.value(u"tracks").toArray();
             auto t0 = tracks[0].toObject();
             t0.remove(QStringLiteral("instrument"));

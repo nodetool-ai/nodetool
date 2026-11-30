@@ -1,6 +1,6 @@
 #include "scene/Animation.h"
 #include "scene/ClipScene.h"
-#include "motion/TestDocumentJson.h"
+#include "TestDocument.h"
 #include "model/TimelineJson.h"
 #include "preview/SceneEval.h"
 #include "preview/layers/SceneHooks.h"

@@ -661,7 +661,7 @@ bool AssetBrowser::applyDrop(const QJsonObject& payload, const QString& editName
     QSet<QString> existing;
     for (const auto& row : model->timeline().clips) { existing.insert(row.node.get().idOr()); }
     QSet<QString> existingTracks;
-    for (const auto& track : model->root()->tracks) {
+    for (const auto& track : model->timeline().document().tracks) {
         existingTracks.insert(track.get().idOr());
     }
     const auto token = model->applyEdit(editName, payload);

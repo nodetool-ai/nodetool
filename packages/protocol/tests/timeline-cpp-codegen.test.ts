@@ -174,6 +174,23 @@ describe("timeline C++ walker, policy, and strict gate", () => {
     expect(files.source).toContain("QJsonObject obj = extras;");
   });
 
+  it("names each omittedFields_ bit and drops a superseded extras key in each setter", () => {
+    const doc = z.object({ id: z.string(), startMs: z.number(), note: z.string().optional() });
+    const files = generateFromSchemas([{ name: "Doc", schema: doc }]);
+    expect(files.header).toContain("enum class Field : std::size_t { Id = 0, StartMs = 1 };");
+    expect(files.header).toContain("bool has(Field field) const");
+    expect(files.header).toContain(
+      'Doc withStartMs(double value) const { Doc copy = *this; copy.startMs = std::move(value); copy.setOmitted(Field::StartMs, false); dropExtrasKey(copy.extras, QStringLiteral("startMs")); return copy; }'
+    );
+    expect(files.source).toContain("out.setOmitted(Field::StartMs, false);");
+    expect(files.source).toContain("if (has(Field::StartMs)) {");
+    expect(files.header).not.toMatch(/omittedFields_\.(test|set|reset)\(\d/);
+    expect(files.source).not.toMatch(/omittedFields_\.(test|set|reset)\(\d/);
+    expect(files.header).not.toContain("jsonValueOf");
+    expect(files.header).not.toContain("QJsonValue json(");
+    expect(files.getterCheck).toContain("inline QString checkTree(const Doc& node, const QJsonObject& src) {");
+  });
+
   it("preserves exact wire values in fromJson for .trim() strings and arrays while marking them for edit-time normalization", () => {
     const schema = z.object({
       descriptor: z.string().trim(),

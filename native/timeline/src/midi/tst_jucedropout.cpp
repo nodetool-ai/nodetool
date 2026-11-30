@@ -147,7 +147,7 @@ nt::Timeline loadFixture() {
 }
 
 nt::Timeline timelineWithMidiClip(const nt::Timeline& base, int noteCount = 5) {
-    QJsonObject raw = nt::audio::nodejson::documentJson(base);  // json-boundary: the test edits the document JSON and parses it again
+    QJsonObject raw = nt::doc::documentJson(base);  // json-boundary: the test edits the document JSON and parses it again
     const QString trackId = QString::fromStdString(base.tracks.front().id);
     QJsonArray notes;
     const std::array<int, 5> pitches{60, 64, 67, 71, 74};

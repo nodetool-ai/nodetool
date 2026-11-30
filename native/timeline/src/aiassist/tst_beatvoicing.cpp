@@ -26,6 +26,7 @@ private:
         controller.m_generation = model.documentGeneration();
         controller.m_lineId = "beat";
         controller.m_observedClip = model.clipObject(model.timeline().clips[0]); // json-boundary: m_observedClip is JSON
+        controller.m_observedNode = model.timeline().clips[0].node;
         controller.m_candidate = {{"clipId", "beat"}, {"assetId", "generated-asset"}, {"durationMs", 1000}, {"versionId", "version"},
             {"createdAt", "2026-01-01T00:00:00.000Z"}, {"promptSnapshot", "Hello"}, {"words", QJsonArray{QJsonObject{{"word", "Hello"}, {"startMs", 0}, {"endMs", 1000}}}}};
         nt::Clip media;
@@ -56,6 +57,7 @@ private slots:
         controller.m_generation = model.documentGeneration();
         controller.m_lineId = "beat";
         controller.m_observedClip = model.clipObject(model.timeline().clips[0]); // json-boundary: m_observedClip is JSON
+        controller.m_observedNode = model.timeline().clips[0].node;
         controller.m_assetId = "generated-asset";
         controller.m_generationRequestId = "resolved-request";
         controller.m_plan.scriptId = "timeline";

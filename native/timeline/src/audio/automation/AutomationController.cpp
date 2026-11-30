@@ -1,6 +1,7 @@
 #include <cmath>
 #include "AutomationController.h"
 #include "audio/NodeJson.h"
+#include "model/DocumentFields.h"
 #include "Automation.h"
 #include "AutomationRecorder.h"
 #include <QUuid>
@@ -17,12 +18,27 @@ void AutomationController::cancelDevices() {
         for (const auto& param:previewMixerParams_) { timeline_->setMixerOverride(trackId,param,std::nullopt,master); }
     }
     previewMixerParams_.clear();
+    syncExternalEditConnection();
+}
+void AutomationController::syncExternalEditConnection() {
+    const bool wanted = timeline_ && (!previewDevices_.isEmpty() || !previewMixerParams_.isEmpty());
+    if (wanted && !externalEditConnection_) {
+        externalEditConnection_ = connect(timeline_, &TimelineModel::externalEdit, this, [this] {
+            cancelDevices();
+            if (timeline_) { seenExternalEdit_ = timeline_->externalEditGeneration(); }
+            ++gestureGeneration_;
+        });
+    } else if (!wanted && externalEditConnection_) {
+        disconnect(externalEditConnection_);
+        externalEditConnection_ = {};
+    }
 }
 void AutomationController::previewDevice(const QString& deviceId,const QJsonObject& patch) {
     if (!timeline_ || timeline_->readOnly()) { return; }
     const auto* track=timeline_->timeline().findTrack(trackId.toStdString());
     if (!master && (!track || track->locked)) { return; }
     previewDevices_.insert(deviceId);
+    syncExternalEditConnection();
     auto* recorder=timeline_->automationRecorder();
     if (!master && recorder->consumes(trackId)) {
         const auto values=patch.contains("params") ? patch["params"].toObject() : patch;
@@ -93,10 +109,10 @@ void AutomationController::refresh() {
     QJsonObject channel;
     QJsonArray tracks;
     if (timeline_) {
-        // json-boundary: channelState_ and tracksState_ feed QML properties and m_channels.apply, which take JSON
-        const auto document=timeline_->documentObject();  // json-boundary: tracksState_ and channelState_ feed QML and m_channels
-        tracks=document["tracks"].toArray();  // json-boundary: tracksState_ feeds m_channels.apply
-        if (master) { channel=document["master"].toObject(); }  // json-boundary: channelState_ is a QML property
+        // channelState_ and tracksState_ feed QML properties and m_channels.apply, which take JSON.
+        const auto& document=timeline_->timeline().document();
+        tracks=nt::doc::tracksJson(document);
+        if (master) { channel=nt::doc::masterJson(document); }
         else if (const auto* track=timeline_->timeline().findTrack(trackId.toStdString())) { channel=timeline_->trackObject(*track); }  // json-boundary: channelState_ is a QML property
     }
     if (channel!=channelState_) { channelState_=channel; emit channelChanged(); }
@@ -105,34 +121,31 @@ void AutomationController::refresh() {
 void AutomationController::setTimeline(TimelineModel* timeline) {
     if (timeline_ == timeline) { return; }
     cancelDevices();
-    if (timeline_) { disconnect(timeline_, nullptr, this, nullptr); }
+    if (timeline_) {
+        disconnect(timeline_, nullptr, this, nullptr);
+        // The keyed notifier belongs to the model, so its connections go explicitly.
+        disconnect(timeline_->trackListNotifier(), nullptr, this, nullptr);
+    }
     if (history_) { disconnect(history_, nullptr, this, nullptr); }
+    externalEditConnection_ = {};
     timeline_ = timeline;
     history_ = timeline ? timeline->undoStack() : nullptr;
+    seenExternalEdit_ = timeline ? timeline->externalEditGeneration() : 0;
     ++gestureGeneration_;
     if (timeline_) {
         const QPointer<AutomationController> self(this);
         connect(timeline_, &TimelineModel::documentReplaced, this, [self] { if (self) { self->cancelDevices(); ++self->gestureGeneration_; } });
-        connect(timeline_, &TimelineSource::sourceChanged, this, [self] {
-            if (!self) { return; }
-            if (!self->timeline_->pushingCommand()) { self->cancelDevices(); ++self->gestureGeneration_; }
-        });
-        connect(timeline_, &TimelineModel::previewChanged, this, &AutomationController::refresh);
-        connect(history_, &QUndoStack::indexChanged, this, [self] {
-            if (self && self->timeline_ && !self->timeline_->pushingCommand()) { self->cancelDevices(); ++self->gestureGeneration_; }
-        });
         connect(timeline_, &QObject::destroyed, this, [self] {
             if (!self) { return; }
-            if (self->history_) { disconnect(self->history_, nullptr, self, nullptr); }
             self->history_ = nullptr;
+            self->externalEditConnection_ = {};
             ++self->gestureGeneration_;
             emit self->changed();
         });
-        connect(timeline_, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
-            if (!timeline_->pushingCommand()) { cancelDevices(); ++gestureGeneration_; }
-            if (changes.fullReplacement || !changes.tracks.isEmpty() || changes.tracksStructural ||
-                changes.documentFields.contains("master")) { refresh(); }
-        });
+        // Any track row, the track order or `master` changed (settled or previewed).
+        auto* trackList = timeline_->trackListNotifier();
+        connect(trackList, &ChangeKeyNotifier::changed, this, &AutomationController::refresh);
+        connect(trackList, &ChangeKeyNotifier::previewed, this, &AutomationController::refresh);
     }
     emit changed();
 }
@@ -157,6 +170,12 @@ quint64 AutomationController::gestureGeneration() {
         gestureMaster_ = master;
         ++gestureGeneration_;
     }
+    // An edit that the editor did not push (undo, redo, a sync, a preview)
+    // makes every earlier gesture token stale.
+    if (timeline_ && timeline_->externalEditGeneration() != seenExternalEdit_) {
+        seenExternalEdit_ = timeline_->externalEditGeneration();
+        ++gestureGeneration_;
+    }
     return gestureGeneration_;
 }
 void AutomationController::setGesturePoints(const QString& laneId, const QJsonArray& points, quint64 token) {
@@ -169,13 +188,13 @@ void AutomationController::createWithGesturePoints(const QJsonObject& target, co
 }
 QVariantMap AutomationController::channel() const {
     if (!timeline_) { return {}; }
-    if (master) { return timeline_->documentObject()["master"].toObject().toVariantMap(); }  // json-boundary: QML property channel
+    if (master) { return nt::doc::masterJson(timeline_->timeline().document()).toVariantMap(); }
     const auto* track = timeline_->timeline().findTrack(trackId.toStdString());
     return track ? timeline_->trackObject(*track).toVariantMap() : QVariantMap{};  // json-boundary: QML property channel
 }
 QVariantList AutomationController::tracks() const {
     if (!timeline_) { return {}; }
-    return timeline_->documentObject()["tracks"].toArray().toVariantList();  // json-boundary: QML property tracks
+    return nt::doc::tracksJson(timeline_->timeline().document()).toVariantList();
 }
 QVariant AutomationController::call(const QString& name, const QJsonArray& args) const {
     if (name==u"moveAutomationPoint") { ++pointMoveCalls_; }
@@ -193,6 +212,7 @@ void AutomationController::previewMixer(const QString& param, double value) {
     if (std::isnan(value)) { previewMixerParams_.remove(param); timeline_->setMixerOverride(trackId,param,std::nullopt,master); return; }
     if (timeline_->readOnly() || !std::isfinite(value) || (param!="volumeDb" && param!="pan")) { return; }
     previewMixerParams_.insert(param);
+    syncExternalEditConnection();
     timeline_->setMixerOverride(trackId,param,std::clamp(value,param=="pan" ? -1. : -120.,param=="pan" ? 1. : 24.),master);
 }
 void AutomationController::commitMixer(const QString& param,double value) {
@@ -295,13 +315,21 @@ void AutomationReadout::setTimeline(TimelineModel* next) {
     if (timeline_) { disconnect(timeline_,nullptr,this,nullptr); }
     timeline_=next;
     if (timeline_) {
-        connect(timeline_, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
-            if (changes.trackChanged(trackId_)) { compile(); }
-        });
-        connect(timeline_, &TimelineModel::previewChanged, this, &AutomationReadout::compile);
         connect(timeline_,&TimelineModel::mixerOverrideChanged,this,&AutomationReadout::overrideChanged);
     }
+    connectTrack();
     compile(); emit sourceChanged();
+}
+void AutomationReadout::connectTrack() {
+    disconnect(trackChanged_);
+    disconnect(trackPreviewed_);
+    trackChanged_ = {};
+    trackPreviewed_ = {};
+    if (!timeline_) { return; }
+    // A settled or previewed edit of this track, or a document replacement.
+    auto* notifier = timeline_->trackNotifier(trackId_);
+    trackChanged_ = connect(notifier, &ChangeKeyNotifier::changed, this, &AutomationReadout::compile);
+    trackPreviewed_ = connect(notifier, &ChangeKeyNotifier::previewed, this, &AutomationReadout::compile);
 }
 void AutomationReadout::setClock(PlaybackClock* next) {
     if (clock_==next) { return; }
@@ -310,7 +338,7 @@ void AutomationReadout::setClock(PlaybackClock* next) {
     if (clock_) { connect(clock_,&PlaybackClock::timeChanged,this,&AutomationReadout::update); }
     update(); emit sourceChanged();
 }
-void AutomationReadout::setTrackId(const QString& next) { if (trackId_!=next) { trackId_=next; trackNode_.reset(); compile(); emit sourceChanged(); } }
+void AutomationReadout::setTrackId(const QString& next) { if (trackId_!=next) { trackId_=next; trackNode_.reset(); connectTrack(); compile(); emit sourceChanged(); } }
 void AutomationReadout::setTarget(const QJsonObject& next) { if (target_!=next) { target_=next; trackNode_.reset(); compile(); emit sourceChanged(); } }
 void AutomationReadout::compile() {
     const auto* track=timeline_ ? timeline_->timeline().findTrack(trackId_.toStdString()) : nullptr;

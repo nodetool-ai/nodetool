@@ -104,6 +104,11 @@ private:
     Call m_call;
     MediaResolver m_mediaResolver;
     bool m_busy = false;
+    // Connected to TimelineModel::changed only while a call runs.
+    QMetaObject::Connection m_invalidateConnection;
+    void setBusy(bool busy);
+    // The clip fields that words, beats and scriptRows depend on.
+    static QStringList rowFields();
     bool m_offline = false;
     bool m_documentOnly = false;
     bool m_linkedResourcesActive = true;

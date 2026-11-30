@@ -587,7 +587,7 @@ QRect cropPixels(const QJsonObject &ext, QSize size) {
 }
 void decorateEffects(QJsonObject &ext, const Clip &clip, double timeMs) {
     QJsonArray enabled;
-    for (const auto &effect : nt::preview::effectsJson(clip.node.get())) {  // json-boundary: the effect pipeline works on JSON effects and ext (see requests/5.md)
+    for (const auto &effect : nt::preview::effectsJson(clip.node.get())) {  // json-boundary: the effect pipeline works on JSON effects and ext
         auto e = effect.toObject();
         if (e.value("enabled").toBool()) {
             if (e.value("type")=="denoise" && clip.mediaType!=MediaType::Video) { e.insert("temporalStrength",0); }
@@ -659,9 +659,9 @@ QJsonArray keyedEffects(const Clip &clip, QJsonArray effects, double timeMs) {
 }
 Clip resolveAnimatedTreatments(const Clip &clip, const SceneDecorationContext &context) {
     Clip animated = clip;
-    auto effects = nt::preview::effectsJson(clip.node.get());  // json-boundary: the effect pipeline works on JSON effects and ext (see requests/5.md)
-    auto mask = nt::preview::maskJson(clip.node.get());  // json-boundary: the effect pipeline works on JSON effects and ext (see requests/5.md)
-    const auto definitions = scene::parseAnimations(nt::preview::animationsJson(clip.node.get()));  // json-boundary: the effect pipeline works on JSON effects and ext (see requests/5.md)
+    auto effects = nt::preview::effectsJson(clip.node.get());  // json-boundary: the effect pipeline works on JSON effects and ext
+    auto mask = nt::preview::maskJson(clip.node.get());  // json-boundary: the effect pipeline works on JSON effects and ext
+    const auto definitions = scene::parseAnimations(nt::preview::animationsJson(clip.node.get()));  // json-boundary: the effect pipeline works on JSON effects and ext
     const auto compiled = scene::compileAnimations(definitions, clip.durationMs,
         {double(context.timeline.width), double(context.timeline.height)});
     const double localMs = context.timeMs - clip.startMs;
@@ -672,7 +672,7 @@ Clip resolveAnimatedTreatments(const Clip &clip, const SceneDecorationContext &c
         effectById.emplace(effects[i].toObject().value("id").toString().toStdString(), i);
     }
     // Style tracks replace authored knobs before the additive animation channels.
-    for (const auto &value : nt::preview::animationsJson(clip.node.get())) {  // json-boundary: the effect pipeline works on JSON effects and ext (see requests/5.md)
+    for (const auto &value : nt::preview::animationsJson(clip.node.get())) {  // json-boundary: the effect pipeline works on JSON effects and ext
         const auto animation = value.toObject();
         if (!animation.value("enabled").toBool(true)) { continue; }
         const auto id = animation.value("id").toString().toStdString();
@@ -725,8 +725,8 @@ Clip resolveAnimatedTreatments(const Clip &clip, const SceneDecorationContext &c
     if (sample.blur > 0) {
         effects.append(QJsonObject{{"id", "anim-blur"}, {"type", "blur"}, {"enabled", true}, {"radius", sample.blur}});
     }
-    nt::preview::setEffectsJson(animated, effects);  // json-boundary: the effect pipeline works on JSON effects and ext (see requests/5.md)
-    if (!mask.isEmpty()) { nt::preview::setMaskJson(animated, mask); }  // json-boundary: the effect pipeline works on JSON effects and ext (see requests/5.md)
+    nt::preview::setEffectsJson(animated, effects);  // json-boundary: the effect pipeline works on JSON effects and ext
+    if (!mask.isEmpty()) { nt::preview::setMaskJson(animated, mask); }  // json-boundary: the effect pipeline works on JSON effects and ext
     return animated;
 }
 } // namespace
@@ -735,7 +735,7 @@ void decorateEffects(QJsonObject &ext, const Clip &clip, const SceneDecorationCo
     const bool group = clip.mediaType == MediaType::Group || ext.value("effectGroupSurface").toBool();
     auto animated = clip;
     if (group) {
-        nt::preview::setEffectsJson(animated, keyedEffects(clip, nt::preview::effectsJson(clip.node.get()), context.timeMs));  // json-boundary: the effect pipeline works on JSON effects and ext (see requests/5.md)
+        nt::preview::setEffectsJson(animated, keyedEffects(clip, nt::preview::effectsJson(clip.node.get()), context.timeMs));  // json-boundary: the effect pipeline works on JSON effects and ext
     } else {
         animated = resolveAnimatedTreatments(clip, context);
     }
@@ -743,7 +743,7 @@ void decorateEffects(QJsonObject &ext, const Clip &clip, const SceneDecorationCo
     if (group) {
         ext.remove("shapeMask");
     } else if (nt::preview::fieldIsObject(animated.node.get().mask, animated.node.get().extras, u"mask")) {
-        ext.insert("shapeMask", nt::preview::maskJson(animated.node.get()));  // json-boundary: the effect pipeline works on JSON effects and ext (see requests/5.md)
+        ext.insert("shapeMask", nt::preview::maskJson(animated.node.get()));  // json-boundary: the effect pipeline works on JSON effects and ext
     }
     auto enabled = ext.value("clipEffects").toArray();
     for (auto value = enabled.begin(); value != enabled.end(); ++value) {
@@ -824,6 +824,6 @@ QJsonArray convertTrackEffects(const QJsonArray &effects) {
 void decorateTrackEffects(QJsonObject &ext, const Track *track) {
     if (ext.value("qualifierMatte").toBool()) { ext.remove("trackEffects"); return; }
     if (ext.value("generatedMatteSource").toBool()) { return; }
-    ext.insert("trackEffects", track ? convertTrackEffects(nt::preview::trackEffectsJson(track->node.get())) : QJsonArray{});  // json-boundary: the effect pipeline works on JSON effects and ext (see requests/5.md)
+    ext.insert("trackEffects", track ? convertTrackEffects(nt::preview::trackEffectsJson(track->node.get())) : QJsonArray{});  // json-boundary: the effect pipeline works on JSON effects and ext
 }
 } // namespace nt::effects

@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QString>
 
 #include <utility>
 
@@ -12,21 +13,25 @@
 // edits of typed-document.md step 3.3 and the gesture code that runs them. It
 // encodes each clip and track box once and reuses the object while the box
 // lives. Each entry holds its box, so no new node can reuse a cached address.
+// A read of one row evicts the entry of an earlier box with the same id, and a
+// read of the whole list keeps only the entries of its rows, so the cache
+// holds about one document's rows.
 // Thread affinity: UI thread only (owned by TimelineModel).
 class DocumentJsonView {
 public:
     QJsonObject document(const nt::schema::Root& root) {
+        using Field = nt::schema::Document::Field;
         if (!root) { return {}; }
         if (root == m_documentRoot) { return m_document; }
         const auto& doc = *root;
         auto header = doc;
         header.tracks = {};
         header.clips = {};
-        header.omittedFields_.set(kTracksBit);
-        header.omittedFields_.set(kClipsBit);
+        header.setOmitted(Field::Tracks);
+        header.setOmitted(Field::Clips);
         QJsonObject result = header.toJson();
-        if (!doc.omittedFields_.test(kTracksBit)) { result.insert(QStringLiteral("tracks"), tracks(root)); }
-        if (!doc.omittedFields_.test(kClipsBit)) { result.insert(QStringLiteral("clips"), clips(root)); }
+        if (doc.has(Field::Tracks)) { result.insert(QStringLiteral("tracks"), tracks(root)); }
+        if (doc.has(Field::Clips)) { result.insert(QStringLiteral("clips"), clips(root)); }
         m_documentRoot = root;
         m_document = result;
         return result;
@@ -51,20 +56,43 @@ public:
     QJsonObject clip(const nt::schema::Box<nt::schema::TimelineClip>& box) { return row(box, m_clipCache); }
     QJsonObject track(const nt::schema::Box<nt::schema::TimelineTrack>& box) { return row(box, m_trackCache); }
 
-private:
-    static constexpr std::size_t kTracksBit = 7;
-    static constexpr std::size_t kClipsBit = 8;
+    // Drops every cached root, box and object, for example when the owner
+    // replaces or closes its document.
+    void clear() {
+        m_documentRoot.reset();
+        m_document = {};
+        m_clipsRoot.reset();
+        m_clips = {};
+        m_tracksRoot.reset();
+        m_tracks = {};
+        m_clipCache = {};
+        m_trackCache = {};
+    }
 
+    // The count of cached clip and track objects.
+    qsizetype cachedRows() const { return m_clipCache.byAddress.size() + m_trackCache.byAddress.size(); }
+
+private:
     template <typename T>
-    using Cache = QHash<const void*, std::pair<nt::schema::Box<T>, QJsonObject>>;
+    struct Cache {
+        QHash<const void*, std::pair<nt::schema::Box<T>, QJsonObject>> byAddress;
+        // The address of the last cached box of each row id.
+        QHash<QString, const void*> byId;
+    };
 
     template <typename T>
     static QJsonObject row(const nt::schema::Box<T>& box, Cache<T>& cache) {
         const void* key = &box.get();
-        const auto found = cache.constFind(key);
-        if (found != cache.cend()) { return found->second; }
+        const auto found = cache.byAddress.constFind(key);
+        if (found != cache.byAddress.cend()) { return found->second; }
+        // A new box of a cached row id supersedes the old box: an edit made it.
+        const QString& id = box.get().id;
+        if (const auto previous = cache.byId.constFind(id); previous != cache.byId.cend()) {
+            cache.byAddress.remove(*previous);
+        }
         QJsonObject object = box.get().toJson();
-        cache.insert(key, {box, object});
+        cache.byAddress.insert(key, {box, object});
+        cache.byId.insert(id, key);
         return object;
     }
 
@@ -73,14 +101,16 @@ private:
     template <typename T>
     static QJsonArray rows(const nt::schema::Rows<T>& list, Cache<T>& cache) {
         Cache<T> retained;
-        retained.reserve(static_cast<qsizetype>(list.size()));
+        retained.byAddress.reserve(static_cast<qsizetype>(list.size()));
+        retained.byId.reserve(static_cast<qsizetype>(list.size()));
         QJsonArray array;
         for (const auto& box : list) {
             const void* key = &box.get();
-            const auto found = cache.constFind(key);
-            QJsonObject object = found != cache.cend() ? found->second : box.get().toJson();
+            const auto found = cache.byAddress.constFind(key);
+            QJsonObject object = found != cache.byAddress.cend() ? found->second : box.get().toJson();
             array.append(object);
-            retained.insert(key, {box, std::move(object)});
+            retained.byAddress.insert(key, {box, std::move(object)});
+            retained.byId.insert(box.get().id, key);
         }
         cache = std::move(retained);
         return array;

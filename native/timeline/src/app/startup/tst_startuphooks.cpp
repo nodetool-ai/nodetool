@@ -2,6 +2,7 @@
 #include "app/startup/DecodeDefault.h"
 #include "app/startup/LocalDocumentSaver.h"
 #include "model/TimelineJson.h"
+#include "HeapProbe.h"
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -9,6 +10,7 @@
 #include <QTemporaryDir>
 #include <QJsonDocument>
 #include <QtTest>
+#include <memory>
 
 class TestStartupHooks : public QObject {
     Q_OBJECT
@@ -165,6 +167,29 @@ private slots:
         const auto reopened = nt::loadTimelineFile(path);
         QVERIFY(reopened.timeline);
         QCOMPARE(DocumentJsonView().document(reopened.timeline->root), model.documentObject());  // json-boundary: whole-document comparison
+    }
+    // The saver keeps the envelope of a timeline file, not its `document`:
+    // every save writes the current document in its place.
+    void timelineFileSaverKeepsNoDocument() {
+        QVERIFY(nt::test::heapProbeAvailable());
+        QTemporaryDir dir;
+        const auto path = dir.filePath("large.timeline.json");
+        constexpr qsizetype kPayload = 32 * 1024 * 1024;
+        {
+            const QJsonObject envelope{{"format", "nodetool.timeline"}, {"version", 1}, {"id", "tl-large"},
+                                       {"fps", 30}, {"width", 100}, {"height", 100},
+                                       {"document", QJsonObject{{"tracks", QJsonArray{}}, {"clips", QJsonArray{}},
+                                                                {"pluginState", QString(kPayload, QLatin1Char('s'))}}}};
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write(QJsonDocument(envelope).toJson(QJsonDocument::Compact)) > kPayload);
+        }
+        TimelineModel model;
+        const std::size_t before = nt::test::heapBytesInUse();
+        auto saver = std::make_unique<nt::app::LocalDocumentSaver>(model, path, 60000);
+        const std::size_t after = nt::test::heapBytesInUse();
+        const qint64 kept = qint64(after) - qint64(before);
+        QVERIFY2(kept < kPayload / 4, qPrintable(QStringLiteral("the saver keeps %1 bytes").arg(kept)));
     }
     void unknownTimelineFileVersionDoesNotOpen() {
         QTemporaryDir dir;

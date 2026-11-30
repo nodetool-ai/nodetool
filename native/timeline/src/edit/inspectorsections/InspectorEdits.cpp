@@ -1,4 +1,5 @@
 #include "InspectorEdits.h"
+#include <QMetaMethod>
 #include "app/EditRegistry.h"
 #include <QJsonDocument>
 
@@ -6,30 +7,68 @@ void InspectorEdits::setModel(TimelineModel* model) {
     if (model == m_model) { return; }
     cancelGesture();
     if (m_model) { disconnect(m_model, nullptr, this, nullptr); }
+    // The group connection belongs to the previous model's notifier.
+    for (auto* connection : {&m_documentConnection, &m_groupConnection, &m_beforeCommand}) {
+        disconnect(*connection);
+        *connection = {};
+    }
     m_model = model;
     if (model) {
-        connect(model, &TimelineModel::beforeCommand, this, &InspectorEdits::cancelGesture);
-        connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
-            if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty() || changes.documentFields.contains("mediaTracks") || changes.documentFields.contains("tempo") || changes.documentFields.contains("fps") || changes.documentFields.contains("width") || changes.documentFields.contains("height")) { emit documentChanged(); }
-        });
-        connect(model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
-            if (!m_active) { return; }
-            if (changes.fullReplacement || changes.clipsStructural || changes.clipFieldsChanged({"parentId", "mediaType", "name"})) { refresh(); }
-        });
         connect(model, &TimelineModel::documentReplaced, this, [this] {
             m_cancelled = m_gesture;
-            m_gesture = false;
+            setGesture(false);
             m_before = {};
         });
         connect(model, &QObject::destroyed, this, [this] { emit documentChanged(); refresh(); });
     }
+    updateConnections();
     emit modelChanged();
     emit documentChanged();
     refresh();
 }
+// Each model connection exists only while something needs it, so an edit elsewhere
+// reaches no idle inspector: documentChanged needs a receiver, the group list needs
+// `active`, and the command guard needs a gesture.
+void InspectorEdits::updateConnections() {
+    const bool wantsDocument = m_model && isSignalConnected(QMetaMethod::fromSignal(&InspectorEdits::documentChanged));
+    if (wantsDocument && !m_documentConnection) {
+        m_documentConnection = connect(m_model, &TimelineModel::changed, this, [this](const ChangeSet& changes) {
+            if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty() || changes.documentFields.contains("mediaTracks") || changes.documentFields.contains("tempo") || changes.documentFields.contains("fps") || changes.documentFields.contains("width") || changes.documentFields.contains("height")) { emit documentChanged(); }
+        });
+    } else if (!wantsDocument && m_documentConnection) {
+        disconnect(m_documentConnection);
+        m_documentConnection = {};
+    }
+    const bool wantsGroups = m_model && m_active;
+    if (wantsGroups && !m_groupConnection) {
+        m_groupConnection = connect(m_model->clipFieldNotifier({QStringLiteral("parentId"), QStringLiteral("mediaType"), QStringLiteral("name")}),
+                                    &ChangeKeyNotifier::changed, this, &InspectorEdits::refresh);
+    } else if (!wantsGroups && m_groupConnection) {
+        disconnect(m_groupConnection);
+        m_groupConnection = {};
+    }
+    const bool wantsCommandGuard = m_model && m_gesture;
+    if (wantsCommandGuard && !m_beforeCommand) {
+        m_beforeCommand = connect(m_model, &TimelineModel::beforeCommand, this, &InspectorEdits::cancelGesture);
+    } else if (!wantsCommandGuard && m_beforeCommand) {
+        disconnect(m_beforeCommand);
+        m_beforeCommand = {};
+    }
+}
+void InspectorEdits::setGesture(bool gesture) {
+    m_gesture = gesture;
+    updateConnections();
+}
+void InspectorEdits::connectNotify(const QMetaMethod& signal) {
+    if (signal == QMetaMethod::fromSignal(&InspectorEdits::documentChanged)) { updateConnections(); }
+}
+void InspectorEdits::disconnectNotify(const QMetaMethod& signal) {
+    if (signal == QMetaMethod::fromSignal(&InspectorEdits::documentChanged)) { updateConnections(); }
+}
 void InspectorEdits::setActive(bool active) {
     if (active == m_active) { return; }
     m_active = active;
+    updateConnections();
     emit activeChanged();
     if (active) { refresh(); }
 }
@@ -80,7 +119,7 @@ void InspectorEdits::beginGesture(const QString& action, const QJsonObject& payl
     m_previewRevision = m_model->timeline().revision;
     m_action = action;
     m_payload = payload;
-    m_gesture = true;
+    setGesture(true);
 }
 // The snapshot revision changes on every model change, so the array compare runs only after a change from elsewhere.
 bool InspectorEdits::gestureIntact() const {
@@ -105,7 +144,7 @@ void InspectorEdits::preview(const QJsonObject& payload) {
     if (!m_gesture || !m_model) { return; }
     if (!gestureIntact()) {
         m_cancelled = true;
-        m_gesture = false;
+        setGesture(false);
         return;
     }
     auto merged = m_payload;
@@ -128,7 +167,7 @@ void InspectorEdits::commit(const QString& action, const QJsonObject& payload) {
     if (!m_gesture) { apply(action, payload); return; }
     preview(payload);
     if (m_gesture && m_model) {
-        m_gesture = false;
+        setGesture(false);
         if (m_collection == "tracks") {
             const auto before = m_before.value("tracks").toArray();
             m_before = {};
@@ -145,7 +184,7 @@ void InspectorEdits::commit(const QString& action, const QJsonObject& payload) {
 }
 void InspectorEdits::cancelGesture() {
     if (!m_gesture) { return; }
-    m_gesture = false;
+    setGesture(false);
     m_cancelled = true;
     if (m_model && gestureIntact()) {
         const auto before = m_before.value(m_collection).toArray();

@@ -219,6 +219,11 @@ class StepSequencerController : public QObject {
     StepSequencerRowModel* m_rowModel = nullptr;
     StepSequencerLibraryModel* m_libraryModel = nullptr;
     QString m_clipId;
+    // The connection to the keyed notifier of m_clipId, which the model owns,
+    // and the tempo connection, both only while a clip is set.
+    QMetaObject::Connection m_clipConnection;
+    QMetaObject::Connection m_tempoConnection;
+    void connectClip();
     bool m_valid = false;
     bool m_convertible = false;
     bool m_locked = false;

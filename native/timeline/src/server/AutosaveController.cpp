@@ -59,8 +59,10 @@ nt::schema::Document saveProjection(const nt::schema::Document& doc) {
     projected.createdAt.clear();
     projected.updatedAt.clear();
     projected.schemaVersion.reset();
-    // The omitted bits of id, projectId, name, durationMs, createdAt, updatedAt.
-    for (const std::size_t bit : {0U, 1U, 2U, 6U, 10U, 11U}) { projected.omittedFields_.set(bit); }
+    using Field = nt::schema::Document::Field;
+    for (const Field field : {Field::Id, Field::ProjectId, Field::Name, Field::DurationMs, Field::CreatedAt, Field::UpdatedAt}) {
+        projected.setOmitted(field);
+    }
     // A row key with a wrong JSON type is in `extras` (D2). The save drops it too.
     for (const char* key : {"id", "projectId", "workflowId", "name", "durationMs", "createdAt", "updatedAt",
                             "schemaVersion"}) {
@@ -230,7 +232,7 @@ void AutosaveController::startExternalSync() {
 void AutosaveController::syncOpenProject() {
     if (m_changes) {
         const auto root = m_document();
-        m_changes->setOpenProject(root && !root->omittedFields_.test(1) ? root->projectId : QString());
+        m_changes->setOpenProject(root && root->has(nt::schema::Document::Field::ProjectId) ? root->projectId : QString());
     }
 }
 

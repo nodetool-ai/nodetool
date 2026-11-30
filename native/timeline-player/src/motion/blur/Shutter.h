@@ -32,11 +32,13 @@ inline Shutter resolveShutter(const QJsonObject& options) {
 inline std::optional<Shutter> clipShutter(const schema::TimelineClip& node) {
     if (node.motionBlur) {
         const auto& blur = node.motionBlur->get();
+        using Field = schema::TimelineClipMotionBlur::Field;
         return resolveShutter(QJsonObject{
-            {QStringLiteral("samplesPerFrame"), blur.omittedFields_.test(0) ? blur.extras.value(u"samplesPerFrame")
-                                                                            : QJsonValue(static_cast<double>(blur.samplesPerFrame))},
-            {QStringLiteral("shutterAngle"), blur.omittedFields_.test(1) ? blur.extras.value(u"shutterAngle")
-                                                                         : QJsonValue(blur.shutterAngle)}});
+            {QStringLiteral("samplesPerFrame"), blur.has(Field::SamplesPerFrame)
+                                                    ? QJsonValue(static_cast<double>(blur.samplesPerFrame))
+                                                    : blur.extras.value(u"samplesPerFrame")},
+            {QStringLiteral("shutterAngle"), blur.has(Field::ShutterAngle) ? QJsonValue(blur.shutterAngle)
+                                                                           : blur.extras.value(u"shutterAngle")}});
     }
     const auto value = node.extras.value(u"motionBlur");
     if (!value.isObject()) return std::nullopt;

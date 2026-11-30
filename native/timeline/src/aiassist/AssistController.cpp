@@ -39,19 +39,19 @@ void AssistController::setModel(TimelineModel* model) {
     if (m_model) {
         disconnect(m_model, nullptr, this, nullptr);
         disconnect(m_model->undoStack(), nullptr, this, nullptr);
+        // The keyed notifiers belong to the model, so their connections go explicitly.
+        disconnect(m_model->clipFieldNotifier(rowFields()), nullptr, this, nullptr);
+        disconnect(m_model->trackListNotifier(), nullptr, this, nullptr);
     }
     if (m_cancelled) { m_cancelled->store(true); }
     m_model = model;
+    m_invalidateConnection = {};
     m_scriptRevisions.clear(); m_result.clear(); m_pendingCommitId.clear();
     if (model) {
-        const auto invalidate = [this]() { if (m_busy && m_cancelled) { m_cancelled->store(true); } };
-        connect(model, &TimelineModel::changed, this, [this, invalidate](const ChangeSet& changes) {
-            invalidate();
-            if (changes.fullReplacement || !changes.clips.isEmpty() || !changes.tracks.isEmpty() ||
-                changes.clipsStructural || changes.tracksStructural) { emit changed(); }
-        });
-        connect(model, &TimelineModel::markersChanged, this, invalidate);
-        connect(model->undoStack(), &QUndoStack::indexChanged, this, [invalidate](int) { invalidate(); });
+        // words, beats and scriptRows read these clip fields and the tracks.
+        // A note or pattern edit changes none of them and emits nothing.
+        connect(model->clipFieldNotifier(rowFields()), &ChangeKeyNotifier::changed, this, &AssistController::changed);
+        connect(model->trackListNotifier(), &ChangeKeyNotifier::changed, this, &AssistController::changed);
         m_timelineId = model->timeline().document().idOr();
         // A sync of the same timeline also replaces the document. Keep the open resource unless the timeline changed.
         connect(model, &TimelineModel::documentReplaced, this, [this]() {
@@ -63,6 +63,55 @@ void AssistController::setModel(TimelineModel* model) {
         });
     }
     emit scriptDraftsChanged(); emit changed();
+}
+QStringList AssistController::rowFields() {
+    // Every clip field except the note and pattern data of a MIDI clip: a beat
+    // row is the whole clip of a generated voice clip.
+    return {QStringLiteral("activeTakeId"), QStringLiteral("animationLinks"), QStringLiteral("animations"),
+            QStringLiteral("aspectRatio"), QStringLiteral("audioEffects"), QStringLiteral("audioRole"),
+            QStringLiteral("beatId"), QStringLiteral("bindingKind"), QStringLiteral("blendMode"),
+            QStringLiteral("borderRadius"), QStringLiteral("bypassedFixedEffects"), QStringLiteral("caption"),
+            QStringLiteral("compositionId"), QStringLiteral("compositionParams"), QStringLiteral("crop"),
+            QStringLiteral("currentAssetId"), QStringLiteral("dependencyHash"), QStringLiteral("durationMs"),
+            QStringLiteral("effects"), QStringLiteral("fadeInMs"), QStringLiteral("fadeInShape"),
+            QStringLiteral("fadeOutMs"), QStringLiteral("fadeOutShape"), QStringLiteral("flexItem"),
+            QStringLiteral("generatedMatte"), QStringLiteral("harmony"), QStringLiteral("height"),
+            QStringLiteral("hidden"), QStringLiteral("id"), QStringLiteral("inPointMs"), QStringLiteral("labelColor"),
+            QStringLiteral("lastGeneratedHash"), QStringLiteral("layout"), QStringLiteral("linkId"),
+            QStringLiteral("locked"), QStringLiteral("loopLengthMs"), QStringLiteral("mask"), QStringLiteral("matte"),
+            QStringLiteral("mediaType"), QStringLiteral("model"), QStringLiteral("model3dStyle"),
+            QStringLiteral("motionBlur"), QStringLiteral("muted"), QStringLiteral("name"),
+            QStringLiteral("negativePrompt"), QStringLiteral("numInferenceSteps"), QStringLiteral("opacity"),
+            QStringLiteral("outPointMs"), QStringLiteral("paragraphId"), QStringLiteral("paramCurves"),
+            QStringLiteral("paramOverrides"), QStringLiteral("parentId"), QStringLiteral("prompt"),
+            QStringLiteral("provider"), QStringLiteral("referenceEntityIds"), QStringLiteral("referenceImageIds"),
+            QStringLiteral("reframe"), QStringLiteral("repeater"), QStringLiteral("resolution"),
+            QStringLiteral("scriptId"), QStringLiteral("scriptLineId"), QStringLiteral("seed"),
+            QStringLiteral("selectedOutputNodeId"), QStringLiteral("shapeStyle"), QStringLiteral("sourceClipId"),
+            QStringLiteral("sourceScene"), QStringLiteral("sourceType"), QStringLiteral("speaker"),
+            QStringLiteral("speedBaked"), QStringLiteral("speedMultiplier"), QStringLiteral("startMs"),
+            QStringLiteral("status"), QStringLiteral("steppedTime"), QStringLiteral("storyboardBoardId"),
+            QStringLiteral("storyboardElementId"), QStringLiteral("storyboardElementRole"),
+            QStringLiteral("storyboardMaterializationBaseline"), QStringLiteral("storyboardShotId"),
+            QStringLiteral("strength"), QStringLiteral("temporalEcho"), QStringLiteral("textStyle"),
+            QStringLiteral("thumbnailAssetId"), QStringLiteral("timeRemap"), QStringLiteral("trackBinding"),
+            QStringLiteral("trackId"), QStringLiteral("transform"), QStringLiteral("transitionIn"),
+            QStringLiteral("transpose"), QStringLiteral("velocityOffset"), QStringLiteral("versions"),
+            QStringLiteral("voice"), QStringLiteral("volumeDb"), QStringLiteral("waveformAssetId"),
+            QStringLiteral("width"), QStringLiteral("workflowId")};
+}
+void AssistController::setBusy(bool busy) {
+    m_busy = busy;
+    // While a call runs, any edit cancels it. The result also binds to the root
+    // that the call observed, so this only stops work that cannot apply.
+    if (busy && m_model && !m_invalidateConnection) {
+        m_invalidateConnection = connect(m_model, &TimelineModel::changed, this, [this] {
+            if (m_cancelled) { m_cancelled->store(true); }
+        });
+    } else if (!busy && m_invalidateConnection) {
+        disconnect(m_invalidateConnection);
+        m_invalidateConnection = {};
+    }
 }
 QVariantList AssistController::words() const {
     return m_model ? nt::aiassist::transcript(m_model->documentObject()) /* json-boundary: transcript() takes a JSON document */.toVariantList() : QVariantList{};
@@ -253,7 +302,9 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
     m_offline = !m_model || !transport;
     if (m_offline) { m_error = "Connect to a server to use linked documents."; emit changed(); return false; }
     if (m_busy) { return false; }
-    const auto observed = m_model->documentObject();  // json-boundary: acceptsResult compares JSON documents
+    const auto observed = m_model->documentObject();  // json-boundary: the worker assembles and reconciles JSON documents
+    // The result applies only to this root: any edit makes a new root (D5, D21).
+    const nt::schema::Root observedRoot = m_model->root();
     const QString observedId = m_model->timeline().document().idOr();
     auto mediaResolver = m_mediaResolver;
     const bool documentOnly = m_documentOnly && procedure != "scripts.getCommitted" && procedure != "storyboards.assembleNative";
@@ -282,12 +333,12 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
     const auto targetAtStart = nt::server::serverSaveTarget();
     const auto generation = m_model->documentGeneration();
     const QPointer<TimelineModel> model = m_model;
-    m_busy = true;
+    setBusy(true);
     emit changed();
     const QPointer<AssistController> self(this);
     m_cancelled = std::make_shared<std::atomic_bool>(false);
     const auto cancelled = m_cancelled;
-    auto* worker = QThread::create([self, model, observed, observedId, generation, transport, write, procedure, input, cancelled, mediaResolver, resolvedBefore, documentOnly, targetAtStart]() {
+    auto* worker = QThread::create([self, model, observed, observedRoot, observedId, generation, transport, write, procedure, input, cancelled, mediaResolver, resolvedBefore, documentOnly, targetAtStart]() {
         auto resolvedInput = input;
         const auto requestedId = input.value("id").toString();
         if (requestedId.size() == 12 && !procedure.startsWith("assets.")) {
@@ -303,7 +354,7 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
                 if (!self) { return; }
                 QMetaObject::invokeMethod(self, [self]() {
                     if (!self) { return; }
-                    self->m_busy = false;
+                    self->setBusy(false);
                     self->m_error = "Resource prefix is ambiguous or unavailable.";
                     emit self->changed();
                 }, Qt::QueuedConnection);
@@ -311,7 +362,7 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
             }
         }
         if (cancelled->load()) {
-            if (self) { QMetaObject::invokeMethod(self, [self]() { if (self) { self->m_busy = false; self->m_error = "The timeline changed. Refresh the linked document."; emit self->changed(); } }, Qt::QueuedConnection); }
+            if (self) { QMetaObject::invokeMethod(self, [self]() { if (self) { self->setBusy(false); self->m_error = "The timeline changed. Refresh the linked document."; emit self->changed(); } }, Qt::QueuedConnection); }
             return;
         }
         nt::server::QueryResult response;
@@ -327,7 +378,7 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
             if (!assembly.error.isEmpty()) { response.error.message = assembly.error; }
             else {
                 if (cancelled->load()) {
-                    if (self) { QMetaObject::invokeMethod(self, [self]() { if (self) { self->m_busy = false; self->m_error = "The timeline changed. Refresh the linked document."; emit self->changed(); } }, Qt::QueuedConnection); }
+                    if (self) { QMetaObject::invokeMethod(self, [self]() { if (self) { self->setBusy(false); self->m_error = "The timeline changed. Refresh the linked document."; emit self->changed(); } }, Qt::QueuedConnection); }
                     return;
                 }
                 const auto linked = transport(true, "storyboards.update", {{"id", board.value("id")}, {"timelineId", QJsonValue(observedId)}, {"baseUpdatedAt", board.value("updatedAt")}});
@@ -370,15 +421,15 @@ bool AssistController::call(bool write, const QString& procedure, const QJsonObj
             }
         }
         if (!self) { return; }
-        QMetaObject::invokeMethod(self, [self, model, observed, observedId, generation, response, procedure, resolvedMedia, cancelled, input, documentOnly, targetAtStart]() {
+        QMetaObject::invokeMethod(self, [self, model, observedRoot, observedId, generation, response, procedure, resolvedMedia, cancelled, input, documentOnly, targetAtStart]() {
             if (!self) { return; }
-            self->m_busy = false;
+            self->setBusy(false);
             const auto targetNow = nt::server::serverSaveTarget();
             const bool sameTarget = (!targetAtStart && !targetNow) || (targetAtStart && targetNow &&
                 targetAtStart->server == targetNow->server && targetAtStart->token == targetNow->token &&
                 targetAtStart->expectedInstance == targetNow->expectedInstance && targetAtStart->timelineId == targetNow->timelineId);
             if (!sameTarget || cancelled->load() || !model || self->m_model != model || generation != model->documentGeneration() ||
-                !nt::aiassist::acceptsResult(observed, model->documentObject() /* json-boundary: acceptsResult takes JSON */)) {
+                observedId.isEmpty() || model->root() != observedRoot) {
                 self->m_error = "The timeline changed. Refresh the linked document.";
             } else {
                 self->m_error = response.ok() ? QString{} : response.describe();
