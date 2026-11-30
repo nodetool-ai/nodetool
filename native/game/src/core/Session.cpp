@@ -13,8 +13,13 @@ EM_JS(int, nativeGameEntropy, (unsigned char *destination, int length), {
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <random>
 #include <set>
+#include <string_view>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
 namespace nodetool::game {
 namespace {
 constexpr const char *Build =
@@ -33,6 +38,56 @@ std::string key(const Json &e, const Json &b) {
 }
 std::string digest(const std::string &text) {
   return assetDigest(std::vector<std::uint8_t>(text.begin(), text.end()));
+}
+int compareJsonCanonical(const Json &a, const Json &b) noexcept {
+  if (a.is_number() && b.is_number()) {
+    const double da = a.get<double>();
+    const double db = b.get<double>();
+    if (da < db) { return -1; }
+    if (da > db) { return 1; }
+    if (a.type() != b.type()) { return a.type() < b.type() ? -1 : 1; }
+    return 0;
+  }
+  if (a.type() != b.type()) { return a.type() < b.type() ? -1 : 1; }
+  switch (a.type()) {
+    case Json::value_t::null:
+    case Json::value_t::discarded:
+      return 0;
+    case Json::value_t::boolean: {
+      const bool ba = a.get<bool>(), bb = b.get<bool>();
+      return ba == bb ? 0 : (ba ? 1 : -1);
+    }
+    case Json::value_t::string: {
+      const auto &sa = a.get_ref<const std::string &>();
+      const auto &sb = b.get_ref<const std::string &>();
+      if (sa < sb) { return -1; }
+      if (sa > sb) { return 1; }
+      return 0;
+    }
+    case Json::value_t::array: {
+      const std::size_t n = std::min(a.size(), b.size());
+      for (std::size_t i = 0; i < n; ++i) {
+        if (const int cmp = compareJsonCanonical(a[i], b[i]); cmp != 0) { return cmp; }
+      }
+      if (a.size() < b.size()) { return -1; }
+      if (a.size() > b.size()) { return 1; }
+      return 0;
+    }
+    case Json::value_t::object: {
+      auto ia = a.begin(), ib = b.begin();
+      while (ia != a.end() && ib != b.end()) {
+        if (ia.key() < ib.key()) { return -1; }
+        if (ia.key() > ib.key()) { return 1; }
+        if (const int cmp = compareJsonCanonical(ia.value(), ib.value()); cmp != 0) { return cmp; }
+        ++ia;
+        ++ib;
+      }
+      if (ia == a.end() && ib == b.end()) { return 0; }
+      return ia == a.end() ? -1 : 1;
+    }
+    default:
+      return 0;
+  }
 }
 void canonicalNumbers(Json &value) {
   if (value.is_number_float()) {
@@ -71,11 +126,6 @@ std::string contactIdentity(const Json &contact) {
   const auto a = contact.at("a").get<std::string>();
   const auto b = contact.at("b").get<std::string>();
   return Json::array({std::min(a, b), std::max(a, b), contact.value("sensor", false)}).dump();
-}
-Json authoredEntity(Json entity) {
-  for (const auto* field : {"velocity", "grounded", "touching", "runtimeAge", "spawnTick", "animation", "animationTick", "visualOverride"}) { entity.erase(field); }
-  if (entity.contains("gameplay")) { entity["gameplay"].erase("health"); }
-  return entity;
 }
 void finiteTree(const Json &value, std::size_t depth = 0) {
   if (depth > 64) {
@@ -251,12 +301,12 @@ Json Session::step(const Json &input) {
   if (faulted_) {
     throw Error("session_faulted", "Session requires restore or restart");
   }
-  if (!input.is_object() || input.dump().size() > 65536) {
+  if (!input.is_object() || (!input.empty() && input.dump().size() > 65536)) {
     throw Error("validation_error", "Input must be bounded object");
   }
   if (input.contains("move")) {
     const auto &move = input.at("move");
-    const bool twoDimensional = document_.at("dimension") == "2d";
+    const bool twoDimensional = is2D_;
     const auto validNumber = [](const Json &value) { return value.is_number() && std::isfinite(value.get<double>()) && std::abs(value.get<double>()) <= 1000000.; };
     bool valid = twoDimensional ? move.is_object() && move.size() == 2 && move.contains("x") && move.contains("y") && validNumber(move.at("x")) && validNumber(move.at("y"))
                                 : move.is_array() && move.size() == 3 && std::all_of(move.begin(), move.end(), validNumber);
@@ -273,7 +323,16 @@ Json Session::step(const Json &input) {
   finiteTree(input);
   if (input.contains("loaded")) { validateLoadedSaves(input.at("loaded")); }
   measure("inputMs");
-  const auto checkpoint = captureCheckpoint();
+
+  struct TickRollback {
+    bool hasFullCheckpoint = false;
+    Json fullCheckpoint;
+    bool savedScriptState = false;
+    Json states, timers, started, removed, cameraState;
+    std::uint32_t rng = 1;
+  } rb;
+  rb.rng = rng_;
+  if (!cameraState_.empty()) { rb.cameraState = cameraState_; }
   measure("checkpointMs");
   try {
     checkCancellation();
@@ -286,8 +345,8 @@ Json Session::step(const Json &input) {
       cameraState_["pitch"] = std::clamp(cameraState_.at("pitch").get<double>() - lookY * camera.sensitivity, camera.minPitch, camera.maxPitch);
     }
     scriptCamera_ = resolveCamera(true);
-    logs_ = Json::array();
-    hostRequests_ = Json::array();
+    Json stagedLogs = Json::array();
+    Json stagedHostRequests = Json::array();
     const ScriptWorld scriptWorld(entities_);
     const auto scriptDeadline =
         std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
@@ -304,13 +363,25 @@ Json Session::step(const Json &input) {
         }
       }
     }
+    bool anyBehaviors = !removed_.empty();
     for (const auto &e : entities_) {
-      if (e.contains("character") || (document_.at("dimension") == "2d" && e.contains("body2d"))) {
+      if (!anyBehaviors) {
+        if (const auto bIt = e.find("behaviors"); bIt != e.end() && !bIt->empty()) { anyBehaviors = true; }
+      }
+      if (e.contains("character") || (is2D_ && e.contains("body2d"))) {
         auto in = input;
         in["jump"] =
             input.value("jump", false) && !previousInput_.value("jump", false);
         intents[e.at("id").get<std::string>()] = in;
       }
+    }
+    logs_ = Json::array();
+    if (anyBehaviors) {
+      rb.states = states_;
+      rb.timers = timers_;
+      rb.started = started_;
+      rb.removed = removed_;
+      rb.savedScriptState = true;
     }
     for (const auto &e : removed_) {
       for (const auto &b : e.value("behaviors", Json::array())) {
@@ -388,19 +459,35 @@ Json Session::step(const Json &input) {
     measure("scriptsMs");
     Json structural = Json::array(), newQueries = Json::array(),
          nextEvents = Json::array();
-    presentation_ = Json::array();
+    Json stagedPresentation = Json::array();
+    std::vector<Json> stagedPhysicsCommands;
+    std::vector<std::pair<std::size_t, std::function<void(Json &)>>> stagedEntityMutations;
+    std::vector<std::tuple<std::string, std::string, Json>> stagedUiEdits;
+    Json stagedMusic = music_;
+    bool musicModified = false;
+    double stagedScoreDelta = 0.0;
     std::string transition;
+
+    // Index entity positions once for O(1) command validation without mutating entities_.
+    std::unordered_map<std::string_view, std::size_t> entityIdx;
+    if (!commands.empty()) {
+      entityIdx.reserve(entities_.size());
+      for (std::size_t i = 0; i < entities_.size(); ++i) {
+        entityIdx.emplace(entities_[i].at("id").get_ref<const std::string &>(), i);
+      }
+    }
+
     for (const auto &c : commands) {
       const auto kind = c.at("kind").get<std::string>();
       const auto id = c.value("entityId", std::string{});
       if (kind == "save" || kind == "load") {
-        if (hostRequests_.size() >= 4) { throw Error("resource_limit", "At most four save requests per tick"); }
+        if (stagedHostRequests.size() >= 4) { throw Error("resource_limit", "At most four save requests per tick"); }
         validateSaveSlot(c.at("scope"), c.at("slot"));
         if (kind == "save") { validateSaveData(c.at("data")); }
         auto request = c;
         request["tick"] = tick_ + 1;
-        request["sequence"] = hostRequests_.size();
-        hostRequests_.push_back(std::move(request));
+        request["sequence"] = stagedHostRequests.size();
+        stagedHostRequests.push_back(std::move(request));
       } else if (kind == "ui") {
         const auto widgetId = c.at("id").get<std::string>();
         const Json *widget = nullptr;
@@ -409,14 +496,14 @@ Json Session::step(const Json &input) {
         for (const auto *field : {"text", "value", "max", "visible"}) {
           if (!c.contains(field)) { continue; }
           if ((std::string(field) == "text" && widget->at("kind") != "text") || ((std::string(field) == "value" || std::string(field) == "max") && widget->at("kind") != "bar")) { throw Error("command_error", "UI override does not match widget kind", "ui/" + widgetId); }
-          uiOverrides_[widgetId][field] = c.at(field);
+          stagedUiEdits.emplace_back(widgetId, std::string(field), c.at(field));
         }
       } else if (kind == "emitParticles") {
         auto event = c;
         event["presentationType"] = "emitter"; event["kind"] = "particles";
         event["generation"] = generation_; event["tick"] = tick_ + 1;
-        event["id"] = std::to_string(tick_ + 1) + ":" + std::to_string(presentation_.size());
-        presentation_.push_back(std::move(event));
+        event["id"] = std::to_string(tick_ + 1) + ":" + std::to_string(stagedPresentation.size());
+        stagedPresentation.push_back(std::move(event));
       } else if (kind == "move") {
         if (!intents.contains(id)) {
           throw Error("command_error", "Movement target is not a character");
@@ -425,41 +512,52 @@ Json Session::step(const Json &input) {
                        {"jump", c.value("jump", false)}};
       } else if (kind == "setPosition" || kind == "setVelocity" ||
                  kind == "applyImpulse") {
-        physics_->command(c);
+        stagedPhysicsCommands.push_back(c);
       } else if (kind == "playAnimation" || kind == "setVisual") {
-        auto entity = std::find_if(entities_.begin(), entities_.end(), [&](const Json &v) { return v.at("id") == id; });
-        if (entity == entities_.end()) { throw Error("command_error", "Unknown visual entity"); }
-        if (document_.at("dimension") == "3d") {
-          if (kind != "setVisual" || entity->contains("body") || entity->contains("collider") || entity->contains("character")) { throw Error("command_error", "3D visual rotation requires a nonphysical entity"); }
+        const auto found = entityIdx.find(id);
+        if (found == entityIdx.end()) { throw Error("command_error", "Unknown visual entity"); }
+        const std::size_t idx = found->second;
+        const auto &entity = entities_[idx];
+        if (!is2D_) {
+          if (kind != "setVisual" || entity.contains("body") || entity.contains("collider") || entity.contains("character")) { throw Error("command_error", "3D visual rotation requires a nonphysical entity"); }
           const auto rotation = c.at("rotation").get<Quaternion>(); double norm = 0;
           for (const auto value : rotation) { norm += value * value; }
           if (std::abs(norm - 1.) > .0001) { throw Error("command_error", "Visual rotation quaternion must be normalized"); }
-          (*entity)["visualOverride"]["rotation"] = rotation;
+          stagedEntityMutations.emplace_back(idx, [rotation](Json &e) { e["visualOverride"]["rotation"] = rotation; });
           continue;
         }
-        if (!entity->contains("sprite")) { throw Error("command_error", "Unknown sprite entity"); }
+        if (!entity.contains("sprite")) { throw Error("command_error", "Unknown sprite entity"); }
         if (kind == "playAnimation") {
           const auto clip = c.at("clip").get<std::string>();
-          if (!entity->contains("animator") || !entity->at("animator").value("clips", Json::object()).contains(clip)) { throw Error("command_error", "Unknown animation clip"); }
-          (*entity)["animation"] = clip;
-          (*entity)["animationTick"] = tick_ + 1;
+          if (!entity.contains("animator") || !entity.at("animator").value("clips", Json::object()).contains(clip)) { throw Error("command_error", "Unknown animation clip"); }
+          const auto nextTick = tick_ + 1;
+          stagedEntityMutations.emplace_back(idx, [clip, nextTick](Json &e) {
+            e["animation"] = clip;
+            e["animationTick"] = nextTick;
+          });
         } else {
-          for (auto property = c.at("visual").begin(); property != c.at("visual").end(); ++property) { (*entity)["visualOverride"][property.key()] = property.value(); }
+          const Json visualPatch = c.at("visual");
+          stagedEntityMutations.emplace_back(idx, [visualPatch](Json &e) {
+            for (auto property = visualPatch.begin(); property != visualPatch.end(); ++property) {
+              e["visualOverride"][property.key()] = property.value();
+            }
+          });
         }
       } else if (kind == "spawn" || kind == "despawn") {
         structural.push_back(c);
       } else if (kind == "score") {
-        score_ += c.at("amount").get<double>();
+        stagedScoreDelta += c.at("amount").get<double>();
       } else if (kind == "health") {
-        auto e = std::find_if(entities_.begin(), entities_.end(),
-                              [&](const Json &v) { return v.at("id") == id; });
-        if (e == entities_.end()) {
+        const auto found = entityIdx.find(id);
+        if (found == entityIdx.end()) {
           throw Error("command_error", "Unknown health entity");
         }
-        (*e)["gameplay"]["health"] =
-            std::clamp(e->value("gameplay", Json::object()).value("health", 100.) +
-                           c.at("amount").get<double>(),
-                       0., 1'000'000.);
+        const double delta = c.at("amount").get<double>();
+        stagedEntityMutations.emplace_back(found->second, [delta](Json &e) {
+          const auto gIt = e.find("gameplay");
+          const double cur = (gIt != e.end() && gIt->is_object()) ? gIt->value("health", 100.) : 100.;
+          e["gameplay"]["health"] = std::clamp(cur + delta, 0., 1'000'000.);
+        });
       } else if (kind == "emit") {
         nextEvents.push_back(c);
       } else if (kind == "transition") {
@@ -476,44 +574,113 @@ Json Session::step(const Json &input) {
         p["generation"] = generation_;
         p["tick"] = tick_ + 1;
         p["id"] = c.value("id", std::to_string(tick_ + 1) + ":" +
-                                    std::to_string(presentation_.size()));
+                                    std::to_string(stagedPresentation.size()));
         if (kind == "audio") {
           p["bus"] = c.value("bus", std::string("sfx"));
         }
         if (kind == "audio" && c.value("music", false)) {
           p["startTick"] = tick_ + 1;
-          music_.erase(std::remove_if(music_.begin(), music_.end(),
-                                      [&](const Json &m) {
-                                        return m.at("id") == p.at("id");
-                                      }),
-                       music_.end());
-          if (music_.size() >= 128) {
+          stagedMusic.erase(std::remove_if(stagedMusic.begin(), stagedMusic.end(),
+                                           [&](const Json &m) {
+                                             return m.at("id") == p.at("id");
+                                           }),
+                            stagedMusic.end());
+          if (stagedMusic.size() >= 128) {
             throw Error("resource_limit", "Continuing music limit exceeded");
           }
-          music_.push_back(p);
+          stagedMusic.push_back(p);
+          musicModified = true;
         }
         if (kind == "stopAudio") {
-          music_.erase(std::remove_if(music_.begin(), music_.end(),
-                                      [&](const Json &m) {
-                                        return m.at("id") == c.at("voiceId");
-                                      }),
-                       music_.end());
+          stagedMusic.erase(std::remove_if(stagedMusic.begin(), stagedMusic.end(),
+                                           [&](const Json &m) {
+                                             return m.at("id") == c.at("voiceId");
+                                           }),
+                            stagedMusic.end());
+          musicModified = true;
         }
-        presentation_.push_back(p);
+        stagedPresentation.push_back(p);
       } else {
         throw Error("command_error", "Unsupported command: " + kind);
       }
+    }
+
+    // Validate transition target and pre-expand spawns BEFORE mutating entities_ or physics_.
+    if (!transition.empty()) {
+      if (std::none_of(
+              document_["scenes"].begin(), document_["scenes"].end(),
+              [&](const Json &s) { return s.at("id") == transition; })) {
+        throw Error("command_error", "Unknown target scene");
+      }
+    }
+
+    // Pre-expand script-emitted spawns without cloning document_.
+    std::vector<Json> preExpandedSpawns;
+    std::unordered_set<std::string> pendingSpawnIds;
+    if (!structural.empty()) {
+      for (const auto &c : structural) {
+        if (c.at("kind") != "spawn") { continue; }
+        const auto &e = c.at("entity");
+        const auto &eid = e.at("id").get_ref<const std::string &>();
+        if (usedIds_.contains(eid) || pendingSpawnIds.contains(eid) ||
+            std::any_of(entities_.begin(), entities_.end(),
+                        [&](const Json &v) { return v.at("id") == eid; })) {
+          throw Error("command_error", "Spawn id already exists");
+        }
+        Json created = validateAndExpandSpawnEntity(document_, entities_, e);
+        for (auto &item : created) {
+          const auto &cid = item.at("id").get_ref<const std::string &>();
+          if (usedIds_.contains(cid) || !pendingSpawnIds.insert(cid).second) {
+            throw Error("command_error", "Spawn id was already used in this session");
+          }
+          item["spawnTick"] = tick_ + 1;
+          preExpandedSpawns.push_back(std::move(item));
+        }
+      }
+    }
+
+    checkCancellation();
+
+    // Only capture a full physics checkpoint lazily when post-validation mutations can still throw
+    // (scene transition cancellation or imperative physics commands).
+    if (!transition.empty() || !stagedPhysicsCommands.empty()) {
+      rb.fullCheckpoint = captureCheckpoint();
+      rb.fullCheckpoint["rngState"] = rb.rng;
+      if (!rb.cameraState.empty()) { rb.fullCheckpoint["cameraState"] = rb.cameraState; }
+      if (rb.savedScriptState) {
+        rb.fullCheckpoint["states"] = rb.states;
+        rb.fullCheckpoint["timers"] = rb.timers;
+        rb.fullCheckpoint["started"] = rb.started;
+        rb.fullCheckpoint["removed"] = rb.removed;
+      }
+      rb.hasFullCheckpoint = true;
+    }
+
+    // Commit staged non-physics mutations.
+    hostRequests_ = std::move(stagedHostRequests);
+    presentation_ = std::move(stagedPresentation);
+    if (musicModified) { music_ = std::move(stagedMusic); }
+    score_ += stagedScoreDelta;
+    for (auto &[widgetId, field, value] : stagedUiEdits) {
+      uiOverrides_[widgetId][field] = std::move(value);
+    }
+    for (const auto &[idx, apply] : stagedEntityMutations) {
+      apply(entities_[idx]);
+    }
+    for (const auto &pc : stagedPhysicsCommands) {
+      physics_->command(pc);
     }
     measure("commandsMs");
     physics_->step(intents);
     measure("physicsMs");
     auto spatial = physics_->entities();
-    std::map<std::string, const Json *> spatialIndex;
+    std::unordered_map<std::string_view, const Json *> spatialIndex;
+    spatialIndex.reserve(spatial.size());
     for (const auto &s : spatial) {
-      spatialIndex[s.at("id").get<std::string>()] = &s;
+      spatialIndex.emplace(s.at("id").get_ref<const std::string &>(), &s);
     }
     for (auto &e : entities_) {
-      auto found = spatialIndex.find(e.at("id").get<std::string>());
+      auto found = spatialIndex.find(e.at("id").get_ref<const std::string &>());
       if (found != spatialIndex.end()) {
         const auto &s = *found->second;
         e["transform"] = s.at("transform");
@@ -574,7 +741,7 @@ Json Session::step(const Json &input) {
         nextEvents.push_back({{"kind", "collected"}, {"entityId", e.at("id")}});
       }
     }
-    if (!structural.empty()) {
+    if (!structural.empty() || !preExpandedSpawns.empty()) {
       for (const auto &c : structural) {
         if (c.at("kind") == "despawn") {
           auto e = std::find_if(
@@ -584,65 +751,38 @@ Json Session::step(const Json &input) {
             removed_.push_back(*e);
             entities_.erase(e);
           }
-        } else {
-          auto e = c.at("entity");
-          if (usedIds_.contains(e.at("id").get<std::string>()) ||
-              std::any_of(
-                  entities_.begin(), entities_.end(),
-                  [&](const Json &v) { return v.at("id") == e.at("id"); })) {
-            throw Error("command_error", "Spawn id already exists");
-          }
-          auto candidate = document_;
-          candidate.erase("healthEntityId");
-          for (auto &scene : candidate["scenes"]) {
-            if (scene.at("id") == sceneId_) {
-              scene["entities"] = Json::array();
-              for (const auto &live : entities_) { scene["entities"].push_back(authoredEntity(live)); }
-              scene["entities"].push_back(e);
-            }
-          }
-          const auto expanded =
-              resolvePrefabs(validateDocument(candidate), sceneId_);
-          for (const auto &created : expanded) {
-            const auto id = created.at("id").get<std::string>();
-            const auto live = std::find_if(entities_.begin(), entities_.end(), [&](const Json &value) { return value.at("id") == id; });
-            if (live != entities_.end()) { continue; }
-            if (usedIds_.contains(id)) {
-              throw Error("command_error", "Spawn id was already used in this session");
-            }
-            usedIds_.insert(id);
-            auto spawned = created;
-            spawned["spawnTick"] = tick_ + 1;
-            entities_.push_back(std::move(spawned));
-          }
         }
+      }
+      for (auto &spawned : preExpandedSpawns) {
+        usedIds_.insert(spawned.at("id").get<std::string>());
+        entities_.push_back(std::move(spawned));
       }
       std::sort(
           entities_.begin(), entities_.end(),
-          [](const Json &a, const Json &b) { return a.at("id") < b.at("id"); });
+          [](const Json &a, const Json &b) {
+            return a.at("id").get_ref<const std::string &>() <
+                   b.at("id").get_ref<const std::string &>();
+          });
       physics_->reconcile(entities_);
     }
     if (!transition.empty()) {
-      if (std::none_of(
-              document_["scenes"].begin(), document_["scenes"].end(),
-              [&](const Json &s) { return s.at("id") == transition; })) {
-        throw Error("command_error", "Unknown target scene");
-      }
       openScene(transition);
       ++generation_;
       nextEvents.push_back({{"kind", "sceneEnter"}, {"sceneId", transition}});
       presentation_ = Json::array();
+      checkCancellation();
     }
-    checkCancellation();
     if (nextEvents.size() > 1) {
       std::stable_sort(
           nextEvents.begin(), nextEvents.end(),
-          [](const Json &a, const Json &b) { return a.dump() < b.dump(); });
+          [](const Json &a, const Json &b) {
+            return compareJsonCanonical(a, b) < 0;
+          });
     }
     if (nextEvents.size() > 4096) {
       throw Error("resource_limit", "Tick event limit exceeded");
     }
-    events_ = nextEvents;
+    events_ = std::move(nextEvents);
     previousInput_ = input;
     ++tick_;
     for (auto &request : hostRequests_) { request["generation"] = generation_; }
@@ -659,7 +799,21 @@ Json Session::step(const Json &input) {
   } catch (...) {
     try {
       const CancellationRecoveryScope recovery;
-      restoreUnchecked(checkpoint);
+      if (rb.hasFullCheckpoint) {
+        restoreUnchecked(rb.fullCheckpoint);
+      } else {
+        rng_ = rb.rng;
+        if (!rb.cameraState.empty()) { cameraState_ = std::move(rb.cameraState); }
+        if (rb.savedScriptState) {
+          states_ = std::move(rb.states);
+          timers_ = std::move(rb.timers);
+          started_ = std::move(rb.started);
+          removed_ = std::move(rb.removed);
+        }
+        logs_ = Json::array();
+        hostRequests_ = Json::array();
+        presentation_ = Json::array();
+      }
     } catch (...) {
       faulted_ = true;
       irrecoverable_ = true;

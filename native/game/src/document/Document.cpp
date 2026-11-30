@@ -461,6 +461,216 @@ Json resolvePrefabs(const Json& document, const std::string& sceneId) {
     }
     return result;
 }
+namespace {
+const Json& entitySubSchema(bool is2D) {
+    static const Json schema3d = [] {
+        const auto& doc = documentSchema();
+        Json s = doc.at("oneOf").at(0).at("properties").at("scenes").at("items").at("properties").at("entities").at("items");
+        if (doc.contains("$defs")) { s["$defs"] = doc.at("$defs"); }
+        return s;
+    }();
+    static const Json schema2d = [] {
+        const auto& doc = documentSchema();
+        Json s = doc.at("oneOf").at(1).at("properties").at("scenes").at("items").at("properties").at("entities").at("items");
+        if (doc.contains("$defs")) { s["$defs"] = doc.at("$defs"); }
+        return s;
+    }();
+    return is2D ? schema2d : schema3d;
+}
+}
+Json validateAndExpandSpawnEntity(const Json& document, const Json& liveEntities, Json entity) {
+    const bool is2D = document.at("dimension") == "2d";
+    entity = normalizeSchema(entitySubSchema(is2D), std::move(entity));
+
+    std::unordered_map<std::string, const Json*> prefabIndex;
+    for (const auto& prefab : document.at("prefabs")) {
+        prefabIndex.emplace(prefab.at("id").get<std::string>(), &prefab);
+    }
+    std::unordered_set<std::string> scriptIds;
+    for (const auto& script : document.at("scripts")) {
+        scriptIds.insert(script.at("id").get<std::string>());
+    }
+    std::unordered_map<std::string, std::string> assetKinds;
+    for (const auto& asset : document.at("assets")) {
+        assetKinds.emplace(asset.at("id").get<std::string>(), asset.at("kind").get<std::string>());
+    }
+    std::unordered_map<std::string, const Json*> liveIndex;
+    liveIndex.reserve(liveEntities.size());
+    for (const auto& live : liveEntities) {
+        liveIndex.emplace(live.at("id").get<std::string>(), &live);
+    }
+
+    auto validateSingleEntity = [&](const Json& e, const std::unordered_set<std::string>& newlyAddedIds) {
+        const auto id = e.at("id").get<std::string>();
+        if (e.contains("parentId")) {
+            const auto parent = e.at("parentId").get<std::string>();
+            if (!liveIndex.contains(parent) && !newlyAddedIds.contains(parent)) {
+                throw Error("validation_error", "Parent does not exist: " + parent, "/spawn/parentId");
+            }
+        }
+        if (e.contains("prefabId") && !prefabIndex.contains(e.at("prefabId").get<std::string>())) {
+            throw Error("validation_error", "Prefab does not exist", "/spawn/prefabId");
+        }
+        std::unordered_set<std::string> behaviorIds;
+        for (const auto& behavior : e.at("behaviors")) {
+            const auto bid = behavior.at("id").get<std::string>();
+            if (!behaviorIds.insert(bid).second) {
+                throw Error("validation_error", "Duplicate id: " + bid, "/spawn/behaviors");
+            }
+            if (!scriptIds.contains(behavior.at("scriptId").get<std::string>())) {
+                throw Error("validation_error", "Behavior script does not exist", "/spawn/behaviors");
+            }
+        }
+        for (const auto& asset : e.at("assetIds")) {
+            if (!assetKinds.contains(asset.get<std::string>())) {
+                throw Error("validation_error", "Asset does not exist", "/spawn/assetIds");
+            }
+        }
+        const auto& transform = e.at("transform");
+        if (!is2D) {
+            double norm = 0;
+            for (const auto& value : transform.at("rotation")) { norm += value.get<double>() * value.get<double>(); }
+            if (std::abs(norm - 1.0) > 0.0001) {
+                throw Error("validation_error", "Rotation quaternion must be normalized", "/spawn/transform/rotation");
+            }
+            for (const auto& value : transform.at("scale")) {
+                if (value.get<double>() == 0) {
+                    throw Error("validation_error", "Scale must be nonzero", "/spawn/transform/scale");
+                }
+            }
+            if (physical(e)) {
+                if (e.contains("body") && e.contains("character")) {
+                    throw Error("validation_error", "Character and body cannot own the same transform", "/spawn");
+                }
+                for (const auto& scale : transform.at("scale")) {
+                    if (scale.get<double>() != 1.) {
+                        throw Error("validation_error", "Physics scale must be identity", "/spawn/transform/scale");
+                    }
+                }
+                auto boundedVector = [&](const Json& vector) {
+                    for (const auto& value : vector) {
+                        if (std::abs(value.get<double>()) > 1000000.) {
+                            throw Error("validation_error", "Physics coordinate exceeds supported range", "/spawn");
+                        }
+                    }
+                };
+                boundedVector(transform.at("position"));
+                if (e.contains("body")) { boundedVector(e.at("body").at("velocity")); }
+                if (e.contains("collider") && e.at("collider").at("shape") == "mesh") {
+                    const auto& collider = e.at("collider");
+                    if (e.contains("character") || (e.contains("body") && e.at("body").at("type") != "static")) {
+                        throw Error("validation_error", "Triangle mesh requires a static body", "/spawn/collider");
+                    }
+                    const auto& vertices = collider.at("vertices");
+                    const auto& indices = collider.at("indices");
+                    if (indices.size() % 3 != 0) {
+                        throw Error("validation_error", "Mesh indices require triangles", "/spawn/collider");
+                    }
+                    for (const auto& value : indices) {
+                        if (value.get<std::size_t>() >= vertices.size()) {
+                            throw Error("validation_error", "Mesh index out of range", "/spawn/collider");
+                        }
+                    }
+                    for (const auto& vertex : vertices) { boundedVector(vertex); }
+                }
+            }
+            if (e.contains("visual") && e.at("visual").value("cameraRelative", false)) {
+                if (physical(e) || e.contains("parentId")) {
+                    throw Error("validation_error", "Camera-relative models must be nonphysical roots", "/spawn/visual/cameraRelative");
+                }
+            }
+        } else {
+            if (transform.at("scaleX") == 0 || transform.at("scaleY") == 0) {
+                throw Error("validation_error", "Scale must be nonzero", "/spawn/transform");
+            }
+            for (const auto* axis : {"x", "y"}) {
+                if (std::abs(transform.at(axis).get<double>()) > 1000000.) {
+                    throw Error("validation_error", "Physics coordinate exceeds supported range", "/spawn/transform");
+                }
+            }
+            const bool transformed = transform.at("rotation") != 0 || transform.at("scaleX") != 1 || transform.at("scaleY") != 1;
+            const bool spatial = e.contains("body2d") || e.contains("collider2d") || e.contains("tilemap");
+            if ((spatial || e.contains("camera2d")) && transformed) {
+                throw Error("validation_error", "2D physics cannot be rotated or scaled", "/spawn/transform");
+            }
+            for (const auto* field : {"sprite", "tilemap"}) {
+                if (e.contains(field)) {
+                    const auto assetId = e.at(field).at("assetId").get<std::string>();
+                    const auto found = assetKinds.find(assetId);
+                    if (found == assetKinds.end() || found->second != "image") {
+                        throw Error("validation_error", "2D visual requires an image asset", "/spawn/assets");
+                    }
+                }
+            }
+        }
+    };
+
+    const auto& overrides = entity.at("prefabOverrides");
+    if (!overrides.empty() && !entity.contains("prefabId")) {
+        throw Error("validation_error", "Overrides require a prefab instance", "/spawn/prefabOverrides");
+    }
+
+    const std::size_t entityBudget = is2D ? 20000 : 100000;
+    constexpr std::size_t byteBudget = 16 * 1024 * 1024;
+    Json created = Json::array();
+    std::vector<Json> pending;
+    std::unordered_set<std::string> createdIds;
+    std::size_t bytes = 0;
+    std::size_t pendingBytes = 0;
+    auto enqueue = [&](Json child) {
+        const auto size = child.dump().size();
+        if (size > byteBudget - pendingBytes) { throw Error("resource_limit", "Prefab expansion work exceeds 16 MiB budget"); }
+        pendingBytes += size;
+        pending.push_back(std::move(child));
+    };
+    enqueue(std::move(entity));
+    while (!pending.empty()) {
+        checkCancellation();
+        auto current = std::move(pending.back()); pending.pop_back();
+        pendingBytes -= current.dump().size();
+        if (liveEntities.size() + created.size() >= entityBudget) {
+            throw Error("resource_limit", "Expanded scene exceeds entity budget");
+        }
+        const auto id = current.at("id").get<std::string>();
+        if (liveIndex.contains(id) || !createdIds.insert(id).second) {
+            throw Error("validation_error", "Expanded prefab identity collision: " + id);
+        }
+        validateSingleEntity(current, createdIds);
+        if (current.contains("prefabId")) {
+            const auto prefabId = current.at("prefabId").get<std::string>();
+            const auto foundPrefab = prefabIndex.find(prefabId);
+            if (foundPrefab == prefabIndex.end()) {
+                throw Error("validation_error", "Prefab does not exist: " + prefabId);
+            }
+            const auto& prefab = *foundPrefab->second;
+            Index prefabOverrides;
+            std::unordered_set<std::string> templateIds;
+            for (const auto& pe : prefab.at("entities")) { templateIds.insert(pe.at("id").get<std::string>()); }
+            for (std::size_t i = 0; i < current.at("prefabOverrides").size(); ++i) {
+                const auto target = current.at("prefabOverrides")[i].at("entityId").get<std::string>();
+                if (!templateIds.contains(target)) { throw Error("validation_error", "Override target does not exist", "/spawn/prefabOverrides"); }
+                if (!prefabOverrides.emplace(target, i).second) { throw Error("validation_error", "Duplicate override target", "/spawn/prefabOverrides"); }
+            }
+            if (prefab.at("entities").size() > entityBudget - liveEntities.size() - created.size() - pending.size() - 1) {
+                throw Error("resource_limit", "Expanded scene exceeds entity budget");
+            }
+            for (auto it = prefab.at("entities").rbegin(); it != prefab.at("entities").rend(); ++it) {
+                const auto found = prefabOverrides.find(it->at("id").get<std::string>());
+                auto child = found == prefabOverrides.end() ? *it : applyOverride(*it, Json::array({current.at("prefabOverrides")[found->second]}));
+                child["id"] = id + ":" + child.at("id").get<std::string>();
+                child["parentId"] = child.contains("parentId") ? id + ":" + child.at("parentId").get<std::string>() : id;
+                enqueue(std::move(child));
+            }
+            current.erase("prefabId");
+            current["prefabOverrides"] = Json::array();
+        }
+        const auto entityBytes = current.dump().size();
+        if (entityBytes > byteBudget - bytes) { throw Error("resource_limit", "Expanded scene exceeds 16 MiB budget"); }
+        bytes += entityBytes;
+        created.push_back(std::move(current));
+    }
+    return created;
+}
 Document::Document(Json document) : document_(validateDocument(std::move(document))) {}
 void Document::checkRevision(std::uint64_t expected) const {
     if (document_.at("revision").get<std::uint64_t>() != expected) { throw Error("conflict", "Document revision changed"); }

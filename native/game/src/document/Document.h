@@ -5,6 +5,7 @@
 namespace nodetool::game {
 Json validateDocument(Json document);
 Json resolvePrefabs(const Json& document, const std::string& sceneId);
+Json validateAndExpandSpawnEntity(const Json& document, const Json& liveEntities, Json entity);
 class Document {
 public:
     explicit Document(Json document);
