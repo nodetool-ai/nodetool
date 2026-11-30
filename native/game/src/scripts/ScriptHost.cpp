@@ -1,4 +1,5 @@
 #include "ScriptHost.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include "core/JsonSave.h"
 #include "EmbeddedCommands.h"
 extern "C" {
@@ -47,9 +48,15 @@ JSValue worldGet(JSContext* context, JSValueConst, int argc, JSValueConst* argv)
         if (argc != 1 || !JS_IsString(argv[0])) { return JS_ThrowTypeError(context, "world.get requires an entity ID"); }
         const auto* world = static_cast<const ScriptWorld*>(JS_GetContextOpaque(context));
         const auto id = stringOf(context, argv[0]);
-        const Json* entity = world ? world->find(id) : nullptr;
-        if (!entity) { return JS_NULL; }
-        const auto text = entity->dump();
+        if (!world) { return JS_NULL; }
+        std::string text;
+        if (const RuntimeEntity* typed = world->findTyped(id)) {
+            text = boundary::runtimeEntityToJson(*typed).dump();
+        } else if (const Json* entity = world->find(id)) {
+            text = entity->dump();
+        } else {
+            return JS_NULL;
+        }
         if (text.size() > 1024 * 1024) { return JS_ThrowRangeError(context, "World entity exceeds query budget"); }
         return JS_ParseJSON(context, text.data(), text.size(), "world-entity.json");
     } catch (...) { return JS_ThrowInternalError(context, "World query failed"); }
@@ -261,6 +268,77 @@ Json guarded(std::unique_ptr<ScriptHost::Engine>& engine, const Json& call, bool
     catch (GuestError& failure) { engine->discard(source); engine->measureBaseline(); throw failure.error; }
     catch (...) { engine.reset(); throw; }
 }
+Json scriptCallToJson(const ScriptCall& call) {
+    Json camera = Json::object();
+    if (call.camera.valid) {
+        camera = Json{
+            {"position", Json::array({call.camera.position[0], call.camera.position[1], call.camera.position[2]})},
+            {"target", Json::array({call.camera.target[0], call.camera.target[1], call.camera.target[2]})},
+            {"up", Json::array({call.camera.up[0], call.camera.up[1], call.camera.up[2]})},
+            {"forward", Json::array({call.camera.forward[0], call.camera.forward[1], call.camera.forward[2]})},
+            {"fov", call.camera.fov},
+            {"near", call.camera.near},
+            {"far", call.camera.far},
+            {"yaw", call.camera.yaw},
+            {"pitch", call.camera.pitch},
+        };
+    }
+    Json props = Json::object();
+    for (const auto& [k, v] : call.props) {
+        props[k] = schema::toJson(v);
+    }
+    Json events = Json::array();
+    for (const auto& ev : call.events) {
+        events.push_back(schema::toJson(ev));
+    }
+    Json queryResults = Json::array();
+    for (const auto& qr : call.queryResults) {
+        queryResults.push_back(boundary::spatialQueryResultToJson(qr));
+    }
+    Json lifecycle = Json::object();
+    if (call.lifecycle.destroy) {
+        lifecycle["destroy"] = true;
+    } else {
+        if (call.lifecycle.start) { lifecycle["start"] = true; }
+        if (call.lifecycle.started) { lifecycle["started"] = true; }
+        if (call.lifecycle.sceneEnter) { lifecycle["sceneEnter"] = true; }
+        Json contacts = Json::array();
+        for (const auto& contact : call.lifecycle.contacts) {
+            contacts.push_back(boundary::contactEventToJson(contact));
+        }
+        lifecycle["contacts"] = std::move(contacts);
+    }
+    Json timers = Json::array();
+    for (const auto& timer : call.timers) {
+        timers.push_back(boundary::timerEntryToJson(timer));
+    }
+    Json payload{
+        {"dimension", call.dimension},
+        {"camera", std::move(camera)},
+        {"entityId", call.entityId},
+        {"behaviorId", call.behaviorId},
+        {"source", call.source},
+        {"sourceDigest", call.sourceDigest},
+        {"tick", call.tick},
+        {"state", call.state.raw.empty() ? Json::object() : schema::toJson(call.state)},
+        {"props", std::move(props)},
+        {"events", std::move(events)},
+        {"queryResults", std::move(queryResults)},
+        {"lifecycle", std::move(lifecycle)},
+        {"rngState", call.rngState},
+        {"timers", std::move(timers)},
+        {"input", boundary::tickInputToJson(call.input)},
+        {"limits",
+         {{"maxCommands", call.limits.maxCommands},
+          {"maxTickMs", call.limits.maxTickMs},
+          {"maxStateBytes", call.limits.maxStateBytes},
+          {"maxTimers", call.limits.maxTimers}}},
+    };
+    if (!call.scriptId.empty()) {
+        payload["scriptId"] = call.scriptId;
+    }
+    return payload;
+}
 }
 ScriptWorld::ScriptWorld(const Json& entities) {
     if (!entities.is_array() && !entities.is_object()) { throw Error("SCRIPT_ERROR", "World view must contain entities"); }
@@ -270,9 +348,25 @@ ScriptWorld::ScriptWorld(const Json& entities) {
         if (entity.is_object() && entity.contains("id") && entity.at("id").is_string()) { entities_.emplace(entity.at("id").get<std::string>(), &entity); }
     }
 }
+ScriptWorld::ScriptWorld(std::span<const RuntimeEntity> entities) {
+    if (entities.size() > 100000) { throw Error("SCRIPT_LIMIT", "World entity budget exceeded"); }
+    typedEntities_.reserve(entities.size());
+    for (const auto& entity : entities) {
+        const std::string& id = std::visit(
+            [](const auto& value) -> const std::string& { return value.authored.id; },
+            entity);
+        if (!id.empty()) {
+            typedEntities_.emplace(id, &entity);
+        }
+    }
+}
 const Json* ScriptWorld::find(const std::string& id) const {
     const auto found = entities_.find(id);
     return found == entities_.end() ? nullptr : found->second;
+}
+const RuntimeEntity* ScriptWorld::findTyped(const std::string& id) const {
+    const auto found = typedEntities_.find(id);
+    return found == typedEntities_.end() ? nullptr : found->second;
 }
 ScriptHost::ScriptHost() = default;
 ScriptHost::~ScriptHost() = default;
@@ -295,6 +389,48 @@ Json ScriptHost::invoke(const Json& call, const ScriptWorld& world) {
         throw failure;
     }
     catch (const std::exception& error) { throw Error("SCRIPT_ERROR", error.what(), call.value("behaviorId", "script")); }
+}
+ScriptResult ScriptHost::invokeTyped(const ScriptCall& call, const ScriptWorld& world) {
+    try {
+        const Json payload = scriptCallToJson(call);
+        const Json raw = invoke(payload, world);
+        ScriptResult out;
+        out.state = schema::fromJson_OpaqueJson(raw.at("state"));
+        const bool is2D = call.dimension == "2d";
+        const auto& cmds = raw.at("commands");
+        out.commands.reserve(cmds.size());
+        for (const auto& cmd : cmds) {
+            if (is2D) {
+                out.commands.emplace_back(schema::fromJson_NativeGame2dScriptCommand(cmd));
+            } else {
+                out.commands.emplace_back(schema::fromJson_NativeGameScriptCommand(cmd));
+            }
+        }
+        out.rngState = raw.value("rngState", call.rngState);
+        if (raw.contains("timers") && raw.at("timers").is_array()) {
+            out.timers.reserve(raw.at("timers").size());
+            for (const auto& t : raw.at("timers")) {
+                out.timers.push_back(boundary::timerEntryFromJson(t));
+            }
+        }
+        if (raw.contains("logs") && raw.at("logs").is_array()) {
+            out.logs.reserve(raw.at("logs").size());
+            for (const auto& log : raw.at("logs")) {
+                out.logs.push_back(log.get<std::string>());
+            }
+        }
+        if (raw.contains("hooks") && raw.at("hooks").is_array()) {
+            out.hooks.reserve(raw.at("hooks").size());
+            for (const auto& hook : raw.at("hooks")) {
+                out.hooks.push_back(hook.get<std::string>());
+            }
+        }
+        return out;
+    } catch (const Error&) {
+        throw;
+    } catch (const std::exception& error) {
+        throw Error("SCRIPT_ERROR", error.what(), call.behaviorId.empty() ? "script" : call.behaviorId);
+    }
 }
 void ScriptHost::validateSource(const std::string& source, const std::string& scriptId) {
     guarded(engine_, Json{{"source",source},{"scriptId",scriptId},{"limits",{{"maxTickMs",100}}}}, true, nullptr);

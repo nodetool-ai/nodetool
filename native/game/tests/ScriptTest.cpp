@@ -1,8 +1,11 @@
+#include "core/JsonSave.h"
+#include "core/PlayerInput.h"
 #include "scripts/ScriptHost.h"
 #include <exception>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
+#include <vector>
 using namespace nodetool::game;
 namespace {
 void require(bool value, const char* message) { if (!value) { throw std::runtime_error(message); } }
@@ -44,6 +47,273 @@ void sequentialThreadHandoff() {
  require(stackLimited, "Sequential thread handoff preserves the configured stack limit");
  require(host.invoke(call(source)) == workerResult,
          "Configured stack limit and normal execution survive thread handoff");
+}
+void typedScriptHostWorldAndCommands() {
+ ScriptHost host;
+ // 3D typed ScriptWorld + invokeTyped
+ RuntimeEntity3D target3d;
+ target3d.authored.id = "target3d";
+ target3d.authored.name = "Beacon";
+ target3d.authored.transform.position = {1.0, 2.0, 3.0};
+ target3d.velocity = Vec3{4.0, 5.0, 6.0};
+ target3d.grounded = true;
+ RuntimeEntity3D unused3d;
+ unused3d.authored.id = "unused3d";
+ unused3d.authored.name = "Unused";
+ std::vector<RuntimeEntity> entities3d{target3d, unused3d};
+ const ScriptWorld world3d{std::span<const RuntimeEntity>(entities3d)};
+ require(world3d.findTyped("target3d") != nullptr, "Typed ScriptWorld finds registered 3D entity");
+ require(world3d.findTyped("missing") == nullptr, "Typed ScriptWorld returns nullptr for missing ID");
+ require(world3d.find("target3d") == nullptr, "Typed ScriptWorld keeps legacy Json map empty");
+
+ ScriptCall call3d;
+ call3d.dimension = "3d";
+ call3d.entityId = "player";
+ call3d.behaviorId = "ctrl";
+ call3d.scriptId = "ctrl_script";
+ call3d.sourceDigest = "digest3d";
+ call3d.tick = 5;
+ call3d.rngState = 12345;
+ call3d.camera.valid = true;
+ call3d.camera.position = {0.0, 2.0, 5.0};
+ call3d.camera.target = {0.0, 0.0, 0.0};
+ call3d.camera.fov = 75.0;
+ call3d.props["speed"] = schema::OpaqueJson{"4.5"};
+ SpatialQueryResult qr;
+ qr.queryId = "q1";
+ qr.ownerId = "player";
+ qr.hit = true;
+ qr.entityId = "target3d";
+ qr.distance = 3.5;
+ call3d.queryResults.push_back(qr);
+ call3d.input = movementInputTyped({{"right", true}, {"forward", true}, {"jump", true}}, false);
+ call3d.source =
+     "i => {"
+     "  const t = i.world.get('target3d');"
+     "  const miss = i.world.get('missing');"
+     "  log('tick', i.tick);"
+     "  return {"
+     "    state: {"
+     "      targetName: t.name,"
+     "      grounded: t.grounded,"
+     "      vx: t.velocity[0],"
+     "      missNull: miss === null,"
+     "      fov: i.camera.fov,"
+     "      speed: i.props.speed,"
+     "      jump: i.input.jump,"
+     "      moveX: i.input.move[0],"
+     "      moveZ: i.input.move[2],"
+     "      qHit: i.queryResults[0].hit,"
+     "      r: Math.random()"
+     "    },"
+     "    commands: ["
+     "      {kind: 'score', amount: 5},"
+     "      {kind: 'setPosition', position: [7, 8, 9]},"
+     "      {kind: 'save', scope: 'progress', slot: 'slot_1', data: {level: 2}}"
+     "    ]"
+     "  };"
+     "}";
+
+ const ScriptResult res3d = host.invokeTyped(call3d, world3d);
+ const Json state3d = Json::parse(res3d.state.raw);
+ require(state3d.at("targetName") == "Beacon", "Typed 3D world.get returns entity name");
+ require(state3d.at("grounded") == true, "Typed 3D world.get returns grounded flag");
+ require(state3d.at("vx") == 4.0, "Typed 3D world.get returns velocity");
+ require(state3d.at("missNull") == true, "Typed 3D world.get returns null for unknown ID");
+ require(state3d.at("fov") == 75.0, "Typed 3D camera forwarded to script");
+ require(state3d.at("speed") == 4.5, "Typed 3D props forwarded to script");
+ require(state3d.at("jump") == true && state3d.at("moveX") == 1.0 && state3d.at("moveZ") == -1.0,
+         "Typed 3D movement input forwarded to script");
+ require(state3d.at("qHit") == true, "Typed 3D queryResults forwarded to script");
+ require(res3d.logs.size() == 1 && res3d.logs[0] == "[\"tick\",5]", "Typed 3D logs decoded");
+ require(res3d.rngState != call3d.rngState, "Typed 3D RNG state advanced");
+ const ScriptResult res3dRepeat = host.invokeTyped(call3d, world3d);
+ require(res3dRepeat.rngState == res3d.rngState && res3dRepeat.state == res3d.state,
+         "Typed 3D invocation is deterministic");
+ require(res3d.commands.size() == 3, "Typed 3D command count");
+ {
+  const auto* cmd0 = std::get_if<schema::NativeGameScriptCommand>(&res3d.commands[0]);
+  require(cmd0 != nullptr, "3D command 0 is NativeGameScriptCommand");
+  const auto* score = std::get_if<schema::NativeGameScriptCommandScore>(cmd0);
+  require(score != nullptr && score->amount == 5.0, "3D score command decoded");
+  const auto* cmd1 = std::get_if<schema::NativeGameScriptCommand>(&res3d.commands[1]);
+  require(cmd1 != nullptr, "3D command 1 is NativeGameScriptCommand");
+  const auto* setPos = std::get_if<schema::NativeGameScriptCommandSetPosition>(cmd1);
+  require(setPos != nullptr && setPos->position == std::array<double, 3>{7.0, 8.0, 9.0},
+          "3D setPosition command decoded");
+  const auto* cmd2 = std::get_if<schema::NativeGameScriptCommand>(&res3d.commands[2]);
+  require(cmd2 != nullptr, "3D command 2 is NativeGameScriptCommand");
+  const auto* saveCmd = std::get_if<schema::NativeSaveCommand>(cmd2);
+  require(saveCmd != nullptr && saveCmd->scope == schema::NativeSaveScope::Progress && saveCmd->slot == "slot_1",
+          "3D save command decoded");
+ }
+
+ // 2D typed ScriptWorld + lifecycle + timers + commands
+ RuntimeEntity2D hero2d;
+ hero2d.authored.id = "hero2d";
+ hero2d.authored.name = "Runner";
+ hero2d.authored.transform.x = 3.0;
+ hero2d.authored.transform.y = 4.0;
+ hero2d.animation = "run";
+ std::vector<RuntimeEntity> entities2d{hero2d};
+ const ScriptWorld world2d{std::span<const RuntimeEntity>(entities2d)};
+
+ ScriptCall call2d;
+ call2d.dimension = "2d";
+ call2d.entityId = "hero2d";
+ call2d.behaviorId = "move2d";
+ call2d.scriptId = "move2d_script";
+ call2d.tick = 0;
+ call2d.lifecycle.start = true;
+ call2d.lifecycle.sceneEnter = true;
+ ContactEvent trigger;
+ trigger.a = "hero2d";
+ trigger.b = "gate";
+ trigger.sensor = true;
+ trigger.phase = "enter";
+ call2d.lifecycle.contacts.push_back(trigger);
+ call2d.events.push_back(schema::OpaqueJson{"{\"name\":\"ping\"}"});
+ call2d.input = movementInputTyped({{"left", true}, {"forward", true}}, true);
+ call2d.source =
+     "({"
+     "  onStart(i) {"
+     "    const h = i.world.get('hero2d');"
+     "    i.state.calls = ['start:' + h.name + ':' + h.animation];"
+     "    after(2, 'alarm');"
+     "    every(3, 'pulse');"
+     "  },"
+     "  onSceneEnter(i) { i.state.calls.push('scene'); },"
+     "  onTriggerEnter(i) { i.state.calls.push('trigger:' + i.contact.b); },"
+     "  onEvent(i) { i.state.calls.push('event:' + i.event.name); },"
+     "  alarm(i) { i.state.calls.push('alarm'); },"
+     "  pulse(i) { i.state.calls.push('pulse'); },"
+     "  onFixedUpdate(i) { command({kind: 'setVelocity', velocity: {x: i.input.move.x * 10, y: i.input.move.y * 5}}); },"
+     "  onUpdate(i) { i.state.calls.push('update'); },"
+     "  onDestroy(i) { i.state.calls.push('destroy'); }"
+     "})";
+
+ const ScriptResult res2d0 = host.invokeTyped(call2d, world2d);
+ require(res2d0.hooks == std::vector<std::string>{"onStart", "onSceneEnter", "onTriggerEnter", "onEvent", "onFixedUpdate", "onUpdate"},
+         "Typed 2D lifecycle hooks order");
+ require(res2d0.timers.size() == 2, "Typed 2D timers scheduled");
+ require(res2d0.timers[0].name == "alarm" && res2d0.timers[0].at == 2 && !res2d0.timers[0].every.has_value(),
+         "One-shot timer decoded");
+ require(res2d0.timers[1].name == "pulse" && res2d0.timers[1].at == 3 && res2d0.timers[1].every == 3,
+         "Repeating timer decoded");
+ require(res2d0.commands.size() == 1, "Typed 2D command count");
+ {
+  const auto* cmd2d = std::get_if<schema::NativeGame2dScriptCommand>(&res2d0.commands[0]);
+  require(cmd2d != nullptr, "2D command is NativeGame2dScriptCommand");
+  const auto* vel = std::get_if<schema::NativeGame2dScriptCommandSetVelocity>(cmd2d);
+  require(vel != nullptr && vel->velocity.x == -10.0 && vel->velocity.y == 5.0,
+          "2D setVelocity command decoded");
+ }
+ const Json state2d0 = Json::parse(res2d0.state.raw);
+ require(state2d0.at("calls") == Json::array({"start:Runner:run", "scene", "trigger:gate", "event:ping", "update"}),
+         "Typed 2D state and world.get values");
+
+ // Advance to tick 2: alarm fires, pulse remains
+ call2d.tick = 2;
+ call2d.state = res2d0.state;
+ call2d.timers = res2d0.timers;
+ call2d.lifecycle = ScriptLifecycle{};
+ call2d.lifecycle.started = true;
+ call2d.events.clear();
+ const ScriptResult res2d2 = host.invokeTyped(call2d, world2d);
+ require(res2d2.hooks == std::vector<std::string>{"alarm", "onFixedUpdate", "onUpdate"},
+         "Typed 2D timer hook fired at tick 2");
+ require(res2d2.timers.size() == 1 && res2d2.timers[0].name == "pulse" && res2d2.timers[0].at == 3,
+         "Remaining repeating timer preserved");
+
+ // Destroy lifecycle
+ call2d.state = res2d2.state;
+ call2d.lifecycle = ScriptLifecycle{};
+ call2d.lifecycle.destroy = true;
+ const ScriptResult res2dDestroy = host.invokeTyped(call2d, world2d);
+ require(res2dDestroy.hooks == std::vector<std::string>{"onDestroy"}, "Typed 2D onDestroy isolated");
+
+ // Error handling in invokeTyped
+ ScriptCall badCmd = call3d;
+ badCmd.source = "() => ({commands: [{kind: 'setPosition', position: [1, 2]}]})";
+ bool rejectedBadCmd = false;
+ try { host.invokeTyped(badCmd, world3d); }
+ catch (const Error& err) { rejectedBadCmd = err.code == "SCRIPT_ERROR" && err.hasDetails(); }
+ require(rejectedBadCmd, "invokeTyped rejects invalid 3D command with details");
+
+ ScriptCall badSave = call3d;
+ badSave.source = "() => ({commands: [{kind: 'save', scope: 'progress', slot: 's1', data: {constructor: 1}}]})";
+ bool rejectedBadSave = false;
+ try { host.invokeTyped(badSave, world3d); }
+ catch (const Error& err) { rejectedBadSave = err.code == "resource_limit"; }
+ require(rejectedBadSave, "invokeTyped enforces save data validation");
+
+ ScriptCall badDim = call3d;
+ badDim.dimension = "4d";
+ badDim.source = "() => ({state: {}})";
+ bool rejectedBadDim = false;
+ try { host.invokeTyped(badDim, world3d); }
+ catch (const Error& err) { rejectedBadDim = err.code == "SCRIPT_ERROR"; }
+ require(rejectedBadDim, "invokeTyped rejects unsupported dimension");
+
+ ScriptCall guestThrow = call3d;
+ guestThrow.source = "() => { throw Error('typed boom'); }";
+ bool threwGuest = false;
+ try { host.invokeTyped(guestThrow, world3d); }
+ catch (const Error& err) { threwGuest = err.code == "SCRIPT_ERROR" && err.hasDetails(); }
+ require(threwGuest, "invokeTyped reports guest exception");
+ require(host.invokeTyped(call3d, world3d).rngState == res3d.rngState,
+         "ScriptHost recovers after invokeTyped guest error");
+}
+
+void typedJsonSaveAndMovementInput() {
+ // Typed validateSaveSlot overloads (string_view, std::string, string literal, and legacy Json)
+ validateSaveSlot(std::string_view{"progress"}, std::string_view{"slot_1-A"});
+ validateSaveSlot(std::string{"settings"}, std::string{"main"});
+ validateSaveSlot("progress", "autosave");
+ validateSaveSlot(Json("progress"), Json("legacy_slot"));
+
+ const auto expectSaveErr = [](auto fn, const char* expectedCode, const char* msg) {
+  bool failed = false;
+  try { fn(); } catch (const Error& err) { failed = err.code == expectedCode; }
+  require(failed, msg);
+ };
+ expectSaveErr([] { validateSaveSlot("invalid", "slot1"); }, "validation_error", "Reject invalid save scope");
+ expectSaveErr([] { validateSaveSlot("progress", ""); }, "validation_error", "Reject empty save slot");
+ expectSaveErr([] { validateSaveSlot("progress", std::string(33, 'a')); }, "validation_error", "Reject >32 char save slot");
+ expectSaveErr([] { validateSaveSlot("progress", "bad/slot"); }, "validation_error", "Reject non-alnum save slot");
+
+ // Typed validateSaveData(OpaqueJson)
+ validateSaveData(schema::OpaqueJson{"{\"level\":3,\"items\":[\"key\"]}"});
+ expectSaveErr([] { validateSaveData(schema::OpaqueJson{"[1,2,3]"}); }, "resource_limit", "Reject non-object OpaqueJson save data");
+ expectSaveErr([] { validateSaveData(schema::OpaqueJson{""}); }, "resource_limit", "Reject empty OpaqueJson save data");
+ expectSaveErr([] { validateSaveData(schema::OpaqueJson{"{\"prototype\":1}"}); }, "resource_limit", "Reject forbidden key in OpaqueJson save data");
+ expectSaveErr([] { validateSaveData(schema::OpaqueJson{"{invalid"}); }, "validation_error", "Reject malformed OpaqueJson save data");
+
+ // Typed validateLoadedSaves(span<const LoadedSaveEntry>)
+ std::vector<LoadedSaveEntry> validLoaded{
+     LoadedSaveEntry{"progress", "slot_1", schema::OpaqueJson{"{\"hp\":100}"}},
+     LoadedSaveEntry{"settings", "audio", schema::OpaqueJson{"null"}},
+ };
+ validateLoadedSaves(validLoaded);
+ std::vector<LoadedSaveEntry> tooManyLoaded = validLoaded;
+ tooManyLoaded.push_back(LoadedSaveEntry{"progress", "slot_2", schema::OpaqueJson{"{}"}});
+ expectSaveErr([&] { validateLoadedSaves(tooManyLoaded); }, "resource_limit", "Reject >2 LoadedSaveEntry items");
+ std::vector<LoadedSaveEntry> badSlotLoaded{LoadedSaveEntry{"progress", "bad slot", schema::OpaqueJson{"{}"}}};
+ expectSaveErr([&] { validateLoadedSaves(badSlotLoaded); }, "validation_error", "Reject invalid slot in LoadedSaveEntry");
+ std::vector<LoadedSaveEntry> badDataLoaded{LoadedSaveEntry{"progress", "slot_1", schema::OpaqueJson{"{\"constructor\":true}"}}};
+ expectSaveErr([&] { validateLoadedSaves(badDataLoaded); }, "resource_limit", "Reject forbidden key in LoadedSaveEntry");
+
+ // movementInputTyped (3D and 2D)
+ const TickInput in3d = movementInputTyped({{"right", true}, {"forward", true}, {"jump", true}}, false);
+ require(in3d.jump && in3d.actions.at("right") && in3d.move.has_value(), "movementInputTyped 3D flags");
+ require(std::get<Vec3>(*in3d.move) == Vec3{1.0, 0.0, -1.0}, "movementInputTyped 3D vector");
+ const TickInput in2d = movementInputTyped({{"left", true}, {"forward", true}, {"jump", false}}, true);
+ require(!in2d.jump && in2d.move.has_value(), "movementInputTyped 2D flags");
+ const auto& vec2d = std::get<schema::NativeGame2dVector>(*in2d.move);
+ require(vec2d.x == -1.0 && vec2d.y == 1.0, "movementInputTyped 2D vector");
+ const TickInput cancelled = movementInputTyped({{"left", true}, {"right", true}, {"forward", true}, {"backward", true}}, true);
+ const auto& cancelledVec = std::get<schema::NativeGame2dVector>(*cancelled.move);
+ require(cancelledVec.x == 0.0 && cancelledVec.y == 0.0, "movementInputTyped opposing directions cancel");
 }
 }
 int main(int argc, char** argv) {
@@ -98,7 +368,9 @@ int main(int argc, char** argv) {
   require(threw && host.invoke(flaky)["state"]["ok"]==true,"Realm recovers after guest error");
   rejects(host,"()=>{while(true){}}");
   require(host.invoke(flaky)["state"]["ok"]==true,"Runtime recovers after budget failure");
-  std::cout<<"Bounded QuickJS, lifecycle, timers, query transport, replacement admission passed\n";
+  typedScriptHostWorldAndCommands();
+  typedJsonSaveAndMovementInput();
+  std::cout<<"Bounded QuickJS, lifecycle, timers, query transport, replacement admission, typed ScriptHost/JsonSave/PlayerInput passed\n";
   return 0;
  } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
 }

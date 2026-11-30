@@ -117,6 +117,33 @@ void aliasBatchIsAtomic() {
   producer.join();
   require(consistent, "Consumer observed a partial alias update");
 }
+void movementInputTypedMatchesContract() {
+  const std::map<std::string, bool> actions3d{{"right", true}, {"forward", true}, {"jump", true}};
+  const TickInput tick3d = movementInputTyped(actions3d, false);
+  require(tick3d.jump && tick3d.actions == actions3d && tick3d.move.has_value(),
+          "Typed 3D movement input dropped actions or jump");
+  const auto *move3d = std::get_if<Vec3>(&*tick3d.move);
+  require(move3d != nullptr && *move3d == Vec3{1.0, 0.0, -1.0},
+          "Typed 3D movement vector mismatch");
+
+  const std::map<std::string, bool> actions2d{{"left", true}, {"backward", true}, {"jump", false}};
+  const TickInput tick2d = movementInputTyped(actions2d, true);
+  require(!tick2d.jump && tick2d.actions == actions2d && tick2d.move.has_value(),
+          "Typed 2D movement input dropped actions or jump");
+  const auto *move2d = std::get_if<schema::NativeGame2dVector>(&*tick2d.move);
+  require(move2d != nullptr && move2d->x == -1.0 && move2d->y == -1.0,
+          "Typed 2D movement vector mismatch");
+
+  const std::map<std::string, bool> released{{"forward", false}, {"backward", false}, {"left", false}, {"right", false}};
+  const TickInput zero2d = movementInputTyped(released, true);
+  const auto *zeroMove2d = std::get_if<schema::NativeGame2dVector>(&*zero2d.move);
+  require(zeroMove2d != nullptr && zeroMove2d->x == 0.0 && zeroMove2d->y == 0.0,
+          "Typed 2D movement remained held");
+  const TickInput zero3d = movementInputTyped(released, false);
+  const auto *zeroMove3d = std::get_if<Vec3>(&*zero3d.move);
+  require(zeroMove3d != nullptr && *zeroMove3d == Vec3{0.0, 0.0, 0.0},
+          "Typed 3D movement remained held");
+}
 }
 int main() {
   const std::array cases{
@@ -128,7 +155,8 @@ int main() {
       std::pair{"paused-taps", &pausedTapsAreNotQueued},
       std::pair{"host-pause-held-look", &hostPausePreservesHeldAndLookState},
       std::pair{"recording-cap", &recordingBudgetRetained},
-      std::pair{"atomic-alias-batch", &aliasBatchIsAtomic}};
+      std::pair{"atomic-alias-batch", &aliasBatchIsAtomic},
+      std::pair{"movement-input-typed", &movementInputTypedMatchesContract}};
   int failed = 0;
   for (const auto &[name, test] : cases) {
     try { test(); std::cout << "PASS " << name << '\n'; }
