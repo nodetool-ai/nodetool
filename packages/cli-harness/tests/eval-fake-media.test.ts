@@ -197,6 +197,35 @@ describe("eval graph runner with --fake-media", () => {
     expect({ ok: result.ok, error: result.error }).toMatchObject({ ok: true });
   }, 60_000);
 
+  it("serves a clip whose last frame a graph can take", async () => {
+    // `duration - 0.1` is how a graph takes a clip's last frame for the next
+    // shot; the runtime fake's few-frame clip answered that with an empty image.
+    const graph: GraphData = {
+      nodes: [
+        {
+          id: "clip",
+          type: "nodetool.video.TextToVideo",
+          data: {
+            prompt: "a fox",
+            model: { type: "video_model", provider: FAKE_MEDIA_PROVIDER_ID, id: "fake-video", name: "Fake" }
+          }
+        },
+        { id: "frame", type: "nodetool.video.ExtractFrame", data: { time: 1.9 } },
+        { id: "out", type: "nodetool.output.Output", data: { name: "frame" } }
+      ],
+      edges: [
+        { source: "clip", sourceHandle: "output", target: "frame", targetHandle: "video" },
+        { source: "frame", sourceHandle: "output", target: "out", targetHandle: "value" }
+      ]
+    } as GraphData;
+
+    const result = await run({ graph, params: {}, timeoutMs: 30_000 });
+
+    expect({ ok: result.ok, error: result.error }).toMatchObject({ ok: true });
+    const frame = result.outputs.find((o) => o.name === "frame");
+    expect([...imageBytesOf(frame?.value).slice(0, 4)]).toEqual(PNG_MAGIC);
+  }, 60_000);
+
   it("replaces a package media input with a fake file of the same kind", async () => {
     const graph: GraphData = {
       nodes: [

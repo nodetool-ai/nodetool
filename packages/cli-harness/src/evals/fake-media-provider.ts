@@ -17,6 +17,10 @@
  * agent finds these models the way it finds a real provider's, and the id is
  * registered so `validate_workflow` accepts a graph that selects one.
  */
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { generateMedia } from "@nodetool-ai/runtime/media/testing";
 import {
   FakeProvider,
   listRegisteredProviderIds,
@@ -57,6 +61,32 @@ export interface LanguageDelegate {
   model: string;
 }
 
+/**
+ * A 2-second, 24 fps clip with sound, made once per process. The runtime
+ * fake's clip has a few frames and no audio, so a graph that takes the last
+ * frame (`duration - 0.1`) or extracts the soundtrack got nothing back and a
+ * sound design failed on the fake.
+ */
+let fakeClip: Promise<Uint8Array> | null = null;
+
+function clip(): Promise<Uint8Array> {
+  fakeClip ??= (async () => {
+    const dir = await mkdtemp(join(tmpdir(), "eval-fake-clip-"));
+    try {
+      const outPath = join(dir, "clip.mp4");
+      await generateMedia({
+        outPath,
+        video: { source: "testsrc2=size=64x64:rate=24:duration=2" },
+        audio: { source: "sine=frequency=440:duration=2" }
+      });
+      return new Uint8Array(await readFile(outPath));
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  })();
+  return fakeClip;
+}
+
 class FakeMediaProvider extends FakeProvider {
   private readonly languageDelegate: LanguageDelegate | undefined;
 
@@ -91,6 +121,41 @@ class FakeMediaProvider extends FakeProvider {
     return d
       ? d.provider.generateLoop({ ...args, model: d.model })
       : super.generateLoop(args);
+  }
+
+  override async textToVideo(
+    params: Parameters<FakeProvider["textToVideo"]>[0]
+  ): Promise<Uint8Array> {
+    await super.textToVideo(params);
+    return clip();
+  }
+
+  override async imageToVideo(
+    ...args: Parameters<FakeProvider["imageToVideo"]>
+  ): Promise<Uint8Array> {
+    await super.imageToVideo(...args);
+    return clip();
+  }
+
+  override async referenceToVideo(
+    ...args: Parameters<FakeProvider["referenceToVideo"]>
+  ): Promise<Uint8Array> {
+    await super.referenceToVideo(...args);
+    return clip();
+  }
+
+  override async videoToVideo(
+    ...args: Parameters<FakeProvider["videoToVideo"]>
+  ): Promise<Uint8Array> {
+    await super.videoToVideo(...args);
+    return clip();
+  }
+
+  override async lipSync(
+    ...args: Parameters<FakeProvider["lipSync"]>
+  ): Promise<Uint8Array> {
+    await super.lipSync(...args);
+    return clip();
   }
 
   override async getAvailableImageModels(): Promise<ImageModel[]> {
