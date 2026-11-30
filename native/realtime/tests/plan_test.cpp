@@ -163,6 +163,11 @@ int main() {
         rejected(candidate, "gain", "param_slot_changed", active.plan.get());
         candidate = base; candidate["slots"][0]["output"]["alpha"] = "straight";
         rejected(candidate, "blur", "alpha");
+        candidate = base; candidate["render"]["passes"][0]["output"]["format"] = "rgba16float";
+        accepted(candidate);
+        auto fixedFormat = registry(); fixedFormat.modules.at("filters/blur@1").floatOutput = false;
+        const auto noFloat = loadPlan(candidate.dump(), fixedFormat);
+        require(!noFloat.plan && noFloat.error && noFloat.error->node == "blur" && noFloat.error->reason == "format", "A float pass ran a module without float output");
         candidate = base; candidate["slots"][0]["output"]["colorSpace"] = "linear";
         const auto warning = loadPlan(candidate.dump(), registry());
         require(warning.plan && warning.warnings.size() == 1 && warning.warnings[0].reason == "color_space", "Color mismatch must warn");

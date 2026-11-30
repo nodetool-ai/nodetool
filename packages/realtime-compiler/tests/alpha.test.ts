@@ -47,16 +47,21 @@ describe("straight-alpha ingress", () => {
     expect(plan.render.passes).toHaveLength(2);
     expect(plan.render.passes[1].inputs.left).toBe(plan.render.passes[1].inputs.right);
   });
-  it("rejects unsupported conversion formats/directions and synthetic identity collisions", () => {
+  it("keeps a float source's format through both conversions", () => {
     const input = alphaFixture(); const slot = input.batchTextures?.[0];
     if (!slot) { throw new Error("Missing slot fixture"); }
-    expect(compileRealtimeGraph({ ...input, batchTextures: [{ ...slot, texture: { ...slot.texture, format: "rgba16float" } }] }))
-      .toMatchObject({ status: "error", diagnostics: [{ node: "invert", reason: "alpha_conversion_required" }] });
+    const toPremultiplied = success({ ...input, batchTextures: [{ ...slot, texture: { ...slot.texture, format: "rgba16float" } }] }).plan.render.passes[0];
+    expect(toPremultiplied).toMatchObject({ module: "alpha.straightToPremul@1", output: { format: "rgba16float", alpha: "premultiplied" } });
     const floating = reverseFixture(); const solid = floating.descriptors.get("solid");
     if (solid?.kind !== "shader") { throw new Error("Missing shader fixture"); }
     const descriptors = new Map(floating.descriptors); descriptors.set("solid", { ...solid, texture: { ...solid.texture, format: "rgba16float" } });
-    expect(compileRealtimeGraph({ ...floating, descriptors }))
-      .toMatchObject({ status: "error", diagnostics: [{ node: "invert", reason: "alpha_conversion_required" }] });
+    const passes = success({ ...floating, descriptors }).plan.render.passes;
+    expect(passes.map((pass) => [pass.module, pass.output.format, pass.output.alpha])).toEqual([
+      ["sources.solid@1", "rgba16float", "premultiplied"], ["alpha.premulToStraight@1", "rgba16float", "straight"], ["color.invert@1", "rgba8unorm", "premultiplied"]
+    ]);
+  });
+  it("rejects synthetic identity collisions", () => {
+    const input = alphaFixture(); const floating = reverseFixture();
     expect(compileRealtimeGraph({ ...floating, graph: { ...floating.graph, nodes: [...floating.graph.nodes, { id: "@alpha-straight:solid:image", type: "unused" }] } }))
       .toMatchObject({ status: "error", diagnostics: [{ node: "solid", reason: "identity_collision" }] });
     expect(compileRealtimeGraph({ ...input, graph: { ...input.graph, nodes: [...input.graph.nodes, { id: "@alpha:batch:image", type: "unused" }] } }))

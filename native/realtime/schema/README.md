@@ -25,7 +25,10 @@ host registry provides its input contracts. Alpha mismatches require an explicit
 conversion pass. Color-space mismatches warn, as specified by design section
 6.2. A pass output's alpha mode must equal its module's declared output, so only
 a conversion module such as `alpha.premulToStraight@1` produces straight alpha.
-A presented pass must be premultiplied.
+A presented pass must be premultiplied. An `rgba16float` pass output needs a
+module with float output. The offline catalog host grants it to fragment modules
+and to compute modules whose catalog entry has a `working` float storage
+specialization.
 
 Host input contracts may mark an input optional. Missing required inputs and
 unknown input names are rejected. Optional inputs that are supplied still

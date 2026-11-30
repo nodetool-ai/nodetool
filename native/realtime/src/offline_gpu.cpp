@@ -370,6 +370,10 @@ OfflineGpu::Prepared OfflineGpu::prepare(const Plan& plan, const Registry& regis
             if (data->schedule->outputCandidates(i).empty()) { continue; }
             const auto& spec = data->schedule->passes()[i]; current = spec.node; auto& pass = data->passes[i];
             const auto& module = catalog["modules"][spec.module];
+            // A compute pass with a float output runs the module's float storage specialization.
+            const bool floatStorage = module.at("kind") == "compute" && spec.output.format == RenderFormat::rgba16float;
+            require(!floatStorage || (module.contains("working") && module["working"].is_object()), "Catalog module has no float storage output");
+            const auto& source = floatStorage ? module["working"] : module;
             const auto& contracts = module.at("io").at("inputs");
             for (auto contract = contracts.begin(); contract != contracts.end(); ++contract) {
                 const bool bound = std::find(spec.inputs.begin(), spec.inputs.end(), contract.key()) != spec.inputs.end();
@@ -385,7 +389,7 @@ OfflineGpu::Prepared OfflineGpu::prepare(const Plan& plan, const Registry& regis
             }
             std::vector<WGPUBindGroupLayoutEntry> entries;
             unsigned uniformBindings = 0;
-            for (const auto& entry : module.at("layout")) {
+            for (const auto& entry : source.at("layout")) {
                 WGPUBindGroupLayoutEntry value = WGPU_BIND_GROUP_LAYOUT_ENTRY_INIT;
                 value.binding = entry.at("binding"); value.visibility = entry.at("visibility");
                 if (entry.contains("buffer")) {
@@ -415,7 +419,7 @@ OfflineGpu::Prepared OfflineGpu::prepare(const Plan& plan, const Registry& regis
             WGPUBindGroupLayoutDescriptor ld = WGPU_BIND_GROUP_LAYOUT_DESCRIPTOR_INIT; ld.entryCount = entries.size(); ld.entries = entries.data();
             pass.layout.reset(wgpuDeviceCreateBindGroupLayout(data->device.get(), &ld));
             checkpoint();
-            const auto code = module.at("kind") == "fragment" ? catalog.at("vertex").get<std::string>() + "\n" + module.at("wgsl").get<std::string>() : module.at("wgsl").get<std::string>();
+            const auto code = module.at("kind") == "fragment" ? catalog.at("vertex").get<std::string>() + "\n" + module.at("wgsl").get<std::string>() : source.at("wgsl").get<std::string>();
             auto compiled = shader(data->device.get(), code);
             checkpoint();
             if (module["kind"] == "fragment") { pass.render = pipeline(data->device.get(), pass.layout.get(), compiled.get(), catalog.at("vertexEntryPoint").get<std::string>(), module.at("entryPoint").get<std::string>(), format(spec.output.format), data->instance.get()); }

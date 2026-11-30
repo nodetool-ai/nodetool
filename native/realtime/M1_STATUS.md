@@ -572,7 +572,7 @@ dry run pass. Broad local checks were deferred under the targeted-check policy.
 
 WP16 remains open. Mixed audio/render lowering, cross-domain control sharing, render
 parameter slots and the full descriptor
-expression vocabulary, reverse/floating-point alpha conversion, delayed feedback, batch graph rewriting
+expression vocabulary, delayed feedback, batch graph rewriting
 and cross-domain stateful handoffs remain unimplemented. Product descriptors,
 runner/editor integration and live-device behavior also remain outside this slice.
 The dependency-order deferral above still applies while WP09 remains open. M1
@@ -603,10 +603,8 @@ above stay open. This adds no product descriptors or live-device integration.
 The compiler now inserts the catalog's straight-to-premultiplied RGBA8 pass
 before consumers that require it. Conversions are shared by source, preserve
 color-space tags and dimensions, and retain stable identities across revisions.
-The batch slot keeps its original straight-alpha contract. Reverse conversion
-and floating-point conversion remain unsupported and reject explicitly. The
-current IR requires premultiplied pass outputs, so reverse conversion needs
-contract work before it can be lowered.
+The batch slot keeps its original straight-alpha contract. Reverse and
+floating-point conversion followed in the sections below.
 
 A stored snapshot and native fixture cover fractional and zero-alpha pixels.
 The native checker compares decoded PNG pixels with an independent quantized
@@ -816,13 +814,28 @@ output, a premultiplied source on a straight input, and a presented straight
 pass. Removing the module-output or present check fails `realtime-plan-test`.
 Compiler tests and the stored [reverse snapshot](../../packages/realtime-compiler/tests/fixtures/render-reverse-alpha-plan.json)
 cover insertion, sharing beside a premultiplied input of the same source,
-volatile retention, a straight batch source that needs no conversion, and
-`rgba16float` rejection. The snapshot loads through the core Release loader.
+volatile retention, and a straight batch source that needs no conversion. The snapshot loads through the core Release loader.
 `offline_gpu_test` gains a round trip through both conversion modules that must
 return the source bytes, and a premultiplied slot feeding a straight input must
-fail preparation. This host cannot build the GPU target, so that test runs in CI
-only. Floating-point conversion remains open, because the catalog's conversion
-modules write RGBA8 storage textures.
+fail preparation.
+
+## WP16 floating-point alpha conversion
+
+Alpha conversion now keeps an `rgba16float` source's format in both directions.
+The GPU catalog exports a `working` entry for each compute module with working
+output precision: the WGSL and bind-group layout specialized by
+`resolveWorkingModule` to `rgba16float` storage. Fragment modules need no entry,
+because the render attachment carries the format. The offline GPU host runs the
+`working` entry for a compute pass with an `rgba16float` output and fails
+preparation at the pass's node when the entry is missing. The loader reads the
+same fact into `ModuleDefinition::floatOutput` and rejects an `rgba16float`
+pass on a module without float output with reason `format`.
+
+Compiler tests cover float conversion in both directions. A loader test rejects
+a float pass on a module without float output. `offline_gpu_test` converts a
+half-float slot to straight alpha in float storage and back to premultiplied
+RGBA8, compares the pixels, and rejects the plan against a catalog without the
+`working` entry. Both offline GPU tests pass locally on lavapipe.
 
 ## WP11 audio-io extraction
 
