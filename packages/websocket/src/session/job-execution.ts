@@ -1171,9 +1171,10 @@ export class JobExecutionManager {
       const operation = instance.snapshot.document.operations.find(
         (item) => item.id === run.operation_id
       );
+      const target = operation && operationTarget(operation);
       if (
-        !operation ||
-        operationTarget(operation).kind !== "workflow" ||
+        !target ||
+        target.kind !== "workflow" ||
         (req.operation_id && req.operation_id !== run.operation_id)
       ) {
         return this.refuseRun(
@@ -1183,9 +1184,7 @@ export class JobExecutionManager {
           "Operation does not match this run"
         );
       }
-      const target = operationTarget(operation);
       if (
-        target.kind !== "workflow" ||
         !target.workflowId ||
         (req.workflow_id && req.workflow_id !== target.workflowId)
       ) {
