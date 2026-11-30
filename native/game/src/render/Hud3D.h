@@ -1,8 +1,8 @@
 #pragma once
 #include "NativeGameTypes.h"
 #include "assets/PreparedAssets.h"
+#include "core/Error.h"
 #include "core/RuntimeTypes.h"
-#include "document/Schema.h"
 #include <QImage>
 #include <QSize>
 #include <QString>
@@ -36,12 +36,4 @@ HudLayout3D layoutHud3DTyped(const schema::NativeGame3dDocument &document,
 QImage paintHud3DTyped(const schema::NativeGame3dDocument &document,
                        const schema::NativeFrame3D &frame, QSize size,
                        const std::shared_ptr<const RenderFonts> &fonts);
-
-// Legacy JSON boundary wrappers (retained for Wave 3 callers).
-std::shared_ptr<const RenderFonts> prepareHudFonts3D(PreparedAssets &assets,
-                                                     const Json &manifest);
-Json layoutHud3D(const Json &document, const Json &frame,
-                 const std::shared_ptr<const RenderFonts> &fonts);
-QImage paintHud3D(const Json &document, const Json &frame, QSize size,
-                  const std::shared_ptr<const RenderFonts> &fonts);
 } // namespace nodetool::game

@@ -1,7 +1,5 @@
 #include "GameViewport.h"
-#include "NativeGameJsonCodec.h"
 #include "SelectedModelNodes.h"
-#include "boundary/RuntimeJsonCodec.h"
 #include <QBuffer>
 #include <QCursor>
 #include <QFile>
@@ -375,61 +373,6 @@ QString hudText(QString text, const HudFrameValues &values) {
 QRectF bounds(const std::array<double, 4> &b, QSizeF size) {
   return {b[0] * size.width(), b[1] * size.height(), b[2] * size.width(),
           b[3] * size.height()};
-}
-// Legacy JSON boundary decoders (used only by legacy compatibility wrappers).
-schema::NativeGameDocument decodeDocumentJson(const Json &document) {
-  if (document.is_object() && !document.contains("dimension")) {
-    return schema::fromJson_NativeGame3dDocument(document);
-  }
-  return schema::fromJson_NativeGameDocument(document);
-}
-bool looksLike2DFrameJson(const Json &frame) {
-  if (!frame.is_object()) {
-    return false;
-  }
-  if (frame.contains("camera") && frame.at("camera").is_object()) {
-    const auto &c = frame.at("camera");
-    if (c.contains("zoom") || c.contains("width") || c.contains("x")) {
-      return true;
-    }
-  }
-  if (frame.contains("lighting") && frame.at("lighting").is_object()) {
-    const auto &l = frame.at("lighting");
-    if (l.contains("ambient") || l.contains("points")) {
-      return true;
-    }
-  }
-  if (frame.contains("entities") && frame.at("entities").is_array()) {
-    for (const auto &e : frame.at("entities")) {
-      if (!e.is_object()) {
-        continue;
-      }
-      if (e.contains("sprite") || e.contains("tilemap") ||
-          e.contains("body2d") || e.contains("collider2d") ||
-          e.contains("light2d") || e.contains("camera2d")) {
-        return true;
-      }
-      if (e.contains("transform") && e.at("transform").is_object()) {
-        const auto &t = e.at("transform");
-        if (t.contains("x") || t.contains("y")) {
-          return true;
-        }
-        if (t.contains("position")) {
-          return false;
-        }
-      }
-    }
-  }
-  return false;
-}
-schema::NativeFrame decodeFrameJson(const Json &frame) {
-  if (frame.is_object() && !frame.contains("dimension")) {
-    if (looksLike2DFrameJson(frame)) {
-      return schema::fromJson_NativeFrame2D(frame);
-    }
-    return schema::fromJson_NativeFrame3D(frame);
-  }
-  return schema::fromJson_NativeFrame(frame);
 }
 } // namespace
 
@@ -1149,44 +1092,5 @@ void GameViewport::keyReleaseEvent(QKeyEvent *event) {
     inputTyped_(input);
   }
   event->accept();
-}
-
-// --- Legacy JSON boundary wrappers (retained for EditorController & RenderTest) ---
-
-void FrameMailbox::publish(Json frame) {
-  publishTyped(decodeFrameJson(frame));
-}
-std::shared_ptr<const Json> FrameMailbox::latest() const {
-  const auto typed = latestTyped();
-  if (!typed) {
-    return nullptr;
-  }
-  return std::make_shared<const Json>(schema::toJson(*typed));
-}
-void GameViewport::setDocument(Json document) {
-  setDocumentTyped(decodeDocumentJson(document));
-}
-Json GameViewport::frame() const {
-  const auto value = frameTyped();
-  return value ? schema::toJson(*value) : Json::object();
-}
-bool GameViewport::acceptsCameraLook(const Json &document) {
-  return acceptsCameraLookTyped(decodeDocumentJson(document));
-}
-Json GameViewport::report() const {
-  return renderReportToBoundaryJson(typedReport_);
-}
-void GameViewport::setInputHandler(std::function<void(const Json &)> handler) {
-  if (!handler) {
-    inputTyped_ = {};
-    return;
-  }
-  inputTyped_ = [fn = std::move(handler)](const TickInput &input) {
-    fn(boundary::tickInputToJson(input));
-  };
-}
-QImage paintHud(const Json &document, const Json &frame, QSize size) {
-  return paintHudTyped(decodeDocumentJson(document), decodeFrameJson(frame),
-                       size);
 }
 } // namespace nodetool::game

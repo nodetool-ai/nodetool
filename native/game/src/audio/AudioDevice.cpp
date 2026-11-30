@@ -126,11 +126,4 @@ AudioDeviceDiagnostic AudioDevice::diagnosticTyped() const {
   }
   return out;
 }
-nlohmann::json AudioDevice::diagnostic() const {
-  const auto diag = diagnosticTyped();
-  return {{"available", diag.available},
-          {"backend", diag.backend},
-          {"sampleRate", diag.sampleRate},
-          {"error", diag.error}};
-}
 } // namespace nodetool::game

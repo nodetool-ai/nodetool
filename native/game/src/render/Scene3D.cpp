@@ -1,5 +1,4 @@
 #include "Scene3D.h"
-#include "NativeGameJsonCodec.h"
 #include "SelectedModelNodes.h"
 #include "Decals3D.h"
 #include "Effects3D.h"
@@ -1954,8 +1953,8 @@ Scene3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
   return report;
 }
 
-Json renderReportToBoundaryJson(const RenderReport &report) {
-  Json out = boundary::renderReportToJson(report);
+nlohmann::json renderReportToBoundaryJson(const RenderReport &report) {
+  nlohmann::json out = boundary::renderReportToJson(report);
   if (out.contains("__skyDetails")) {
     if (out.contains("sky") && out["sky"].is_object() &&
         out["__skyDetails"].is_object()) {
@@ -1964,16 +1963,5 @@ Json renderReportToBoundaryJson(const RenderReport &report) {
     out.erase("__skyDetails");
   }
   return out;
-}
-
-Json Scene3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
-                     const Json &document, const Json &frame,
-                     const std::shared_ptr<const SceneModels3D> &models,
-                     const std::shared_ptr<const RenderImages> &images,
-                     const std::shared_ptr<const RenderFonts> &fonts) {
-  const auto typedDocument = schema::fromJson_NativeGame3dDocument(document);
-  const auto typedFrame = schema::fromJson_NativeFrame3D(frame);
-  return renderReportToBoundaryJson(renderTyped(
-      rhi, cb, output, typedDocument, typedFrame, models, images, fonts));
 }
 } // namespace nodetool::game

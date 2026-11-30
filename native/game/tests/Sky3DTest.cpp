@@ -1,4 +1,6 @@
 #include "render/Sky3D.h"
+#include "NativeGameJsonCodec.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include <QGuiApplication>
 #include <QOffscreenSurface>
 #include <QResource>
@@ -17,6 +19,7 @@
 #include <rhi/qrhi_platform.h>
 #include <vector>
 using namespace nodetool::game;
+using Json = nlohmann::json;
 #ifdef NATIVE_GAME_EMBEDDED_SKY_TEST
 static void initializeSkyResources() {
   static bool initialized = false;
@@ -139,6 +142,28 @@ Json compareProbes(const Json &actual, const Json &reference) {
           {"maximumAbsolute", maximum},
           {"maximumRelative", relative}};
 }
+Json skyReportToJsonFull(const Sky3D &renderer) {
+  Json out = boundary::skyReportToJson(renderer.reportTyped());
+  out["builds"] = renderer.builds();
+  out["textureBytes"] = renderer.textureBytes();
+  out["enabled"] = renderer.enabled();
+  out["maxMip"] = Sky3D::MaxMip;
+  out["ggxSamples"] = Sky3D::GgxSamples;
+  return out;
+}
+schema::NativeGameEnvironment3D decodeSkyEnvJson(const Json &environment) {
+  auto typed = schema::fromJson_NativeGameEnvironment3D(environment);
+  if (typed.omittedFields_.test(0)) {
+    typed.background = "#12161e";
+  }
+  if (environment.is_object() && environment.contains("sky")) {
+    const auto &skyJson = environment.at("sky");
+    if (skyJson.is_object() && !skyJson.contains("kind")) {
+      typed.sky = schema::NativeGameEnvironment3DSkyColor{"color"};
+    }
+  }
+  return typed;
+}
 } // namespace
 int main(int argc, char **argv) {
   if (argc == 4 && std::string(argv[1]) == "--compare") {
@@ -175,15 +200,19 @@ int main(int argc, char **argv) {
                 {"rayleigh", 3},
                 {"groundColor", "#0d0f12"},
                 {"intensity", .35}};
-    const auto day = proceduralSkyRadiance3D(sky, {0, .5F, -1}, {0, 1, 0}),
-               ground = proceduralSkyRadiance3D(sky, {0, .5F, -1}, {0, -1, 0});
+    const auto decodedSky =
+        schema::fromJson_NativeGameEnvironment3DSkyProcedural(sky);
+    const auto day = proceduralSkyRadiance3DTyped(decodedSky, {0, .5F, -1},
+                                                  {0, 1, 0}),
+               ground = proceduralSkyRadiance3DTyped(decodedSky, {0, .5F, -1},
+                                                     {0, -1, 0});
     require(std::isfinite(day.x()) && day.z() > day.x(),
             "Procedural daylight remains finite and blue");
     require(ground.x() > 0 && ground.x() < .01F && ground.z() > ground.x(),
             "Ground uses linearized authored RGB");
     bool rejected = false;
     try {
-      proceduralSkyRadiance3D(sky, {0, 0, 0}, {0, 1, 0});
+      proceduralSkyRadiance3DTyped(decodedSky, {0, 0, 0}, {0, 1, 0});
     } catch (const Error &) {
       rejected = true;
     }
@@ -201,9 +230,9 @@ int main(int argc, char **argv) {
     const auto typedGround =
         proceduralSkyRadiance3DTyped(typedSky, {0, .5F, -1}, {0, -1, 0});
     require((typedDay - day).length() < 1e-6F,
-            "Typed procedural daylight matches JSON wrapper");
+            "Typed procedural daylight matches decoded JSON fixture");
     require((typedGround - ground).length() < 1e-6F,
-            "Typed procedural ground matches JSON wrapper");
+            "Typed procedural ground matches decoded JSON fixture");
 
     const auto defaultDay = proceduralSkyRadiance3DTyped(
         schema::NativeGameEnvironment3DSkyProcedural{}, {0, .5F, -1},
@@ -302,13 +331,10 @@ int main(int argc, char **argv) {
         require(typedRenderer.environmentTexture() == nullptr &&
                     typedRenderer.cubeTexture() != nullptr,
                 "Color sky allocates fallback cube without PMREM atlas");
-        const auto colorJsonReport = typedRenderer.report();
-        require(colorJsonReport.at("builds") == 0 &&
-                    colorJsonReport.at("enabled") == false &&
-                    colorJsonReport.at("textureBytes") == 48 &&
-                    colorJsonReport.at("maxMip") == 8 &&
-                    colorJsonReport.at("ggxSamples") == 256,
-                "Legacy JSON report preserves color sky diagnostics");
+        require(typedRenderer.builds() == 0 && !typedRenderer.enabled() &&
+                    typedRenderer.textureBytes() == 48 &&
+                    Sky3D::MaxMip == 8 && Sky3D::GgxSamples == 256,
+                "Color sky diagnostics preserved");
 
         // Explicit NativeGameEnvironment3DSkyColor variant
         colorEnv.sky = schema::NativeGameEnvironment3DSkyColor{"color"};
@@ -338,13 +364,9 @@ int main(int argc, char **argv) {
                     typedRenderer.cubeTexture() != nullptr &&
                     typedRenderer.sampler() != nullptr,
                 "Procedural sky creates PMREM atlas, cube, and sampler");
-        const auto procJsonReport = typedRenderer.report();
-        require(procJsonReport.at("builds") == 1 &&
-                    procJsonReport.at("enabled") == true &&
-                    procJsonReport.at("mode") == "procedural" &&
-                    procJsonReport.at("iblReady") == true &&
-                    procJsonReport.at("textureBytes").get<std::size_t>() > 48,
-                "Legacy JSON report reflects procedural PMREM build");
+        require(typedRenderer.builds() == 1 && typedRenderer.enabled() &&
+                    typedRenderer.textureBytes() > 48,
+                "Procedural sky diagnostics reflect PMREM build");
 
         // Steady frame cache hit and intensity-only update (no PMREM rebuild)
         auto intensityEnv = procEnv;
@@ -358,7 +380,7 @@ int main(int argc, char **argv) {
                                    {0, .5F, -1});
         require(nullRhi->endOffscreenFrame() == QRhi::FrameOpSuccess,
                 "Null RHI intensity frame completes");
-        require(typedRenderer.report().at("builds") == 1 &&
+        require(typedRenderer.builds() == 1 &&
                     std::abs(typedRenderer.reportTyped().intensity - 0.7F) <
                         1e-6F,
                 "Typed intensity change updates intensity without PMREM rebuild");
@@ -370,37 +392,39 @@ int main(int argc, char **argv) {
                                    {0.3F, 0.8F, -0.5F});
         require(nullRhi->endOffscreenFrame() == QRhi::FrameOpSuccess,
                 "Null RHI sun-change frame completes");
-        require(typedRenderer.report().at("builds") == 2,
+        require(typedRenderer.builds() == 2,
                 "Sun direction change rebuilds PMREM");
 
         // Reset clears typed report and textures
         typedRenderer.reset();
         require(typedRenderer.reportTyped() == initialReport &&
-                    typedRenderer.report().at("textureBytes") == 0 &&
-                    typedRenderer.report().at("builds") == 0,
-                "Reset returns typed report and legacy report to initial state");
+                    typedRenderer.textureBytes() == 0 &&
+                    typedRenderer.builds() == 0,
+                "Reset returns typed report and counters to initial state");
 
-        // Legacy JSON prepare wrapper delegates cleanly for omitted/empty sky
+        // Decoded empty sky object prepares color sky
         require(nullRhi->beginOffscreenFrame(&cb) == QRhi::FrameOpSuccess,
-                "Null RHI legacy wrapper frame starts");
-        typedRenderer.prepare(nullRhi.get(), cb, Json{{"sky", Json::object()}},
-                              {0, .5F, -1});
+                "Null RHI empty sky frame starts");
+        typedRenderer.prepareTyped(nullRhi.get(), cb,
+                                   decodeSkyEnvJson(Json{{"sky", Json::object()}}),
+                                   {0, .5F, -1});
         require(nullRhi->endOffscreenFrame() == QRhi::FrameOpSuccess,
-                "Null RHI legacy wrapper frame completes");
+                "Null RHI empty sky frame completes");
         require(typedRenderer.reportTyped().mode == "color" &&
                     !typedRenderer.reportTyped().iblReady,
-                "Legacy prepare treats empty sky object as color sky");
+                "Empty sky object decodes as color sky");
 
-        bool legacyUnsupportedRejected = false;
+        bool decodedUnsupportedRejected = false;
         try {
-          typedRenderer.prepare(nullRhi.get(), cb,
-                                Json{{"sky", {{"kind", "hdri"}}}},
-                                {0, .5F, -1});
+          typedRenderer.prepareTyped(
+              nullRhi.get(), cb,
+              decodeSkyEnvJson(Json{{"sky", {{"kind", "hdri"}}}}),
+              {0, .5F, -1});
         } catch (const Error &err) {
-          legacyUnsupportedRejected = (err.code == "unsupported");
+          decodedUnsupportedRejected = (err.code == "unsupported");
         }
-        require(legacyUnsupportedRejected,
-                "Legacy prepare rejects unsupported sky kind");
+        require(decodedUnsupportedRejected,
+                "Decoded unsupported sky kind rejected");
 #endif
       }
     }
@@ -455,11 +479,12 @@ int main(int argc, char **argv) {
         sun = {s.at(0).get<float>(), s.at(1).get<float>(),
                s.at(2).get<float>()};
       }
+      const auto typedEnvironment = decodeSkyEnvJson(environment);
       Sky3D renderer;
       QRhiCommandBuffer *commands = nullptr;
       require(rhi->beginOffscreenFrame(&commands) == QRhi::FrameOpSuccess,
               "GPU frame starts");
-      renderer.prepare(rhi.get(), commands, environment, sun);
+      renderer.prepareTyped(rhi.get(), commands, typedEnvironment, sun);
       QRhiReadbackResult readback;
       bool completed = false;
       readback.completed = [&] { completed = true; };
@@ -477,17 +502,17 @@ int main(int argc, char **argv) {
         require(std::isfinite(float(half[i])),
                 "Every PMREM atlas channel must be finite");
       }
-      const auto first = renderer.report();
+      const auto first = skyReportToJsonFull(renderer);
       const auto atlasId = renderer.environmentTexture()->globalResourceId(),
                  cubeId = renderer.cubeTexture()->globalResourceId();
       require(rhi->beginOffscreenFrame(&commands) == QRhi::FrameOpSuccess,
               "Cache frame starts");
       for (int i = 0; i < 120; ++i) {
-        renderer.prepare(rhi.get(), commands, environment, sun);
+        renderer.prepareTyped(rhi.get(), commands, typedEnvironment, sun);
       }
       require(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess,
               "Cache frame completes");
-      require(renderer.report() == first &&
+      require(skyReportToJsonFull(renderer) == first &&
                   atlasId ==
                       renderer.environmentTexture()->globalResourceId() &&
                   cubeId == renderer.cubeTexture()->globalResourceId(),
@@ -496,10 +521,11 @@ int main(int argc, char **argv) {
       changed["sky"]["intensity"] = .7;
       require(rhi->beginOffscreenFrame(&commands) == QRhi::FrameOpSuccess,
               "Intensity frame starts");
-      renderer.prepare(rhi.get(), commands, changed, sun);
+      renderer.prepareTyped(rhi.get(), commands, decodeSkyEnvJson(changed),
+                            sun);
       require(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess,
               "Intensity frame completes");
-      require(renderer.report().at("builds") == first.at("builds"),
+      require(renderer.builds() == first.at("builds").get<std::size_t>(),
               "Intensity changes do not rebuild PMREM");
       Json probes = Json::array();
       const std::vector<QVector3D> directions = {
@@ -528,14 +554,14 @@ int main(int argc, char **argv) {
       std::ofstream report(output / (backend + "-sky.json"));
       report << Json{{"report", first}, {"probes", probes}}.dump(2) << '\n';
       renderer.reset();
-      require(renderer.report().at("textureBytes") == 0,
+      require(renderer.textureBytes() == 0,
               "Sky reset releases its textures");
       require(rhi->beginOffscreenFrame(&commands) == QRhi::FrameOpSuccess,
               "Restore frame starts");
-      renderer.prepare(rhi.get(), commands, environment, sun);
+      renderer.prepareTyped(rhi.get(), commands, typedEnvironment, sun);
       require(rhi->endOffscreenFrame() == QRhi::FrameOpSuccess,
               "Restore frame completes");
-      require(renderer.report().at("builds") == 1, "Sky rebuilds after reset");
+      require(renderer.builds() == 1, "Sky rebuilds after reset");
     }
     std::cout << "Procedural sky rays, PMREM, cache and reset passed\n";
   } catch (const std::exception &error) {

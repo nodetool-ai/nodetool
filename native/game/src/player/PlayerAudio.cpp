@@ -26,200 +26,6 @@ std::optional<std::array<float, 3>> normalizePosition(
 std::uint64_t nonNegativeTick(std::int64_t value) {
   return value < 0 ? 0ULL : static_cast<std::uint64_t>(value);
 }
-
-schema::NativeGameDocument
-documentFromLegacyJson(const nlohmann::json &document) {
-  const bool is2D = document.value("dimension", std::string("3d")) == "2d";
-  if (is2D) {
-    schema::NativeGame2dDocument doc;
-    doc.dimension = "2d";
-    if (document.contains("assets") && document.at("assets").is_array()) {
-      for (const auto &asset : document.at("assets")) {
-        if (!asset.is_object() ||
-            asset.value("kind", std::string{}) != "audio") {
-          continue;
-        }
-        schema::NativeGame2dAsset entry;
-        entry.id = asset.value("id", std::string{});
-        entry.kind = schema::NativeGameAssetKind::Audio;
-        doc.assets.push_back(std::move(entry));
-      }
-    }
-    return doc;
-  }
-  schema::NativeGame3dDocument doc;
-  doc.dimension = "3d";
-  if (document.contains("assets") && document.at("assets").is_array()) {
-    for (const auto &asset : document.at("assets")) {
-      if (!asset.is_object() ||
-          asset.value("kind", std::string{}) != "audio") {
-        continue;
-      }
-      schema::NativeGameAsset entry;
-      entry.id = asset.value("id", std::string{});
-      entry.kind = schema::NativeGameAssetKind::Audio;
-      doc.assets.push_back(std::move(entry));
-    }
-  }
-  return doc;
-}
-
-schema::NativePresentationEventOption1Position
-positionFromLegacyJson(const nlohmann::json &pos) {
-  if (pos.is_array() && pos.size() == 3 && pos[0].is_number() &&
-      pos[1].is_number() && pos[2].is_number()) {
-    return std::array<double, 3>{pos[0].get<double>(), pos[1].get<double>(),
-                                 pos[2].get<double>()};
-  }
-  if (pos.is_object() && pos.contains("x") && pos.contains("y") &&
-      pos.at("x").is_number() && pos.at("y").is_number()) {
-    schema::NativeGame2dVector v;
-    v.x = pos.at("x").get<double>();
-    v.y = pos.at("y").get<double>();
-    return v;
-  }
-  return schema::OpaqueJson{"invalid"};
-}
-
-schema::NativePresentationEvent
-audioEventFromLegacyJson(const nlohmann::json &event, bool forMusic) {
-  if (!event.is_object()) {
-    return schema::OpaqueJson{"invalid"};
-  }
-  const auto kind = event.value("kind", std::string(forMusic ? "play" : ""));
-  if (!forMusic && kind == "stop") {
-    schema::NativePresentationEventOption2 stop;
-    stop.generation = event.value("generation", std::int64_t{0});
-    stop.tick = event.value("tick", std::int64_t{0});
-    stop.id = event.value("id", std::string{});
-    stop.presentationType = event.value("presentationType", std::string("audio"));
-    stop.kind = "stop";
-    stop.voiceId = event.value("voiceId", stop.id);
-    return stop;
-  }
-  schema::NativePresentationEventOption1 play;
-  play.omittedFields_.set();
-  if (event.contains("generation") && event.at("generation").is_number()) {
-    play.generation = event.at("generation").get<std::int64_t>();
-    play.omittedFields_.reset(0);
-  }
-  if (event.contains("tick") && event.at("tick").is_number()) {
-    play.tick = event.at("tick").get<std::int64_t>();
-    play.omittedFields_.reset(1);
-  }
-  if (event.contains("id") && event.at("id").is_string()) {
-    play.id = event.at("id").get<std::string>();
-    play.omittedFields_.reset(2);
-  }
-  play.presentationType =
-      event.value("presentationType", std::string(forMusic ? "audio" : ""));
-  play.omittedFields_.reset(3);
-  play.kind = kind;
-  play.omittedFields_.reset(4);
-  if (event.contains("assetId") && event.at("assetId").is_string()) {
-    play.assetId = event.at("assetId").get<std::string>();
-    play.omittedFields_.reset(5);
-  }
-  if (event.contains("volume") && event.at("volume").is_number()) {
-    play.volume = event.at("volume").get<double>();
-    play.omittedFields_.reset(6);
-  }
-  if (event.contains("loop") && event.at("loop").is_boolean()) {
-    play.loop = event.at("loop").get<bool>();
-    play.omittedFields_.reset(7);
-  }
-  if (event.contains("bus") && event.at("bus").is_string()) {
-    play.bus = event.at("bus").get<std::string>();
-    play.omittedFields_.reset(8);
-  }
-  if (event.contains("music") && event.at("music").is_boolean()) {
-    play.music = event.at("music").get<bool>();
-    play.omittedFields_.reset(9);
-  } else if (forMusic) {
-    play.music = true;
-    play.omittedFields_.reset(9);
-  }
-  if (event.contains("position") && !event.at("position").is_null()) {
-    play.position = positionFromLegacyJson(event.at("position"));
-  }
-  if (event.contains("startTick") && event.at("startTick").is_number()) {
-    play.startTick = event.at("startTick").get<std::int64_t>();
-  }
-  return play;
-}
-
-schema::NativeFrame frameFromLegacyJson(const nlohmann::json &frame,
-                                        bool is2D) {
-  const auto generation = frame.value("generation", std::int64_t{0});
-  const auto tick = frame.value("tick", std::int64_t{0});
-  std::vector<schema::NativePresentationEvent> music;
-  if (frame.contains("music")) {
-    if (frame.at("music").is_array()) {
-      music.reserve(frame.at("music").size());
-      for (const auto &entry : frame.at("music")) {
-        music.push_back(audioEventFromLegacyJson(entry, true));
-      }
-    } else {
-      music.push_back(schema::OpaqueJson{"invalid"});
-    }
-  }
-  std::vector<schema::NativePresentationEvent> events;
-  if (frame.contains("presentationEvents") &&
-      frame.at("presentationEvents").is_array()) {
-    for (const auto &event : frame.at("presentationEvents")) {
-      if (!event.is_object() ||
-          event.value("presentationType", std::string{}) != "audio") {
-        continue;
-      }
-      events.push_back(audioEventFromLegacyJson(event, false));
-    }
-  }
-  if (is2D) {
-    schema::NativeFrame2D out;
-    out.omittedFields_.set();
-    out.generation = generation;
-    out.omittedFields_.reset(1);
-    out.tick = tick;
-    out.omittedFields_.reset(0);
-    out.music = std::move(music);
-    out.omittedFields_.reset(7);
-    out.presentationEvents = std::move(events);
-    out.omittedFields_.reset(4);
-    if (frame.contains("camera") && frame.at("camera").is_object()) {
-      const auto &camera = frame.at("camera");
-      out.camera.x = camera.value("x", 0.0);
-      out.camera.y = camera.value("y", 0.0);
-      out.omittedFields_.reset(16);
-    }
-    return out;
-  }
-  schema::NativeFrame3D out;
-  out.omittedFields_.set();
-  out.generation = generation;
-  out.omittedFields_.reset(1);
-  out.tick = tick;
-  out.omittedFields_.reset(0);
-  out.music = std::move(music);
-  out.omittedFields_.reset(7);
-  out.presentationEvents = std::move(events);
-  out.omittedFields_.reset(4);
-  if (frame.contains("camera") && frame.at("camera").is_object()) {
-    const auto &camera = frame.at("camera");
-    if (camera.contains("position") && camera.at("position").is_array() &&
-        camera.at("position").size() == 3) {
-      schema::NativeGameFixedCamera fixed;
-      fixed.position = {camera.at("position")[0].get<double>(),
-                        camera.at("position")[1].get<double>(),
-                        camera.at("position")[2].get<double>()};
-      out.camera = fixed;
-      out.omittedFields_.reset(17);
-    } else {
-      out.camera = schema::NativeFrame3DCameraOption1{};
-      out.omittedFields_.reset(17);
-    }
-  }
-  return out;
-}
 } // namespace
 
 PlayerAudio::PlayerAudio(PreparedAssets &assets,
@@ -249,10 +55,6 @@ PlayerAudio::PlayerAudio(PreparedAssets &assets,
                                  : dev.error);
   }
 }
-
-PlayerAudio::PlayerAudio(PreparedAssets &assets, const nlohmann::json &document,
-                         bool nullDevice)
-    : PlayerAudio(assets, documentFromLegacyJson(document), nullDevice) {}
 
 void PlayerAudio::loadAudioAsset(PreparedAssets &assets,
                                  const std::string &id) {
@@ -414,10 +216,6 @@ void PlayerAudio::consumeFrameTyped(const schema::NativeFrame &frame) {
   }
 }
 
-void PlayerAudio::consumeFrame(const nlohmann::json &frame) {
-  consumeFrameTyped(frameFromLegacyJson(frame, is2D_));
-}
-
 std::vector<float> PlayerAudio::mixTick() {
   if (!pending_) {
     return {};
@@ -437,17 +235,5 @@ PlayerAudioReport PlayerAudio::reportTyped() const {
   out.music = mixer_.musicStateTyped();
   out.diagnostics = diagnostics_;
   return out;
-}
-
-nlohmann::json PlayerAudio::report() const {
-  const auto r = reportTyped();
-  nlohmann::json diagnostics = nlohmann::json::array();
-  for (const auto &entry : r.diagnostics) {
-    diagnostics.push_back({{"code", entry.code}, {"message", entry.message}});
-  }
-  return {{"device", device_.diagnostic()},
-          {"diagnostics", std::move(diagnostics)},
-          {"voices", r.activeVoices},
-          {"music", mixer_.musicState()}};
 }
 } // namespace nodetool::game

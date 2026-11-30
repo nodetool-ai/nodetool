@@ -1,6 +1,6 @@
 #pragma once
 #include "assets/PreparedAssets.h"
-#include "document/Schema.h"
+#include "core/Error.h"
 #include <vector>
 
 namespace nodetool::game {

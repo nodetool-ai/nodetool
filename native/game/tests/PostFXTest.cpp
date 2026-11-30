@@ -51,6 +51,15 @@ void verifyErrorCode(Fn &&fn, const std::string &expectedCode) {
   }
   QVERIFY2(caught, ("Expected Error with code: " + expectedCode).c_str());
 }
+Json postfxReportToJsonFull(const PostFX3D &post) {
+  Json out = boundary::postfxReportToJson(post.reportTyped());
+  out["passes"] = post.completedPasses();
+  out["targetBytes"] = post.targetBytes();
+  out["maxTargetBytes"] = PostFX3D::MaxTargetBytes;
+  out["smaa"] = "1x-medium";
+  out["bloomMips"] = PostFX3D::BloomMips;
+  return out;
+}
 } // namespace
 class PostFXTest final : public QObject {
   Q_OBJECT
@@ -86,7 +95,8 @@ private slots:
       auto *upload = rhi->nextResourceUpdateBatch();
       upload->uploadTexture(input.get(), QRhiTextureUploadDescription({QRhiTextureUploadEntry(0, 0, QRhiTextureSubresourceUploadDescription(QByteArray(reinterpret_cast<const char *>(physical.data()), qsizetype(physical.size() * sizeof(qfloat16)))))}));
       cb->resourceUpdate(upload);
-      auto *output = post.render(rhi.get(), cb, input.get(), {width, height}, {{"postProcessing", settings}});
+      const auto env = schema::fromJson_NativeGameEnvironment3D({{"postProcessing", settings}});
+      auto *output = post.renderTyped(rhi.get(), cb, input.get(), {width, height}, env);
       QRhiReadbackResult result;
       auto *read = rhi->nextResourceUpdateBatch(); read->readBackTexture(QRhiReadbackDescription(output), &result); cb->resourceUpdate(read);
       QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
@@ -96,16 +106,18 @@ private slots:
       QVERIFY(image.save(directory + "/" + QString::fromLatin1(name) + "-native.png"));
       if (std::string(name) == "combined") { combinedImage = image; }
       if (std::string(name) == "softness") { QVERIFY(image != combinedImage); }
-      const auto report = post.report(); QCOMPARE(report.at("passes").get<int>(), settings.contains("bloom") ? settings.contains("vignette") ? 18 : 17 : settings.contains("vignette") ? 5 : 4);
+      const auto report = postfxReportToJsonFull(post); QCOMPARE(post.completedPasses(), settings.contains("bloom") ? settings.contains("vignette") ? 18 : 17 : settings.contains("vignette") ? 5 : 4);
       fixtures["cases"].push_back({{"name", name}, {"postProcessing", settings}, {"nativeReport", report}});
     }
     QFile file(directory + "/fixtures.json"); QVERIFY(file.open(QIODevice::WriteOnly)); file.write(QByteArray::fromStdString(fixtures.dump()));
     QRhiCommandBuffer *cb = nullptr;
     QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
     std::unique_ptr<QRhiTexture> oversized(rhi->newTexture(QRhiTexture::RGBA16F, {8192, 8192}));
-    QVERIFY_THROWS_EXCEPTION(std::exception, post.render(rhi.get(), cb, oversized.get(), {8192, 8192}, {{"postProcessing", base}}));
+    const auto baseEnv = schema::fromJson_NativeGameEnvironment3D({{"postProcessing", base}});
+    QVERIFY_THROWS_EXCEPTION(std::exception, post.renderTyped(rhi.get(), cb, oversized.get(), {8192, 8192}, baseEnv));
     Json invalid = base; invalid["toneMapping"] = "aces";
-    QVERIFY_THROWS_EXCEPTION(std::exception, post.render(rhi.get(), cb, input.get(), {width, height}, {{"postProcessing", invalid}}));
+    const auto invalidEnv = schema::fromJson_NativeGameEnvironment3D({{"postProcessing", invalid}});
+    QVERIFY_THROWS_EXCEPTION(std::exception, post.renderTyped(rhi.get(), cb, input.get(), {width, height}, invalidEnv));
     QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
     post.reset();
   }
@@ -239,19 +251,19 @@ private slots:
       QCOMPARE(typedReport.vignette, entry.expectedVignette);
       QCOMPARE(typedReport.active, true);
 
-      const Json legacyReport = post.report();
-      QCOMPARE(legacyReport.at("passes").get<int>(), entry.expectedPasses);
-      QVERIFY(legacyReport.at("targetBytes").get<quint64>() > 0);
-      QCOMPARE(legacyReport.at("maxTargetBytes").get<quint64>(), 512ULL * 1024 * 1024);
-      QCOMPARE(legacyReport.at("smaa").get<std::string>(), std::string("1x-medium"));
-      QCOMPARE(legacyReport.at("bloomMips").get<int>(), 5);
-      QCOMPARE(boundary::postfxReportFromJson(legacyReport), typedReport);
+      const Json reportJson = postfxReportToJsonFull(post);
+      QCOMPARE(post.completedPasses(), entry.expectedPasses);
+      QVERIFY(post.targetBytes() > 0);
+      QCOMPARE(PostFX3D::MaxTargetBytes, 512ULL * 1024 * 1024);
+      QCOMPARE(reportJson.at("smaa").get<std::string>(), std::string("1x-medium"));
+      QCOMPARE(PostFX3D::BloomMips, 5);
+      QCOMPARE(boundary::postfxReportFromJson(reportJson), typedReport);
 
-      const QImage legacyImage = runFrame([&](QRhiCommandBuffer *cb) {
-        return post.render(rhi.get(), cb, input.get(), {width, height},
-                           entry.legacyEnv);
+      const QImage decodedImage = runFrame([&](QRhiCommandBuffer *cb) {
+        return post.renderTyped(rhi.get(), cb, input.get(), {width, height},
+                                schema::fromJson_NativeGameEnvironment3D(entry.legacyEnv));
       });
-      QCOMPARE(typedImage, legacyImage);
+      QCOMPARE(typedImage, decodedImage);
 
       if (std::string(entry.name) == "combined") { combinedImage = typedImage; }
       if (std::string(entry.name) == "softness") { QVERIFY(typedImage != combinedImage); }
@@ -293,7 +305,7 @@ private slots:
     post.reset();
     const PostFXReport3D resetReport = post.reportTyped();
     QCOMPARE(resetReport, PostFXReport3D{});
-    QCOMPARE(post.report().at("passes").get<int>(), 0);
+    QCOMPARE(post.completedPasses(), 0);
   }
 };
 QTEST_MAIN(PostFXTest)

@@ -1,4 +1,6 @@
 #include "render/GameViewport.h"
+#include "NativeGameJsonCodec.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include <QBuffer>
 #include <QFile>
 #include <QGuiApplication>
@@ -7,16 +9,17 @@
 #include <QTemporaryDir>
 #include <QtTest>
 using namespace nodetool::game;
+using Json = nlohmann::json;
 class RenderTest final : public QObject {
   Q_OBJECT
 private slots:
   void firstPersonPointerDeltasStayRaw() {
     GameViewport viewport;
-    viewport.setDocument(
-        {{"dimension", "3d"}, {"camera", {{"kind", "firstPerson"}}}});
-    std::vector<Json> input;
-    viewport.setInputHandler(
-        [&](const Json &value) { input.push_back(value); });
+    viewport.setDocumentTyped(schema::fromJson_NativeGameDocument(
+        {{"dimension", "3d"}, {"camera", {{"kind", "firstPerson"}}}}));
+    std::vector<TickInput> input;
+    viewport.setInputHandlerTyped(
+        [&](const TickInput &value) { input.push_back(value); });
     const auto pointer = [&](QEvent::Type type, QPointF position,
                              Qt::MouseButton button, Qt::MouseButtons buttons) {
       QMouseEvent event(type, position, position, button, buttons,
@@ -30,11 +33,12 @@ private slots:
             Qt::NoButton);
     pointer(QEvent::MouseMove, {30, 30}, Qt::NoButton, Qt::NoButton);
     QCOMPARE(input.size(), std::size_t(1));
-    QCOMPARE(input[0].at("look").at("x").get<double>(), 7.0);
-    QCOMPARE(input[0].at("look").at("y").get<double>(), -5.0);
-    viewport.setDocument(
+    QVERIFY(input[0].look.has_value());
+    QCOMPARE(input[0].look->x, 7.0);
+    QCOMPARE(input[0].look->y, -5.0);
+    viewport.setDocumentTyped(schema::fromJson_NativeGameDocument(
         {{"dimension", "3d"},
-         {"camera", {{"position", {0, 0, 5}}, {"target", {0, 0, 0}}}}});
+         {"camera", {{"position", {0, 0, 5}}, {"target", {0, 0, 0}}}}}));
     pointer(QEvent::MouseButtonPress, {10, 20}, Qt::RightButton,
             Qt::RightButton);
     pointer(QEvent::MouseMove, {17, 15}, Qt::NoButton, Qt::RightButton);
@@ -51,7 +55,8 @@ private slots:
     GameViewport viewport;
     bool held = false;
     std::vector<Json> input;
-    viewport.setInputHandler([&](const Json &value) {
+    viewport.setInputHandlerTyped([&](const TickInput &typed) {
+      const auto value = boundary::tickInputToJson(typed);
       input.push_back(value);
       held = value.at("pressed").get<bool>();
     });
@@ -88,8 +93,9 @@ private slots:
   void physicalTapProducesOnePressAndRelease() {
     GameViewport viewport;
     std::vector<Json> input;
-    viewport.setInputHandler(
-        [&](const Json &value) { input.push_back(value); });
+    viewport.setInputHandlerTyped([&](const TickInput &value) {
+      input.push_back(boundary::tickInputToJson(value));
+    });
     for (const auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
       QKeyEvent event(type, Qt::Key_Space, Qt::NoModifier);
       QCoreApplication::sendEvent(&viewport, &event);
@@ -118,7 +124,9 @@ private slots:
       entry.update(extra);
       Json manifest = Json::array({entry});
       PreparedAssets assets(directory.path().toStdString(), manifest);
-      return prepareImages(assets, manifest);
+      const std::vector<schema::NativeGame2dAsset> typedManifest = {
+          schema::fromJson_NativeGame2dAsset(entry)};
+      return prepareImagesTyped(assets, typedManifest);
     };
     QImage image(2, 2, QImage::Format_RGBA8888);
     image.fill(Qt::red);
@@ -178,26 +186,35 @@ private slots:
   }
   void mailboxReplacesOnlyPresentation() {
     FrameMailbox box;
-    box.publish({{"tick", 1}});
-    auto old = box.latest();
-    box.publish({{"tick", 2}});
-    QCOMPARE(old->at("tick").get<int>(), 1);
-    QCOMPARE(box.latest()->at("tick").get<int>(), 2);
+    schema::NativeFrame3D first;
+    first.tick = 1;
+    box.publishTyped(first);
+    auto old = box.latestTyped();
+    schema::NativeFrame3D second;
+    second.tick = 2;
+    box.publishTyped(second);
+    QCOMPARE(std::get<schema::NativeFrame3D>(*old).tick, std::int64_t(1));
+    QCOMPARE(std::get<schema::NativeFrame3D>(*box.latestTyped()).tick,
+             std::int64_t(2));
   }
   void hudLayoutAndHitTesting() {
-    Json doc = {{"hud", Json::array({{{"id", "go"},
-                                      {"kind", "button"},
-                                      {"bounds", {.1, .2, .4, .2}},
-                                      {"text", "Score {score}"},
-                                      {"action", "jump"}}})}};
+    const auto doc = schema::NativeGameDocument{
+        schema::fromJson_NativeGame3dDocument(
+            {{"hud", Json::array({{{"id", "go"},
+                                   {"kind", "button"},
+                                   {"bounds", {.1, .2, .4, .2}},
+                                   {"text", "Score {score}"},
+                                   {"action", "jump"}}})}})};
     GameViewport item;
     item.setSize({640, 480});
-    item.setDocument(doc);
+    item.setDocumentTyped(doc);
     QVERIFY(item.actionAt({100, 120}).has_value());
     QCOMPARE(QString::fromStdString(*item.actionAt({100, 120})),
              QString("jump"));
     QVERIFY(!item.actionAt({0, 0}));
-    auto image = paintHud(doc, {{"score", 4}}, QSize(640, 480));
+    schema::NativeFrame3D hudFrame;
+    hudFrame.score = 4.0;
+    auto image = paintHudTyped(doc, hudFrame, QSize(640, 480));
     QVERIFY(image.pixelColor(100, 120).alpha() > 0);
     QVERIFY(image.pixelColor(0, 0).alpha() == 0);
   }
@@ -646,7 +663,7 @@ private slots:
       QVERIFY(caught);
     }
 
-    // Legacy JSON wrapper parity with partial editor frame (omits sceneId, camera, worldTransforms).
+    // Partial editor frame decoded at test boundary (omits sceneId, camera, worldTransforms).
     {
       Json docJson = {
           {"schemaVersion", 5},
@@ -665,15 +682,18 @@ private slots:
                          {"transform", {{"x", 0}, {"y", 0}}},
                          {"sprite",
                           {{"assetId", "atlas"}, {"width", 2}, {"height", 2}}}}})}};
+      const auto decodedDoc = schema::fromJson_NativeGame2dDocument(docJson);
+      const auto decodedFrame = schema::fromJson_NativeFrame2D(partialFrameJson);
       QRhiCommandBuffer *cb = nullptr;
       QCOMPARE(rhi->beginOffscreenFrame(&cb), QRhi::FrameOpSuccess);
-      const Json legacyReport = scene2d.render(
-          rhi.get(), cb, target.get(), docJson, partialFrameJson, images);
+      const RenderReport partialReport = scene2d.renderTyped(
+          rhi.get(), cb, target.get(), decodedDoc, decodedFrame, images);
       QCOMPARE(rhi->endOffscreenFrame(), QRhi::FrameOpSuccess);
-      QCOMPARE(legacyReport.at("vertices").get<std::size_t>(), std::size_t(12));
-      QCOMPARE(legacyReport.at("drawCalls").get<std::size_t>(), std::size_t(2));
-      QCOMPARE(legacyReport.at("pointLights").get<std::size_t>(), std::size_t(0));
-      QCOMPARE(legacyReport.at("preparedImages").get<std::size_t>(), std::size_t(1));
+      const Json reportJson = boundary::renderReportToJson(partialReport);
+      QCOMPARE(reportJson.at("vertices").get<std::size_t>(), std::size_t(12));
+      QCOMPARE(reportJson.at("drawCalls").get<std::size_t>(), std::size_t(2));
+      QCOMPARE(reportJson.at("pointLights").get<std::size_t>(), std::size_t(0));
+      QCOMPARE(reportJson.at("preparedImages").get<std::size_t>(), std::size_t(1));
     }
   }
 };

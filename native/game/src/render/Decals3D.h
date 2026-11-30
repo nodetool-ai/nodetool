@@ -1,7 +1,7 @@
 #pragma once
 #include "NativeGameTypes.h"
 #include "assets/PreparedAssets.h"
-#include "document/Schema.h"
+#include "core/Error.h"
 #include <QMatrix4x4>
 #include <cstddef>
 #include <map>
@@ -44,10 +44,6 @@ public:
                const std::shared_ptr<const DecalModels3D> &models,
                const DecalTransforms3D &worldTransforms,
                const schema::NativeGame3dDocument *document = nullptr);
-  const std::vector<DecalBatch3D> &
-  prepare(const Json &frame, const std::shared_ptr<const DecalModels3D> &models,
-          const DecalTransforms3D &worldTransforms,
-          const Json *document = nullptr);
   std::size_t revision() const;
   std::size_t projectionBuilds() const;
   std::size_t aggregateChecks() const;

@@ -3,7 +3,6 @@
 #include <array>
 #include <cstdint>
 #include <memory>
-#include <nlohmann/json.hpp>
 #include <span>
 #include <string>
 #include <vector>
@@ -27,13 +26,9 @@ public:
   void setBus(const std::string &id, float volume, bool muted = false);
   void setListener(std::array<float, 3> position);
   bool consume(const AudioEvent &event);
-  bool consume(const nlohmann::json &event);
   void reset(std::uint64_t generation, std::uint64_t tick,
              std::span<const MusicVoiceState> music = {});
-  void reset(std::uint64_t generation, std::uint64_t tick,
-             const nlohmann::json &music);
   std::vector<MusicVoiceState> musicStateTyped() const;
-  nlohmann::json musicState() const;
   std::vector<float> mix(std::size_t frames);
   std::size_t voiceCount() const;
 
@@ -56,7 +51,6 @@ public:
   std::size_t submit(std::span<const float> stereo);
   void clear();
   AudioDeviceDiagnostic diagnosticTyped() const;
-  nlohmann::json diagnostic() const;
 
 private:
   struct Impl;

@@ -265,36 +265,6 @@ bool AudioMixer::consume(const AudioEvent &e) {
   }
   return true;
 }
-bool AudioMixer::consume(const nlohmann::json &e) {
-  AudioEvent event;
-  event.generation = e.at("generation").get<std::uint64_t>();
-  event.tick = e.at("tick").get<std::uint64_t>();
-  event.id = e.at("id").get<std::string>();
-  const auto kind = e.at("kind").get<std::string>();
-  if (kind == "play") {
-    event.kind = AudioEventKind::Play;
-  } else if (kind == "stop") {
-    event.kind = AudioEventKind::Stop;
-  } else {
-    throw std::runtime_error("Invalid audio event kind");
-  }
-  if (event.kind == AudioEventKind::Stop) {
-    event.voiceId = e.value("voiceId", event.id);
-  } else {
-    event.assetId = e.at("assetId").get<std::string>();
-    event.bus = e.value("bus", std::string("sfx"));
-    event.volume = e.value("volume", 1.0f);
-    event.loop = e.value("loop", false);
-    event.music = e.value("music", false);
-    if (e.contains("startTick") && !e.at("startTick").is_null()) {
-      event.startTick = e.at("startTick").get<std::uint64_t>();
-    }
-    if (e.contains("position") && !e.at("position").is_null()) {
-      event.position = e.at("position").get<std::array<float, 3>>();
-    }
-  }
-  return consume(event);
-}
 void AudioMixer::reset(std::uint64_t generation, std::uint64_t tick,
                        std::span<const MusicVoiceState> music) {
   if (music.size() > 128) {
@@ -333,33 +303,6 @@ void AudioMixer::reset(std::uint64_t generation, std::uint64_t tick,
   }
   impl_ = std::move(candidate.impl_);
 }
-void AudioMixer::reset(std::uint64_t generation, std::uint64_t tick,
-                       const nlohmann::json &music) {
-  if (!music.is_array() || music.size() > 128) {
-    throw std::runtime_error("Invalid music restore");
-  }
-  std::vector<MusicVoiceState> voices;
-  voices.reserve(music.size());
-  for (const auto &entry : music) {
-    if (!entry.is_object()) {
-      throw std::runtime_error("Invalid music restore");
-    }
-    MusicVoiceState state;
-    state.id = entry.at("id").get<std::string>();
-    state.assetId = entry.at("assetId").get<std::string>();
-    state.bus = entry.value("bus", std::string("sfx"));
-    state.volume = entry.value("volume", 1.0f);
-    state.loop = entry.value("loop", false);
-    state.music = true;
-    state.startTick = entry.value("startTick", tick);
-    state.frame = entry.value("frame", 0.0);
-    if (entry.contains("position") && !entry.at("position").is_null()) {
-      state.position = entry.at("position").get<std::array<float, 3>>();
-    }
-    voices.push_back(std::move(state));
-  }
-  reset(generation, tick, std::span<const MusicVoiceState>(voices));
-}
 std::vector<MusicVoiceState> AudioMixer::musicStateTyped() const {
   std::vector<MusicVoiceState> result;
   for (const auto &v : impl_->voices) {
@@ -378,19 +321,6 @@ std::vector<MusicVoiceState> AudioMixer::musicStateTyped() const {
       }
       result.push_back(std::move(entry));
     }
-  }
-  return result;
-}
-nlohmann::json AudioMixer::musicState() const {
-  nlohmann::json result = nlohmann::json::array();
-  for (const auto &v : musicStateTyped()) {
-    nlohmann::json entry = {{"id", v.id},     {"assetId", v.assetId},
-                            {"bus", v.bus},   {"volume", v.volume},
-                            {"loop", v.loop}, {"frame", v.frame}};
-    if (v.position.has_value()) {
-      entry["position"] = *v.position;
-    }
-    result.push_back(std::move(entry));
   }
   return result;
 }

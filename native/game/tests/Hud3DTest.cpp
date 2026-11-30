@@ -1,5 +1,6 @@
 #include "render/Hud3D.h"
 #include "NativeGameJsonCodec.h"
+#include "boundary/RuntimeJsonCodec.h"
 #include <QGuiApplication>
 #include <cmath>
 #include <filesystem>
@@ -8,19 +9,42 @@
 #include <string>
 #include <vector>
 using namespace nodetool::game;
+using Json = nlohmann::json;
 namespace {
 void require(bool value, const char *message) {
   if (!value) {
     throw std::runtime_error(message);
   }
 }
-const Json &box(const Json &boxes, const std::string &id) {
-  for (const auto &entry : boxes) {
-    if (entry.at("node").at("id") == id) {
-      return entry;
+struct DecodedHudInputs {
+  schema::NativeGame3dDocument document;
+  schema::NativeFrame3D frame;
+};
+DecodedHudInputs decodeHudJson(const Json &document, const Json &frame) {
+  DecodedHudInputs out;
+  if (document.is_object()) {
+    if (const auto it = document.find("presentation");
+        it != document.end() && it->is_object()) {
+      out.document.presentation = schema::fromJson_NativeGamePresentation(*it);
+    }
+    if (const auto it = document.find("ui");
+        it != document.end() && it->is_object()) {
+      out.document.ui = schema::fromJson_NativeGameUiTree(*it);
     }
   }
-  throw std::runtime_error("Missing HUD box: " + id);
+  if (frame.is_object()) {
+    if (const auto it = frame.find("ui");
+        it != frame.end() && it->is_object()) {
+      out.frame.ui = schema::fromJson_NativeGameUiFrame(*it);
+    }
+  }
+  if (!out.frame.ui.has_value() && document.is_object()) {
+    if (const auto it = document.find("ui");
+        it != document.end() && it->is_object() && it->contains("insets")) {
+      out.frame.ui = schema::fromJson_NativeGameUiFrame(*it);
+    }
+  }
+  return out;
 }
 const HudLayoutBox3D &typedBox(const HudLayout3D &layout,
                                const std::string &id) {
@@ -117,33 +141,25 @@ void runTypedTests() {
               tLabel.width > 0.0 && approx(tLabel.height, 25.0),
           "Typed text measures horizontal advance and default line height");
 
-  // Exact layout and pixel parity with legacy JSON wrappers.
+  // Exact layout and pixel round-trip parity across JSON boundary decode.
   const Json docJson = schema::toJson(typedDoc);
-  const auto legacyBoxes = layoutHud3D(docJson, Json::object(), {});
-  require(legacyBoxes.size() == typedLayout.nodes.size(),
-          "Typed and legacy layout node counts match");
-  for (std::size_t i = 0; i < typedLayout.nodes.size(); ++i) {
-    const auto &tb = typedLayout.nodes[i];
-    const auto &lb = legacyBoxes.at(i);
-    require(tb.id == lb.at("node").at("id").get<std::string>() &&
-                approx(tb.x, lb.at("x").get<double>()) &&
-                approx(tb.y, lb.at("y").get<double>()) &&
-                approx(tb.width, lb.at("width").get<double>()) &&
-                approx(tb.height, lb.at("height").get<double>()),
-            "Typed and legacy HUD layout geometry match exactly");
-  }
+  const auto decodedFromJson = decodeHudJson(docJson, Json::object());
+  const auto decodedLayout =
+      layoutHud3DTyped(decodedFromJson.document, decodedFromJson.frame, {});
+  require(decodedLayout == typedLayout,
+          "Typed and JSON-decoded HUD layouts match exactly");
   const auto typedImage =
       paintHud3DTyped(typedDoc, emptyFrame, QSize(1280, 720), {});
-  const auto legacyImage =
-      paintHud3D(docJson, Json::object(), QSize(1280, 720), {});
-  require(typedImage == legacyImage,
-          "Typed and legacy HUD paint produce identical pixels");
+  const auto decodedImage = paintHud3DTyped(
+      decodedFromJson.document, decodedFromJson.frame, QSize(1280, 720), {});
+  require(typedImage == decodedImage,
+          "Typed and JSON-decoded HUD paint produce identical pixels");
   const auto typedScaled =
       paintHud3DTyped(typedDoc, emptyFrame, QSize(640, 360), {});
-  const auto legacyScaled =
-      paintHud3D(docJson, Json::object(), QSize(640, 360), {});
-  require(typedScaled.size() == QSize(640, 360) && typedScaled == legacyScaled,
-          "Typed and legacy scaled HUD paint produce identical pixels");
+  const auto decodedScaled = paintHud3DTyped(
+      decodedFromJson.document, decodedFromJson.frame, QSize(640, 360), {});
+  require(typedScaled.size() == QSize(640, 360) && typedScaled == decodedScaled,
+          "Typed and JSON-decoded scaled HUD paint produce identical pixels");
 
   // Safe-area insets, frame UI override, and vertical bar fill directions.
   schema::NativeFrame3D insetFrame;
@@ -187,10 +203,11 @@ void runTypedTests() {
   const auto bottomPixel = insetImage.pixelColor(60, 100);
   require(bottomPixel.green() > topPixel.green(),
           "Bottom-to-top bar fills from the bottom edge");
-  const auto legacyInsetImage =
-      paintHud3D(docJson, schema::toJson(insetFrame), QSize(1280, 720), {});
-  require(insetImage == legacyInsetImage,
-          "Safe-area frame override matches legacy JSON paint");
+  const auto decodedInset = decodeHudJson(docJson, schema::toJson(insetFrame));
+  const auto decodedInsetImage = paintHud3DTyped(
+      decodedInset.document, decodedInset.frame, QSize(1280, 720), {});
+  require(insetImage == decodedInsetImage,
+          "Safe-area frame override round-trips through JSON identically");
 
   // Safe-area disabled ignores insets.
   insetFrame.ui->safeArea = false;
@@ -244,11 +261,12 @@ void runTypedTests() {
     alignDoc.ui = std::move(alignTree);
     const auto alignTyped =
         paintHud3DTyped(alignDoc, emptyFrame, QSize(320, 180), {});
-    const auto alignLegacy =
-        paintHud3D(schema::toJson(alignDoc), Json::object(), QSize(320, 180),
-                   {});
-    require(alignTyped == alignLegacy,
-            "TopToBottom bar and Center/Right text align match legacy paint");
+    const auto alignDecoded =
+        decodeHudJson(schema::toJson(alignDoc), Json::object());
+    const auto alignRoundTrip = paintHud3DTyped(
+        alignDecoded.document, alignDecoded.frame, QSize(320, 180), {});
+    require(alignTyped == alignRoundTrip,
+            "TopToBottom bar and Center/Right text align round-trip identically");
     require(alignTyped.pixelColor(20, 25).blue() >
                 alignTyped.pixelColor(20, 75).blue(),
             "Top-to-bottom bar fills from the top edge");
@@ -274,7 +292,7 @@ void runTypedTests() {
     require(threw, "Unprepared HUD fontId rejected with asset error");
   }
 
-  // Legacy document-level safe-area insets compatibility.
+  // Document-level safe-area insets decoded into frame UI.
   {
     const Json docWithInsets = {
         {"presentation", {{"hudWidth", 400}, {"hudHeight", 200}}},
@@ -287,12 +305,13 @@ void runTypedTests() {
                          {"anchor", {{"x", 0}, {"y", 0}}},
                          {"width", 50},
                          {"height", 30}}})}}}};
-    const auto legacyInsetBoxes =
-        layoutHud3D(docWithInsets, Json::object(), {});
-    require(legacyInsetBoxes.size() == 1 &&
-                approx(legacyInsetBoxes.at(0).at("x").get<double>(), 15.0) &&
-                approx(legacyInsetBoxes.at(0).at("y").get<double>(), 10.0),
-            "Legacy document-level safeArea insets are preserved");
+    const auto decoded = decodeHudJson(docWithInsets, Json::object());
+    const auto insetLayoutDoc =
+        layoutHud3DTyped(decoded.document, decoded.frame, {});
+    require(insetLayoutDoc.nodes.size() == 1 &&
+                approx(insetLayoutDoc.nodes.at(0).x, 15.0) &&
+                approx(insetLayoutDoc.nodes.at(0).y, 10.0),
+            "Document-level safeArea insets are preserved");
   }
 
   // Budget and unsupported widget checks.
@@ -433,23 +452,29 @@ int main(int argc, char **argv) {
                                           {"id", "hidden-text"},
                                           {"parent", "hidden"},
                                           {"text", "missing"}}})}}}};
-    const auto boxes = layoutHud3D(doc, Json::object(), {});
-    require(boxes.size() == 2, "Hidden subtrees omitted");
+    const auto decodedMain = decodeHudJson(doc, Json::object());
+    const auto mainLayout =
+        layoutHud3DTyped(decodedMain.document, decodedMain.frame, {});
+    require(mainLayout.nodes.size() == 2, "Hidden subtrees omitted");
     const std::string parentId = "parent", barId = "bar";
-    const auto &parent = box(boxes, parentId), &bar = box(boxes, barId);
-    require(parent.at("x") == 992 && parent.at("y") == 620,
+    const auto &parent = typedBox(mainLayout, parentId),
+               &bar = typedBox(mainLayout, barId);
+    require(approx(parent.x, 992.0) && approx(parent.y, 620.0),
             "Root anchors use HUD dimensions");
-    require(bar.at("x") == 1008 && bar.at("y") == 662 &&
-                bar.at("opacity") == .5,
-            "Child offsets inherit panel placement and opacity");
-    const auto image = paintHud3D(doc, Json::object(), QSize(1280, 720), {});
+    require(approx(bar.x, 1008.0) && approx(bar.y, 662.0),
+            "Child offsets inherit panel placement");
+    const auto image = paintHud3DTyped(decodedMain.document, decodedMain.frame,
+                                       QSize(1280, 720), {});
     const auto left = image.pixelColor(1010, 665),
                right = image.pixelColor(1115, 665);
     require(right.red() > left.red(), "Right-to-left bar fills the right edge");
+    require(right.alpha() > 0 && right.alpha() < 255,
+            "Child bar inherits parent panel opacity");
     require(image.pixelColor(0, 0).alpha() == 0,
             "Empty HUD area remains transparent");
-    require(paintHud3D(doc, Json::object(), QSize(640, 360), {}).size() ==
-                QSize(640, 360),
+    require(paintHud3DTyped(decodedMain.document, decodedMain.frame,
+                            QSize(640, 360), {})
+                    .size() == QSize(640, 360),
             "HUD scales to output viewport");
     if (argc == 4) {
       std::ifstream input(argv[1]);
@@ -472,22 +497,23 @@ int main(int argc, char **argv) {
         typedManifest.push_back(schema::fromJson_NativeGameAsset(entry));
       }
       PreparedAssets assets(argv[2], manifest);
-      const auto fonts = prepareHudFonts3D(assets, manifest);
-      const auto typedFonts = prepareHudFonts3DTyped(assets, typedManifest);
+      const auto fonts = prepareHudFonts3DTyped(assets, typedManifest);
       require(fonts->families.size() == 2,
               "BLACKSITE fonts load from verified bytes");
-      require(typedFonts->families == fonts->families &&
-                  typedFonts->styles == fonts->styles &&
-                  typedFonts->weights == fonts->weights,
-              "Typed font preparation matches legacy JSON font preparation");
       const auto output = std::filesystem::path(argv[3]);
       std::filesystem::create_directories(output);
-      require(paintHud3D(original, Json::object(), QSize(1280, 720), fonts)
+      const auto decodedOriginal = decodeHudJson(original, Json::object());
+      require(paintHud3DTyped(decodedOriginal.document, decodedOriginal.frame,
+                              QSize(1280, 720), fonts)
                   .save(QString::fromStdString(
                       (output / "hud-native.png").string())),
               "HUD screenshot written");
       std::ofstream layout(output / "hud-native-layout.json");
-      layout << layoutHud3D(original, Json::object(), fonts).dump(2) << '\n';
+      layout << boundary::hudLayoutToJson(
+                    layoutHud3DTyped(decodedOriginal.document,
+                                     decodedOriginal.frame, fonts))
+                    .dump(2)
+             << '\n';
       auto combat = original.at("ui");
       for (auto &node : combat.at("nodes")) {
         const auto id = node.at("id").get<std::string>();
@@ -510,8 +536,9 @@ int main(int argc, char **argv) {
           node["text"] = "RELOADING";
         }
       }
-      const auto combatImage =
-          paintHud3D(original, {{"ui", combat}}, QSize(1280, 720), fonts);
+      const auto decodedCombat = decodeHudJson(original, {{"ui", combat}});
+      const auto combatImage = paintHud3DTyped(
+          decodedCombat.document, decodedCombat.frame, QSize(1280, 720), fonts);
       require(combatImage.pixelColor(600, 200).alpha() > 0,
               "Damage overlay uses committed UI visibility");
       require(combatImage.save(QString::fromStdString(
@@ -536,8 +563,11 @@ int main(int argc, char **argv) {
           node["visible"] = false;
         }
       }
-      const auto extractionImage =
-          paintHud3D(original, {{"ui", extraction}}, QSize(1280, 720), fonts);
+      const auto decodedExtraction =
+          decodeHudJson(original, {{"ui", extraction}});
+      const auto extractionImage = paintHud3DTyped(
+          decodedExtraction.document, decodedExtraction.frame, QSize(1280, 720),
+          fonts);
       require(extractionImage.pixelColor(600, 250).alpha() > 0,
               "Extraction banner uses committed UI visibility");
       require(extractionImage.save(QString::fromStdString(

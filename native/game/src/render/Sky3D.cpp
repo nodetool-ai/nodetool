@@ -1,8 +1,6 @@
 // Atmospheric model and CubeUV/GGX PMREM ported from three@0.185.1.
 // Copyright 2010-2026 three.js authors. MIT license: Sky3D-LICENSE.txt.
 #include "Sky3D.h"
-#include "NativeGameJsonCodec.h"
-#include "boundary/RuntimeJsonCodec.h"
 #include <QColor>
 #include <QFile>
 #include <algorithm>
@@ -228,12 +226,6 @@ QVector3D proceduralSkyRadiance3DTyped(
   settings.sun = sun.normalized();
   settings.ground = parseColor(sky.groundColor);
   return radiance(settings, direction);
-}
-QVector3D proceduralSkyRadiance3D(const Json &sky, QVector3D sun,
-                                  QVector3D direction) {
-  return proceduralSkyRadiance3DTyped(
-      schema::fromJson_NativeGameEnvironment3DSkyProcedural(sky), sun,
-      direction);
 }
 Sky3D::Sky3D() : state_(std::make_unique<State>()) {}
 Sky3D::~Sky3D() = default;
@@ -471,20 +463,6 @@ void Sky3D::prepareTyped(QRhi *rhi, QRhiCommandBuffer *commands,
   s.cached = settings;
   ++s.builds;
 }
-void Sky3D::prepare(QRhi *rhi, QRhiCommandBuffer *commands,
-                    const Json &environment, QVector3D sun) {
-  auto typed = schema::fromJson_NativeGameEnvironment3D(environment);
-  if (typed.omittedFields_.test(0)) {
-    typed.background = "#12161e";
-  }
-  if (environment.is_object() && environment.contains("sky")) {
-    const auto &skyJson = environment.at("sky");
-    if (skyJson.is_object() && !skyJson.contains("kind")) {
-      typed.sky = schema::NativeGameEnvironment3DSkyColor{"color"};
-    }
-  }
-  prepareTyped(rhi, commands, typed, sun);
-}
 void Sky3D::prepareBackground(QRhiResourceUpdateBatch *updates,
                               QRhiRenderPassDescriptor *pass,
                               const SkyCamera3D &camera) {
@@ -558,16 +536,8 @@ QRhiTexture *Sky3D::environmentTexture() const {
 }
 QRhiSampler *Sky3D::sampler() const { return state_->sampler.get(); }
 float Sky3D::intensity() const { return state_->intensity; }
-SkyReport3D Sky3D::reportTyped() const {
-  const auto &s = *state_;
-  SkyReport3D report;
-  report.mode = s.mode;
-  report.iblReady = s.enabled && s.atlas.texture != nullptr;
-  report.intensity = s.intensity;
-  report.error = s.error;
-  return report;
-}
-Json Sky3D::report() const {
+std::size_t Sky3D::builds() const { return state_->builds; }
+std::size_t Sky3D::textureBytes() const {
   const auto &s = *state_;
   std::size_t bytes =
       s.cube ? static_cast<std::size_t>(s.cube->pixelSize().width()) *
@@ -576,12 +546,16 @@ Json Sky3D::report() const {
   if (s.atlas.texture) {
     bytes += 2 * AtlasWidth * AtlasHeight * 8;
   }
-  Json out = boundary::skyReportToJson(reportTyped());
-  out["builds"] = s.builds;
-  out["textureBytes"] = bytes;
-  out["enabled"] = s.enabled;
-  out["maxMip"] = MaxMip;
-  out["ggxSamples"] = GgxSamples;
-  return out;
+  return bytes;
+}
+bool Sky3D::enabled() const { return state_->enabled; }
+SkyReport3D Sky3D::reportTyped() const {
+  const auto &s = *state_;
+  SkyReport3D report;
+  report.mode = s.mode;
+  report.iblReady = s.enabled && s.atlas.texture != nullptr;
+  report.intensity = s.intensity;
+  report.error = s.error;
+  return report;
 }
 } // namespace nodetool::game

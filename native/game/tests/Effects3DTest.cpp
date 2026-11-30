@@ -10,6 +10,7 @@
 #include <rhi/qrhi_platform.h>
 #include <vector>
 using namespace nodetool::game;
+using Json = nlohmann::json;
 static void initializeParticleResources() {
   static bool initialized = false;
   if (!initialized) {
@@ -86,16 +87,33 @@ void requireParity(const Effects3D &typed, const Effects3D &legacy,
     }
   }
 }
+std::vector<schema::NativeGameParticleSample>
+decodeParticlesJson(const Json &frame) {
+  std::vector<schema::NativeGameParticleSample> decoded;
+  if (!frame.is_object()) {
+    return decoded;
+  }
+  const auto it = frame.find("particles");
+  if (it == frame.end() || it->is_null() || !it->is_array()) {
+    return decoded;
+  }
+  decoded.reserve(it->size());
+  for (const auto &item : *it) {
+    decoded.push_back(schema::fromJson_NativeGameParticleSample(item));
+  }
+  return decoded;
+}
 } // namespace
 int main() {
   try {
-    // Existing legacy Json wrapper tests
+    // Decoded JSON fixture tests
     Effects3D effects;
     ParticleCamera3D camera;
     camera.right = {1, 0, 0};
     camera.up = {0, 1, 0};
     camera.pixelSize = {64, 64};
-    effects.prepareGeometry({{"particles", Json::array({particle()})}}, camera);
+    effects.prepareGeometryTyped(
+        decodeParticlesJson({{"particles", Json::array({particle()})}}), camera);
     require(effects.batches().size() == 1 && effects.batches()[0].count == 6,
             "Billboard emits one quad");
     const auto &vertices = effects.quadVertices();
@@ -110,7 +128,8 @@ int main() {
     stretched["size"] = .2;
     stretched["render"] = {
         {"kind", "stretched"}, {"length", 3}, {"speedScale", .1}};
-    effects.prepareGeometry({{"particles", Json::array({stretched})}}, camera);
+    effects.prepareGeometryTyped(
+        decodeParticlesJson({{"particles", Json::array({stretched})}}), camera);
     float minY = 1e9F, maxY = -1e9F;
     for (const auto &v : effects.quadVertices()) {
       minY = std::min(minY, v.y);
@@ -119,9 +138,10 @@ int main() {
     require(std::abs(maxY - minY - 1.6F) < 1e-6F,
             "Stretched quads use speed and authored length");
     camera.transparentDepths = {5};
-    effects.prepareGeometry(
-        {{"particles",
-          Json::array({particle(-2), particle(-8), particle(-10)})}},
+    effects.prepareGeometryTyped(
+        decodeParticlesJson({{"particles",
+                              Json::array({particle(-2), particle(-8),
+                                           particle(-10)})}}),
         camera);
     require(effects.batches().size() == 2 && effects.batches()[0].count == 12 &&
                 effects.batches()[1].count == 6,
@@ -130,7 +150,8 @@ int main() {
     debris["render"] = {
         {"kind", "mesh"}, {"shape", "tetrahedron"}, {"align", "world"}};
     debris["rotation"] = 1.2;
-    effects.prepareGeometry({{"particles", Json::array({debris})}}, camera);
+    effects.prepareGeometryTyped(
+        decodeParticlesJson({{"particles", Json::array({debris})}}), camera);
     require(effects.batches().empty() && effects.meshBatches().size() == 1 &&
                 effects.meshBatches()[0].vertices.size() == 12,
             "Tetrahedra use the shared lit mesh pass");
@@ -142,19 +163,20 @@ int main() {
     debris["render"]["shape"] = "box";
     bool rejected = false;
     try {
-      effects.prepareGeometry({{"particles", Json::array({debris})}}, camera);
+      effects.prepareGeometryTyped(
+          decodeParticlesJson({{"particles", Json::array({debris})}}), camera);
     } catch (const Error &) {
       rejected = true;
     }
     require(rejected, "Unsupported particle mesh shape rejected");
 
-    // Typed prepareGeometryTyped tests and bit-for-bit parity with legacy Json
+    // Typed prepareGeometryTyped tests and bit-for-bit parity with decoded Json
     ParticleCamera3D typedCam;
     typedCam.right = {1, 0, 0};
     typedCam.up = {0, 1, 0};
     typedCam.pixelSize = {64, 64};
 
-    Effects3D typedEffects, legacyEffects;
+    Effects3D typedEffects, decodedEffects;
     require(typedEffects.vertexBytes() == 0,
             "Vertex buffer bytes start at zero before GPU prepare");
 
@@ -163,15 +185,16 @@ int main() {
       const std::vector<schema::NativeGameParticleSample> samples = {
           typedParticle(-5)};
       typedEffects.prepareGeometryTyped(samples, typedCam);
-      legacyEffects.prepareGeometry({{"particles", Json::array({particle(-5)})}},
-                                    typedCam);
+      decodedEffects.prepareGeometryTyped(
+          decodeParticlesJson({{"particles", Json::array({particle(-5)})}}),
+          typedCam);
       require(typedEffects.batches().size() == 1 &&
                   typedEffects.batches()[0].count == 6 &&
                   !typedEffects.batches()[0].additive &&
                   typedEffects.batches()[0].id == "rain:rain",
               "Typed billboard emits one normal-blended quad");
-      requireParity(typedEffects, legacyEffects,
-                    "Typed billboard matches legacy Json bit-for-bit");
+      requireParity(typedEffects, decodedEffects,
+                    "Typed billboard matches decoded Json bit-for-bit");
     }
 
     // 2. Stretched parity
@@ -182,8 +205,9 @@ int main() {
           schema::NativeGameParticleRenderStretched{"stretched", 3.0, 0.1};
       const std::vector<schema::NativeGameParticleSample> samples = {sample};
       typedEffects.prepareGeometryTyped(samples, typedCam);
-      legacyEffects.prepareGeometry({{"particles", Json::array({stretched})}},
-                                    typedCam);
+      decodedEffects.prepareGeometryTyped(
+          decodeParticlesJson({{"particles", Json::array({stretched})}}),
+          typedCam);
       float sMinY = 1e9F, sMaxY = -1e9F;
       for (const auto &v : typedEffects.quadVertices()) {
         sMinY = std::min(sMinY, v.y);
@@ -191,8 +215,8 @@ int main() {
       }
       require(std::abs(sMaxY - sMinY - 1.6F) < 1e-6F,
               "Typed stretched quad uses speed and authored length");
-      requireParity(typedEffects, legacyEffects,
-                    "Typed stretched quad matches legacy Json bit-for-bit");
+      requireParity(typedEffects, decodedEffects,
+                    "Typed stretched quad matches decoded Json bit-for-bit");
     }
 
     // 3. Mesh (lit + unlit) parity
@@ -217,9 +241,10 @@ int main() {
       const std::vector<schema::NativeGameParticleSample> samples = {unlitMesh,
                                                                      litMesh};
       typedEffects.prepareGeometryTyped(samples, typedCam);
-      legacyEffects.prepareGeometry(
-          {{"particles", Json::array({schema::toJson(unlitMesh),
-                                      schema::toJson(litMesh)})}},
+      decodedEffects.prepareGeometryTyped(
+          decodeParticlesJson(
+              {{"particles", Json::array({schema::toJson(unlitMesh),
+                                          schema::toJson(litMesh)})}}),
           typedCam);
       require(typedEffects.batches().empty() &&
                   typedEffects.meshBatches().size() == 2 &&
@@ -232,8 +257,8 @@ int main() {
                   typedEffects.meshBatches()[1].additive &&
                   typedEffects.meshBatches()[1].depth == 4.F,
               "Typed mesh batches sort back-to-front and preserve lit/additive");
-      requireParity(typedEffects, legacyEffects,
-                    "Typed mesh particles match legacy Json bit-for-bit");
+      requireParity(typedEffects, decodedEffects,
+                    "Typed mesh particles match decoded Json bit-for-bit");
     }
 
     // 4. Additive vs alpha blending, depth sorting, filtering, transparency
@@ -273,11 +298,12 @@ int main() {
           farAlpha};
       typedEffects.prepareGeometryTyped(samples, typedCam);
 
-      Json legacyParticles = Json::array();
+      Json decodedParticles = Json::array();
       for (const auto &s : samples) {
-        legacyParticles.push_back(schema::toJson(s));
+        decodedParticles.push_back(schema::toJson(s));
       }
-      legacyEffects.prepareGeometry({{"particles", legacyParticles}}, typedCam);
+      decodedEffects.prepareGeometryTyped(
+          decodeParticlesJson({{"particles", decodedParticles}}), typedCam);
 
       require(typedEffects.batches().size() == 4,
               "Depth, blend mode, render kind and transparency split batches");
@@ -305,8 +331,8 @@ int main() {
                   typedEffects.batches()[3].first == 18 &&
                   typedEffects.batches()[3].count == 6,
               "Batch 3 is nearest stretched quad");
-      requireParity(typedEffects, legacyEffects,
-                    "Mixed typed particle scene matches legacy Json bit-for-bit");
+      requireParity(typedEffects, decodedEffects,
+                    "Mixed typed particle scene matches decoded Json bit-for-bit");
 
       // NativeFrame3D overload parity
       schema::NativeFrame3D frame;
@@ -320,20 +346,23 @@ int main() {
                     "NativeFrame3D prepareGeometryTyped matches span overload");
     }
 
-    // 5. Missing/empty/null particles handling in legacy Json wrapper
+    // 5. Missing/empty/null particles handling
     {
-      legacyEffects.prepareGeometry(Json::object(), typedCam);
-      require(legacyEffects.batches().empty() &&
-                  legacyEffects.meshBatches().empty() &&
-                  legacyEffects.quadVertices().empty(),
+      decodedEffects.prepareGeometryTyped(decodeParticlesJson(Json::object()),
+                                          typedCam);
+      require(decodedEffects.batches().empty() &&
+                  decodedEffects.meshBatches().empty() &&
+                  decodedEffects.quadVertices().empty(),
               "Missing particles key produces empty geometry");
-      legacyEffects.prepareGeometry({{"particles", Json::array()}}, typedCam);
-      require(legacyEffects.batches().empty() &&
-                  legacyEffects.quadVertices().empty(),
+      decodedEffects.prepareGeometryTyped(
+          decodeParticlesJson({{"particles", Json::array()}}), typedCam);
+      require(decodedEffects.batches().empty() &&
+                  decodedEffects.quadVertices().empty(),
               "Empty particles array produces empty geometry");
-      legacyEffects.prepareGeometry({{"particles", nullptr}}, typedCam);
-      require(legacyEffects.batches().empty() &&
-                  legacyEffects.quadVertices().empty(),
+      decodedEffects.prepareGeometryTyped(
+          decodeParticlesJson({{"particles", nullptr}}), typedCam);
+      require(decodedEffects.batches().empty() &&
+                  decodedEffects.quadVertices().empty(),
               "Null particles field produces empty geometry");
     }
 

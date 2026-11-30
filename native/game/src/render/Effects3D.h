@@ -1,6 +1,6 @@
 #pragma once
 #include "NativeGameTypes.h"
-#include "document/Schema.h"
+#include "core/Error.h"
 #include <QMatrix4x4>
 #include <QSize>
 #include <QVector3D>
@@ -55,10 +55,6 @@ public:
                     QRhiRenderPassDescriptor *pass,
                     const schema::NativeFrame3D &frame,
                     const ParticleCamera3D &camera);
-  void prepareGeometry(const Json &frame, const ParticleCamera3D &camera);
-  void prepare(QRhi *rhi, QRhiResourceUpdateBatch *updates,
-               QRhiRenderPassDescriptor *pass, const Json &frame,
-               const ParticleCamera3D &camera);
   const std::vector<ParticleBatch3D> &batches() const;
   const std::vector<MeshParticleBatch3D> &meshBatches() const;
   const std::vector<ParticleVertex3D> &quadVertices() const;

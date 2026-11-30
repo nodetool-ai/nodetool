@@ -1,5 +1,4 @@
 #include "Decals3D.h"
-#include "NativeGameJsonCodec.h"
 #include <QQuaternion>
 #include <QVector3D>
 #include <algorithm>
@@ -653,15 +652,5 @@ const std::vector<DecalBatch3D> &Decals3D::prepareTyped(
     ++state.revision;
   }
   return state.batches;
-}
-const std::vector<DecalBatch3D> &Decals3D::prepare(
-    const Json &frame, const std::shared_ptr<const DecalModels3D> &models,
-    const DecalTransforms3D &worldTransforms, const Json *document) {
-  const auto typedFrame = schema::fromJson_NativeFrame3D(frame);
-  if (document != nullptr) {
-    const auto typedDocument = schema::fromJson_NativeGame3dDocument(*document);
-    return prepareTyped(typedFrame, models, worldTransforms, &typedDocument);
-  }
-  return prepareTyped(typedFrame, models, worldTransforms, nullptr);
 }
 } // namespace nodetool::game

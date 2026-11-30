@@ -1,5 +1,4 @@
 #include "Effects3D.h"
-#include "NativeGameJsonCodec.h"
 #include <QFile>
 #include <QVector2D>
 #include <algorithm>
@@ -44,25 +43,6 @@ struct BatchKey {
   std::size_t boundary = 0;
   bool operator==(const BatchKey &) const = default;
 };
-std::vector<schema::NativeGameParticleSample>
-decodeParticles(const Json &frame) {
-  std::vector<schema::NativeGameParticleSample> decoded;
-  if (!frame.is_object()) {
-    return decoded;
-  }
-  const auto it = frame.find("particles");
-  if (it == frame.end() || it->is_null() || !it->is_array()) {
-    return decoded;
-  }
-  if (it->size() > MaxParticles) {
-    throw Error("resource_limit", "Particle draw budget exceeded");
-  }
-  decoded.reserve(it->size());
-  for (const auto &item : *it) {
-    decoded.push_back(schema::fromJson_NativeGameParticleSample(item));
-  }
-  return decoded;
-}
 } // namespace
 struct Effects3D::State {
   QRhi *rhi = nullptr;
@@ -388,30 +368,6 @@ void Effects3D::prepareTyped(QRhi *rhi, QRhiResourceUpdateBatch *updates,
   prepareGeometryTyped(frame.particles, camera);
   s.upload(rhi, updates, pass, camera);
   s.remember(tick, generation, frame.sceneId, pass, camera);
-}
-void Effects3D::prepareGeometry(const Json &frame,
-                                const ParticleCamera3D &camera) {
-  const auto particles = decodeParticles(frame);
-  prepareGeometryTyped(particles, camera);
-}
-void Effects3D::prepare(QRhi *rhi, QRhiResourceUpdateBatch *updates,
-                        QRhiRenderPassDescriptor *pass, const Json &frame,
-                        const ParticleCamera3D &camera) {
-  if (state_->rhi != rhi) {
-    state_ = std::make_unique<State>();
-    state_->rhi = rhi;
-  }
-  auto &s = *state_;
-  const auto tick = frame.value("tick", std::uint64_t{0}),
-             generation = frame.value("generation", std::uint64_t{0});
-  const auto scene = frame.value("sceneId", std::string());
-  if (s.matchesCache(tick, generation, scene, pass, camera)) {
-    return;
-  }
-  const auto particles = decodeParticles(frame);
-  prepareGeometryTyped(particles, camera);
-  s.upload(rhi, updates, pass, camera);
-  s.remember(tick, generation, scene, pass, camera);
 }
 const std::vector<ParticleBatch3D> &Effects3D::batches() const {
   return state_->draws;

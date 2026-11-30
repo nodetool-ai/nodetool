@@ -1,6 +1,4 @@
 #include "Scene2D.h"
-#include "NativeGameJsonCodec.h"
-#include "boundary/RuntimeJsonCodec.h"
 #include "document/Document.h"
 #include <QBuffer>
 #include <QColor>
@@ -902,27 +900,5 @@ RenderReport Scene2D::renderTyped(
       schema::OpaqueJson{
           std::to_string(images ? images->size() : std::size_t{0})});
   return report;
-}
-
-// --- Legacy JSON boundary wrappers (delegated until Wave 3 migrates callers) ---
-
-RenderImages prepareImages(PreparedAssets &assets, const Json &manifest) {
-  std::vector<schema::NativeGame2dAsset> typed;
-  if (manifest.is_array()) {
-    typed.reserve(manifest.size());
-    for (const auto &entry : manifest) {
-      typed.push_back(schema::fromJson_NativeGame2dAsset(entry));
-    }
-  }
-  return prepareImagesTyped(assets, typed);
-}
-
-Json Scene2D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *target,
-                     const Json &document, const Json &frame,
-                     const std::shared_ptr<const RenderImages> &images) {
-  const auto typedDocument = schema::fromJson_NativeGame2dDocument(document);
-  const auto typedFrame = schema::fromJson_NativeFrame2D(frame);
-  return boundary::renderReportToJson(
-      renderTyped(rhi, cb, target, typedDocument, typedFrame, images));
 }
 } // namespace nodetool::game

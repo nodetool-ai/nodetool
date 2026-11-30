@@ -1,11 +1,27 @@
 #include "render/Decals3D.h"
+#include "NativeGameJsonCodec.h"
 #include <QVector3D>
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
 
 using namespace nodetool::game;
+using Json = nlohmann::json;
 namespace {
+const std::vector<DecalBatch3D> &
+prepareFromJson(Decals3D &decals, const Json &frameJson,
+                const std::shared_ptr<const DecalModels3D> &models,
+                const DecalTransforms3D &worldTransforms,
+                const Json *documentJson = nullptr) {
+  const auto typedFrame = schema::fromJson_NativeFrame3D(frameJson);
+  if (documentJson != nullptr) {
+    const auto typedDocument =
+        schema::fromJson_NativeGame3dDocument(*documentJson);
+    return decals.prepareTyped(typedFrame, models, worldTransforms,
+                               &typedDocument);
+  }
+  return decals.prepareTyped(typedFrame, models, worldTransforms, nullptr);
+}
 void require(bool condition, const char *message) {
   if (!condition) {
     throw std::runtime_error(message);
@@ -342,7 +358,7 @@ int main() {
                                  {"mark", QMatrix4x4()}};
     Decals3D decals;
     const auto input = frame();
-    const auto &initial = decals.prepare(input, models, transforms);
+    const auto &initial = prepareFromJson(decals, input, models, transforms);
     require(initial.size() == 1 && !initial[0].vertices->empty(),
             "projected planar geometry");
     near(area(*initial[0].vertices), 1, "projector clipping area");
@@ -357,7 +373,7 @@ int main() {
     const auto revision = decals.revision(), builds = decals.projectionBuilds(),
                initialAggregateChecks = decals.aggregateChecks();
     for (int i = 0; i < 120; ++i) {
-      decals.prepare(input, models, transforms);
+      prepareFromJson(decals, input, models, transforms);
     }
     require(decals.revision() == revision &&
                 decals.projectionBuilds() == builds,
@@ -369,21 +385,21 @@ int main() {
             "steady receiver revision skips aggregate validation");
     auto faded = input;
     faded["entities"][1]["decal3d"]["opacity"] = .25;
-    require(decals.prepare(faded, models, transforms)[0].vertices == vertices,
+    require(prepareFromJson(decals, faded, models, transforms)[0].vertices == vertices,
             "opacity change reuses geometry");
     require(decals.projectionBuilds() == builds && decals.revision() > revision,
             "opacity changes draw revision only");
     transforms.at("mark").rotate(45, {0, 0, 1});
-    near(area(*decals.prepare(input, models, transforms)[0].vertices), 1,
+    near(area(*prepareFromJson(decals, input, models, transforms)[0].vertices), 1,
          "rotated projector clipping area");
     transforms.at("mark").setToIdentity();
     transforms.at("mark").scale(2, 1, 1);
-    near(area(*decals.prepare(input, models, transforms)[0].vertices), 2,
+    near(area(*prepareFromJson(decals, input, models, transforms)[0].vertices), 2,
          "projector world scale");
     transforms.at("mark").setToIdentity();
     transforms.at("receiver").scale(-1, 1, 1);
     const auto &mirrored =
-        *decals.prepare(input, models, transforms)[0].vertices;
+        *prepareFromJson(decals, input, models, transforms)[0].vertices;
     for (std::size_t i = 0; i < mirrored.size(); i += 3) {
       const auto &a = mirrored[i], &b = mirrored[i + 1], &c = mirrored[i + 2];
       require(QVector3D::crossProduct({b.x - a.x, b.y - a.y, b.z - a.z},
@@ -397,7 +413,7 @@ int main() {
     }
     models->at("model") = missingNormals;
     for (const auto &vertex :
-         *decals.prepare(input, models, transforms)[0].vertices) {
+         *prepareFromJson(decals, input, models, transforms)[0].vertices) {
       near(vertex.nz, 1,
            "missing normal generation preserves mirrored receiver orientation");
     }
@@ -410,7 +426,7 @@ int main() {
     // invalidates the cache.
     auto replacement = std::make_shared<PreparedModel>(*model);
     models->at("model") = replacement;
-    near(area(*decals.prepare(input, models, transforms)[0].vertices), 1,
+    near(area(*prepareFromJson(decals, input, models, transforms)[0].vertices), 1,
          "receiver node hierarchy transformation");
     transforms.at("receiver").setToIdentity();
     models->at("model") = plane();
@@ -428,7 +444,7 @@ int main() {
                {"entities", Json::array({{{"id", "receiver"}},
                                          {{"id", "model-child"},
                                           {"parentId", "receiver"}}})}}})}};
-    near(area(*decals.prepare(grouped, models, transforms, &authored)[0]
+    near(area(*prepareFromJson(decals, grouped, models, transforms, &authored)[0]
                    .vertices),
          1, "authored document restores baked receiver child grouping");
     transforms.emplace("z", QMatrix4x4());
@@ -436,34 +452,34 @@ int main() {
     auto ordering =
         frame(Json::array({decal("z", "late"), decal("a", "early")}));
     ordering["authoredOrder"] = {{"z", 1}, {"a", 0}};
-    const auto &ordered = decals.prepare(ordering, models, transforms);
+    const auto &ordered = prepareFromJson(decals, ordering, models, transforms);
     require(ordered[0].entityId == "a" && ordered[1].entityId == "z",
             "authored order breaks decal layer ties");
     ordering["entities"][1]["decal3d"]["renderOrder"] = 2;
-    require(decals.prepare(ordering, models, transforms)[1].entityId == "z",
+    require(prepareFromJson(decals, ordering, models, transforms)[1].entityId == "z",
             "explicit overlap order");
     auto missing = input;
     missing["entities"][1]["decal3d"]["receiverId"] = "missing";
     drops(
-        decals, [&] { decals.prepare(missing, models, transforms); },
+        decals, [&] { prepareFromJson(decals, missing, models, transforms); },
         "receiver entity is missing");
     auto skinned = plane();
     skinned->nodes[0].skin = 0;
     models->at("model") = skinned;
     drops(
-        decals, [&] { decals.prepare(input, models, transforms); }, "skinning");
+        decals, [&] { prepareFromJson(decals, input, models, transforms); }, "skinning");
     auto transparent = plane();
     transparent->source = {
         {"materials", Json::array({{{"alphaMode", "MASK"}}})}};
     models->at("model") = transparent;
     drops(
-        decals, [&] { decals.prepare(input, models, transforms); },
+        decals, [&] { prepareFromJson(decals, input, models, transforms); },
         "alpha masking");
     auto animated = plane();
     animated->animations.push_back({});
     models->at("model") = animated;
     drops(
-        decals, [&] { decals.prepare(input, models, transforms); },
+        decals, [&] { prepareFromJson(decals, input, models, transforms); },
         "without animation");
     auto dense = plane();
     dense->meshes[0][0].indices.clear();
@@ -473,12 +489,12 @@ int main() {
     }
     models->at("model") = dense;
     drops(
-        decals, [&] { decals.prepare(input, models, transforms); },
+        decals, [&] { prepareFromJson(decals, input, models, transforms); },
         "candidate triangle");
     const auto failedBuilds = decals.projectionBuilds();
     const auto diagnosticCount = decals.diagnostics().size();
     for (int i = 0; i < 120; ++i) {
-      require(decals.prepare(input, models, transforms).empty(),
+      require(prepareFromJson(decals, input, models, transforms).empty(),
               "intrinsic failure stays a nonfatal drop");
     }
     require(decals.projectionBuilds() == failedBuilds &&
@@ -500,7 +516,7 @@ int main() {
     drops(
         decals,
         [&] {
-          require(decals.prepare(input, models, transforms).empty(),
+          require(prepareFromJson(decals, input, models, transforms).empty(),
                   "large receiver tiny projector rejects before broadphase");
         },
         "aggregate receiver triangle cap");
@@ -509,7 +525,7 @@ int main() {
             "aggregate restriction precedes broadphase triangle work");
     const auto hugeAggregateChecks = decals.aggregateChecks();
     for (int i = 0; i < 120; ++i) {
-      decals.prepare(input, models, transforms);
+      prepareFromJson(decals, input, models, transforms);
     }
     require(decals.aggregateChecks() == hugeAggregateChecks,
             "large receiver rejection is cached");
@@ -527,7 +543,7 @@ int main() {
       offset = end;
     }
     models->at("model") = split;
-    require(decals.prepare(input, models, transforms).empty(),
+    require(prepareFromJson(decals, input, models, transforms).empty(),
             "lossless mesh partition preserves aggregate restriction");
     require(decals.lastWork().sourceTriangles == 0,
             "partitioned restriction also precedes broadphase");
@@ -550,7 +566,7 @@ int main() {
       transforms.emplace(id, QMatrix4x4());
     }
     drops(
-        decals, [&] { decals.prepare(frame(sourceMarks), models, transforms); },
+        decals, [&] { prepareFromJson(decals, frame(sourceMarks), models, transforms); },
         "source triangle");
     auto nodes = plane();
     nodes->nodes.resize(DecalLimits3D.nodes + 1,
@@ -561,7 +577,7 @@ int main() {
     }
     models->at("model") = nodes;
     drops(
-        decals, [&] { decals.prepare(input, models, transforms); },
+        decals, [&] { prepareFromJson(decals, input, models, transforms); },
         "receiver node");
     models->at("model") = plane();
     Json manyMarks = Json::array();
@@ -571,18 +587,18 @@ int main() {
       transforms.emplace(id, QMatrix4x4());
     }
     drops(
-        decals, [&] { decals.prepare(frame(manyMarks), models, transforms); },
+        decals, [&] { prepareFromJson(decals, frame(manyMarks), models, transforms); },
         "count limit");
     models->at("model") = plane();
-    decals.prepare(input, models, transforms);
+    prepareFromJson(decals, input, models, transforms);
     auto removed = input;
     removed["entities"].erase(removed["entities"].begin() + 1);
-    require(decals.prepare(removed, models, transforms).empty(),
+    require(prepareFromJson(decals, removed, models, transforms).empty(),
             "despawn releases cached decal");
     for (int i = 0; i < 100; ++i) {
       auto invalid = decal("invalid-" + std::to_string(i));
       invalid["decal3d"]["receiverId"] = "missing";
-      decals.prepare(frame(Json::array({invalid})), models, transforms);
+      prepareFromJson(decals, frame(Json::array({invalid})), models, transforms);
     }
     require(decals.diagnostics().size() == 64, "diagnostics stay bounded");
     decals.clear();

@@ -93,26 +93,6 @@ int main() {
     });
     require(restored.voiceCount() == 1, "invalid command changed state");
     rejected([&] { restored.mix(192001); });
-    // Verify legacy JSON forwarding wrappers remain compatible.
-    AudioMixer legacy;
-    legacy.registerClip("tone", clip);
-    legacy.reset(4, 0, nlohmann::json::array());
-    require(legacy.consume(nlohmann::json{{"id", "legacy-music"},
-                                          {"generation", 4},
-                                          {"tick", 0},
-                                          {"kind", "play"},
-                                          {"assetId", "tone"},
-                                          {"volume", 0.5},
-                                          {"loop", true},
-                                          {"music", true}}),
-            "legacy JSON consume failed");
-    legacy.mix(128);
-    const auto savedJson = legacy.musicState();
-    AudioMixer legacyRestored;
-    legacyRestored.registerClip("tone", clip);
-    legacyRestored.reset(5, 0, savedJson);
-    require(legacy.mix(32) == legacyRestored.mix(32),
-            "legacy JSON music continuation mismatch");
     mixer.reset(8, 0);
     mixer.setListener({-3e38f, 0, 0});
     auto largePosition = playEvent("large", 8, 0);
@@ -124,16 +104,12 @@ int main() {
     require(nullDiag.available && nullDiag.backend == "null" &&
                 nullDiag.sampleRate == 48000 && nullDiag.error.empty(),
             "null device typed diagnostic mismatch");
-    require(device.diagnostic().at("available") == true,
-            "null device legacy diagnostic missing");
     require(device.submit(pcm) == pcm.size() / 2, "null submit");
     AudioDevice invalid(AudioDevice::Backend::System, 1);
     const auto invalidDiag = invalid.diagnosticTyped();
     require(!invalidDiag.available && invalidDiag.backend == "system" &&
                 !invalidDiag.error.empty(),
             "invalid device typed diagnostic accepted");
-    require(invalid.diagnostic().at("available") == false,
-            "invalid device legacy diagnostic accepted");
     for (int i = 0; i < 100; ++i) {
       AudioMixer repeated;
       repeated.registerClip("tone", clip);

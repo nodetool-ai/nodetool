@@ -1,6 +1,6 @@
 #pragma once
+#include "core/Error.h"
 #include "core/RuntimeTypes.h"
-#include "document/Schema.h"
 #include <atomic>
 #include <map>
 #include <mutex>
@@ -15,7 +15,6 @@ struct InputState {
   std::set<std::string> heldActions;
   std::set<std::string> pendingPhysicalPresses;
   std::vector<TickInput> recordedTyped;
-  std::vector<Json> recorded;
   bool recording = false;
   bool lookEnabled = false;
   double lookX = 0, lookY = 0;
@@ -86,51 +85,5 @@ inline void setActionValuesTyped(InputState &state,
   for (const auto &[key, value] : actions) {
     state.actions[key] = value;
   }
-}
-
-// --- Legacy JSON boundary wrappers (retained for PlayerInputTest) ---
-
-inline Json consumeInput(InputState &state) {
-  std::scoped_lock lock(state.mutex);
-  Json actions = Json::object();
-  for (const auto &[key, value] : state.actions) {
-    actions[key] = value;
-  }
-  // A physical tap can finish between ticks without changing current held state.
-  for (const auto &action : state.pendingPhysicalPresses) {
-    actions[action] = true;
-  }
-  Json result = {{"actions", std::move(actions)}};
-  if (state.lookEnabled) {
-    result["look"] = {{"x", state.lookX}, {"y", state.lookY}};
-    state.lookX = 0;
-    state.lookY = 0;
-  }
-  if (state.recording) {
-    if (state.recorded.size() >= 1'000'000) {
-      throw Error("resource_limit", "Input recording exceeds frame budget");
-    }
-    state.recorded.push_back(result);
-  }
-  state.pendingPhysicalPresses.clear();
-  for (auto &[key, value] : state.actions) {
-    if (key != "left" && key != "right" && key != "forward" &&
-        key != "backward" && !state.heldActions.contains(key)) {
-      value = false;
-    }
-  }
-  return result;
-}
-inline void addLook(InputState &state, const Json &look) {
-  addLookTyped(state, look.at("x").get<double>(), look.at("y").get<double>());
-}
-inline void setActionValues(InputState &state, const Json &actions) {
-  std::map<std::string, bool> typed;
-  for (const auto &[key, value] : actions.items()) {
-    if (value.is_boolean()) {
-      typed[key] = value.get<bool>();
-    }
-  }
-  setActionValuesTyped(state, typed);
 }
 } // namespace nodetool::game::player

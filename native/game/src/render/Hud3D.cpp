@@ -1,5 +1,4 @@
 #include "Hud3D.h"
-#include "NativeGameJsonCodec.h"
 #include <QCoreApplication>
 #include <QFontDatabase>
 #include <QFontMetricsF>
@@ -234,38 +233,6 @@ computeHudLayout3DTyped(const schema::NativeGame3dDocument &document,
   }
   return result;
 }
-
-struct DecodedHudInputs {
-  schema::NativeGame3dDocument document;
-  schema::NativeFrame3D frame;
-};
-
-DecodedHudInputs decodeHudInputs(const Json &document, const Json &frame) {
-  DecodedHudInputs out;
-  if (document.is_object()) {
-    if (const auto it = document.find("presentation");
-        it != document.end() && it->is_object()) {
-      out.document.presentation = schema::fromJson_NativeGamePresentation(*it);
-    }
-    if (const auto it = document.find("ui");
-        it != document.end() && it->is_object()) {
-      out.document.ui = schema::fromJson_NativeGameUiTree(*it);
-    }
-  }
-  if (frame.is_object()) {
-    if (const auto it = frame.find("ui");
-        it != frame.end() && it->is_object()) {
-      out.frame.ui = schema::fromJson_NativeGameUiFrame(*it);
-    }
-  }
-  if (!out.frame.ui.has_value() && document.is_object()) {
-    if (const auto it = document.find("ui");
-        it != document.end() && it->is_object() && it->contains("insets")) {
-      out.frame.ui = schema::fromJson_NativeGameUiFrame(*it);
-    }
-  }
-  return out;
-}
 } // namespace
 
 RenderFonts::~RenderFonts() {
@@ -463,40 +430,5 @@ QImage paintHud3DTyped(const schema::NativeGame3dDocument &document,
   return image.size() == size ? image
                               : image.scaled(size, Qt::IgnoreAspectRatio,
                                              Qt::SmoothTransformation);
-}
-
-std::shared_ptr<const RenderFonts> prepareHudFonts3D(PreparedAssets &assets,
-                                                     const Json &manifest) {
-  std::vector<schema::NativeGameAsset> typed;
-  if (manifest.is_array()) {
-    typed.reserve(manifest.size());
-    for (const auto &entry : manifest) {
-      typed.push_back(schema::fromJson_NativeGameAsset(entry));
-    }
-  }
-  return prepareHudFonts3DTyped(assets, typed);
-}
-
-Json layoutHud3D(const Json &document, const Json &frame,
-                 const std::shared_ptr<const RenderFonts> &fonts) {
-  const auto decoded = decodeHudInputs(document, frame);
-  const auto computed =
-      computeHudLayout3DTyped(decoded.document, decoded.frame, fonts);
-  Json result = Json::array();
-  for (const auto &entry : computed.placed) {
-    result.push_back({{"node", schema::toJson(*entry.node)},
-                      {"x", entry.x},
-                      {"y", entry.y},
-                      {"width", entry.width},
-                      {"height", entry.height},
-                      {"opacity", entry.opacity}});
-  }
-  return result;
-}
-
-QImage paintHud3D(const Json &document, const Json &frame, QSize size,
-                  const std::shared_ptr<const RenderFonts> &fonts) {
-  const auto decoded = decodeHudInputs(document, frame);
-  return paintHud3DTyped(decoded.document, decoded.frame, size, fonts);
 }
 } // namespace nodetool::game

@@ -1,6 +1,4 @@
 #include "PostFX3D.h"
-#include "NativeGameJsonCodec.h"
-#include "boundary/RuntimeJsonCodec.h"
 #include "core/Error.h"
 #include <QColor>
 #include <QCryptographicHash>
@@ -260,19 +258,7 @@ QRhiTexture *PostFX3D::renderTyped(QRhi *rhi, QRhiCommandBuffer *cb, QRhiTexture
   return output;
 }
 
-// --- Legacy JSON boundary wrappers (delegated until Wave 3A migrates Scene3D) ---
+int PostFX3D::completedPasses() const { return state_->completedPasses; }
 
-QRhiTexture *PostFX3D::render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiTexture *hdrInput, QSize size, const Json &environment) {
-  return renderTyped(rhi, cb, hdrInput, size, schema::fromJson_NativeGameEnvironment3D(environment));
-}
-
-Json PostFX3D::report() const {
-  Json out = boundary::postfxReportToJson(reportTyped());
-  out["passes"] = state_->completedPasses;
-  out["targetBytes"] = state_->bytes;
-  out["maxTargetBytes"] = MaxTargetBytes;
-  out["smaa"] = "1x-medium";
-  out["bloomMips"] = 5;
-  return out;
-}
+std::size_t PostFX3D::targetBytes() const { return state_->bytes; }
 } // namespace nodetool::game

@@ -1,12 +1,13 @@
 #pragma once
 #include "NativeGameTypes.h"
 #include "assets/PreparedAssets.h"
+#include "core/Error.h"
 #include "core/RuntimeTypes.h"
-#include "document/Schema.h"
 #include "render/Hud3D.h"
 #include "render/Scene2D.h"
 #include <map>
 #include <memory>
+#include <nlohmann/json_fwd.hpp>
 #include <rhi/qrhi.h>
 
 namespace nodetool::game {
@@ -25,15 +26,10 @@ public:
                            const std::shared_ptr<const SceneModels3D> &models,
                            const std::shared_ptr<const RenderImages> &images,
                            const std::shared_ptr<const RenderFonts> &fonts);
-  Json render(QRhi *rhi, QRhiCommandBuffer *cb, QRhiRenderTarget *output,
-              const Json &document, const Json &frame,
-              const std::shared_ptr<const SceneModels3D> &models,
-              const std::shared_ptr<const RenderImages> &images,
-              const std::shared_ptr<const RenderFonts> &fonts);
 
 private:
   struct State;
   std::unique_ptr<State> state_;
 };
-Json renderReportToBoundaryJson(const RenderReport &report);
+nlohmann::json renderReportToBoundaryJson(const RenderReport &report);
 } // namespace nodetool::game

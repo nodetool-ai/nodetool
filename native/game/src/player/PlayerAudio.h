@@ -10,13 +10,9 @@ class PlayerAudio {
 public:
   PlayerAudio(PreparedAssets &assets, const schema::NativeGameDocument &document,
               bool nullDevice);
-  PlayerAudio(PreparedAssets &assets, const nlohmann::json &document,
-              bool nullDevice);
   void consumeFrameTyped(const schema::NativeFrame &frame);
-  void consumeFrame(const nlohmann::json &frame);
   std::vector<float> mixTick();
   PlayerAudioReport reportTyped() const;
-  nlohmann::json report() const;
 
 private:
   std::map<std::string, std::uint32_t> sampleRates_;

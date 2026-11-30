@@ -1,8 +1,8 @@
 #pragma once
 #include "NativeGameTypes.h"
 #include "assets/PreparedAssets.h"
+#include "core/Error.h"
 #include "core/RuntimeTypes.h"
-#include "document/Schema.h"
 #include "render/Scene2D.h"
 #include "render/Scene3D.h"
 #include <QImage>
@@ -31,9 +31,6 @@ public:
     std::scoped_lock lock(mutex_);
     return latestTyped_;
   }
-  // Legacy JSON boundary wrappers (kept for EditorController until Wave 3B).
-  void publish(Json frame);
-  std::shared_ptr<const Json> latest() const;
 
 private:
   mutable std::mutex mutex_;
@@ -48,7 +45,6 @@ public:
   explicit GameViewport(QQuickItem *parent = nullptr);
   ~GameViewport() override;
   void setDocumentTyped(schema::NativeGameDocument document);
-  void setDocument(Json document);
   void setModels(std::shared_ptr<const RenderModels> models) {
     models_ = std::move(models);
     update();
@@ -63,19 +59,15 @@ public:
   }
   void setMailbox(std::shared_ptr<FrameMailbox> mailbox);
   std::optional<schema::NativeFrame> frameTyped() const;
-  Json frame() const;
   static bool acceptsCameraLookTyped(const schema::NativeGameDocument &document);
-  static bool acceptsCameraLook(const Json &document);
   QString renderError() const { return error_; }
   const RenderReport &reportTyped() const { return typedReport_; }
-  Json report() const;
   // Returns the authored action hit by the pointer. All HUD coordinates are
   // normalized, so capture and interactive input use the same layout.
   std::optional<std::string> actionAt(QPointF position) const;
   void setInputHandlerTyped(std::function<void(const TickInput &)> handler) {
     inputTyped_ = std::move(handler);
   }
-  void setInputHandler(std::function<void(const Json &)> handler);
 
 protected:
   QQuickRhiItemRenderer *createRenderer() override;
@@ -108,5 +100,4 @@ private:
 };
 QImage paintHudTyped(const schema::NativeGameDocument &document,
                      const schema::NativeFrame &frame, QSize size);
-QImage paintHud(const Json &document, const Json &frame, QSize size);
 } // namespace nodetool::game

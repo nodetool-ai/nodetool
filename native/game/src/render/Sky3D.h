@@ -1,10 +1,11 @@
 #pragma once
 #include "NativeGameTypes.h"
+#include "core/Error.h"
 #include "core/RuntimeTypes.h"
-#include "document/Schema.h"
 #include <QMatrix4x4>
 #include <QSize>
 #include <QVector3D>
+#include <cstddef>
 #include <memory>
 class QRhi;
 class QRhiCommandBuffer;
@@ -22,17 +23,15 @@ struct SkyCamera3D {
 QVector3D proceduralSkyRadiance3DTyped(
     const schema::NativeGameEnvironment3DSkyProcedural &sky,
     QVector3D sunDirection, QVector3D direction);
-QVector3D proceduralSkyRadiance3D(const Json &sky, QVector3D sunDirection,
-                                  QVector3D direction);
 class Sky3D {
 public:
+  static constexpr int MaxMip = 8;
+  static constexpr int GgxSamples = 256;
   Sky3D();
   ~Sky3D();
   void prepareTyped(QRhi *rhi, QRhiCommandBuffer *commands,
                     const schema::NativeGameEnvironment3D &environment,
                     QVector3D sunDirection);
-  void prepare(QRhi *rhi, QRhiCommandBuffer *commands, const Json &environment,
-               QVector3D sunDirection);
   void prepareBackground(QRhiResourceUpdateBatch *updates,
                          QRhiRenderPassDescriptor *pass,
                          const SkyCamera3D &camera);
@@ -41,9 +40,11 @@ public:
   QRhiTexture *environmentTexture() const;
   QRhiSampler *sampler() const;
   float intensity() const;
+  std::size_t builds() const;
+  std::size_t textureBytes() const;
+  bool enabled() const;
   void reset();
   SkyReport3D reportTyped() const;
-  Json report() const;
 
 private:
   struct State;

@@ -120,11 +120,6 @@ int main() {
       throw std::runtime_error(
           "Music restore used output rate instead of clip rate");
     }
-    if (audio.report().at("voices") != 1 ||
-        std::abs(audio.report().at("music").at(0).at("frame").get<double>() -
-                 (800.0 / 3.0)) > 0.01) {
-      throw std::runtime_error("Legacy JSON report mismatch");
-    }
 
     PlayerAudio spatial2d(assets, doc2d, true);
     PlayerAudio spatial3d(assets, doc3d, true);
@@ -159,8 +154,11 @@ int main() {
       spatial3d.consumeFrameTyped(f3d);
       const auto report2d = spatial2d.reportTyped();
       if (!report2d.diagnostics.empty() || report2d.activeVoices != 1) {
+        const std::string detail = report2d.diagnostics.empty()
+                                       ? std::string{}
+                                       : report2d.diagnostics.front().message;
         throw std::runtime_error("2D positioned WAV did not create a voice: " +
-                                 spatial2d.report().dump());
+                                 detail);
       }
       const auto pcm2d = spatial2d.mixTick(), pcm3d = spatial3d.mixTick();
       if (pcm2d != pcm3d) {
@@ -187,40 +185,22 @@ int main() {
     restore2d.music.push_back(positioned2d);
     spatial2d.consumeFrameTyped(restore2d);
     pcm = spatial2d.mixTick();
+    const auto restoreReport = spatial2d.reportTyped();
     if (pcm[0] != 0 || std::abs(pcm[1] - .5F) > .001F ||
-        spatial2d.reportTyped().activeVoices != 1 ||
-        !spatial2d.reportTyped().diagnostics.empty()) {
-      throw std::runtime_error("Positioned 2D music restore failed: " +
-                               spatial2d.report().dump());
+        restoreReport.activeVoices != 1 ||
+        !restoreReport.diagnostics.empty()) {
+      const std::string detail = restoreReport.diagnostics.empty()
+                                     ? std::string{}
+                                     : restoreReport.diagnostics.front().message;
+      throw std::runtime_error("Positioned 2D music restore failed: " + detail);
     }
-
-    // Legacy JSON wrapper check: verify 2D event coordinates are never mutated.
-    PlayerAudio legacy2d(assets, {{"dimension", "2d"}, {"assets", manifest}},
-                         true);
-    nlohmann::json legacyPositioned = {{"presentationType", "audio"},
-                                       {"generation", 9},
-                                       {"tick", 1},
-                                       {"id", "play"},
-                                       {"kind", "play"},
-                                       {"assetId", "tone"},
-                                       {"loop", true},
-                                       {"music", true},
-                                       {"startTick", 1},
-                                       {"position", {{"x", 1}, {"y", 1}}}};
-    legacy2d.consumeFrame(
-        {{"generation", 9},
-         {"tick", 2},
-         {"camera", {{"x", 0}, {"y", 1}}},
-         {"music", nlohmann::json::array({legacyPositioned})}});
-    const auto legacyPcm = legacy2d.mixTick();
-    if (legacyPcm[0] != 0 || std::abs(legacyPcm[1] - .5F) > .001F ||
-        legacy2d.report().at("voices") != 1 ||
-        !legacy2d.report().at("diagnostics").empty()) {
-      throw std::runtime_error("Legacy JSON 2D music restore failed: " +
-                               legacy2d.report().dump());
-    }
-    if (legacyPositioned.at("position") !=
-        nlohmann::json({{"x", 1}, {"y", 1}})) {
+    const auto &restoredEvent =
+        std::get<schema::NativePresentationEventOption1>(restore2d.music[0]);
+    const auto *restoredPos =
+        restoredEvent.position.has_value()
+            ? std::get_if<schema::NativeGame2dVector>(&*restoredEvent.position)
+            : nullptr;
+    if (!restoredPos || restoredPos->x != 1.0 || restoredPos->y != 1.0) {
       throw std::runtime_error(
           "Native audio adapter mutated shared 2D event coordinates");
     }
@@ -245,8 +225,7 @@ int main() {
     wrong[0]["digest"] = std::string(64, '0');
     PreparedAssets corrupt(root, wrong);
     PlayerAudio broken(corrupt, doc3d, true);
-    if (broken.reportTyped().diagnostics.empty() ||
-        broken.report().at("diagnostics").empty()) {
+    if (broken.reportTyped().diagnostics.empty()) {
       throw std::runtime_error("Asset corruption not diagnosed");
     }
     std::filesystem::remove_all(root);
