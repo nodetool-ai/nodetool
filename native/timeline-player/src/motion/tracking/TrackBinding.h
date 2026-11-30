@@ -70,14 +70,14 @@ struct BindingFields {
 
 inline BindingFields bindingFields(const schema::TimelineClip& node) {
     BindingFields out;
-    if (!node.trackBinding) {
+    if (!node.trackBinding()) {
         const QJsonObject b = node.extras.value(u"trackBinding").toObject();
         const QJsonObject offset = b.value(u"offset").toObject();
         return {b.value(u"trackId"), b.value(u"mode").toString(), b.value(u"smoothing").toDouble(),
                 offset.value(u"x").toDouble(), offset.value(u"y").toDouble(), b.value(u"scale").toDouble(1),
                 b.value(u"rotationOffset").toDouble()};
     }
-    const auto& b = node.trackBinding->get();
+    const auto& b = node.trackBinding()->get();
     out.trackId = b.has(schema::TrackBinding::Field::TrackId) ? QJsonValue(b.trackId) : b.extras.value(u"trackId");
     out.mode = b.modeOr();
     out.smoothing = b.smoothing ? *b.smoothing : b.extras.value(u"smoothing").toDouble();

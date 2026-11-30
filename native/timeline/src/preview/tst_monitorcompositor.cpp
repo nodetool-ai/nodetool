@@ -247,7 +247,7 @@ private slots:
         QCOMPARE(compositor.visualEditCount(), base + 2);
         header([](Document d) { d.extras.insert(QStringLiteral("futureHeader"), 7); return d; });
         QCOMPARE(compositor.visualEditCount(), base + 3);
-        header([](Document d) { d.editCold().dropFrame = true; return d; });
+        header([](Document d) { d.editCold([&](auto& cold) { cold.dropFrame = true; }); return d; });
         QCOMPARE(compositor.visualEditCount(), base + 4);
     }
     void defaultPresentationBaseline() {

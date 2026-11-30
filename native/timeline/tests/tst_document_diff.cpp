@@ -200,9 +200,9 @@ QList<QPair<qsizetype, qsizetype>> referenceNoteRanges(const List<MidiNote>& a, 
     return ranges;
 }
 
-template <immer::detail::rbts::bits_t BL>
+template <immer::detail::rbts::bits_t BL, immer::detail::rbts::bits_t B = immer::default_bits>
 void measureLeafSize(const char* label) {
-    using NoteList = immer::flex_vector<MidiNote, Memory, immer::default_bits, BL>;
+    using NoteList = immer::flex_vector<MidiNote, Memory, B, BL>;
     std::vector<MidiNote> seed;
     seed.reserve(4096);
     for (int i = 0; i < 4096; ++i) { seed.push_back(makeNote(i, 48 + (i % 36))); }
@@ -549,6 +549,23 @@ private slots:
               static_cast<long long>(histHeapDelta));
         QVERIFY(histLiveDelta < 256LL * 1024 * 1024);
 
+        // Edit time of one note in the 2,000-note hero clip, with the diff walk
+        // that each edit runs.
+        {
+            constexpr int kEdits = 4000;
+            Root edited = stressRoot;
+            std::size_t changedClips = 0;
+            QElapsedTimer editTimer;
+            editTimer.start();
+            for (int i = 0; i < kEdits; ++i) {
+                Root next = editOneNote(edited, heroMidiIdx, static_cast<std::size_t>((i * 47) % 2000), 48 + (i % 36));
+                changedClips += static_cast<std::size_t>(nt::app::diff(edited, next).noteClipIds.size());
+                edited = std::move(next);
+            }
+            qInfo("NOTE_EDIT_2000_NOTES: %lld ns per edit and diff", static_cast<long long>(editTimer.nsecsElapsed() / kEdits));
+            QVERIFY(changedClips > 0);
+        }
+
         // Leaf size comparison for List<MidiNote> (default=1, 2, 4, 8, 16, 32).
         measureLeafSize<0>("BL=0(default)");
         measureLeafSize<1>("BL=1");
@@ -556,6 +573,11 @@ private slots:
         measureLeafSize<3>("BL=3");
         measureLeafSize<4>("BL=4");
         measureLeafSize<5>("BL=5");
+        // Branching comparison at two notes per leaf (D27).
+        measureLeafSize<1, 4>("B=4 BL=1");
+        measureLeafSize<1, 3>("B=3 BL=1");
+        measureLeafSize<0, 4>("B=4 BL=0");
+        measureLeafSize<0, 3>("B=3 BL=0");
     }
 };
 

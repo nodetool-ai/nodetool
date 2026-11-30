@@ -145,7 +145,7 @@ QSet<QString> allClipFieldNames(const schema::TimelineClip& c) {
     if (c.fadeOutMs) out.insert(QStringLiteral("fadeOutMs"));
     if (c.fadeInShape()) out.insert(QStringLiteral("fadeInShape"));
     if (c.fadeOutShape()) out.insert(QStringLiteral("fadeOutShape"));
-    if (c.audioEffects()) out.insert(QStringLiteral("audioEffects"));
+    if (c.audioEffects) out.insert(QStringLiteral("audioEffects"));
     if (c.audioRole()) out.insert(QStringLiteral("audioRole"));
     if (c.bypassedFixedEffects()) out.insert(QStringLiteral("bypassedFixedEffects"));
     if (c.transform) out.insert(QStringLiteral("transform"));
@@ -158,7 +158,7 @@ QSet<QString> allClipFieldNames(const schema::TimelineClip& c) {
     if (c.borderRadius()) out.insert(QStringLiteral("borderRadius"));
     if (c.crop()) out.insert(QStringLiteral("crop"));
     if (c.effects) out.insert(QStringLiteral("effects"));
-    if (c.transitionIn) out.insert(QStringLiteral("transitionIn"));
+    if (c.transitionIn()) out.insert(QStringLiteral("transitionIn"));
     if (c.textStyle()) out.insert(QStringLiteral("textStyle"));
     if (c.shapeStyle()) out.insert(QStringLiteral("shapeStyle"));
     if (c.model3dStyle()) out.insert(QStringLiteral("model3dStyle"));
@@ -167,16 +167,16 @@ QSet<QString> allClipFieldNames(const schema::TimelineClip& c) {
     if (c.paragraphId()) out.insert(QStringLiteral("paragraphId"));
     if (c.labelColor()) out.insert(QStringLiteral("labelColor"));
     if (c.animations) out.insert(QStringLiteral("animations"));
-    if (c.paramCurves()) out.insert(QStringLiteral("paramCurves"));
+    if (c.paramCurves) out.insert(QStringLiteral("paramCurves"));
     if (c.animationLinks()) out.insert(QStringLiteral("animationLinks"));
     if (c.parentId()) out.insert(QStringLiteral("parentId"));
     if (c.sourceScene()) out.insert(QStringLiteral("sourceScene"));
     if (c.mask()) out.insert(QStringLiteral("mask"));
     if (c.matte()) out.insert(QStringLiteral("matte"));
     if (c.generatedMatte()) out.insert(QStringLiteral("generatedMatte"));
-    if (c.trackBinding) out.insert(QStringLiteral("trackBinding"));
-    if (c.reframe) out.insert(QStringLiteral("reframe"));
-    if (c.timeRemap) out.insert(QStringLiteral("timeRemap"));
+    if (c.trackBinding()) out.insert(QStringLiteral("trackBinding"));
+    if (c.reframe()) out.insert(QStringLiteral("reframe"));
+    if (c.timeRemap()) out.insert(QStringLiteral("timeRemap"));
     if (c.compositionId()) out.insert(QStringLiteral("compositionId"));
     if (c.compositionParams()) out.insert(QStringLiteral("compositionParams"));
     if (c.notes) out.insert(QStringLiteral("notes"));
@@ -601,24 +601,26 @@ QSet<QString> diffClipFields(const schema::TimelineClip& a, const schema::Timeli
     if (requiredFieldDiffers(a, b, schema::TimelineClip::Field::SourceType, a.sourceType, b.sourceType)) out.insert(QStringLiteral("sourceType"));
     if (requiredFieldDiffers(a, b, schema::TimelineClip::Field::Status, a.status, b.status)) out.insert(QStringLiteral("status"));
     if (requiredFieldDiffers(a, b, schema::TimelineClip::Field::Locked, a.locked, b.locked)) out.insert(QStringLiteral("locked"));
-    if (requiredListDiffers(a, b, schema::TimelineClip::Field::Versions, a.versions, b.versions)) out.insert(QStringLiteral("versions"));
+    if (requiredListDiffers(a, b, schema::TimelineClip::Field::Versions, a.versions(), b.versions())) out.insert(QStringLiteral("versions"));
     if (a.opacity != b.opacity) out.insert(QStringLiteral("opacity"));
     if (a.volumeDb != b.volumeDb) out.insert(QStringLiteral("volumeDb"));
     if (a.fadeInMs != b.fadeInMs) out.insert(QStringLiteral("fadeInMs"));
     if (a.fadeOutMs != b.fadeOutMs) out.insert(QStringLiteral("fadeOutMs"));
     if (a.transform != b.transform) out.insert(QStringLiteral("transform"));
-    if (!optionalListEqual(a.effects, b.effects)) out.insert(QStringLiteral("effects"));
-    if (a.transitionIn != b.transitionIn) out.insert(QStringLiteral("transitionIn"));
-    if (!optionalListEqual(a.animations, b.animations)) out.insert(QStringLiteral("animations"));
-    if (a.trackBinding != b.trackBinding) out.insert(QStringLiteral("trackBinding"));
-    if (a.reframe != b.reframe) out.insert(QStringLiteral("reframe"));
-    if (a.timeRemap != b.timeRemap) out.insert(QStringLiteral("timeRemap"));
     if (!optionalListEqual(a.notes, b.notes)) out.insert(QStringLiteral("notes"));
     if (!optionalListEqual(a.controllers, b.controllers)) out.insert(QStringLiteral("controllers"));
     if (requiredFieldDiffers(a, b, schema::TimelineClip::Field::Name, a.name(), b.name())) out.insert(QStringLiteral("name"));
+    if (!optionalListEqual(a.effects, b.effects)) out.insert(QStringLiteral("effects"));
+    if (!optionalListEqual(a.animations, b.animations)) out.insert(QStringLiteral("animations"));
+    if (!optionalListEqual(a.audioEffects, b.audioEffects)) out.insert(QStringLiteral("audioEffects"));
+    if (!optionalListEqual(a.paramCurves, b.paramCurves)) out.insert(QStringLiteral("paramCurves"));
     // A shared cold part has no changed optional field (D26). A required field
     // also compares its omitted bit, which stays inline.
     if (&a.cold() != &b.cold()) {
+        if (a.transitionIn() != b.transitionIn()) out.insert(QStringLiteral("transitionIn"));
+        if (a.trackBinding() != b.trackBinding()) out.insert(QStringLiteral("trackBinding"));
+        if (a.reframe() != b.reframe()) out.insert(QStringLiteral("reframe"));
+        if (a.timeRemap() != b.timeRemap()) out.insert(QStringLiteral("timeRemap"));
         if (a.loopLengthMs() != b.loopLengthMs()) out.insert(QStringLiteral("loopLengthMs"));
         if (a.transpose() != b.transpose()) out.insert(QStringLiteral("transpose"));
         if (a.velocityOffset() != b.velocityOffset()) out.insert(QStringLiteral("velocityOffset"));
@@ -664,7 +666,6 @@ QSet<QString> diffClipFields(const schema::TimelineClip& a, const schema::Timeli
         if (a.speedBaked() != b.speedBaked()) out.insert(QStringLiteral("speedBaked"));
         if (a.fadeInShape() != b.fadeInShape()) out.insert(QStringLiteral("fadeInShape"));
         if (a.fadeOutShape() != b.fadeOutShape()) out.insert(QStringLiteral("fadeOutShape"));
-        if (!optionalListEqual(a.audioEffects(), b.audioEffects())) out.insert(QStringLiteral("audioEffects"));
         if (a.audioRole() != b.audioRole()) out.insert(QStringLiteral("audioRole"));
         if (a.bypassedFixedEffects() != b.bypassedFixedEffects()) out.insert(QStringLiteral("bypassedFixedEffects"));
         if (a.layout() != b.layout()) out.insert(QStringLiteral("layout"));
@@ -682,7 +683,6 @@ QSet<QString> diffClipFields(const schema::TimelineClip& a, const schema::Timeli
         if (a.speaker() != b.speaker()) out.insert(QStringLiteral("speaker"));
         if (a.paragraphId() != b.paragraphId()) out.insert(QStringLiteral("paragraphId"));
         if (a.labelColor() != b.labelColor()) out.insert(QStringLiteral("labelColor"));
-        if (!optionalListEqual(a.paramCurves(), b.paramCurves())) out.insert(QStringLiteral("paramCurves"));
         if (!optionalListEqual(a.animationLinks(), b.animationLinks())) out.insert(QStringLiteral("animationLinks"));
         if (a.parentId() != b.parentId()) out.insert(QStringLiteral("parentId"));
         if (a.sourceScene() != b.sourceScene()) out.insert(QStringLiteral("sourceScene"));

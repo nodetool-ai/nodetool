@@ -427,25 +427,39 @@ ClipList ClipGestureController::resolveEdit(const QString& name, QJsonObject pay
                                              const std::function<ClipList()>& fallback,
                                              std::optional<double> maxSourceDurationMs) const {
     const auto edit = nt::app::findEdit(name);
-    // The built-in move runs the same native edit as `fallback`: call that on
-    // the clips and skip the conversion of the whole document to JSON and
-    // back on each step of a drag.
-    if (!edit || (nt::app::isBuiltinEdit(edit) && (name == u"moveClip" || name == u"moveSelectedClips"))) {
+    if (!edit) {
         return fallback();
     }
     // Gestures own preview and undo. Registered edits see the live clips,
     // including previews that have not been committed to the raw document.
-    QJsonObject raw = m_timeline->documentObject();
-    raw.insert("clips", m_timeline->clipsJson());
+    const auto& before = m_timeline->root();
     payload.insert("linked", m_linked);
     const auto targeting = targetingPayload();
     for (auto it = targeting.begin(); it != targeting.end(); ++it) { payload.insert(it.key(), it.value()); }
     if (maxSourceDurationMs) {
         payload.insert("maxSourceDurationMs", *maxSourceDurationMs);
     }
+    // A typed edit converts no document. An unchanged clip keeps its box, so
+    // its cached JSON view serves the gesture's clip list.
+    const QJsonArray current = m_timeline->clipsJson();
+    nt::schema::Root after;
+    if (edit.isTyped()) {
+        after = edit(before, payload).root;
+    } else {
+        // A JSON edit reads the cached views instead of a fresh conversion.
+        QJsonObject raw = m_timeline->documentObject();
+        raw.insert("clips", current);
+        after = edit.applyWithCachedRaw(before, raw, payload).root;
+    }
     ClipList result;
-    for (const auto& clip : edit(std::move(raw), payload).value("clips").toArray()) {
-        result.push_back(clip.toObject());
+    if (!after) {
+        for (const auto& clip : current) { result.push_back(clip.toObject()); }
+        return result;
+    }
+    result.reserve(after->clips.size());
+    for (std::size_t i = 0; i < after->clips.size(); ++i) {
+        const bool same = i < before->clips.size() && &after->clips[i].get() == &before->clips[i].get();
+        result.push_back(same ? current[qsizetype(i)].toObject() : after->clips[i]->toJson());
     }
     return result;
 }

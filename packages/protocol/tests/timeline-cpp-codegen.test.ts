@@ -208,14 +208,16 @@ describe("timeline C++ walker, policy, and strict gate", () => {
     expect(files.header).toMatch(/struct MidiNoteCold \{\n {4}std::optional<bool> muted\{\};\n {4}QString label\{\};\n/);
     expect(files.header).toMatch(/ {4}int64_t durationTick\{\};\n {4}ColdPart<MidiNoteCold> cold_\{\};\n {4}QJsonObject extras;/);
     expect(files.header).toContain("const std::optional<bool>& muted() const { return cold_.get().muted; }");
-    expect(files.header).toContain("MidiNoteCold& editCold() { return cold_.edit(); }");
+    expect(files.header).toContain("void editCold(Fn&& fn) { cold_.edit(std::forward<Fn>(fn)); }");
+    expect(files.header).not.toContain("refcount.load");
     // A required cold field keeps its bit and its setter.
     expect(files.header).toContain(
-      'MidiNote withLabel(QString value) const { MidiNote copy = *this; copy.cold_.edit().label = std::move(value); copy.setOmitted(Field::Label, false);'
+      'MidiNote withLabel(QString value) const { MidiNote copy = *this; copy.cold_.edit([&](auto& cold) { cold.label = std::move(value); }); copy.setOmitted(Field::Label, false);'
     );
     expect(files.header).toContain("bool mutedOr(bool fallback_ = false) const { return cold_.get().muted.has_value() ?");
     expect(files.source).toContain("static const MidiNoteCold value{};");
-    expect(files.source).toContain("out.cold_.edit().muted = val.toBool();");
+    expect(files.source).toContain("cold.muted = val.toBool();");
+    expect(files.source).toContain("if (coldTouched) { out.cold_.assign(std::move(cold)); }");
     expect(files.source).toContain("if (cold_.get().muted.has_value()) {");
     expect(files.source).toContain("out.pitch = static_cast<int64_t>(val.toInteger());");
 

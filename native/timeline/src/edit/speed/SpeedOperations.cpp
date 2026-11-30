@@ -214,19 +214,6 @@ QJsonObject setClipSpeed(QJsonObject raw, const QJsonObject& payload) {
     }
     return withClips(raw, retime(base, members, ids, speed));
 }
-QJsonObject setClipsSpeed(QJsonObject raw, const QJsonObject& payload) {
-    const auto ids = idSet(payload.value("clipIds").toArray());
-    auto ordered = editDoc(raw).clips;
-    std::erase_if(ordered, [&](const auto& c) { return !ids.count(clipId(c)); });
-    std::stable_sort(ordered.begin(), ordered.end(),
-                     [](const auto& a, const auto& b) { return clipStartMs(a) > clipStartMs(b); });
-    for (const auto& c : ordered) {
-        auto single = payload;
-        single.insert("clipId", clipId(c));
-        raw = setClipSpeed(raw, single);
-    }
-    return raw;
-}
 QJsonObject setClipTimeRemap(QJsonObject raw, const QJsonObject& payload) {
     const auto doc = editDoc(raw);
     const auto id = payload.value("clipId").toString();

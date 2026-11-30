@@ -51,14 +51,16 @@ QJsonObject rawOf(const nt::schema::Root& root) { return root ? root->toJson() :
 // save does not send cleared. fps, width and height stay, as in saveContent.
 nt::schema::Document saveProjection(const nt::schema::Document& doc) {
     auto projected = doc;
-    projected.editCold().id.clear();
-    projected.editCold().projectId.clear();
-    projected.editCold().workflowId.reset();
-    projected.editCold().name.clear();
-    projected.editCold().durationMs = 0;
-    projected.editCold().createdAt.clear();
-    projected.editCold().updatedAt.clear();
-    projected.editCold().schemaVersion.reset();
+    projected.editCold([](auto& cold) {
+        cold.id.clear();
+        cold.projectId.clear();
+        cold.workflowId.reset();
+        cold.name.clear();
+        cold.durationMs = 0;
+        cold.createdAt.clear();
+        cold.updatedAt.clear();
+        cold.schemaVersion.reset();
+    });
     using Field = nt::schema::Document::Field;
     for (const Field field : {Field::Id, Field::ProjectId, Field::Name, Field::DurationMs, Field::CreatedAt, Field::UpdatedAt}) {
         projected.setOmitted(field);

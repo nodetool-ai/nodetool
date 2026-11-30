@@ -7,12 +7,15 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <type_traits>
 #include <vector>
 
 namespace nt::app {
 
 struct DiffStats {
     std::size_t innerNodesVisited = 0;
+    // The bytes of the visited inner nodes at the full size for their container's B bits (D27).
+    std::size_t innerNodeBytes = 0;
     std::size_t chunksVisited = 0;
     std::size_t leavesCompared = 0;
     std::size_t rowsCompared = 0;
@@ -47,7 +50,10 @@ void walkEqualSizeFlexVectorDiff(const FlexVec& a,
         constexpr auto BL = FlexVec::bits_leaf;
 
         if (nodeA == nodeB || size == 0) { return true; }
-        if (stats) { ++stats->innerNodesVisited; }
+        if (stats) {
+            ++stats->innerNodesVisited;
+            stats->innerNodeBytes += std::remove_cvref_t<decltype(implA)>::node_t::max_sizeof_inner;
+        }
 
         auto* relA = nodeA->relaxed();
         auto* relB = nodeB->relaxed();

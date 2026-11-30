@@ -39,19 +39,6 @@ QJsonObject clampToWindow(const QJsonObject &clip, double startMs, double endMs)
     }
 }
 } // namespace
-ClipList moveGroup(const ClipList &clips, const QString &groupId, double deltaMs, bool followLinks) {
-    if (deltaMs == 0) {
-        return clips;
-    }
-    const auto moving = moveUnitIds(clips, {groupId}, followLinks);
-    auto next = clips;
-    for (auto &clip : next) {
-        if (moving.count(clipId(clip))) {
-            clip.insert("startMs", std::max(0.0, clipStartMs(clip) + deltaMs));
-        }
-    }
-    return next;
-}
 ClipList ungroup(const ClipList &clips, const QString &groupId) {
     auto next = clips;
     for (auto &clip : next) {
@@ -93,17 +80,9 @@ std::optional<Gap> childSpanMs(const ClipList &clips, const QString &groupId) {
 }
 QJsonObject applyGroupEdit(const QString &name, QJsonObject raw, const QJsonObject &p) {
     auto doc = structure::editDocument(raw);
-    const auto id = p.value("clipId").toString();
     const auto selected = structure::selectedIds(p);
     const IdSet selectedSet(selected.begin(), selected.end());
     const bool linked = p.value("linked").toBool(true);
-    const double delta = p.value("deltaMs").toDouble();
-    const auto toTrack = p.value("toTrackId").toString();
-    const auto duration = p.value("maxSourceDurationMs");
-    const auto maximum = duration.isDouble() ? std::optional<double>(duration.toDouble()) : std::nullopt;
-    const auto primary =
-        std::find_if(doc.clips.begin(), doc.clips.end(), [&](const auto &c) { return clipId(c) == id; });
-    const bool primaryGroup = primary != doc.clips.end() && isGroupClip(*primary);
     const bool selectedGroup = std::any_of(doc.clips.begin(), doc.clips.end(), [&](const auto &c) {
         return selectedSet.count(clipId(c)) && isGroupClip(c);
     });
@@ -164,164 +143,6 @@ QJsonObject applyGroupEdit(const QString &name, QJsonObject raw, const QJsonObje
             }
         }
         return structure::withClips(std::move(raw), doc.clips);
-    }
-    if (name == u"moveClip") {
-        for (const auto& track : doc.tracks) {
-            if (!toTrack.isEmpty() && track.id == toTrack && track.locked) { return raw; }
-        }
-        if (!primaryGroup) {
-            return structure::withClips(std::move(raw), nt::edit::moveClip(doc, id, delta, toTrack, linked));
-        }
-        if (!editableUserTargets(doc, {id}, linked, true).count(id)) {
-            return raw;
-        }
-        const auto moving = moveUnitIds(doc.clips, {id}, linked);
-        double minStart = clipStartMs(*primary);
-        for (const auto &c : doc.clips) {
-            if (moving.count(clipId(c))) {
-                minStart = std::min(minStart, clipStartMs(c));
-            }
-        }
-        const double applied =
-            std::max(std::max(0.0, clipStartMs(*primary) + delta) - clipStartMs(*primary), -minStart);
-        auto next = moveGroup(doc.clips, id, applied, linked);
-        if (!toTrack.isEmpty()) {
-            for (auto &c : next) {
-                if (clipId(c) == id) {
-                    c.insert("trackId", toTrack);
-                }
-            }
-        }
-        return structure::withClips(std::move(raw), next);
-    }
-    if (name == u"moveSelectedClips" || name == u"nudge") {
-        double wanted = delta;
-        if (name == u"nudge" && p.contains("frames")) {
-            if (primary == doc.clips.end()) {
-                return raw;
-            }
-            wanted = frameStepMs(clipStartMs(*primary), p.value("frames").toDouble(), raw.value("fps").toDouble(30)) -
-                     clipStartMs(*primary);
-        }
-        const auto targetTrack = name == u"nudge" ? QString() : toTrack;
-        if (!selectedGroup) {
-            return structure::withClips(std::move(raw),
-                                        nt::edit::moveSelectedClips(doc, id, selected, wanted, targetTrack, linked));
-        }
-        const auto editable = editableUserTargets(doc, selectedSet, linked, true);
-        QString effective;
-        if (editable.count(id)) {
-            effective = id;
-        } else if (targetTrack.isEmpty()) {
-            for (const auto &root : selected) {
-                if (editable.count(root)) {
-                    effective = root;
-                    break;
-                }
-            }
-        }
-        const auto effectiveClip =
-            std::find_if(doc.clips.begin(), doc.clips.end(), [&](const auto &c) { return clipId(c) == effective; });
-        if (effectiveClip == doc.clips.end()) {
-            return raw;
-        }
-        for (const auto &t : doc.tracks) {
-            if (!targetTrack.isEmpty() && t.id == targetTrack && t.locked) {
-                return raw;
-            }
-        }
-        QStringList roots;
-        for (const auto &root : selected) {
-            if (editable.count(root)) {
-                roots.append(root);
-            }
-        }
-        const auto moving = moveUnitIds(doc.clips, roots, linked);
-        double minStart = clipStartMs(*effectiveClip);
-        for (const auto &c : doc.clips) {
-            if (moving.count(clipId(c))) {
-                minStart = std::min(minStart, clipStartMs(c));
-            }
-        }
-        const double applied = std::max(wanted, -minStart);
-        for (auto &c : doc.clips) {
-            if (!moving.count(clipId(c))) {
-                continue;
-            }
-            c.insert("startMs", clipStartMs(c) + applied);
-            if (clipId(c) == effective && !targetTrack.isEmpty()) {
-                c.insert("trackId", targetTrack);
-            }
-        }
-        return structure::withClips(std::move(raw), doc.clips);
-    }
-    if (name == u"trimClipStart" || name == u"trimClipEnd") {
-        const bool start = name == u"trimClipStart";
-        if (!primaryGroup) {
-            return structure::withClips(std::move(raw), start ? nt::edit::trimClipStart(doc, id, delta, linked)
-                                                              : nt::edit::trimClipEnd(doc, id, delta, maximum, linked));
-        }
-        if (!editableUserTargets(doc, {id}, linked, true).count(id)) {
-            return raw;
-        }
-        try {
-            const auto next = trimGroup(doc.clips, id, start ? "start" : "end",
-                                        start ? delta : clampEndTrimDeltaToSource(*primary, delta, maximum));
-            return structure::withClips(std::move(raw), next);
-        } catch (const OpError &) {
-            return raw;
-        }
-    }
-    if (name == u"rippleTrimClipStart" || name == u"rippleTrimClipEnd") {
-        const bool start = name == u"rippleTrimClipStart";
-        if (!primaryGroup) {
-            return structure::withClips(std::move(raw),
-                                        start ? nt::edit::rippleTrimClipStart(doc, id, delta, linked)
-                                              : nt::edit::rippleTrimClipEnd(doc, id, delta, maximum, linked));
-        }
-        if (!editableUserTargets(doc, {id}, linked, true).count(id)) {
-            return raw;
-        }
-        IdSet editedTracks;
-        for (const auto &c : doc.clips) {
-            if (clipId(c) == id ||
-                (linked && !clipLinkId(*primary).isEmpty() && clipLinkId(c) == clipLinkId(*primary))) {
-                editedTracks.insert(clipTrackId(c));
-            }
-        }
-        const auto options = structure::rippleOptions(raw, p, doc, editedTracks);
-        try {
-            const auto next =
-                rippleTrim(doc.clips, id, start ? "start" : "end",
-                           start ? delta : clampEndTrimDeltaToSource(*primary, delta, maximum), options, maximum);
-            return structure::withClips(std::move(raw), next);
-        } catch (const OpError &) {
-            return raw;
-        }
-    }
-    if (name == u"rollClipEdge") {
-        const auto edge = p.value("edge").toString();
-        if (primary == doc.clips.end()) {
-            return raw;
-        }
-        const auto neighbourIndex = findRollNeighbour(doc.clips, *primary, edge);
-        if (neighbourIndex < 0) {
-            return raw;
-        }
-        const auto &neighbour = doc.clips[static_cast<size_t>(neighbourIndex)];
-        if (!primaryGroup && !isGroupClip(neighbour)) {
-            return structure::withClips(std::move(raw), nt::edit::rollClipEdge(doc, id, edge, delta, maximum, linked));
-        }
-        const auto editable = editableUserTargets(doc, {id, clipId(neighbour)}, linked, false);
-        if (!editable.count(id) || !editable.count(clipId(neighbour))) {
-            return raw;
-        }
-        try {
-            const auto applied = clampEndTrimDeltaToSource(edge == u"end" ? *primary : neighbour, delta, maximum);
-            return structure::withClips(std::move(raw), rollEdit(doc.clips, id, edge, applied, linked));
-        } catch (const OpError &) {
-            return raw;
-        }
     }
     if (name == u"deleteSelected" || name == u"rippleDeleteSelected") {
         const bool ripple = name == u"rippleDeleteSelected";

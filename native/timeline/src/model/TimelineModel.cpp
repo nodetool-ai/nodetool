@@ -76,7 +76,7 @@ qint64 retainedTreeBytes(const Root& before, const Root& after) {
         const qint64 leaves = (changedNotes + kLeaf - 1) / kLeaf;
         bytes += leaves * kLeaf * static_cast<qint64>(sizeof(MidiNote));
     }
-    bytes += static_cast<qint64>(stats.innerNodesVisited) * 272;
+    bytes += static_cast<qint64>(stats.innerNodeBytes);
     return bytes;
 }
 
@@ -188,27 +188,27 @@ TimelineClip clipFromInMemory(const nt::Clip& c) {
         row = row.withStatus(TimelineClipStatus::Generated);
     }
     if (c.inPointMs != 0.0) { row.inPointMs = c.inPointMs; }
-    if (c.width) { row.editCold().width = static_cast<double>(*c.width); }
-    if (c.height) { row.editCold().height = static_cast<double>(*c.height); }
-    if (c.hidden) { row.editCold().hidden = true; }
-    if (c.muted) { row.editCold().muted = true; }
+    const auto fadeInShape = c.fadeInShape.empty() ? std::nullopt : fromJsonString_ClipFadeShapeEnum(QString::fromStdString(c.fadeInShape));
+    const auto fadeOutShape = c.fadeOutShape.empty() ? std::nullopt : fromJsonString_ClipFadeShapeEnum(QString::fromStdString(c.fadeOutShape));
+    // One cold-part write for all cold fields, and none for a clip without them (D26).
+    if (c.width || c.height || c.hidden || c.muted || fadeInShape || fadeOutShape || c.speedMultiplier != 1.0 || c.speedBaked
+        || !c.linkId.empty()) {
+        row.editCold([&](auto& cold) {
+            if (c.width) { cold.width = static_cast<double>(*c.width); }
+            if (c.height) { cold.height = static_cast<double>(*c.height); }
+            if (c.hidden) { cold.hidden = true; }
+            if (c.muted) { cold.muted = true; }
+            if (fadeInShape) { cold.fadeInShape = *fadeInShape; }
+            if (fadeOutShape) { cold.fadeOutShape = *fadeOutShape; }
+            if (c.speedMultiplier != 1.0) { cold.speedMultiplier = c.speedMultiplier; }
+            if (c.speedBaked) { cold.speedBaked = true; }
+            if (!c.linkId.empty()) { cold.linkId = QString::fromStdString(c.linkId); }
+        });
+    }
     if (c.opacity != 1.0) { row.opacity = c.opacity; }
     if (c.hasFadeInMs || c.fadeInMs != 0.0) { row.fadeInMs = c.fadeInMs; }
     if (c.hasFadeOutMs || c.fadeOutMs != 0.0) { row.fadeOutMs = c.fadeOutMs; }
-    if (!c.fadeInShape.empty()) {
-        if (const auto s = fromJsonString_ClipFadeShapeEnum(QString::fromStdString(c.fadeInShape))) {
-            row.editCold().fadeInShape = *s;
-        }
-    }
-    if (!c.fadeOutShape.empty()) {
-        if (const auto s = fromJsonString_ClipFadeShapeEnum(QString::fromStdString(c.fadeOutShape))) {
-            row.editCold().fadeOutShape = *s;
-        }
-    }
-    if (c.speedMultiplier != 1.0) { row.editCold().speedMultiplier = c.speedMultiplier; }
-    if (c.speedBaked) { row.editCold().speedBaked = true; }
     if (c.volumeDb != 0.0) { row.volumeDb = c.volumeDb; }
-    if (!c.linkId.empty()) { row.editCold().linkId = QString::fromStdString(c.linkId); }
     if (c.transform) {
         ClipTransform xf;
         xf.omittedFields_.set();
@@ -239,7 +239,7 @@ TimelineClip clipFromInMemory(const nt::Clip& c) {
         if (!c.transitionIn->easing.empty()) {
             tr.insert(QStringLiteral("easing"), QString::fromStdString(c.transitionIn->easing));
         }
-        row.transitionIn = Box<ClipTransition>(fromJson_ClipTransition(tr));
+        row.editCold([&](auto& cold) { cold.transitionIn = Box<ClipTransition>(fromJson_ClipTransition(tr)); });
     }
     if (c.timeRemap) {
         std::vector<ClipTimeRemapKeyframesItem> kfs;
@@ -254,7 +254,7 @@ TimelineClip clipFromInMemory(const nt::Clip& c) {
         ClipTimeRemap remap;
         remap.omittedFields_.set();
         remap = remap.withKeyframes(List<ClipTimeRemapKeyframesItem>(kfs.begin(), kfs.end()));
-        row.timeRemap = Box<ClipTimeRemap>(std::move(remap));
+        row.editCold([&](auto& cold) { cold.timeRemap = Box<ClipTimeRemap>(std::move(remap)); });
     }
     if (!c.mediaPath.empty()) {
         row.extras.insert(QStringLiteral("mediaPath"), QString::fromStdString(c.mediaPath));
@@ -290,7 +290,7 @@ Root rootFromInMemoryTimeline(const nt::Timeline& tl) {
              .withTracks(Rows<TimelineTrack>(tracks.begin(), tracks.end()))
              .withClips(Rows<TimelineClip>(clips.begin(), clips.end()))
              .withMarkers({});
-    if (tl.dropFrame) { doc.editCold().dropFrame = true; }
+    if (tl.dropFrame) { doc.editCold([&](auto& cold) { cold.dropFrame = true; }); }
     if (tl.masterVolumeDb != 0.0) {
         TimelineMasterChannel master;
         master.omittedFields_.set();
@@ -756,7 +756,7 @@ bool TimelineModel::installFromHistory(const Root& targetRoot, bool notifyBefore
         if (curOmitted != tgtOmitted || (!curOmitted && m_root->projectId() != targetRoot->projectId())) {
             Document copy = *targetRoot;
             if (curOmitted) {
-                copy.editCold().projectId.clear();
+                copy.editCold([&](auto& cold) { cold.projectId.clear(); });
                 copy.setOmitted(Document::Field::ProjectId);
             } else {
                 copy = copy.withProjectId(m_root->projectId());
@@ -892,7 +892,7 @@ TimelineModel::ClipInspectorEntry* TimelineModel::clipInspectorEntry(const QStri
     auto header = clip->node.get();
     header.notes.reset();
     header.controllers.reset();
-    header.versions = {};
+    if (!header.versions().empty()) { header.editCold([&](auto& cold) { cold.versions = {}; }); }
     header.setOmitted(Field::Versions);
     auto fields = header.toJson();  // json-boundary: the inspector properties are JSON
     fields.remove(u"notes");
@@ -990,8 +990,13 @@ bool TimelineModel::patch(const QJsonArray& changed, bool transient) {
         if (parsed == oldClip) { continue; }
         // Preserve unchanged persistent lists (notes, effects, etc.) from oldClip if equal.
         if (oldClip.notes && parsed.notes && *oldClip.notes == *parsed.notes) { parsed.notes = oldClip.notes; }
-        if (oldClip.effects && parsed.effects && *oldClip.effects == *parsed.effects) { parsed.effects = oldClip.effects; }
-        if (oldClip.versions == parsed.versions) { parsed.versions = oldClip.versions; }
+        // Share the cold part when equal, else its equal lists (D26).
+        if (parsed.cold_ == oldClip.cold_) {
+            parsed.cold_ = oldClip.cold_;
+        } else {
+            if (oldClip.effects && parsed.effects && *oldClip.effects == *parsed.effects) { parsed.effects = oldClip.effects; }
+            if (!parsed.versions().empty() && oldClip.versions() == parsed.versions()) { parsed.editCold([&](auto& cold) { cold.versions = oldClip.versions(); }); }
+        }
         next.clips = next.clips.set(*idx, Box<TimelineClip>(std::move(parsed)));
         next.setOmitted(Document::Field::Clips, false);
         any = true;

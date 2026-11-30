@@ -99,7 +99,7 @@ private slots:
         QCOMPARE(model.undoStack()->count(), count + 1);
         QCOMPARE(static_cast<int>(model.timeline().document().clips[1].get().startMsOr()), 20000);
         QCOMPARE(model.timeline().document().clips[0].get().currentAssetIdOr(), QString("generated-asset"));
-        QCOMPARE(static_cast<int>(model.timeline().document().clips[0].get().versions.size()), 1);
+        QCOMPARE(static_cast<int>(model.timeline().document().clips[0].get().versions().size()), 1);
         QVERIFY(!controller.hasCandidate());
         model.undoStack()->undo();
         QCOMPARE(model.documentObject(), before); // json-boundary: JSON snapshot comparison

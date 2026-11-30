@@ -268,18 +268,18 @@ void TransformGizmoController::refresh() {
             const auto& node = clip->node.get();
             const bool hasCamera = timeline.scene && timeline.scene->camera2d;
             const bool linked = (cs && (!cs->parentId.empty() || cs->matteSource)) ||
-                nt::preview::fieldPresent(node.transitionIn, node.extras, u"transitionIn") ||
+                nt::preview::fieldPresent(node.transitionIn(), node.extras, u"transitionIn") ||
                 node.extras.contains(u"transitionOut") ||
-                nt::preview::fieldPresent(node.reframe, node.extras, u"reframe") ||
+                nt::preview::fieldPresent(node.reframe(), node.extras, u"reframe") ||
                 node.extras.contains(u"links") ||
-                nt::preview::fieldPresent(node.trackBinding, node.extras, u"trackBinding") ||
+                nt::preview::fieldPresent(node.trackBinding(), node.extras, u"trackBinding") ||
                 node.extras.contains(u"audioLinks") || node.extras.contains(u"beat") || node.extras.contains(u"flex");
             const bool clipStatic = !hasCamera && !linked &&
                 (!cs || ((!cs->animations || cs->animations->empty()) && !cs->paramCurves && !cs->repeater &&
                          !cs->temporalEcho && !cs->steppedFps));
             const bool trackHasTransitions = std::any_of(timeline.clips.begin(), timeline.clips.end(), [&](const auto& c) {
                 return c.trackId == clip->trackId &&
-                       (nt::preview::fieldPresent(c.node.get().transitionIn, c.node.get().extras, u"transitionIn") ||
+                       (nt::preview::fieldPresent(c.node.get().transitionIn(), c.node.get().extras, u"transitionIn") ||
                         c.node.get().extras.contains(u"transitionOut"));
             });
             // The whole scene drops video layers over its cap. Alone, a video clip is never

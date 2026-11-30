@@ -306,7 +306,7 @@ bool ReferenceController::useTake(const QString& clipId, const QString& takeId) 
     const auto* timeline = model();
     const auto* clip = timeline ? timeline->findClip(clipId) : nullptr;
     if (!clip) return false;
-    const auto& versions = clip->node.get().versions;
+    const auto& versions = clip->node.get().versions();
     QString id = takeId;
     if (id.isEmpty()) {
         // The take after the one showing, so the menu item walks through them.

@@ -5,6 +5,7 @@
 
 #include <QDebug>
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
 
@@ -33,6 +34,34 @@ inline void resetJsonEditAdapterCount() {
     jsonAdapterCounter().store(0, std::memory_order_relaxed);
 }
 
+// The legacy JSON entry of a typed edit. Returns `raw` with only the clips
+// and top-level keys that the edit changed: an unchanged clip keeps its raw
+// JSON, so a caller that compares raw objects sees no default fields appear.
+// It converts the whole document twice, so new code calls the typed entry.
+template <typename Fn>
+QJsonObject applyTypedToRaw(QJsonObject raw, Fn&& typed) {
+    const auto root = std::make_shared<const schema::Document>(parseAndNormalizeDocument(raw));
+    const EditResult res = typed(root);
+    if (!res.root) { return raw; }
+    const QJsonObject before = root->toJson();
+    const QJsonObject after = res.root->toJson();
+    const QJsonArray rawClips = raw.value(QLatin1StringView("clips")).toArray();
+    if (static_cast<std::size_t>(rawClips.size()) != root->clips.size()) { return after; }
+    for (auto it = after.begin(); it != after.end(); ++it) {
+        if (it.key() != u"clips" && before.value(it.key()) != it.value()) { raw.insert(it.key(), it.value()); }
+    }
+    for (auto it = before.begin(); it != before.end(); ++it) {
+        if (!after.contains(it.key())) { raw.remove(it.key()); }
+    }
+    QJsonArray clips;
+    for (std::size_t i = 0; i < res.root->clips.size(); ++i) {
+        const bool same = i < root->clips.size() && &res.root->clips[i].get() == &root->clips[i].get();
+        clips.append(same ? rawClips[static_cast<qsizetype>(i)] : QJsonValue(res.root->clips[i]->toJson()));
+    }
+    if (clips != rawClips) { raw.insert(QStringLiteral("clips"), clips); }
+    return raw;
+}
+
 // The built-in clip edits register this callable, so a caller can tell one
 // from a replacement registered under the same name.
 struct BuiltinClipEdit {
@@ -43,9 +72,7 @@ struct BuiltinClipEdit {
     QJsonObject operator()(QJsonObject raw, const QJsonObject& payload) const {
         if (applyJson) { return applyJson(name, std::move(raw), payload); }
         if (applyTyped) {
-            const auto root = std::make_shared<const schema::Document>(parseAndNormalizeDocument(raw));
-            const auto res = applyTyped(name, root, payload);
-            return res.root ? res.root->toJson() : raw;
+            return applyTypedToRaw(std::move(raw), [&](const schema::Root& root) { return applyTyped(name, root, payload); });
         }
         return raw;
     }
@@ -141,9 +168,7 @@ public:
     QJsonObject operator()(QJsonObject raw, const QJsonObject& payload) const {
         if (m_json) { return m_json(std::move(raw), payload); }
         if (!m_typed) { return raw; }
-        const auto root = std::make_shared<const schema::Document>(parseAndNormalizeDocument(raw));
-        const auto res = m_typed(root, payload);
-        return res.root ? res.root->toJson() : raw;
+        return applyTypedToRaw(std::move(raw), [&](const schema::Root& root) { return m_typed(root, payload); });
     }
 
 private:

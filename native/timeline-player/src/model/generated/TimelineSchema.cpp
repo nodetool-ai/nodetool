@@ -20425,6 +20425,8 @@ const MidiNoteCold& MidiNoteCold::empty() {
 MidiNote MidiNote::fromJson(const QJsonObject& obj) {
     MidiNote out;
     out.omittedFields_.set();
+    MidiNoteCold cold;
+    bool coldTouched = false;
     for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
         const QString& key = it.key();
         const QJsonValue& val = it.value();
@@ -20469,29 +20471,33 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("muted")) {
+            coldTouched = true;
             if (val.isBool()) {
-                out.cold_.edit().muted = val.toBool();
+                cold.muted = val.toBool();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("channel")) {
+            coldTouched = true;
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
-                out.cold_.edit().channel = static_cast<int64_t>(val.toInteger());
+                cold.channel = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("releaseVelocity")) {
+            coldTouched = true;
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
-                out.cold_.edit().releaseVelocity = static_cast<int64_t>(val.toInteger());
+                cold.releaseVelocity = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("expression")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().expression = Box<MidiNoteExpression>(MidiNoteExpression::fromJson(val.toObject()));
+                cold.expression = Box<MidiNoteExpression>(MidiNoteExpression::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -20500,6 +20506,7 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
             out.extras.insert(key, val);
         }
     }
+    if (coldTouched) { out.cold_.assign(std::move(cold)); }
     return out;
 }
 
@@ -20981,6 +20988,8 @@ const TimelineClipCold& TimelineClipCold::empty() {
 TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
     TimelineClip out;
     out.omittedFields_.set();
+    TimelineClipCold cold;
+    bool coldTouched = false;
     for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
         const QString& key = it.key();
         const QJsonValue& val = it.value();
@@ -21001,8 +21010,9 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("name")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().name = val.toString();
+                cold.name = val.toString();
                 out.setOmitted(Field::Name, false);
             } else {
                 out.extras.insert(key, val);
@@ -21039,29 +21049,33 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("loopLengthMs")) {
+            coldTouched = true;
             if (val.isDouble()) {
-                out.cold_.edit().loopLengthMs = val.toDouble();
+                cold.loopLengthMs = val.toDouble();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("transpose")) {
+            coldTouched = true;
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
-                out.cold_.edit().transpose = static_cast<int64_t>(val.toInteger());
+                cold.transpose = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("velocityOffset")) {
+            coldTouched = true;
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
-                out.cold_.edit().velocityOffset = static_cast<int64_t>(val.toInteger());
+                cold.velocityOffset = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("quantize")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().quantize = Box<TimelineClipQuantize>(TimelineClipQuantize::fromJson(val.toObject()));
+                cold.quantize = Box<TimelineClipQuantize>(TimelineClipQuantize::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -21091,9 +21105,10 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("bindingKind")) {
+            coldTouched = true;
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipBindingKind(val.toString())) {
-                    out.cold_.edit().bindingKind = *parsed;
+                    cold.bindingKind = *parsed;
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -21102,232 +21117,265 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("workflowId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().workflowId = val.toString();
+                cold.workflowId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("selectedOutputNodeId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().selectedOutputNodeId = val.toString();
+                cold.selectedOutputNodeId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("paramOverrides")) {
-            out.cold_.edit().paramOverrides = val;
+            coldTouched = true;
+            cold.paramOverrides = val;
         }
         else if (key == QStringLiteral("prompt")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().prompt = val.toString();
+                cold.prompt = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("negativePrompt")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().negativePrompt = val.toString();
+                cold.negativePrompt = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("provider")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().provider = val.toString();
+                cold.provider = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("model")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().model = val.toString();
+                cold.model = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("voice")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().voice = val.toString();
+                cold.voice = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("sourceClipId")) {
+            coldTouched = true;
             if (val.isNull()) {
-                out.cold_.edit().sourceClipId = Nullable<QString>{std::nullopt};
+                cold.sourceClipId = Nullable<QString>{std::nullopt};
             } else {
                 if (val.isString()) {
-                    out.cold_.edit().sourceClipId = Nullable<QString>{val.toString()};
+                    cold.sourceClipId = Nullable<QString>{val.toString()};
                 } else {
                     out.extras.insert(key, val);
                 }
             }
         }
         else if (key == QStringLiteral("linkId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().linkId = val.toString();
+                cold.linkId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("width")) {
+            coldTouched = true;
             if (val.isDouble()) {
-                out.cold_.edit().width = val.toDouble();
+                cold.width = val.toDouble();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("height")) {
+            coldTouched = true;
             if (val.isDouble()) {
-                out.cold_.edit().height = val.toDouble();
+                cold.height = val.toDouble();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("aspectRatio")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().aspectRatio = val.toString();
+                cold.aspectRatio = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("resolution")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().resolution = val.toString();
+                cold.resolution = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("referenceImageIds")) {
+            coldTouched = true;
             if (val.isArray()) {
-                out.cold_.edit().referenceImageIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
+                cold.referenceImageIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("referenceEntityIds")) {
+            coldTouched = true;
             if (val.isArray()) {
-                out.cold_.edit().referenceEntityIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
+                cold.referenceEntityIds = [&]() { std::vector<QString> v; const QJsonArray a = val.toArray(); v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(el.toString()); } return v; }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("strength")) {
+            coldTouched = true;
             if (val.isDouble()) {
-                out.cold_.edit().strength = val.toDouble();
+                cold.strength = val.toDouble();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("numInferenceSteps")) {
+            coldTouched = true;
             if (val.isDouble()) {
-                out.cold_.edit().numInferenceSteps = val.toDouble();
+                cold.numInferenceSteps = val.toDouble();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("seed")) {
+            coldTouched = true;
             if (val.isDouble()) {
-                out.cold_.edit().seed = val.toDouble();
+                cold.seed = val.toDouble();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("dependencyHash")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().dependencyHash = val.toString();
+                cold.dependencyHash = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("lastGeneratedHash")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().lastGeneratedHash = val.toString();
+                cold.lastGeneratedHash = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("currentAssetId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().currentAssetId = val.toString();
+                cold.currentAssetId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("activeTakeId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().activeTakeId = val.toString();
+                cold.activeTakeId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("thumbnailAssetId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().thumbnailAssetId = val.toString();
+                cold.thumbnailAssetId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("waveformAssetId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().waveformAssetId = val.toString();
+                cold.waveformAssetId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("storyboardBoardId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().storyboardBoardId = val.toString();
+                cold.storyboardBoardId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("storyboardShotId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().storyboardShotId = val.toString();
+                cold.storyboardShotId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("storyboardElementId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().storyboardElementId = val.toString();
+                cold.storyboardElementId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("storyboardElementRole")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().storyboardElementRole = val.toString();
+                cold.storyboardElementRole = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("storyboardMaterializationBaseline")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().storyboardMaterializationBaseline = val.toString();
+                cold.storyboardMaterializationBaseline = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("scriptId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().scriptId = val.toString();
+                cold.scriptId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("scriptLineId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().scriptLineId = val.toString();
+                cold.scriptLineId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("beatId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().beatId = val.toString();
+                cold.beatId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -21353,22 +21401,25 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("muted")) {
+            coldTouched = true;
             if (val.isBool()) {
-                out.cold_.edit().muted = val.toBool();
+                cold.muted = val.toBool();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("hidden")) {
+            coldTouched = true;
             if (val.isBool()) {
-                out.cold_.edit().hidden = val.toBool();
+                cold.hidden = val.toBool();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("versions")) {
+            coldTouched = true;
             if (val.isArray()) {
-                out.versions = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipVersion>{}; std::vector<ClipVersion> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipVersion::fromJson(el.toObject())); } return List<ClipVersion>(v.begin(), v.end()); }();
+                cold.versions = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipVersion>{}; std::vector<ClipVersion> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(ClipVersion::fromJson(el.toObject())); } return List<ClipVersion>(v.begin(), v.end()); }();
                 out.setOmitted(Field::Versions, false);
             } else {
                 out.extras.insert(key, val);
@@ -21382,9 +21433,10 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("blendMode")) {
+            coldTouched = true;
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_TimelineClipBlendMode(val.toString())) {
-                    out.cold_.edit().blendMode = *parsed;
+                    cold.blendMode = *parsed;
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -21393,15 +21445,17 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("speedMultiplier")) {
+            coldTouched = true;
             if (val.isDouble()) {
-                out.cold_.edit().speedMultiplier = val.toDouble();
+                cold.speedMultiplier = val.toDouble();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("speedBaked")) {
+            coldTouched = true;
             if (val.isBool()) {
-                out.cold_.edit().speedBaked = val.toBool();
+                cold.speedBaked = val.toBool();
             } else {
                 out.extras.insert(key, val);
             }
@@ -21428,9 +21482,10 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("fadeInShape")) {
+            coldTouched = true;
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipFadeShapeEnum(val.toString())) {
-                    out.cold_.edit().fadeInShape = *parsed;
+                    cold.fadeInShape = *parsed;
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -21439,9 +21494,10 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("fadeOutShape")) {
+            coldTouched = true;
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipFadeShapeEnum(val.toString())) {
-                    out.cold_.edit().fadeOutShape = *parsed;
+                    cold.fadeOutShape = *parsed;
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -21451,15 +21507,16 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("audioEffects")) {
             if (val.isArray()) {
-                out.cold_.edit().audioEffects = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipAudioEffect>{}; std::vector<ClipAudioEffect> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_ClipAudioEffect(el)); } return List<ClipAudioEffect>(v.begin(), v.end()); }();
+                out.audioEffects = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<ClipAudioEffect>{}; std::vector<ClipAudioEffect> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_ClipAudioEffect(el)); } return List<ClipAudioEffect>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("audioRole")) {
+            coldTouched = true;
             if (val.isString()) {
                 if (const auto parsed = fromJsonString_ClipAudioRole(val.toString())) {
-                    out.cold_.edit().audioRole = *parsed;
+                    cold.audioRole = *parsed;
                 } else {
                     out.extras.insert(key, val);
                 }
@@ -21468,8 +21525,9 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("bypassedFixedEffects")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().bypassedFixedEffects = Box<ClipBypassedFixedEffects>(ClipBypassedFixedEffects::fromJson(val.toObject()));
+                cold.bypassedFixedEffects = Box<ClipBypassedFixedEffects>(ClipBypassedFixedEffects::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -21482,57 +21540,65 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("layout")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().layout = Box<ClipLayout>(ClipLayout::fromJson(val.toObject()));
+                cold.layout = Box<ClipLayout>(ClipLayout::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("flexItem")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().flexItem = Box<ClipFlexItem>(ClipFlexItem::fromJson(val.toObject()));
+                cold.flexItem = Box<ClipFlexItem>(ClipFlexItem::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("repeater")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().repeater = Box<ClipRepeater>(ClipRepeater::fromJson(val.toObject()));
+                cold.repeater = Box<ClipRepeater>(ClipRepeater::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("motionBlur")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().motionBlur = Box<TimelineClipMotionBlur>(TimelineClipMotionBlur::fromJson(val.toObject()));
+                cold.motionBlur = Box<TimelineClipMotionBlur>(TimelineClipMotionBlur::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("steppedTime")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().steppedTime = Box<TimelineClipSteppedTime>(TimelineClipSteppedTime::fromJson(val.toObject()));
+                cold.steppedTime = Box<TimelineClipSteppedTime>(TimelineClipSteppedTime::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("temporalEcho")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().temporalEcho = Box<TimelineClipTemporalEcho>(TimelineClipTemporalEcho::fromJson(val.toObject()));
+                cold.temporalEcho = Box<TimelineClipTemporalEcho>(TimelineClipTemporalEcho::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("borderRadius")) {
+            coldTouched = true;
             if (val.isDouble()) {
-                out.cold_.edit().borderRadius = val.toDouble();
+                cold.borderRadius = val.toDouble();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("crop")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().crop = Box<ClipCrop>(ClipCrop::fromJson(val.toObject()));
+                cold.crop = Box<ClipCrop>(ClipCrop::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -21545,53 +21611,61 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("transitionIn")) {
-            out.transitionIn = Box<ClipTransition>(fromJson_ClipTransition(val));
+            coldTouched = true;
+            cold.transitionIn = Box<ClipTransition>(fromJson_ClipTransition(val));
         }
         else if (key == QStringLiteral("textStyle")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().textStyle = Box<ClipTextStyle>(ClipTextStyle::fromJson(val.toObject()));
+                cold.textStyle = Box<ClipTextStyle>(ClipTextStyle::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("shapeStyle")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().shapeStyle = Box<ClipShapeStyle>(ClipShapeStyle::fromJson(val.toObject()));
+                cold.shapeStyle = Box<ClipShapeStyle>(ClipShapeStyle::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("model3dStyle")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().model3dStyle = Box<ClipModel3DStyle>(ClipModel3DStyle::fromJson(val.toObject()));
+                cold.model3dStyle = Box<ClipModel3DStyle>(ClipModel3DStyle::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("caption")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().caption = Box<ClipCaption>(ClipCaption::fromJson(val.toObject()));
+                cold.caption = Box<ClipCaption>(ClipCaption::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("speaker")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().speaker = val.toString();
+                cold.speaker = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("paragraphId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().paragraphId = val.toString();
+                cold.paragraphId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("labelColor")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().labelColor = val.toString();
+                cold.labelColor = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
@@ -21605,83 +21679,94 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
         }
         else if (key == QStringLiteral("paramCurves")) {
             if (val.isArray()) {
-                out.cold_.edit().paramCurves = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<AnimationPropertyCurve>{}; std::vector<AnimationPropertyCurve> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationPropertyCurve::fromJson(el.toObject())); } return List<AnimationPropertyCurve>(v.begin(), v.end()); }();
+                out.paramCurves = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<AnimationPropertyCurve>{}; std::vector<AnimationPropertyCurve> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(AnimationPropertyCurve::fromJson(el.toObject())); } return List<AnimationPropertyCurve>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("animationLinks")) {
+            coldTouched = true;
             if (val.isArray()) {
-                out.cold_.edit().animationLinks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineClipAnimationLinksItem>{}; std::vector<TimelineClipAnimationLinksItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_TimelineClipAnimationLinksItem(el)); } return List<TimelineClipAnimationLinksItem>(v.begin(), v.end()); }();
+                cold.animationLinks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineClipAnimationLinksItem>{}; std::vector<TimelineClipAnimationLinksItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(fromJson_TimelineClipAnimationLinksItem(el)); } return List<TimelineClipAnimationLinksItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("parentId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().parentId = val.toString();
+                cold.parentId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("sourceScene")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().sourceScene = val.toString();
+                cold.sourceScene = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("mask")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().mask = Box<ClipMask>(ClipMask::fromJson(val.toObject()));
+                cold.mask = Box<ClipMask>(ClipMask::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("matte")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().matte = Box<ClipMatte>(ClipMatte::fromJson(val.toObject()));
+                cold.matte = Box<ClipMatte>(ClipMatte::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("generatedMatte")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().generatedMatte = Box<ClipGeneratedMatte>(ClipGeneratedMatte::fromJson(val.toObject()));
+                cold.generatedMatte = Box<ClipGeneratedMatte>(ClipGeneratedMatte::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("trackBinding")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.trackBinding = Box<TrackBinding>(TrackBinding::fromJson(val.toObject()));
+                cold.trackBinding = Box<TrackBinding>(TrackBinding::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("reframe")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.reframe = Box<ClipReframe>(ClipReframe::fromJson(val.toObject()));
+                cold.reframe = Box<ClipReframe>(ClipReframe::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("timeRemap")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.timeRemap = Box<ClipTimeRemap>(ClipTimeRemap::fromJson(val.toObject()));
+                cold.timeRemap = Box<ClipTimeRemap>(ClipTimeRemap::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("compositionId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().compositionId = val.toString();
+                cold.compositionId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("compositionParams")) {
-            out.cold_.edit().compositionParams = val;
+            coldTouched = true;
+            cold.compositionParams = val;
         }
         else if (key == QStringLiteral("notes")) {
             if (val.isArray()) {
@@ -21698,33 +21783,38 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("harmony")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().harmony = Box<ClipHarmony>(ClipHarmony::fromJson(val.toObject()));
+                cold.harmony = Box<ClipHarmony>(ClipHarmony::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("pattern")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().pattern = Box<StepPattern>(StepPattern::fromJson(val.toObject()));
+                cold.pattern = Box<StepPattern>(StepPattern::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("patternPhaseTicks")) {
+            coldTouched = true;
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
-                out.cold_.edit().patternPhaseTicks = static_cast<int64_t>(val.toInteger());
+                cold.patternPhaseTicks = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("patternRowCycles")) {
-            out.cold_.edit().patternRowCycles = val;
+            coldTouched = true;
+            cold.patternRowCycles = val;
         }
         else {
             out.extras.insert(key, val);
         }
     }
+    if (coldTouched) { out.cold_.assign(std::move(cold)); }
     return out;
 }
 
@@ -21888,7 +21978,7 @@ QJsonObject TimelineClip::toJson() const {
         obj.insert(QStringLiteral("hidden"), QJsonValue(*cold_.get().hidden));
     }
     if (has(Field::Versions)) {
-        obj.insert(QStringLiteral("versions"), [&]() { QJsonArray a; for (const auto& el : (versions)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
+        obj.insert(QStringLiteral("versions"), [&]() { QJsonArray a; for (const auto& el : (cold_.get().versions)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (opacity.has_value()) {
         obj.insert(QStringLiteral("opacity"), QJsonValue(*opacity));
@@ -21917,8 +22007,8 @@ QJsonObject TimelineClip::toJson() const {
     if (cold_.get().fadeOutShape.has_value()) {
         obj.insert(QStringLiteral("fadeOutShape"), QJsonValue(toJsonString(*cold_.get().fadeOutShape)));
     }
-    if (cold_.get().audioEffects.has_value()) {
-        obj.insert(QStringLiteral("audioEffects"), [&]() { QJsonArray a; for (const auto& el : (*cold_.get().audioEffects)) { a.append(toJson_ClipAudioEffect(el)); } return QJsonValue(a); }());
+    if (audioEffects.has_value()) {
+        obj.insert(QStringLiteral("audioEffects"), [&]() { QJsonArray a; for (const auto& el : (*audioEffects)) { a.append(toJson_ClipAudioEffect(el)); } return QJsonValue(a); }());
     }
     if (cold_.get().audioRole.has_value()) {
         obj.insert(QStringLiteral("audioRole"), QJsonValue(toJsonString(*cold_.get().audioRole)));
@@ -21956,8 +22046,8 @@ QJsonObject TimelineClip::toJson() const {
     if (effects.has_value()) {
         obj.insert(QStringLiteral("effects"), [&]() { QJsonArray a; for (const auto& el : (*effects)) { a.append(toJson_ClipEffect(el)); } return QJsonValue(a); }());
     }
-    if (transitionIn.has_value()) {
-        obj.insert(QStringLiteral("transitionIn"), toJson_ClipTransition((transitionIn->get())));
+    if (cold_.get().transitionIn.has_value()) {
+        obj.insert(QStringLiteral("transitionIn"), toJson_ClipTransition((cold_.get().transitionIn->get())));
     }
     if (cold_.get().textStyle.has_value()) {
         obj.insert(QStringLiteral("textStyle"), QJsonValue(((cold_.get().textStyle->get())).toJson()));
@@ -21983,8 +22073,8 @@ QJsonObject TimelineClip::toJson() const {
     if (animations.has_value()) {
         obj.insert(QStringLiteral("animations"), [&]() { QJsonArray a; for (const auto& el : (*animations)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
-    if (cold_.get().paramCurves.has_value()) {
-        obj.insert(QStringLiteral("paramCurves"), [&]() { QJsonArray a; for (const auto& el : (*cold_.get().paramCurves)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
+    if (paramCurves.has_value()) {
+        obj.insert(QStringLiteral("paramCurves"), [&]() { QJsonArray a; for (const auto& el : (*paramCurves)) { a.append(QJsonValue((el).toJson())); } return QJsonValue(a); }());
     }
     if (cold_.get().animationLinks.has_value()) {
         obj.insert(QStringLiteral("animationLinks"), [&]() { QJsonArray a; for (const auto& el : (*cold_.get().animationLinks)) { a.append(toJson_TimelineClipAnimationLinksItem(el)); } return QJsonValue(a); }());
@@ -22004,14 +22094,14 @@ QJsonObject TimelineClip::toJson() const {
     if (cold_.get().generatedMatte.has_value()) {
         obj.insert(QStringLiteral("generatedMatte"), QJsonValue(((cold_.get().generatedMatte->get())).toJson()));
     }
-    if (trackBinding.has_value()) {
-        obj.insert(QStringLiteral("trackBinding"), QJsonValue(((trackBinding->get())).toJson()));
+    if (cold_.get().trackBinding.has_value()) {
+        obj.insert(QStringLiteral("trackBinding"), QJsonValue(((cold_.get().trackBinding->get())).toJson()));
     }
-    if (reframe.has_value()) {
-        obj.insert(QStringLiteral("reframe"), QJsonValue(((reframe->get())).toJson()));
+    if (cold_.get().reframe.has_value()) {
+        obj.insert(QStringLiteral("reframe"), QJsonValue(((cold_.get().reframe->get())).toJson()));
     }
-    if (timeRemap.has_value()) {
-        obj.insert(QStringLiteral("timeRemap"), QJsonValue(((timeRemap->get())).toJson()));
+    if (cold_.get().timeRemap.has_value()) {
+        obj.insert(QStringLiteral("timeRemap"), QJsonValue(((cold_.get().timeRemap->get())).toJson()));
     }
     if (cold_.get().compositionId.has_value()) {
         obj.insert(QStringLiteral("compositionId"), QJsonValue(*cold_.get().compositionId));
@@ -24585,81 +24675,93 @@ const TimelineSequenceResponseCold& TimelineSequenceResponseCold::empty() {
 TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& obj) {
     TimelineSequenceResponse out;
     out.omittedFields_.set();
+    TimelineSequenceResponseCold cold;
+    bool coldTouched = false;
     for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("workingColorSpaceVersion")) {
+            coldTouched = true;
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
-                out.cold_.edit().workingColorSpaceVersion = static_cast<int64_t>(val.toInteger());
+                cold.workingColorSpaceVersion = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("dropFrame")) {
+            coldTouched = true;
             if (val.isBool()) {
-                out.cold_.edit().dropFrame = val.toBool();
+                cold.dropFrame = val.toBool();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("id")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().id = val.toString();
+                cold.id = val.toString();
                 out.setOmitted(Field::Id, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("projectId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().projectId = val.toString();
+                cold.projectId = val.toString();
                 out.setOmitted(Field::ProjectId, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("workflowId")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().workflowId = val.toString();
+                cold.workflowId = val.toString();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("name")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().name = val.toString();
+                cold.name = val.toString();
                 out.setOmitted(Field::Name, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("fps")) {
+            coldTouched = true;
             if (val.isDouble()) {
-                out.cold_.edit().fps = val.toDouble();
+                cold.fps = val.toDouble();
                 out.setOmitted(Field::Fps, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("width")) {
+            coldTouched = true;
             if (val.isDouble()) {
-                out.cold_.edit().width = val.toDouble();
+                cold.width = val.toDouble();
                 out.setOmitted(Field::Width, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("height")) {
+            coldTouched = true;
             if (val.isDouble()) {
-                out.cold_.edit().height = val.toDouble();
+                cold.height = val.toDouble();
                 out.setOmitted(Field::Height, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("durationMs")) {
+            coldTouched = true;
             if (val.isDouble()) {
-                out.cold_.edit().durationMs = val.toDouble();
+                cold.durationMs = val.toDouble();
                 out.setOmitted(Field::DurationMs, false);
             } else {
                 out.extras.insert(key, val);
@@ -24674,8 +24776,9 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
             }
         }
         else if (key == QStringLiteral("trackFolders")) {
+            coldTouched = true;
             if (val.isArray()) {
-                out.cold_.edit().trackFolders = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineTrackFolder>{}; std::vector<TimelineTrackFolder> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineTrackFolder::fromJson(el.toObject())); } return List<TimelineTrackFolder>(v.begin(), v.end()); }();
+                cold.trackFolders = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineTrackFolder>{}; std::vector<TimelineTrackFolder> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineTrackFolder::fromJson(el.toObject())); } return List<TimelineTrackFolder>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
@@ -24697,29 +24800,33 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
             }
         }
         else if (key == QStringLiteral("storyboardMaterializations")) {
+            coldTouched = true;
             if (val.isArray()) {
-                out.cold_.edit().storyboardMaterializations = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineSequenceResponseStoryboardMaterializationsItem>{}; std::vector<TimelineSequenceResponseStoryboardMaterializationsItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineSequenceResponseStoryboardMaterializationsItem::fromJson(el.toObject())); } return List<TimelineSequenceResponseStoryboardMaterializationsItem>(v.begin(), v.end()); }();
+                cold.storyboardMaterializations = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TimelineSequenceResponseStoryboardMaterializationsItem>{}; std::vector<TimelineSequenceResponseStoryboardMaterializationsItem> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TimelineSequenceResponseStoryboardMaterializationsItem::fromJson(el.toObject())); } return List<TimelineSequenceResponseStoryboardMaterializationsItem>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("transcript")) {
+            coldTouched = true;
             if (val.isArray()) {
-                out.cold_.edit().transcript = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TranscriptLine>{}; std::vector<TranscriptLine> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TranscriptLine::fromJson(el.toObject())); } return List<TranscriptLine>(v.begin(), v.end()); }();
+                cold.transcript = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<TranscriptLine>{}; std::vector<TranscriptLine> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(TranscriptLine::fromJson(el.toObject())); } return List<TranscriptLine>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("scriptEnabled")) {
+            coldTouched = true;
             if (val.isBool()) {
-                out.cold_.edit().scriptEnabled = val.toBool();
+                cold.scriptEnabled = val.toBool();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("tempo")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().tempo = Box<TimelineTempo>(TimelineTempo::fromJson(val.toObject()));
+                cold.tempo = Box<TimelineTempo>(TimelineTempo::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
@@ -24732,78 +24839,87 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
             }
         }
         else if (key == QStringLiteral("music")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().music = Box<TimelineMusic>(TimelineMusic::fromJson(val.toObject()));
+                cold.music = Box<TimelineMusic>(TimelineMusic::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("setup")) {
+            coldTouched = true;
             if (val.isObject()) {
-                out.cold_.edit().setup = Box<TimelineSetup>(TimelineSetup::fromJson(val.toObject()));
+                cold.setup = Box<TimelineSetup>(TimelineSetup::fromJson(val.toObject()));
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("templateId")) {
+            coldTouched = true;
             if (val.isNull()) {
-                out.cold_.edit().templateId = Nullable<QString>{std::nullopt};
+                cold.templateId = Nullable<QString>{std::nullopt};
             } else {
                 if (val.isString()) {
-                    out.cold_.edit().templateId = Nullable<QString>{val.toString()};
+                    cold.templateId = Nullable<QString>{val.toString()};
                 } else {
                     out.extras.insert(key, val);
                 }
             }
         }
         else if (key == QStringLiteral("source")) {
+            coldTouched = true;
             if (val.isNull()) {
-                out.cold_.edit().source = Nullable<Box<TimelineSource>>{std::nullopt};
+                cold.source = Nullable<Box<TimelineSource>>{std::nullopt};
             } else {
                 if (val.isObject()) {
-                    out.cold_.edit().source = Nullable<Box<TimelineSource>>{Box<TimelineSource>(TimelineSource::fromJson(val.toObject()))};
+                    cold.source = Nullable<Box<TimelineSource>>{Box<TimelineSource>(TimelineSource::fromJson(val.toObject()))};
                 } else {
                     out.extras.insert(key, val);
                 }
             }
         }
         else if (key == QStringLiteral("mediaTracks")) {
+            coldTouched = true;
             if (val.isArray()) {
-                out.cold_.edit().mediaTracks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MediaTrack>{}; std::vector<MediaTrack> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MediaTrack::fromJson(el.toObject())); } return List<MediaTrack>(v.begin(), v.end()); }();
+                cold.mediaTracks = [&]() { const QJsonArray a = val.toArray(); if (a.isEmpty()) return List<MediaTrack>{}; std::vector<MediaTrack> v; v.reserve(static_cast<size_t>(a.size())); for (const QJsonValue& el : a) { v.push_back(MediaTrack::fromJson(el.toObject())); } return List<MediaTrack>(v.begin(), v.end()); }();
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("camera2d")) {
+            coldTouched = true;
             if (val.isNull()) {
-                out.cold_.edit().camera2d = Nullable<Box<TimelineCamera2d>>{std::nullopt};
+                cold.camera2d = Nullable<Box<TimelineCamera2d>>{std::nullopt};
             } else {
                 if (val.isObject()) {
-                    out.cold_.edit().camera2d = Nullable<Box<TimelineCamera2d>>{Box<TimelineCamera2d>(TimelineCamera2d::fromJson(val.toObject()))};
+                    cold.camera2d = Nullable<Box<TimelineCamera2d>>{Box<TimelineCamera2d>(TimelineCamera2d::fromJson(val.toObject()))};
                 } else {
                     out.extras.insert(key, val);
                 }
             }
         }
         else if (key == QStringLiteral("createdAt")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().createdAt = val.toString();
+                cold.createdAt = val.toString();
                 out.setOmitted(Field::CreatedAt, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("updatedAt")) {
+            coldTouched = true;
             if (val.isString()) {
-                out.cold_.edit().updatedAt = val.toString();
+                cold.updatedAt = val.toString();
                 out.setOmitted(Field::UpdatedAt, false);
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("schemaVersion")) {
+            coldTouched = true;
             if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
-                out.cold_.edit().schemaVersion = static_cast<int64_t>(val.toInteger());
+                cold.schemaVersion = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
@@ -24812,6 +24928,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
             out.extras.insert(key, val);
         }
     }
+    if (coldTouched) { out.cold_.assign(std::move(cold)); }
     return out;
 }
 

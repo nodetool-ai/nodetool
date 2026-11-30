@@ -1244,7 +1244,7 @@ QJsonObject AssistantSession::executeToolScoped(const QString &name,
       if (clip.idOr() != *resolved) {
         continue;
       }
-      for (const auto &take : clip.versions) {
+      for (const auto &take : clip.versions()) {
         takeIds.append(take.idOr());
       }
     }

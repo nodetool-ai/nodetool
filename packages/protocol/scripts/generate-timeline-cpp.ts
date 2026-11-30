@@ -64,22 +64,28 @@ export const BLOB_STRING_MIN_MAX_LENGTH = 65_536;
  * Split structs (D26). Each listed field stays inline in the struct. Every other
  * field moves to the shared `<Name>Cold` part, which the struct holds in one
  * `ColdPart<T>`. An edit of an inline field copies the inline part only, so list
- * each field that a gesture or a frequent edit writes. A field that a file outside
- * the generator reads as a data member also stays inline until that file reads
- * the getter.
+ * each field that a gesture or a frequent edit writes.
  */
 export const INLINE_FIELDS: Readonly<Record<string, readonly string[]>> = {
   TimelineClip: [
     // Identity, kind and state, read by every lane and projection.
-    "id", "trackId", "startMs", "durationMs", "mediaType", "sourceType", "status", "locked", "versions",
+    "id", "trackId", "startMs", "durationMs", "mediaType", "sourceType", "status", "locked",
     // Written by drag gestures: trim, gain, fades, opacity, transform, notes, controller lanes.
     "inPointMs", "outPointMs", "volumeDb", "fadeInMs", "fadeOutMs", "opacity", "transform", "notes", "controllers",
-    // Effect and keyframe edits, also read as data members by LaneClipModel and TransformGizmoController.
-    "effects", "animations", "timeRemap", "transitionIn", "reframe", "trackBinding"
+    // Written on each step of a keyframe drag or an effect parameter drag.
+    "effects", "animations", "paramCurves", "audioEffects"
   ],
   MidiNote: ["id", "pitch", "velocity", "startTick", "durationTick"],
   TimelineSequenceResponse: ["tracks", "clips", "markers", "master"]
 };
+
+/**
+ * Container branching (D27). Each key is the element type of a `List<T>`, or
+ * `Box<Name>` for the element of `Rows<Name>`. `branch` is the immer B bits of the
+ * inner nodes. `leaf` is the BL bits of the leaves, derived from `branch` when absent.
+ * A smaller B makes each inner node on an edit path smaller and the path longer.
+ */
+export const CONTAINER_BITS: Readonly<Record<string, { branch: number; leaf?: number }>> = {};
 
 /** Root-level array keys that use `Rows<T>` (`immer::flex_vector<Box<T>, Memory>`) (D15). */
 const ROOT_ROWS_FIELDS: ReadonlySet<string> = new Set(["tracks", "clips"]);
@@ -301,8 +307,10 @@ function memberRead(f: FieldDecl): string {
 }
 
 /** The lvalue of field `f` in the struct object `obj`; a cold field copies a shared part first (D26). */
-function memberWrite(obj: string, f: FieldDecl): string {
-  return f.cold ? `${obj}.cold_.edit().${f.cppName}` : `${obj}.${f.cppName}`;
+function memberAssign(obj: string, f: FieldDecl, rhs: string): string {
+  return f.cold
+    ? `${obj}.cold_.edit([&](auto& cold) { cold.${f.cppName} = ${rhs}; });`
+    : `${obj}.${f.cppName} = ${rhs};`;
 }
 
 /** The expression that reads field `f` of the struct object `obj` from outside the struct. */
@@ -1106,7 +1114,6 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     "#include <immer/refcount/refcount_policy.hpp>",
     "",
     "#include <array>",
-    "#include <atomic>",
     "#include <bitset>",
     "#include <cstdint>",
     "#include <memory>",
@@ -1133,26 +1140,41 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     "    immer::spinlock_policy>;",
     "",
     "template <typename T> using Box = immer::box<T, Memory>;",
-    "template <typename T> using List = immer::flex_vector<T, Memory>;",
-    "template <typename T> using Rows = immer::flex_vector<Box<T>, Memory>;",
+    "",
+    "// The immer B and BL bits of the containers of one element type (D27).",
+    "template <typename T>",
+    "struct ListBits {",
+    "    static constexpr immer::detail::rbts::bits_t branch = immer::default_bits;",
+    "    static constexpr immer::detail::rbts::bits_t leaf = immer::detail::rbts::derive_bits_leaf<T, Memory, branch>;",
+    "};",
+    "template <typename T> using List = immer::flex_vector<T, Memory, ListBits<T>::branch, ListBits<T>::leaf>;",
+    "template <typename T> using Rows = List<Box<T>>;",
     "",
     "// The shared part of a split struct (D26): the fields that edits seldom write.",
     "// A copy of the owner shares the part with one reference count. The part is",
     "// absent while every field holds its default, so it allocates nothing then.",
     "// Thread-safe for reads like `Box<T>`. `edit()` writes in place only when this",
-    "// owner holds the only reference, which the acquire load of the count proves.",
+    "// owner holds the only reference, through the move overload of `Box::update`.",
     "template <typename T>",
     "class ColdPart {",
     "public:",
     "    const T& get() const { return box_.has_value() ? box_->get() : T::empty(); }",
-    "    // The part for a write. A part that another owner shares is copied first.",
-    "    T& edit() {",
-    "        if (!box_.has_value() || box_->impl()->refcount.load(std::memory_order_acquire) != 1) {",
-    "            box_ = Box<T>(get());",
+    "    // Calls `fn(T&)` on the part. A part that another owner shares is copied first.",
+    "    template <typename Fn>",
+    "    void edit(Fn&& fn) {",
+    "        if (!box_.has_value()) {",
+    "            T value = T::empty();",
+    "            fn(value);",
+    "            box_ = Box<T>(std::move(value));",
+    "            return;",
     "        }",
-    "        // This owner holds the only reference, so no other reader sees the write.",
-    "        return const_cast<T&>(box_->get());",
+    "        box_ = std::move(*box_).update([&fn](T value) {",
+    "            fn(value);",
+    "            return value;",
+    "        });",
     "    }",
+    "    // Installs a part that the caller built, as `fromJson` does.",
+    "    void assign(T value) { box_ = Box<T>(std::move(value)); }",
     "    bool operator==(const ColdPart& other) const { return &get() == &other.get() || get() == other.get(); }",
     "",
     "private:",
@@ -1185,6 +1207,16 @@ export function emitCpp(walk: WalkResult, headerFileName = "TimelineSchema.h"): 
     h.push(`struct ${s.name};`);
   }
   if (walk.structs.length > 0) h.push("");
+
+  for (const [element, bits] of Object.entries(CONTAINER_BITS)) {
+    const leaf = bits.leaf ?? `immer::detail::rbts::derive_bits_leaf<${element}, Memory, ${bits.branch}>`;
+    h.push("template <>");
+    h.push(`struct ListBits<${element}> {`);
+    h.push(`    static constexpr immer::detail::rbts::bits_t branch = ${bits.branch};`);
+    h.push(`    static constexpr immer::detail::rbts::bits_t leaf = ${leaf};`);
+    h.push("};");
+  }
+  if (Object.keys(CONTAINER_BITS).length > 0) h.push("");
 
   // Enums
   for (const e of walk.enums) {
@@ -1568,9 +1600,11 @@ function emitStructHeader(out: string[], s: StructDecl): void {
   }
   if (s.coldName) {
     out.push("");
-    out.push("    // The fields in `cold_`. Write one with `editCold().<field> = value`, which copies a shared part first.");
+    out.push("    // The fields in `cold_`. Write them with `editCold([&](auto& cold) { cold.<field> = value; })`,");
+    out.push("    // which copies a shared part first.");
     out.push(`    const ${s.coldName}& cold() const { return cold_.get(); }`);
-    out.push(`    ${s.coldName}& editCold() { return cold_.edit(); }`);
+    out.push("    template <typename Fn>");
+    out.push("    void editCold(Fn&& fn) { cold_.edit(std::forward<Fn>(fn)); }");
     for (const f of s.fields) {
       if (f.cold) out.push(`    const ${f.cppType}& ${f.cppName}() const { return cold_.get().${f.cppName}; }`);
     }
@@ -1586,7 +1620,7 @@ function emitStructHeader(out: string[], s: StructDecl): void {
     }
     const setterName = `with${toPascalCase(f.jsonKey)}`;
     const cur = memberRead(f);
-    const field = memberWrite("copy", f);
+    const assign = (rhs: string): string => memberAssign("copy", f, rhs);
     // A malformed input value of the field stays in `extras` until a setter replaces it.
     const keyLiteral = `QStringLiteral(${cppStringLiteral(f.jsonKey)})`;
     const clearBit =
@@ -1594,21 +1628,21 @@ function emitStructHeader(out: string[], s: StructDecl): void {
       ` dropExtrasKey(copy.extras, ${keyLiteral});`;
     if (isBoxedString && !f.nullable && !f.optional) {
       out.push(
-        `    ${s.name} ${setterName}(QString value) const { ${s.name} copy = *this; if (${cur}.get() != value) { ${field} = Box<QString>(std::move(value)); }${clearBit} return copy; }`
+        `    ${s.name} ${setterName}(QString value) const { ${s.name} copy = *this; if (${cur}.get() != value) { ${assign("Box<QString>(std::move(value))")} }${clearBit} return copy; }`
       );
       out.push(
-        `    ${s.name} ${setterName}(const Box<QString>& value) const { ${s.name} copy = *this; if (${cur}.get() != value.get()) { ${field} = value; }${clearBit} return copy; }`
+        `    ${s.name} ${setterName}(const Box<QString>& value) const { ${s.name} copy = *this; if (${cur}.get() != value.get()) { ${assign("value")} }${clearBit} return copy; }`
       );
     } else if (isBoxedString && f.nullable && !f.optional) {
       out.push(
-        `    ${s.name} ${setterName}(std::optional<QString> value) const { ${s.name} copy = *this; if (!value.has_value()) { ${field} = std::nullopt; } else if (!${cur}.has_value() || ${cur}->get() != *value) { ${field} = Box<QString>(std::move(*value)); }${clearBit} return copy; }`
+        `    ${s.name} ${setterName}(std::optional<QString> value) const { ${s.name} copy = *this; if (!value.has_value()) { ${assign("std::nullopt")} } else if (!${cur}.has_value() || ${cur}->get() != *value) { ${assign("Box<QString>(std::move(*value))")} }${clearBit} return copy; }`
       );
       out.push(
-        `    ${s.name} ${setterName}(const Box<QString>& value) const { ${s.name} copy = *this; if (!${cur}.has_value() || ${cur}->get() != value.get()) { ${field} = value; }${clearBit} return copy; }`
+        `    ${s.name} ${setterName}(const Box<QString>& value) const { ${s.name} copy = *this; if (!${cur}.has_value() || ${cur}->get() != value.get()) { ${assign("value")} }${clearBit} return copy; }`
       );
     } else {
       out.push(
-        `    ${s.name} ${setterName}(${f.cppType} value) const { ${s.name} copy = *this; ${field} = std::move(value);${clearBit} return copy; }`
+        `    ${s.name} ${setterName}(${f.cppType} value) const { ${s.name} copy = *this; ${assign("std::move(value)")}${clearBit} return copy; }`
       );
     }
   }
@@ -1902,7 +1936,9 @@ function emitFieldParseBody(out: string[], f: FieldDecl): void {
   const wrapBox = (expr: string): string =>
     f.boxedSubObject ? `Box<${rawBaseCpp}>(${expr})` : expr;
 
-  const target = memberWrite("out", f);
+  // A cold field goes to the local `cold` part, which `fromJson` installs once (D26).
+  const target = f.cold ? `cold.${f.cppName}` : `out.${f.cppName}`;
+  if (f.cold) out.push(`${indent}coldTouched = true;`);
   const assignParsed = (parsedExpr: string, extraIndent: string): void => {
     const wrapped = wrapBox(parsedExpr);
     if (f.optional && f.nullable) {
@@ -1977,6 +2013,10 @@ function emitStructSource(out: string[], s: StructDecl): void {
   if (s.nonOptionalCount > 0) {
     out.push("    out.omittedFields_.set();");
   }
+  if (s.coldName) {
+    out.push(`    ${s.coldName} cold;`);
+    out.push("    bool coldTouched = false;");
+  }
   out.push("    for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {");
   out.push("        const QString& key = it.key();");
   out.push("        const QJsonValue& val = it.value();");
@@ -1996,6 +2036,9 @@ function emitStructSource(out: string[], s: StructDecl): void {
   }
 
   out.push("    }");
+  if (s.coldName) {
+    out.push("    if (coldTouched) { out.cold_.assign(std::move(cold)); }");
+  }
   out.push("    return out;");
   out.push("}", "");
 

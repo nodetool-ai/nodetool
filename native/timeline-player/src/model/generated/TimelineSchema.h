@@ -45,7 +45,6 @@
 #include <immer/refcount/refcount_policy.hpp>
 
 #include <array>
-#include <atomic>
 #include <bitset>
 #include <cstdint>
 #include <memory>
@@ -72,26 +71,41 @@ using Memory = immer::memory_policy<
     immer::spinlock_policy>;
 
 template <typename T> using Box = immer::box<T, Memory>;
-template <typename T> using List = immer::flex_vector<T, Memory>;
-template <typename T> using Rows = immer::flex_vector<Box<T>, Memory>;
+
+// The immer B and BL bits of the containers of one element type (D27).
+template <typename T>
+struct ListBits {
+    static constexpr immer::detail::rbts::bits_t branch = immer::default_bits;
+    static constexpr immer::detail::rbts::bits_t leaf = immer::detail::rbts::derive_bits_leaf<T, Memory, branch>;
+};
+template <typename T> using List = immer::flex_vector<T, Memory, ListBits<T>::branch, ListBits<T>::leaf>;
+template <typename T> using Rows = List<Box<T>>;
 
 // The shared part of a split struct (D26): the fields that edits seldom write.
 // A copy of the owner shares the part with one reference count. The part is
 // absent while every field holds its default, so it allocates nothing then.
 // Thread-safe for reads like `Box<T>`. `edit()` writes in place only when this
-// owner holds the only reference, which the acquire load of the count proves.
+// owner holds the only reference, through the move overload of `Box::update`.
 template <typename T>
 class ColdPart {
 public:
     const T& get() const { return box_.has_value() ? box_->get() : T::empty(); }
-    // The part for a write. A part that another owner shares is copied first.
-    T& edit() {
-        if (!box_.has_value() || box_->impl()->refcount.load(std::memory_order_acquire) != 1) {
-            box_ = Box<T>(get());
+    // Calls `fn(T&)` on the part. A part that another owner shares is copied first.
+    template <typename Fn>
+    void edit(Fn&& fn) {
+        if (!box_.has_value()) {
+            T value = T::empty();
+            fn(value);
+            box_ = Box<T>(std::move(value));
+            return;
         }
-        // This owner holds the only reference, so no other reader sees the write.
-        return const_cast<T&>(box_->get());
+        box_ = std::move(*box_).update([&fn](T value) {
+            fn(value);
+            return value;
+        });
     }
+    // Installs a part that the caller built, as `fromJson` does.
+    void assign(T value) { box_ = Box<T>(std::move(value)); }
     bool operator==(const ColdPart& other) const { return &get() == &other.get() || get() == other.get(); }
 
 private:
@@ -7850,9 +7864,11 @@ struct MidiNote {
     bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
     void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
 
-    // The fields in `cold_`. Write one with `editCold().<field> = value`, which copies a shared part first.
+    // The fields in `cold_`. Write them with `editCold([&](auto& cold) { cold.<field> = value; })`,
+    // which copies a shared part first.
     const MidiNoteCold& cold() const { return cold_.get(); }
-    MidiNoteCold& editCold() { return cold_.edit(); }
+    template <typename Fn>
+    void editCold(Fn&& fn) { cold_.edit(std::forward<Fn>(fn)); }
     const std::optional<bool>& muted() const { return cold_.get().muted; }
     const std::optional<int64_t>& channel() const { return cold_.get().channel; }
     const std::optional<int64_t>& releaseVelocity() const { return cold_.get().releaseVelocity; }
@@ -8058,12 +8074,12 @@ struct TimelineClipCold {
     std::optional<QString> beatId{};
     std::optional<bool> muted{};
     std::optional<bool> hidden{};
+    List<ClipVersion> versions{};
     std::optional<TimelineClipBlendMode> blendMode{};
     std::optional<double> speedMultiplier{};
     std::optional<bool> speedBaked{};
     std::optional<ClipFadeShapeEnum> fadeInShape{};
     std::optional<ClipFadeShapeEnum> fadeOutShape{};
-    std::optional<List<ClipAudioEffect>> audioEffects{};
     std::optional<ClipAudioRole> audioRole{};
     std::optional<Box<ClipBypassedFixedEffects>> bypassedFixedEffects{};
     std::optional<Box<ClipLayout>> layout{};
@@ -8074,6 +8090,7 @@ struct TimelineClipCold {
     std::optional<Box<TimelineClipTemporalEcho>> temporalEcho{};
     std::optional<double> borderRadius{};
     std::optional<Box<ClipCrop>> crop{};
+    std::optional<Box<ClipTransition>> transitionIn{};
     std::optional<Box<ClipTextStyle>> textStyle{};
     std::optional<Box<ClipShapeStyle>> shapeStyle{};
     std::optional<Box<ClipModel3DStyle>> model3dStyle{};
@@ -8081,13 +8098,15 @@ struct TimelineClipCold {
     std::optional<QString> speaker{};
     std::optional<QString> paragraphId{};
     std::optional<QString> labelColor{};
-    std::optional<List<AnimationPropertyCurve>> paramCurves{};
     std::optional<List<TimelineClipAnimationLinksItem>> animationLinks{};
     std::optional<QString> parentId{};
     std::optional<QString> sourceScene{};
     std::optional<Box<ClipMask>> mask{};
     std::optional<Box<ClipMatte>> matte{};
     std::optional<Box<ClipGeneratedMatte>> generatedMatte{};
+    std::optional<Box<TrackBinding>> trackBinding{};
+    std::optional<Box<ClipReframe>> reframe{};
+    std::optional<Box<ClipTimeRemap>> timeRemap{};
     std::optional<QString> compositionId{};
     std::optional<QJsonValue> compositionParams{};
     std::optional<Box<ClipHarmony>> harmony{};
@@ -8111,18 +8130,15 @@ struct TimelineClip {
     TimelineClipSourceType sourceType{};
     TimelineClipStatus status{};
     bool locked{};
-    List<ClipVersion> versions{};
     std::optional<double> opacity{};
     std::optional<double> volumeDb{};
     std::optional<double> fadeInMs{};
     std::optional<double> fadeOutMs{};
+    std::optional<List<ClipAudioEffect>> audioEffects{};
     std::optional<Box<ClipTransform>> transform{};
     std::optional<List<ClipEffect>> effects{};
-    std::optional<Box<ClipTransition>> transitionIn{};
     std::optional<List<ClipAnimation>> animations{};
-    std::optional<Box<TrackBinding>> trackBinding{};
-    std::optional<Box<ClipReframe>> reframe{};
-    std::optional<Box<ClipTimeRemap>> timeRemap{};
+    std::optional<List<AnimationPropertyCurve>> paramCurves{};
     std::optional<List<MidiNote>> notes{};
     std::optional<List<MidiControllerLane>> controllers{};
     ColdPart<TimelineClipCold> cold_{};
@@ -8135,9 +8151,11 @@ struct TimelineClip {
     bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
     void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
 
-    // The fields in `cold_`. Write one with `editCold().<field> = value`, which copies a shared part first.
+    // The fields in `cold_`. Write them with `editCold([&](auto& cold) { cold.<field> = value; })`,
+    // which copies a shared part first.
     const TimelineClipCold& cold() const { return cold_.get(); }
-    TimelineClipCold& editCold() { return cold_.edit(); }
+    template <typename Fn>
+    void editCold(Fn&& fn) { cold_.edit(std::forward<Fn>(fn)); }
     const QString& name() const { return cold_.get().name; }
     const std::optional<double>& loopLengthMs() const { return cold_.get().loopLengthMs; }
     const std::optional<int64_t>& transpose() const { return cold_.get().transpose; }
@@ -8179,12 +8197,12 @@ struct TimelineClip {
     const std::optional<QString>& beatId() const { return cold_.get().beatId; }
     const std::optional<bool>& muted() const { return cold_.get().muted; }
     const std::optional<bool>& hidden() const { return cold_.get().hidden; }
+    const List<ClipVersion>& versions() const { return cold_.get().versions; }
     const std::optional<TimelineClipBlendMode>& blendMode() const { return cold_.get().blendMode; }
     const std::optional<double>& speedMultiplier() const { return cold_.get().speedMultiplier; }
     const std::optional<bool>& speedBaked() const { return cold_.get().speedBaked; }
     const std::optional<ClipFadeShapeEnum>& fadeInShape() const { return cold_.get().fadeInShape; }
     const std::optional<ClipFadeShapeEnum>& fadeOutShape() const { return cold_.get().fadeOutShape; }
-    const std::optional<List<ClipAudioEffect>>& audioEffects() const { return cold_.get().audioEffects; }
     const std::optional<ClipAudioRole>& audioRole() const { return cold_.get().audioRole; }
     const std::optional<Box<ClipBypassedFixedEffects>>& bypassedFixedEffects() const { return cold_.get().bypassedFixedEffects; }
     const std::optional<Box<ClipLayout>>& layout() const { return cold_.get().layout; }
@@ -8195,6 +8213,7 @@ struct TimelineClip {
     const std::optional<Box<TimelineClipTemporalEcho>>& temporalEcho() const { return cold_.get().temporalEcho; }
     const std::optional<double>& borderRadius() const { return cold_.get().borderRadius; }
     const std::optional<Box<ClipCrop>>& crop() const { return cold_.get().crop; }
+    const std::optional<Box<ClipTransition>>& transitionIn() const { return cold_.get().transitionIn; }
     const std::optional<Box<ClipTextStyle>>& textStyle() const { return cold_.get().textStyle; }
     const std::optional<Box<ClipShapeStyle>>& shapeStyle() const { return cold_.get().shapeStyle; }
     const std::optional<Box<ClipModel3DStyle>>& model3dStyle() const { return cold_.get().model3dStyle; }
@@ -8202,13 +8221,15 @@ struct TimelineClip {
     const std::optional<QString>& speaker() const { return cold_.get().speaker; }
     const std::optional<QString>& paragraphId() const { return cold_.get().paragraphId; }
     const std::optional<QString>& labelColor() const { return cold_.get().labelColor; }
-    const std::optional<List<AnimationPropertyCurve>>& paramCurves() const { return cold_.get().paramCurves; }
     const std::optional<List<TimelineClipAnimationLinksItem>>& animationLinks() const { return cold_.get().animationLinks; }
     const std::optional<QString>& parentId() const { return cold_.get().parentId; }
     const std::optional<QString>& sourceScene() const { return cold_.get().sourceScene; }
     const std::optional<Box<ClipMask>>& mask() const { return cold_.get().mask; }
     const std::optional<Box<ClipMatte>>& matte() const { return cold_.get().matte; }
     const std::optional<Box<ClipGeneratedMatte>>& generatedMatte() const { return cold_.get().generatedMatte; }
+    const std::optional<Box<TrackBinding>>& trackBinding() const { return cold_.get().trackBinding; }
+    const std::optional<Box<ClipReframe>>& reframe() const { return cold_.get().reframe; }
+    const std::optional<Box<ClipTimeRemap>>& timeRemap() const { return cold_.get().timeRemap; }
     const std::optional<QString>& compositionId() const { return cold_.get().compositionId; }
     const std::optional<QJsonValue>& compositionParams() const { return cold_.get().compositionParams; }
     const std::optional<Box<ClipHarmony>>& harmony() const { return cold_.get().harmony; }
@@ -8219,14 +8240,14 @@ struct TimelineClip {
     bool operator==(const TimelineClip&) const = default;
     TimelineClip withId(QString value) const { TimelineClip copy = *this; copy.id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
     TimelineClip withTrackId(QString value) const { TimelineClip copy = *this; copy.trackId = std::move(value); copy.setOmitted(Field::TrackId, false); dropExtrasKey(copy.extras, QStringLiteral("trackId")); return copy; }
-    TimelineClip withName(QString value) const { TimelineClip copy = *this; copy.cold_.edit().name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
+    TimelineClip withName(QString value) const { TimelineClip copy = *this; copy.cold_.edit([&](auto& cold) { cold.name = std::move(value); }); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
     TimelineClip withStartMs(double value) const { TimelineClip copy = *this; copy.startMs = std::move(value); copy.setOmitted(Field::StartMs, false); dropExtrasKey(copy.extras, QStringLiteral("startMs")); return copy; }
     TimelineClip withDurationMs(double value) const { TimelineClip copy = *this; copy.durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
     TimelineClip withMediaType(TimelineClipMediaType value) const { TimelineClip copy = *this; copy.mediaType = std::move(value); copy.setOmitted(Field::MediaType, false); dropExtrasKey(copy.extras, QStringLiteral("mediaType")); return copy; }
     TimelineClip withSourceType(TimelineClipSourceType value) const { TimelineClip copy = *this; copy.sourceType = std::move(value); copy.setOmitted(Field::SourceType, false); dropExtrasKey(copy.extras, QStringLiteral("sourceType")); return copy; }
     TimelineClip withStatus(TimelineClipStatus value) const { TimelineClip copy = *this; copy.status = std::move(value); copy.setOmitted(Field::Status, false); dropExtrasKey(copy.extras, QStringLiteral("status")); return copy; }
     TimelineClip withLocked(bool value) const { TimelineClip copy = *this; copy.locked = std::move(value); copy.setOmitted(Field::Locked, false); dropExtrasKey(copy.extras, QStringLiteral("locked")); return copy; }
-    TimelineClip withVersions(List<ClipVersion> value) const { TimelineClip copy = *this; copy.versions = std::move(value); copy.setOmitted(Field::Versions, false); dropExtrasKey(copy.extras, QStringLiteral("versions")); return copy; }
+    TimelineClip withVersions(List<ClipVersion> value) const { TimelineClip copy = *this; copy.cold_.edit([&](auto& cold) { cold.versions = std::move(value); }); copy.setOmitted(Field::Versions, false); dropExtrasKey(copy.extras, QStringLiteral("versions")); return copy; }
 
     static TimelineClip fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;
@@ -9283,9 +9304,11 @@ struct TimelineSequenceResponse {
     bool has(Field field) const { return !omittedFields_.test(static_cast<std::size_t>(field)); }
     void setOmitted(Field field, bool omitted = true) { omittedFields_.set(static_cast<std::size_t>(field), omitted); }
 
-    // The fields in `cold_`. Write one with `editCold().<field> = value`, which copies a shared part first.
+    // The fields in `cold_`. Write them with `editCold([&](auto& cold) { cold.<field> = value; })`,
+    // which copies a shared part first.
     const TimelineSequenceResponseCold& cold() const { return cold_.get(); }
-    TimelineSequenceResponseCold& editCold() { return cold_.edit(); }
+    template <typename Fn>
+    void editCold(Fn&& fn) { cold_.edit(std::forward<Fn>(fn)); }
     const std::optional<int64_t>& workingColorSpaceVersion() const { return cold_.get().workingColorSpaceVersion; }
     const std::optional<bool>& dropFrame() const { return cold_.get().dropFrame; }
     const QString& id() const { return cold_.get().id; }
@@ -9312,18 +9335,18 @@ struct TimelineSequenceResponse {
     const std::optional<int64_t>& schemaVersion() const { return cold_.get().schemaVersion; }
 
     bool operator==(const TimelineSequenceResponse&) const = default;
-    TimelineSequenceResponse withId(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().id = std::move(value); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
-    TimelineSequenceResponse withProjectId(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().projectId = std::move(value); copy.setOmitted(Field::ProjectId, false); dropExtrasKey(copy.extras, QStringLiteral("projectId")); return copy; }
-    TimelineSequenceResponse withName(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().name = std::move(value); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
-    TimelineSequenceResponse withFps(double value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().fps = std::move(value); copy.setOmitted(Field::Fps, false); dropExtrasKey(copy.extras, QStringLiteral("fps")); return copy; }
-    TimelineSequenceResponse withWidth(double value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().width = std::move(value); copy.setOmitted(Field::Width, false); dropExtrasKey(copy.extras, QStringLiteral("width")); return copy; }
-    TimelineSequenceResponse withHeight(double value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().height = std::move(value); copy.setOmitted(Field::Height, false); dropExtrasKey(copy.extras, QStringLiteral("height")); return copy; }
-    TimelineSequenceResponse withDurationMs(double value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().durationMs = std::move(value); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
+    TimelineSequenceResponse withId(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit([&](auto& cold) { cold.id = std::move(value); }); copy.setOmitted(Field::Id, false); dropExtrasKey(copy.extras, QStringLiteral("id")); return copy; }
+    TimelineSequenceResponse withProjectId(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit([&](auto& cold) { cold.projectId = std::move(value); }); copy.setOmitted(Field::ProjectId, false); dropExtrasKey(copy.extras, QStringLiteral("projectId")); return copy; }
+    TimelineSequenceResponse withName(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit([&](auto& cold) { cold.name = std::move(value); }); copy.setOmitted(Field::Name, false); dropExtrasKey(copy.extras, QStringLiteral("name")); return copy; }
+    TimelineSequenceResponse withFps(double value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit([&](auto& cold) { cold.fps = std::move(value); }); copy.setOmitted(Field::Fps, false); dropExtrasKey(copy.extras, QStringLiteral("fps")); return copy; }
+    TimelineSequenceResponse withWidth(double value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit([&](auto& cold) { cold.width = std::move(value); }); copy.setOmitted(Field::Width, false); dropExtrasKey(copy.extras, QStringLiteral("width")); return copy; }
+    TimelineSequenceResponse withHeight(double value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit([&](auto& cold) { cold.height = std::move(value); }); copy.setOmitted(Field::Height, false); dropExtrasKey(copy.extras, QStringLiteral("height")); return copy; }
+    TimelineSequenceResponse withDurationMs(double value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit([&](auto& cold) { cold.durationMs = std::move(value); }); copy.setOmitted(Field::DurationMs, false); dropExtrasKey(copy.extras, QStringLiteral("durationMs")); return copy; }
     TimelineSequenceResponse withTracks(Rows<TimelineTrack> value) const { TimelineSequenceResponse copy = *this; copy.tracks = std::move(value); copy.setOmitted(Field::Tracks, false); dropExtrasKey(copy.extras, QStringLiteral("tracks")); return copy; }
     TimelineSequenceResponse withClips(Rows<TimelineClip> value) const { TimelineSequenceResponse copy = *this; copy.clips = std::move(value); copy.setOmitted(Field::Clips, false); dropExtrasKey(copy.extras, QStringLiteral("clips")); return copy; }
     TimelineSequenceResponse withMarkers(List<TimelineMarker> value) const { TimelineSequenceResponse copy = *this; copy.markers = std::move(value); copy.setOmitted(Field::Markers, false); dropExtrasKey(copy.extras, QStringLiteral("markers")); return copy; }
-    TimelineSequenceResponse withCreatedAt(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().createdAt = std::move(value); copy.setOmitted(Field::CreatedAt, false); dropExtrasKey(copy.extras, QStringLiteral("createdAt")); return copy; }
-    TimelineSequenceResponse withUpdatedAt(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit().updatedAt = std::move(value); copy.setOmitted(Field::UpdatedAt, false); dropExtrasKey(copy.extras, QStringLiteral("updatedAt")); return copy; }
+    TimelineSequenceResponse withCreatedAt(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit([&](auto& cold) { cold.createdAt = std::move(value); }); copy.setOmitted(Field::CreatedAt, false); dropExtrasKey(copy.extras, QStringLiteral("createdAt")); return copy; }
+    TimelineSequenceResponse withUpdatedAt(QString value) const { TimelineSequenceResponse copy = *this; copy.cold_.edit([&](auto& cold) { cold.updatedAt = std::move(value); }); copy.setOmitted(Field::UpdatedAt, false); dropExtrasKey(copy.extras, QStringLiteral("updatedAt")); return copy; }
 
     static TimelineSequenceResponse fromJson(const QJsonObject& obj);
     QJsonObject toJson() const;

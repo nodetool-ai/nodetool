@@ -62,7 +62,7 @@ inline QJsonArray mediaTracksJson(const schema::Document& document) {
 }
 
 inline QJsonObject transitionInJson(const schema::TimelineClip& n) {
-    return n.transitionIn ? schema::toJson_ClipTransition(n.transitionIn->get()).toObject() : n.extras.value(u"transitionIn").toObject();
+    return n.transitionIn() ? schema::toJson_ClipTransition(n.transitionIn()->get()).toObject() : n.extras.value(u"transitionIn").toObject();
 }
 inline QJsonObject cropJson(const schema::TimelineClip& n) { return fieldObject(n.crop(), n.extras, u"crop"); }
 inline QJsonObject textStyleJson(const schema::TimelineClip& n) { return fieldObject(n.textStyle(), n.extras, u"textStyle"); }
@@ -72,7 +72,7 @@ inline QJsonObject layoutJson(const schema::TimelineClip& n) { return fieldObjec
 inline QJsonObject maskJson(const schema::TimelineClip& n) { return fieldObject(n.mask(), n.extras, u"mask"); }
 inline QJsonObject matteJson(const schema::TimelineClip& n) { return fieldObject(n.matte(), n.extras, u"matte"); }
 inline QJsonObject generatedMatteJson(const schema::TimelineClip& n) { return fieldObject(n.generatedMatte(), n.extras, u"generatedMatte"); }
-inline QJsonObject reframeJson(const schema::TimelineClip& n) { return fieldObject(n.reframe, n.extras, u"reframe"); }
+inline QJsonObject reframeJson(const schema::TimelineClip& n) { return fieldObject(n.reframe(), n.extras, u"reframe"); }
 inline QJsonObject steppedTimeJson(const schema::TimelineClip& n) { return fieldObject(n.steppedTime(), n.extras, u"steppedTime"); }
 inline QJsonObject tempoJson(const schema::Document& d) { return fieldObject(d.tempo(), d.extras, u"tempo"); }
 
@@ -86,7 +86,7 @@ inline QJsonObject motionBlurHolder(const schema::TimelineClip& n) {
 // `nt::reframe::renderableReframe` reads. A missing key stays missing.
 inline QJsonObject reframeView(const schema::TimelineClip& n) {
     QJsonObject view;
-    if (n.reframe) { view.insert(QStringLiteral("reframe"), n.reframe->get().toJson()); }
+    if (n.reframe()) { view.insert(QStringLiteral("reframe"), n.reframe()->get().toJson()); }
     else if (n.extras.contains(u"reframe")) { view.insert(QStringLiteral("reframe"), n.extras.value(u"reframe")); }
     if (n.currentAssetId()) { view.insert(QStringLiteral("currentAssetId"), *n.currentAssetId()); }
     else if (n.extras.contains(u"currentAssetId")) { view.insert(QStringLiteral("currentAssetId"), n.extras.value(u"currentAssetId")); }
@@ -113,7 +113,7 @@ inline void setEffectsJson(Clip& clip, const QJsonArray& effects) {
 // Writes the clip's `mask` from a JSON object into the typed node.
 inline void setMaskJson(Clip& clip, const QJsonObject& mask) {
     auto node = clip.node.get();
-    node.editCold().mask = schema::Box<schema::ClipMask>(schema::ClipMask::fromJson(mask));
+    node.editCold([&](auto& cold) { cold.mask = schema::Box<schema::ClipMask>(schema::ClipMask::fromJson(mask)); });
     node.extras.remove(QStringLiteral("mask"));
     clip.node = schema::Box<schema::TimelineClip>(std::move(node));
 }
@@ -167,7 +167,7 @@ inline GeneratedMatteFields generatedMatteFields(const schema::TimelineClip& n) 
 
 // `reframe.trackId` of a clip.
 inline QString reframeTrackId(const schema::TimelineClip& n) {
-    if (n.reframe) { return n.reframe->get().trackIdOr(); }
+    if (n.reframe()) { return n.reframe()->get().trackIdOr(); }
     return n.extras.value(u"reframe").toObject().value(u"trackId").toString();
 }
 

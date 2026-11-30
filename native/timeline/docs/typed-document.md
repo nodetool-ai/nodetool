@@ -555,9 +555,12 @@ moves to a generated `<Name>Cold` struct. The parent holds it in one
 `ColdPart<<Name>Cold> cold_` member:
 
 - A read of a cold field calls its getter, for example `clip.prompt()`.
-- A write uses `clip.editCold().prompt = value`. `editCold()` copies the part
-  when another node shares it, and writes in place when this node holds the
-  only reference.
+- A write uses `clip.editCold([&](auto& cold) { cold.prompt = value; })`.
+  `editCold` calls the move overload of `immer::box::update`, which writes in
+  place when this node holds the only reference and copies the part first when
+  another node shares it. Put all cold writes of one edit in one call: each
+  call after the first moves the whole part out of its box and back.
+- `fromJson` fills a local cold part and installs it once.
 - The part is absent while every cold field holds its default. An absent part
   reads `<Name>Cold::empty()`, an immutable value, so a clip or a note with no
   cold key allocates no part.
@@ -567,11 +570,19 @@ moves to a generated `<Name>Cold` struct. The parent holds it in one
   signatures. A required cold field keeps its `omittedFields_` bit.
 
 The inline fields are the fields that a gesture or a frequent edit writes:
-start, duration, track, trim, gain, fades, opacity, transform, notes and
-controller lanes for a clip, the pitch, timing and velocity of a note, and
-the rows, markers and master channel of the root. The fields that
-`LaneClipModel` and `TransformGizmoController` read as data members also stay
-inline. Unknown keys and the omitted bits stay inline, so `extras` keeps its
+start, duration, track, trim, gain, fades, opacity, transform, notes,
+controller lanes, effects, animations, parameter curves and audio effects for
+a clip, the pitch, timing and velocity of a note, and the rows, markers and
+master channel of the root. A keyframe drag writes `animations` or
+`paramCurves`, and an effect parameter drag writes `effects` or
+`audioEffects`, on each step. In the cold part, each step would copy the
+whole part. Takes (`versions`), `timeRemap`, `transitionIn`, `reframe` and
+`trackBinding` are cold.
+
+An inline field is a public data member, and a cold field has a getter of the
+same name. C++ does not allow a data member and a member function with one
+name, so an inline field has no getter. A move between the two parts changes
+the reads of that field. Unknown keys and the omitted bits stay inline, so `extras` keeps its
 D2 meaning.
 
 Reason: an edit copies the struct that it changes, and each undo step keeps
@@ -584,15 +595,15 @@ Measured on arm64 macOS:
 
 | Measurement | Before | After |
 |---|---:|---:|
-| `sizeof(TimelineClip)` / `TimelineClipCold` | 2,288 / – | 480 / 1,824 |
+| `sizeof(TimelineClip)` / `TimelineClipCold` | 2,288 / – | 464 / 1,840 |
 | `sizeof(MidiNote)` / `MidiNoteCold` | 128 / – | 88 / 56 |
 | `sizeof(Document)` / `TimelineSequenceResponseCold` | 656 / – | 144 / 528 |
-| `bytesKeptPerUndoStep`: `model_change`, `agent` | 3,488 | 1,168 |
-| `bytesKeptPerUndoStep`: `clip_drag` | 6,048 | 1,920 |
-| `bytesKeptPerUndoStep`: `note_patch`, `agent_note_patch`, `undo_redo` | 4,288 | 1,888 |
-| `bytesKeptPerUndoStep`: `note_drag` | 7,360 | 4,000 |
-| Stress load (R9): time, live, heap, `operator new` peak | 20 ms, 8.31 MB, 11.50 MB, 10.03 MB | 20 ms, 7.53 MB, 10.19 MB, 9.26 MB |
-| 100 mixed stress edits (Q10) | 366,240 B | 167,200 B |
+| `bytesKeptPerUndoStep`: `model_change`, `agent` | 3,488 | 1,152 |
+| `bytesKeptPerUndoStep`: `clip_drag` | 6,048 | 1,888 |
+| `bytesKeptPerUndoStep`: `note_patch`, `agent_note_patch`, `undo_redo` | 4,288 | 1,872 |
+| `bytesKeptPerUndoStep`: `note_drag` | 7,360 | 3,984 |
+| Stress load (R9): time, live, heap, `operator new` peak | 20 ms, 8.31 MB, 11.50 MB, 10.03 MB | 19 ms, 7.53 MB, 10.19 MB, 9.26 MB |
+| 100 mixed stress edits (Q10) | 366,240 B | 165,920 B |
 
 The note scenarios keep four inner nodes at 272 B each (1,088 B), which the
 tree depth sets, not the struct sizes.

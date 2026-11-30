@@ -121,7 +121,7 @@ private slots:
         }
         QCOMPARE(roles, (std::vector<std::string>{"drums", "bass", "keyboard", "guitar"}));
         QCOMPARE(nt::music::musicRoleLabel("backing_vocals"), std::string_view("Backing vocals"));
-        const auto& versions = requireValue(parsed.timeline).clips.front().node.get().versions;
+        const auto& versions = requireValue(parsed.timeline).clips.front().node.get().versions();
         const auto repaint = nt::music::musicGeneration(versions[1].toJson());
         QCOMPARE(repaint["task"].toString(), QStringLiteral("repaint"));
         QCOMPARE(repaint["splice"].toObject()["crossfadeFrames"].toInt(), 960);

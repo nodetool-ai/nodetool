@@ -1,4 +1,5 @@
 #include "edit/ClipOps.h"
+#include "edit/TypedEdits.h"
 #include "edit/EditActions.h"
 #include "edit/MusicMoveClip.h"
 #include "edit/groups/GroupOps.h"
@@ -3285,50 +3286,16 @@ QJsonObject applyMusicClipEdit(QJsonObject raw, const QString& operation, const 
     return raw;
 }
 
-namespace {
-// musicResourceId over typed rows: an exact id, a unique 12-character id prefix or a unique name.
-template <typename Rows>
-QString typedResourceId(const Rows& rows, const QString& ref, const QString& kind) {
-    for (const auto& row : rows) {
-        if (row->idOr() == ref) { return ref; }
-    }
-    const auto hex = [](const QString& value) {
-        return std::all_of(value.begin(), value.end(), [](QChar c) { return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f'); });
-    };
-    QString found;
-    for (const auto& row : rows) {
-        const auto id = row->idOr();
-        const bool prefix = ref.size() == 12 && hex(ref) && id.size() == 32 && hex(id) && id.startsWith(ref);
-        if (prefix || (!ref.isEmpty() && row->nameOr().compare(ref, Qt::CaseInsensitive) == 0)) {
-            if (!found.isEmpty()) { throw OpError(("Ambiguous " + kind + ": " + ref).toStdString()); }
-            found = id;
-        }
-    }
-    if (found.isEmpty()) { throw OpError(("No " + kind + ": " + ref).toStdString()); }
-    return found;
-}
-
-// sectionLocked over typed rows: the clip or the first track with its track id is locked.
-bool typedSectionLocked(const schema::Document& doc, const schema::TimelineClip& clip) {
-    if (clip.lockedOr()) { return true; }
-    const auto trackId = clip.trackIdOr();
-    for (const auto& track : doc.tracks) {
-        if (track->idOr() == trackId) { return track->lockedOr(); }
-    }
-    return false;
-}
-}  // namespace
-
 schema::Root applyMusicMoveClip(const schema::Root& root, const QJsonObject& p) {
     if (!root) { return {}; }
     const auto& doc = *root;
-    const auto target = typedResourceId(doc.clips, p.value("clipId").toString(p.value("clip").toString(p.value("target").toString())), "clip");
+    const auto target = resolveResourceId(doc.clips, p.value("clipId").toString(p.value("clip").toString(p.value("target").toString())), "clip");
     const schema::TimelineClip* clip = nullptr;
     for (const auto& row : doc.clips) {
         if (row->idOr() == target) { clip = &row.get(); break; }
     }
     if (!clip) { throw OpError(("No clip: " + target).toStdString()); }
-    if (typedSectionLocked(doc, *clip)) { throw OpError(("Clip is locked: " + clip->nameOr()).toStdString()); }
+    if (sectionLocked(doc, *clip)) { throw OpError(("Clip is locked: " + clip->nameOr()).toStdString()); }
     // moveUnitIds: the target, its descendants and, when linked, every clip of its link group.
     QHash<QString, std::size_t> byId;
     QHash<QString, std::vector<QString>> byLink;
@@ -3357,7 +3324,7 @@ schema::Root applyMusicMoveClip(const schema::Root& root, const QJsonObject& p) 
     double earliest = clip->startMsOr();
     for (const auto& row : doc.clips) {
         if (!moving.count(row->idOr())) { continue; }
-        if (typedSectionLocked(doc, row.get())) { throw OpError(("Clip is locked: " + row->nameOr()).toStdString()); }
+        if (sectionLocked(doc, row.get())) { throw OpError(("Clip is locked: " + row->nameOr()).toStdString()); }
         earliest = std::min(earliest, row->startMsOr());
     }
     // sectionTime reads only the tempo of the document.
@@ -3366,7 +3333,7 @@ schema::Root applyMusicMoveClip(const schema::Root& root, const QJsonObject& p) 
         std::max(-earliest, sectionTime(tempo, p, "atBar", "startMs") - clip->startMsOr()) : 0;
     QString destination;
     if (p.contains("trackId")) {
-        destination = typedResourceId(doc.tracks, p.value("trackId").toString(), "track");
+        destination = resolveResourceId(doc.tracks, p.value("trackId").toString(), "track");
         for (const auto& track : doc.tracks) {
             if (track->idOr() == destination &&
                 (track->lockedOr() || !clipFitsTrack(clip->mediaTypeOr(), track->typeOr()))) {

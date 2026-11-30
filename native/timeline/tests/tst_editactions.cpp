@@ -3,6 +3,7 @@
 // unit, a group tree) and the media-track ownership guard on drops.
 #include "edit/EditActions.h"
 #include "edit/MusicMoveClip.h"
+#include "edit/TimingEdits.h"
 #include "edit/groups/GroupOps.h"
 #include "edit/clipboard/RawDocument.h"
 #include "edit/clipboard/ClipboardOps.h"
@@ -1565,9 +1566,10 @@ private slots:
         QJsonObject raw{{"tracks", QJsonArray{QJsonObject{{"id", "v1"}, {"type", "video"}},
                                              QJsonObject{{"id", "v2"}, {"type", "video"}, {"locked", true}}}},
                         {"clips", QJsonArray{target}}};
-        const auto result = nt::edit::groups::applyGroupEdit("moveClip", raw,
+        const auto root = std::make_shared<const nt::schema::Document>(nt::schema::Document::fromJson(raw));
+        const auto result = nt::edit::timing::overrideEdit("moveClip", root,
             {{"clipId", "c"}, {"deltaMs", 100}, {"toTrackId", "v2"}});
-        QCOMPARE(result, raw);
+        QVERIFY(!result.root);
     }
 
     void startRateStretchStopsEveryLinkedMemberAtTheOrigin_data() {

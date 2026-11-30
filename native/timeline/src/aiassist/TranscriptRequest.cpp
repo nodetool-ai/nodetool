@@ -60,7 +60,7 @@ bool TranscriptRequest::submit(const QString& clipId, const QString& provider, c
     const auto& clip = found->node.get();
     const auto type = clip.mediaTypeOr();
     if ((type != "audio" && type != "video") || clip.currentAssetIdOr().isEmpty()) { return false; }
-    if (clip.timeRemap || clip.extras.value("reverse").toBool()) { m_error = "Transcribe before applying reverse or time remapping."; emit changed(); return false; }
+    if (clip.timeRemap() || clip.extras.value("reverse").toBool()) { m_error = "Transcribe before applying reverse or time remapping."; emit changed(); return false; }
     nt::edit::EditDoc editable;
     for (const auto& row : m_timeline->timeline().clips) { editable.clips.push_back(m_timeline->clipObject(row)); }  // json-boundary: EditDoc takes JSON clips
     for (const auto& box : m_timeline->timeline().document().tracks) { const auto& track = box.get(); editable.tracks.push_back({track.idOr(), track.typeOr(), track.lockedOr()}); }

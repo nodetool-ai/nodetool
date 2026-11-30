@@ -162,7 +162,7 @@ inline const schema::List<schema::TrackEffect>& masterEffects(const Timeline& ti
 // The audio effects of a clip, empty when absent.
 inline const schema::List<schema::ClipAudioEffect>& clipAudioEffects(const schema::TimelineClip& clip) {
     static const schema::List<schema::ClipAudioEffect> none;
-    return clip.audioEffects() ? *clip.audioEffects() : none;
+    return clip.audioEffects ? *clip.audioEffects : none;
 }
 
 // The drum instrument `kit` and `preset`, empty when absent.

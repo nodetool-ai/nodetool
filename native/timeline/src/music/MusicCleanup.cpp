@@ -242,7 +242,7 @@ void MusicCleanup::autosaveChanged() {
     // clean-up: it cancels every deletion.
     bool undone = false;
     for (const auto& clip : m_timeline->timeline().document().clips) {
-        for (const auto& version : clip->versions) {
+        for (const auto& version : clip->versions()) {
             undone = undone || m_removed.contains(removalKey(clip->idOr(), version.idOr()));
         }
     }

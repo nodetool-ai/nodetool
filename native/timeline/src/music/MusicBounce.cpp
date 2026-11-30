@@ -88,13 +88,15 @@ Timeline bounceTimeline(const Timeline& source, BounceKind kind, const std::stri
         // Keyed Volume lives in the parsed scene (Mixer.cpp clipVolumeEnvelope).
         clip.scene.reset();
         auto node = clip.node.get();
-        node.editCold().audioEffects.reset();
+        node.audioEffects.reset();
         node.volumeDb.reset();
         node.fadeInMs.reset();
         node.fadeOutMs.reset();
-        node.editCold().fadeInShape.reset();
-        node.editCold().fadeOutShape.reset();
-        node.editCold().muted.reset();
+        node.editCold([](auto& cold) {
+            cold.fadeInShape.reset();
+            cold.fadeOutShape.reset();
+            cold.muted.reset();
+        });
         dropFields(node, {"audioEffects", "volumeDb", "fadeInMs", "fadeOutMs", "fadeInShape", "fadeOutShape", "muted"});
         clip.node = schema::Box<schema::TimelineClip>(std::move(node));
         clipRows = clipRows.push_back(clip.node);
@@ -111,7 +113,7 @@ Timeline bounceTimeline(const Timeline& source, BounceKind kind, const std::stri
             if (doc.music()) {
                 auto music = **doc.music();
                 music.autoCrossfadeMs = 0.0;
-                doc.editCold().music = schema::Box<schema::TimelineMusic>(std::move(music));
+                doc.editCold([&](auto& cold) { cold.music = schema::Box<schema::TimelineMusic>(std::move(music)); });
             }
             schema::TimelineMasterChannel master = doc.master ? **doc.master : schema::TimelineMasterChannel{};
             master.effects.reset();

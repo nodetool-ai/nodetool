@@ -35,16 +35,8 @@ QJsonObject applyTargetingEdit(const QString& action, QJsonObject raw, const QJs
     const auto id = p.value("clipId").toString();
     auto selected = ids(p.value("selectedIds"));
     if (selected.empty() && p.contains("clipId")) { selected.insert(id); }
-    const bool linked = p.value("linked").toBool(true);
-    const double delta = p.value("deltaMs").toDouble();
     ClipList clips;
-    if (action == u"rippleTrimClipStart") {
-        clips = nt::targeting::rippleTrimClipStart(doc, state, id, delta, linked);
-    } else if (action == u"rippleTrimClipEnd") {
-        const auto value = p.value("maxSourceDurationMs");
-        const auto maximum = value.isDouble() ? std::optional<double>(value.toDouble()) : std::nullopt;
-        clips = nt::targeting::rippleTrimClipEnd(doc, state, id, delta, maximum, linked);
-    } else if (action == u"rippleDeleteSelected") {
+    if (action == u"rippleDeleteSelected") {
         clips = nt::targeting::rippleDeleteSelected(doc, state, selected);
     } else if (action == u"resolveDropAction") {
         clips = nt::targeting::resolveDropAction(doc, state, selected, p.value("mode").toString());

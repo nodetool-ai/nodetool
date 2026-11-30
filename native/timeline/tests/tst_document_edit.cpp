@@ -58,7 +58,7 @@ Root makeSampleRoot() {
            .withSourceType(TimelineClipSourceType::Imported)
            .withStatus(TimelineClipStatus::Generated)
            .withLocked(false);
-    c0.editCold().currentAssetId = QStringLiteral("asset-1");
+    c0.editCold([&](auto& cold) { cold.currentAssetId = QStringLiteral("asset-1"); });
     c0.extras.insert(QStringLiteral("mediaPath"), QStringLiteral("/tmp/video.mp4"));
 
     TimelineClip c1;
@@ -216,7 +216,7 @@ private slots:
         {
             const Root bad = updateClip(validRoot, QStringLiteral("c-1"), [](TimelineClip c) {
                 StepPattern pat;
-                c.editCold().pattern = Box<StepPattern>(pat);
+                c.editCold([&](auto& cold) { cold.pattern = Box<StepPattern>(pat); });
                 return c;
             });
             QVERIFY(!validate(*bad).isEmpty());
@@ -286,7 +286,7 @@ private slots:
         // 5. Unsupported workingColorSpaceVersion
         {
             const Root bad = updateRoot(validRoot, [](Document d) {
-                d.editCold().workingColorSpaceVersion = 2;
+                d.editCold([&](auto& cold) { cold.workingColorSpaceVersion = 2; });
                 return d;
             });
             QVERIFY(!validate(*bad).isEmpty());

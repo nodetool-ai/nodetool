@@ -24,7 +24,7 @@ nt::Timeline pictureTimeline(const nt::Timeline& timeline) {
                 auto matte = clip.node.get().generatedMatte()->get();
                 matte.extras.insert(QStringLiteral("mediaPath"), resolved);
                 auto node = clip.node.get();
-                node.editCold().generatedMatte = nt::schema::Box<nt::schema::ClipGeneratedMatte>(std::move(matte));
+                node.editCold([&](auto& cold) { cold.generatedMatte = nt::schema::Box<nt::schema::ClipGeneratedMatte>(std::move(matte)); });
                 clip.node = nt::schema::Box<nt::schema::TimelineClip>(std::move(node));
             }
         }

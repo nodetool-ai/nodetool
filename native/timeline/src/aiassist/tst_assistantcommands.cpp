@@ -314,7 +314,7 @@ for line in sys.stdin:
         qInfo().noquote() << "JSON adapter edits:" << json.size() << "of"
                           << nt::app::edits().size() + nt::app::editOverrides().size();
         qInfo().noquote() << json.join(u' ');
-        constexpr qsizetype kJsonEditCeiling = 188;
+        constexpr qsizetype kJsonEditCeiling = 168;
         QVERIFY2(json.size() <= kJsonEditCeiling, qPrintable(QString::number(json.size())));
     }
 

@@ -577,7 +577,7 @@ std::vector<const Clip*> expandTemporal(const std::vector<Clip>& clips, std::deq
                 copy.startMs = clip.startMs + index * r.timeStepMs;
                 auto cs = std::make_shared<scene::ClipScene>(s);
                 cs->repeater.reset();
-                preview::editClipNode(copy, [](schema::TimelineClip& n) { n.editCold().layout.reset(); n.extras.remove("layout"); });
+                preview::editClipNode(copy, [](schema::TimelineClip& n) { n.editCold([&](auto& cold) { cold.layout.reset(); }); n.extras.remove("layout"); });
                 const double hue = index * r.hueDegrees, brightness = index * r.brightness;
                 if (hue != 0 || brightness != 0) {
                     cs->anyEnabledEffect = true;
@@ -606,7 +606,7 @@ std::vector<const Clip*> expandTemporal(const std::vector<Clip>& clips, std::deq
                 Clip copy = *instance;
                 copy.id = instance->id + ":echo:" + std::to_string(index);
                 copy.name = instance->name + " echo " + std::to_string(index);
-                preview::editClipNode(copy, [](schema::TimelineClip& n) { n.editCold().layout.reset(); n.extras.remove("layout"); });
+                preview::editClipNode(copy, [](schema::TimelineClip& n) { n.editCold([&](auto& cold) { cold.layout.reset(); }); n.extras.remove("layout"); });
                 copy.startMs = instance->startMs + index * echo.intervalMs;
                 copy.opacity = instance->opacity * std::pow(echo.opacityDecay, index);
                 auto cs = std::make_shared<scene::ClipScene>(is);

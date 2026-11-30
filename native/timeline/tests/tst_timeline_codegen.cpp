@@ -16,7 +16,7 @@
 // An edit copies the inline part of a clip, a note and the root, and each undo
 // step keeps that copy (D26). These ceilings hold the split; lower them when a
 // field moves to the cold part, and raise one only with a measured reason.
-static_assert(sizeof(nt::schema::TimelineClip) <= 480, "TimelineClip grew: move a seldom-written field to TimelineClipCold");
+static_assert(sizeof(nt::schema::TimelineClip) <= 464, "TimelineClip grew: move a seldom-written field to TimelineClipCold");
 static_assert(sizeof(nt::schema::MidiNote) <= 88, "MidiNote grew: move a seldom-written field to MidiNoteCold");
 static_assert(sizeof(nt::schema::Document) <= 144, "Document grew: move a seldom-written field to TimelineSequenceResponseCold");
 
@@ -192,18 +192,18 @@ private slots:
         const TimelineClip moved = clip.withStartMs(20);
         QCOMPARE(&moved.cold(), &clip.cold());
 
-        clip.editCold().prompt = QStringLiteral("q");
+        clip.editCold([&](auto& cold) { cold.prompt = QStringLiteral("q"); });
         QVERIFY(&copy.cold() != &clip.cold());
         QCOMPARE(copy.prompt().value_or(QString()), QStringLiteral("p"));
         QCOMPARE(clip.toJson().value(QStringLiteral("prompt")).toString(), QStringLiteral("q"));
         const TimelineClipCold* unshared = &clip.cold();
-        clip.editCold().model = QStringLiteral("m");
+        clip.editCold([&](auto& cold) { cold.model = QStringLiteral("m"); });
         QCOMPARE(&clip.cold(), unshared);
 
         const TimelineClip plain = TimelineClip::fromJson({{"id", "c"}, {"startMs", 10}});
         QCOMPARE(&plain.cold(), &TimelineClipCold::empty());
         TimelineClip defaults = plain;
-        defaults.editCold().prompt = std::nullopt;
+        defaults.editCold([&](auto& cold) { cold.prompt = std::nullopt; });
         QVERIFY(&defaults.cold() != &plain.cold());
         QVERIFY(defaults == plain);
         QCOMPARE(defaults.toJson(), plain.toJson());
@@ -397,8 +397,8 @@ private slots:
             const auto parsed = nt::schema::TimelineDocument::fromJson(input);
             QCOMPARE(parsed.clips.size(), size_t(1));
             const auto& clip = parsed.clips[0].get();
-            QCOMPARE(clip.versions.size(), size_t(1));
-            const auto& version = clip.versions[0];
+            QCOMPARE(clip.versions().size(), size_t(1));
+            const auto& version = clip.versions()[0];
             QVERIFY(version.candidateId.has_value());
             QCOMPARE(*version.candidateId, QStringLiteral("  cand-42  "));
             QVERIFY(version.productionSnapshot.has_value());

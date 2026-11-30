@@ -422,13 +422,13 @@ private slots:
         QCOMPARE(model.timeline().clips[0].node.get().currentAssetIdOr(), clip["currentAssetId"].toString());
         QCOMPARE(model.timeline().clips[0].mediaPath, replacement.mediaPath);
         QCOMPARE(model.timeline().clips[0].audioPath, replacement.audioPath);
-        QVERIFY(!model.timeline().clips[0].node.get().transitionIn.has_value());
+        QVERIFY(!model.timeline().clips[0].node.get().transitionIn().has_value());
         model.undoStack()->undo();
-        QVERIFY(model.timeline().clips[0].node.get().transitionIn.has_value());
+        QVERIFY(model.timeline().clips[0].node.get().transitionIn().has_value());
         QCOMPARE(model.timeline().clips[0].mediaPath, loaded.timeline->clips[0].mediaPath);
         QCOMPARE(model.timeline().clips[0].audioPath, loaded.timeline->clips[0].audioPath);
         model.undoStack()->redo();
-        QVERIFY(!model.timeline().clips[0].node.get().transitionIn.has_value());
+        QVERIFY(!model.timeline().clips[0].node.get().transitionIn().has_value());
         QCOMPARE(model.timeline().clips[0].mediaPath, replacement.mediaPath);
         QCOMPARE(model.timeline().clips[0].audioPath, replacement.audioPath);
     }

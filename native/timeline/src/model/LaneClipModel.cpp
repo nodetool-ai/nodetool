@@ -459,7 +459,7 @@ QVariant LaneClipModel::data(const QModelIndex& index, int role) const {
     const auto& node = c.node.get();
     const auto activeTake = [&node]() -> const nt::schema::ClipVersion* {
         const nt::schema::ClipVersion* byAsset = nullptr;
-        for (const auto& version : node.versions) {
+        for (const auto& version : node.versions()) {
             const auto& take = version;
             if (take.assetIdOr() != node.currentAssetIdOr()) { continue; }
             if (take.idOr() == node.activeTakeIdOr()) { return &take; }
@@ -486,7 +486,7 @@ QVariant LaneClipModel::data(const QModelIndex& index, int role) const {
     case SpeedBakedRole: return c.speedBaked;
     case HasEffectsRole: return node.effects && !node.effects->empty();
     case HasAnimationsRole: return node.animations && !node.animations->empty();
-    case HasTimeRemapRole: return node.timeRemap.has_value();
+    case HasTimeRemapRole: return node.timeRemap().has_value();
     case AudioRoleRole: return node.audioRoleOr();
     case ClipIdRole: return QString::fromStdString(c.id);
     case NameRole: return QString::fromStdString(c.name);

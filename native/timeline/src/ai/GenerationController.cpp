@@ -414,7 +414,7 @@ QVariantList GenerationController::candidates() const {
         for (const auto& row : m_timeline->timeline().clips) {
             const auto& clip = row.node.get();
             const QJsonValue clipIdValue = clip.has(nt::schema::TimelineClip::Field::Id) ? QJsonValue(clip.id) : clip.extras.value(u"id");
-            for (const auto& item : clip.versions) {
+            for (const auto& item : clip.versions()) {
                 auto version = item.toJson();  // a QML candidate entry
                 const auto clipKey = key(clipIdValue);
                 const auto takeKey = qMakePair(clipKey, key(version.value("id")));
@@ -764,7 +764,7 @@ void GenerationController::regenerateRequest(const QString& clipId, const QStrin
     if (activeRecoveryExists(*m_target)) { setError("A generation is already in progress for this timeline."); return; }
     if (QFile::exists(pendingPath(*m_target, requestId))) { setError("This generation request already exists."); return; }
     for (const auto& row : m_timeline->timeline().clips) {
-        for (const auto& version : row.node.get().versions) {
+        for (const auto& version : row.node.get().versions()) {
             if (version.requestIdOr() == requestId) { setError("This generation request already exists."); return; }
         }
     }

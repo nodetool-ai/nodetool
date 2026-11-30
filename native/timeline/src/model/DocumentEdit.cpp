@@ -191,44 +191,45 @@ schema::TimelineTrack reconcileTrackFields(const schema::TimelineTrack& oldTrack
 
 schema::TimelineClip reconcileClipFields(const schema::TimelineClip& oldClip,
                                          schema::TimelineClip freshClip) {
-    if (oldClip.versions == freshClip.versions) { freshClip.versions = oldClip.versions; }
-    reconcileClipEffects(oldClip.effects, freshClip.effects);
-    reconcileList(oldClip.animations, freshClip.animations);
     reconcileList(oldClip.notes, freshClip.notes);
     reconcileList(oldClip.controllers, freshClip.controllers);
     reconcileBox(oldClip.transform, freshClip.transform);
-    reconcileBox(oldClip.transitionIn, freshClip.transitionIn);
-    reconcileBox(oldClip.trackBinding, freshClip.trackBinding);
-    reconcileBox(oldClip.reframe, freshClip.reframe);
-    reconcileBox(oldClip.timeRemap, freshClip.timeRemap);
+    reconcileClipEffects(oldClip.effects, freshClip.effects);
+    reconcileList(oldClip.animations, freshClip.animations);
+    reconcileList(oldClip.audioEffects, freshClip.audioEffects);
+    reconcileList(oldClip.paramCurves, freshClip.paramCurves);
 
     // The cold part: share the old one when equal, else its lists and boxes (D26).
     if (oldClip.cold_ == freshClip.cold_) {
         freshClip.cold_ = oldClip.cold_;
     } else if (&freshClip.cold() != &schema::TimelineClipCold::empty()) {
         const auto& was = oldClip.cold();
-        auto& cold = freshClip.editCold();
-        reconcileList(was.audioEffects, cold.audioEffects);
-        reconcileList(was.paramCurves, cold.paramCurves);
-        reconcileList(was.animationLinks, cold.animationLinks);
-        reconcileBox(was.quantize, cold.quantize);
-        reconcileBox(was.bypassedFixedEffects, cold.bypassedFixedEffects);
-        reconcileBox(was.layout, cold.layout);
-        reconcileBox(was.flexItem, cold.flexItem);
-        reconcileBox(was.repeater, cold.repeater);
-        reconcileBox(was.motionBlur, cold.motionBlur);
-        reconcileBox(was.steppedTime, cold.steppedTime);
-        reconcileBox(was.temporalEcho, cold.temporalEcho);
-        reconcileBox(was.crop, cold.crop);
-        reconcileBox(was.textStyle, cold.textStyle);
-        reconcileBox(was.shapeStyle, cold.shapeStyle);
-        reconcileBox(was.model3dStyle, cold.model3dStyle);
-        reconcileBox(was.caption, cold.caption);
-        reconcileBox(was.mask, cold.mask);
-        reconcileBox(was.matte, cold.matte);
-        reconcileBox(was.generatedMatte, cold.generatedMatte);
-        reconcileBox(was.harmony, cold.harmony);
-        reconcileBox(was.pattern, cold.pattern);
+        freshClip.editCold([&](auto& cold) {
+            if (was.versions == cold.versions) { cold.versions = was.versions; }
+            reconcileBox(was.transitionIn, cold.transitionIn);
+            reconcileBox(was.trackBinding, cold.trackBinding);
+            reconcileBox(was.reframe, cold.reframe);
+            reconcileBox(was.timeRemap, cold.timeRemap);
+            reconcileList(was.animationLinks, cold.animationLinks);
+            reconcileBox(was.quantize, cold.quantize);
+            reconcileBox(was.bypassedFixedEffects, cold.bypassedFixedEffects);
+            reconcileBox(was.layout, cold.layout);
+            reconcileBox(was.flexItem, cold.flexItem);
+            reconcileBox(was.repeater, cold.repeater);
+            reconcileBox(was.motionBlur, cold.motionBlur);
+            reconcileBox(was.steppedTime, cold.steppedTime);
+            reconcileBox(was.temporalEcho, cold.temporalEcho);
+            reconcileBox(was.crop, cold.crop);
+            reconcileBox(was.textStyle, cold.textStyle);
+            reconcileBox(was.shapeStyle, cold.shapeStyle);
+            reconcileBox(was.model3dStyle, cold.model3dStyle);
+            reconcileBox(was.caption, cold.caption);
+            reconcileBox(was.mask, cold.mask);
+            reconcileBox(was.matte, cold.matte);
+            reconcileBox(was.generatedMatte, cold.generatedMatte);
+            reconcileBox(was.harmony, cold.harmony);
+            reconcileBox(was.pattern, cold.pattern);
+        });
     }
     return freshClip;
 }
@@ -620,16 +621,17 @@ schema::Root reconcile(const schema::Root& oldRoot, const schema::Root& freshRoo
         out.cold_ = oldRoot->cold_;
     } else if (&out.cold() != &schema::TimelineSequenceResponseCold::empty()) {
         const auto& was = oldRoot->cold();
-        auto& cold = out.editCold();
-        reconcileList(was.trackFolders, cold.trackFolders);
-        reconcileList(was.storyboardMaterializations, cold.storyboardMaterializations);
-        reconcileList(was.transcript, cold.transcript);
-        reconcileList(was.mediaTracks, cold.mediaTracks);
-        reconcileBox(was.tempo, cold.tempo);
-        reconcileBox(was.music, cold.music);
-        reconcileBox(was.setup, cold.setup);
-        reconcileNullableBox(was.source, cold.source);
-        reconcileNullableBox(was.camera2d, cold.camera2d);
+        out.editCold([&](auto& cold) {
+            reconcileList(was.trackFolders, cold.trackFolders);
+            reconcileList(was.storyboardMaterializations, cold.storyboardMaterializations);
+            reconcileList(was.transcript, cold.transcript);
+            reconcileList(was.mediaTracks, cold.mediaTracks);
+            reconcileBox(was.tempo, cold.tempo);
+            reconcileBox(was.music, cold.music);
+            reconcileBox(was.setup, cold.setup);
+            reconcileNullableBox(was.source, cold.source);
+            reconcileNullableBox(was.camera2d, cold.camera2d);
+        });
     }
 
     if (out == *oldRoot) {
@@ -878,8 +880,8 @@ nt::Clip projectClip(const schema::TimelineClip& c,
         out.transform = xf;
     }
 
-    if (c.transitionIn) {
-        const QJsonObject trObj = schema::toJson_ClipTransition(c.transitionIn->get()).toObject();
+    if (c.transitionIn()) {
+        const QJsonObject trObj = schema::toJson_ClipTransition(c.transitionIn()->get()).toObject();
         nt::ClipTransitionIn tr;
         tr.type = trObj.value(u"type").toString().toStdString();
         tr.durationMs = trObj.value(u"durationMs").toDouble(0.0);
@@ -887,8 +889,8 @@ nt::Clip projectClip(const schema::TimelineClip& c,
         out.transitionIn = tr;
     }
 
-    if (c.timeRemap) {
-        out.timeRemap = nt::speed::parseTimeRemap(c.timeRemap->get().toJson());
+    if (c.timeRemap()) {
+        out.timeRemap = nt::speed::parseTimeRemap(c.timeRemap()->get().toJson());
     }
 
     if (prevClip && changedFields && !clipSceneFieldsChanged(*changedFields)) {

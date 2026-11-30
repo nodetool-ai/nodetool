@@ -53,7 +53,7 @@ QString paramCurveNote(const nt::Timeline& timeline) {
     QStringList names;
     int clips = 0;
     for (const auto& clip : timeline.clips) {
-        const auto& curves = clip.node.get().paramCurves();
+        const auto& curves = clip.node.get().paramCurves;
         clips += curves && !curves->empty() ? 1 : 0;
         if (!curves) { continue; }
         for (const auto& curve : *curves) {

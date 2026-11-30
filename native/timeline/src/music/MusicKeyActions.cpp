@@ -34,7 +34,7 @@ bool stepTake(ClipGestureController& gestures, int step) {
     if (!timeline || !range || !range->active()) return false;
     const auto* clip = clipUnderRange(timeline->timeline(), *range);
     if (!clip) return false;
-    const auto& versions = clip->versions;
+    const auto& versions = clip->versions();
     const auto count = static_cast<qsizetype>(versions.size());
     if (count < 2) return false;
     // The take the clip plays: its activeTakeId when that take holds its asset, else the take that does.

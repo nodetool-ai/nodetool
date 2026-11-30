@@ -1,4 +1,5 @@
 #include "app/EditRegistry.h"
+#include "edit/TimingEdits.h"
 #include "edit/groups/GroupOps.h"
 #include "edit/targeting/TrackTargeting.h"
 #include <QJsonArray>
@@ -6,6 +7,8 @@
 #include <QtTest>
 
 namespace {
+// A typed edit writes the schema defaults into the clips that it changes.
+QJsonObject normalized(const QJsonObject& raw) { return nt::schema::Document::fromJson(raw).toJson(); }
 const QStringList rippleNames{"rippleDeleteSelected", "rippleTrimClipStart", "rippleTrimClipEnd", "closeGapAt"};
 QJsonObject clip(const QString& id, const QString& track, double start, double duration) {
     return {{"id", id}, {"trackId", track}, {"startMs", start}, {"durationMs", duration},
@@ -150,11 +153,16 @@ private slots:
         auto explicitPayload = payload(action);
         explicitPayload.insert("untargetedTrackIds", QJsonArray{});
         explicitPayload.insert("syncLockOffTrackIds", QJsonArray{"A2"});
-        const auto expected = nt::edit::groups::applyGroupEdit(action, before, explicitPayload);
+        // The ripple trims of a group are typed: compare the registry entry with a direct call.
+        const auto expected = action.startsWith(u"rippleTrim")
+            ? nt::app::applyTypedToRaw(before, [&](const nt::schema::Root& root) {
+                  return nt::edit::timing::overrideEdit(action, root, explicitPayload);
+              })
+            : nt::edit::groups::applyGroupEdit(action, before, explicitPayload);
         QVERIFY(expected != before);
         const auto edit = nt::app::findEdit(action);
         QVERIFY(edit);
-        QCOMPARE(edit(before, implicitState ? payload(action) : explicitPayload), expected);
+        QCOMPARE(normalized(edit(before, implicitState ? payload(action) : explicitPayload)), normalized(expected));
         QCOMPARE(trackClips(expected, "A2"), trackClips(before, "A2"));
     }
     void primaryDeterminesTrimRoute() {

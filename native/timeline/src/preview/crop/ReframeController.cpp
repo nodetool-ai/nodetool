@@ -149,7 +149,7 @@ bool ReframeController::hasReframe(const QStringList& selection) const {
     const auto id = selection.first().toStdString();
     const auto clip = std::ranges::find(timeline.clips, id, &nt::Clip::id);
     return clip != timeline.clips.end() &&
-           nt::preview::fieldPresent(clip->node.get().reframe, clip->node.get().extras, u"reframe") &&
+           nt::preview::fieldPresent(clip->node.get().reframe(), clip->node.get().extras, u"reframe") &&
            (clip->mediaType == nt::MediaType::Video || clip->mediaType == nt::MediaType::Image ||
             clip->node.get().mediaTypeOr() == "overlay");
 }
@@ -162,7 +162,7 @@ QVariantMap ReframeController::previewState(const QStringList& selection, double
     const auto id = selection.first().toStdString();
     const auto clip = std::ranges::find(timeline.clips, id, &nt::Clip::id);
     if (clip == timeline.clips.end() ||
-        !nt::preview::fieldPresent(clip->node.get().reframe, clip->node.get().extras, u"reframe") ||
+        !nt::preview::fieldPresent(clip->node.get().reframe(), clip->node.get().extras, u"reframe") ||
         (clip->mediaType != nt::MediaType::Video && clip->mediaType != nt::MediaType::Image &&
          clip->node.get().mediaTypeOr() != "overlay")) {
         return {};

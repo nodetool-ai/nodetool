@@ -776,7 +776,7 @@ QString MusicJobs::regenerate(const QString& clipId, const QString& takeId, bool
     const auto* found = m_timeline->findClip(clipId);
     const schema::TimelineClip& clipNode = found ? found->node.get() : *nt::emptyClipNode();
     schema::ClipVersion versionNode;
-    for (const auto& candidate : clipNode.versions) {
+    for (const auto& candidate : clipNode.versions()) {
         if (candidate.idOr() == takeId) versionNode = candidate;
     }
     const QJsonObject clip = found ? m_timeline->clipObject(*found) : QJsonObject{};  // json-boundary: the job record stores the clip as JSON
@@ -1200,7 +1200,7 @@ void MusicJobs::placed(const QString& jobId, const QString& requestId, bool rein
     if (present) {
         // A repeated placement after a reopen: every take is on the clip already.
         QSet<QString> held;
-        for (const auto& version : m_timeline->findClip(job->clipId)->node.get().versions) {
+        for (const auto& version : m_timeline->findClip(job->clipId)->node.get().versions()) {
             held.insert(version.assetIdOr());
         }
         for (const auto& value : takes) alreadyPlaced = alreadyPlaced && held.contains(value.toObject().value("assetId").toString());
@@ -1211,7 +1211,7 @@ void MusicJobs::placed(const QString& jobId, const QString& requestId, bool rein
         const auto* clip = m_timeline->findClip(job->clipId);
         if (clip) {
             const auto& node = clip->node.get();
-            for (const auto& version : node.versions) {
+            for (const auto& version : node.versions()) {
                 if (version.idOr() == node.activeTakeIdOr()) {
                     activeLabel = version.labelOr();
                 }

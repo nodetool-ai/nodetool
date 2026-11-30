@@ -12,7 +12,7 @@ void decorateCrop(ActiveLayer& layer, const Clip& clip, const SceneDecorationCon
     }
     auto crop = nt::reframe::cropAt(clip, context.timeMs);
     const auto& node = clip.node.get();
-    if (nt::preview::fieldPresent(node.reframe, node.extras, u"reframe")) {
+    if (nt::preview::fieldPresent(node.reframe(), node.extras, u"reframe")) {
         QJsonObject reframeTrack;
         const auto trackId = nt::preview::reframeTrackId(node);
         if (!trackId.isEmpty()) {

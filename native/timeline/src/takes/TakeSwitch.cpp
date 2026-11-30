@@ -102,7 +102,7 @@ QString takeBadge(const schema::TimelineClip& clip) {
     int assetMatch = -1;
     int idMatch = -1;
     int both = -1;
-    for (const auto& take : clip.versions) {
+    for (const auto& take : clip.versions()) {
         if (take.statusOr() != u"success" || take.assetIdOr().isEmpty()) { continue; }
         const bool sameAsset = !asset.isEmpty() && take.assetIdOr() == asset;
         const bool sameId = !active.isEmpty() && take.idOr() == active;
