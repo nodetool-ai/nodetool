@@ -44,7 +44,12 @@ export interface JudgeGoalOptions {
 }
 
 const JUDGE_MAX_TOKENS = 700;
-const MAX_VALUE_CHARS = 4000;
+/**
+ * Room for a whole generated document. An SVG scene of a few dozen shapes runs
+ * past 6k characters, and a judge shown only its first 4k could not see the
+ * shapes the goal named and failed a correct run.
+ */
+const MAX_VALUE_CHARS = 16000;
 
 const SYSTEM_PROMPT = `You grade the output of an automated workflow run.
 

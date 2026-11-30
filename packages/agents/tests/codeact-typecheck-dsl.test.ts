@@ -99,15 +99,34 @@ return r.output("mask");`)
     expect(diagnostic.message).toContain(`'"mask"'`);
   });
 
-  it("reports a model ref picked for another capability", () => {
+  it("accepts one image wired into a list[image] input", () => {
+    // The runner wraps a single value in a one-element list.
+    const result = check(`import { imageInput } from "${DSL}/nodetool.input";
+import { imageToImage } from "${DSL}/nodetool.image";
+const photo = imageInput({ name: "photo" });
+const model = { type: "image_model", provider: "fal_ai", id: "fal-ai/flux/dev/image-to-image" };
+return imageToImage({ image: photo.output(), prompt: "blue", model });`);
+    expect(result.status).toBe("ok");
+  });
+
+  it("says a handle needs no second .output()", () => {
     const [diagnostic] = errorsOf(
-      check(`import { textToImage } from "${DSL}/nodetool.image";
-return textToImage({
-  prompt: "a fox",
-  model: { type: "language_model", provider: "openai", id: "gpt-5" }
-});`)
+      check(`import { imageInput } from "${DSL}/nodetool.input";
+import { resizeImage } from "${DSL}/nodetool.image";
+const photo = imageInput({ name: "photo" });
+return resizeImage({ image: photo.output().output() });`)
     );
-    expect(diagnostic.message).toContain('"image_model"');
+    expect(diagnostic.message).toContain("already an output handle");
+  });
+
+  it("accepts a model ref held in a variable", () => {
+    // JavaScript widens the `type` literal of a const object to string, so a
+    // literal-only `type` rejected every ref an agent assigned before use.
+    // validate_workflow reports a ref picked for another capability instead.
+    const result = check(`import { textToImage } from "${DSL}/nodetool.image";
+const model = { type: "image_model", provider: "fal", id: "fal-ai/flux/schnell" };
+return textToImage({ prompt: "a fox", model });`);
+    expect(result.status).toBe("ok");
   });
 
   it("passes a valid program and ignores what is not a DSL call", () => {

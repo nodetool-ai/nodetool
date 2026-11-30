@@ -155,6 +155,21 @@ describe("validateNodeProperties — *_model fields", () => {
     expect(issues).toHaveLength(0);
   });
 
+  it("flags a model picked for another capability", () => {
+    const issues = ModelFieldNode.validateProperties({
+      model: {
+        type: "image_model",
+        provider: "openai",
+        id: "gpt-image-1",
+        name: "GPT Image"
+      },
+      prompt: ""
+    });
+    expect(issues).toHaveLength(1);
+    expect(issues[0].code).toBe("model_kind_mismatch");
+    expect(issues[0].message).toMatch(/takes a language_model, but it holds a image_model/);
+  });
+
   it("skips model validation when the field is connected to an edge", () => {
     const issues = ModelFieldNode.validateProperties(
       { model: EMPTY_LANGUAGE_MODEL, prompt: "" },

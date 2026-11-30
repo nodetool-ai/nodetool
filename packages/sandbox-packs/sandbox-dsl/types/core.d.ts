@@ -31,12 +31,15 @@ type Wire<T> = OutputHandle<T> | SingleOutputNode<T>;
 /**
  * What an input accepts: a literal value, a handle or single-output node of
  * the same type, or, for a `list[...]` input, an array of handles (one edge
- * per element). An array may not mix handles and literals.
+ * per element) or one element handle. The runner wraps a single value that
+ * reaches a list input in a one-element list (`coerceToDeclaredType`), so an
+ * image wired into an `images` input is a valid graph. An array may not mix
+ * handles and literals.
  */
 export type Connectable<T> =
   | T
   | Wire<T>
-  | (T extends readonly (infer E)[] ? readonly Wire<E>[] : never);
+  | (T extends readonly (infer E)[] ? Wire<E> | readonly Wire<E>[] : never);
 
 export type OutputSlot<TOutputs extends object> = Extract<keyof TOutputs, string>;
 

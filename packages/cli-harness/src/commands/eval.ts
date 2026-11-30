@@ -40,6 +40,12 @@ interface EvalCliOptions {
   keyless?: boolean;
   /** commander negated flag: `--no-find-model` sets this to false. */
   findModel?: boolean;
+  /** `--model-providers a,b`: keep only these configured providers for `find_model`. */
+  modelProviders?: string;
+  /** `--allow-unset-models`: an unselected model does not fail the authoring verdict. */
+  allowUnsetModels?: boolean;
+  /** `--fake-media`: serve image, video and audio generation from a no-cost fake provider. */
+  fakeMedia?: boolean;
   /** Caller preamble for the planner suites; `--bare-prompt` clears it. */
   systemPrompt?: string;
   /** commander negated flag: `--no-agent-prompt` sets this to false. */
@@ -107,6 +113,16 @@ interface EvalRunDeps {
   examples?: ExampleSearchDeps;
   /** `--split` for `graph-examples`. */
   split?: "dev" | "held-out" | "all";
+  /** `--allow-unset-models` for `graph-e2e` and `graph-examples`. */
+  allowUnsetModels?: boolean;
+  /** `--fake-media`: the fake provider, also in {@link providers}. */
+  fakeProvider?: BaseProvider;
+  /**
+   * With `--fake-media`, the provider ids a run still calls for real: the
+   * `--model-providers` list, else the authoring provider. The fake serves
+   * every other provider a graph selects.
+   */
+  realProviderIds?: string[];
 }
 
 /** What the graph suites hand `authorGraph` to enable example retrieval. */
@@ -401,9 +417,16 @@ const graphE2eSuite: EvalSuite = {
       model: deps.model,
       registry: deps.registry,
       providers: deps.providers,
-      runGraph: await createEvalGraphRunner(),
+      runGraph: await createEvalGraphRunner({
+        fakeProvider: deps.fakeProvider,
+        realProviderIds: deps.realProviderIds,
+        languageModel: { providerId: deps.providerId, modelId: deps.model }
+      }),
       cases,
       timeoutMs: deps.timeoutMs,
+      systemPrompt: deps.systemPrompt,
+      allowUnsetModels: deps.allowUnsetModels,
+      fakeMedia: deps.fakeProvider !== undefined,
       onEvent: deps.onEvent
     };
     // Without this the judge is the run's own provider/model grading itself.
@@ -472,9 +495,16 @@ const graphExamplesSuite: EvalSuite = {
       model: deps.model,
       registry: deps.registry,
       providers: deps.providers,
-      runGraph: await createEvalGraphRunner(),
+      runGraph: await createEvalGraphRunner({
+        fakeProvider: deps.fakeProvider,
+        realProviderIds: deps.realProviderIds,
+        languageModel: { providerId: deps.providerId, modelId: deps.model }
+      }),
       cases,
       timeoutMs: deps.timeoutMs,
+      systemPrompt: deps.systemPrompt,
+      allowUnsetModels: deps.allowUnsetModels,
+      fakeMedia: deps.fakeProvider !== undefined,
       onEvent: deps.onEvent
     };
     if (deps.judge) {
@@ -499,6 +529,29 @@ const graphExamplesSuite: EvalSuite = {
     };
   }
 };
+
+/**
+ * Narrow the configured providers to the ids `--model-providers` names. An id
+ * that is not configured is an error: a run that silently drops it would
+ * report numbers for a provider set nobody asked for.
+ */
+function keepProviders<T>(
+  providers: Record<string, T>,
+  ids: string | undefined
+): Record<string, T> {
+  if (!ids) return providers;
+  const wanted = ids
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const missing = wanted.filter((id) => !(id in providers));
+  if (missing.length > 0) {
+    throw new Error(
+      `--model-providers: not configured: ${missing.join(", ")} (configured: ${Object.keys(providers).join(", ") || "none"})`
+    );
+  }
+  return Object.fromEntries(wanted.map((id) => [id, providers[id] as T]));
+}
 
 /**
  * The shipped example catalog for `--examples`, with every held-out
@@ -1051,7 +1104,9 @@ async function runSuite(suite: EvalSuite, opts: EvalCliOptions): Promise<void> {
     const provider = await createProviderStrict(opts.provider);
     const registry = await registryMod.buildFullRegistry();
     const providers =
-      opts.findModel === false ? undefined : await buildConfiguredProviders();
+      opts.findModel === false
+        ? undefined
+        : keepProviders(await buildConfiguredProviders(), opts.modelProviders);
 
     const caseIds = await resolveCaseIds(suite, opts);
 
@@ -1100,6 +1155,20 @@ async function runSuite(suite: EvalSuite, opts: EvalCliOptions): Promise<void> {
     }
     if (opts.examples) {
       runOptions.examples = await loadExampleSearchDeps();
+    }
+    if (opts.allowUnsetModels) {
+      runOptions.allowUnsetModels = true;
+    }
+    if (opts.fakeMedia) {
+      const { createFakeMediaProvider } = await import(
+        "../evals/fake-media-provider.js"
+      );
+      const fake = createFakeMediaProvider();
+      runOptions.fakeProvider = fake;
+      runOptions.realProviderIds = opts.modelProviders
+        ? opts.modelProviders.split(",").map((id) => id.trim()).filter(Boolean)
+        : [opts.provider];
+      runOptions.providers = { ...(runOptions.providers ?? {}), [fake.provider]: fake };
     }
     if (opts.split !== undefined) {
       if (opts.split !== "dev" && opts.split !== "held-out" && opts.split !== "all") {
@@ -1209,6 +1278,18 @@ export function registerEvalCommand(program: Command): void {
         "Run without configured model providers (skips model-dependent cases)"
       )
       .option(
+        "--fake-media",
+        "graph-e2e, graph-examples: serve image, video, speech and music from a no-cost fake provider so media cases run end to end; their goal is judged on the graph, not the fake outputs"
+      )
+      .option(
+        "--allow-unset-models",
+        "graph-e2e, graph-examples: an unselected model does not fail the authoring verdict (for machines with no provider of that kind); it still fails validation and success"
+      )
+      .option(
+        "--model-providers <ids>",
+        "Comma-separated provider ids find_model may pick from (default: every configured provider). Keeps a run off local models that are configured but not downloaded"
+      )
+      .option(
         "--min-score <rate>",
         "Exit non-zero when the mean expectation score is below this threshold (0..1)"
       )
@@ -1236,6 +1317,11 @@ export function registerEvalCommand(program: Command): void {
         "--split <name>",
         "graph-examples only: dev (default), held-out or all"
       )
-      .action((opts: EvalCliOptions) => runSuite(suite, opts));
+      .action(async (opts: EvalCliOptions) => {
+        await runSuite(suite, opts);
+        // A graph run that touched the GPU leaves Dawn's event poller alive,
+        // so the loop never drains. Exit once the report is out.
+        process.exit(process.exitCode ?? 0);
+      });
   }
 }

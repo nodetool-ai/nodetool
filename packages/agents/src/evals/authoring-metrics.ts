@@ -18,6 +18,10 @@ import { isObjectLike, isString } from "../utils/type-guards.js";
 /** The validation capability a graph author calls to check its graph. */
 export const VALIDATE_WORKFLOW_TOOL = "validate_workflow";
 
+const EXECUTE_CODE_TOOL = "execute_code";
+const DISCOVERY_TOOLS = new Set(["search_nodes", "get_node_info", "list_nodes"]);
+const SKILL_TOOLS = new Set(["list_skills", "load_skill"]);
+
 /** What one authoring run spent, beside its pass/fail. */
 export interface AuthoringMetrics {
   inputTokens: number;
@@ -29,6 +33,12 @@ export interface AuthoringMetrics {
   validationFailures: number;
   /** `search_examples` calls the run made. */
   exampleSearches: number;
+  /** `search_nodes`, `get_node_info` and `list_nodes` calls: the agent looking up nodes. */
+  discoveryCalls: number;
+  /** `find_model` calls. */
+  findModelCalls: number;
+  /** `list_skills` and `load_skill` calls. */
+  skillCalls: number;
 }
 
 /** Aggregate over the cases a suite ran (skipped cases excluded). */
@@ -49,6 +59,14 @@ export interface AuthoringMetricsSummary {
   totalCostUsd: number;
   /** Total cost / successes; null with no success. */
   costPerSuccessUsd: number | null;
+  /** Mean node lookups (`search_nodes`, `get_node_info`, `list_nodes`) per case. */
+  avgDiscoveryCalls: number;
+  /** Fraction of cases with at least one node lookup. */
+  discoveryRate: number;
+  /** Fraction of cases that called `search_examples`. */
+  exampleSearchRate: number;
+  /** Fraction of cases that called `list_skills` or `load_skill`. */
+  skillRate: number;
 }
 
 /** The per-case fields {@link summarizeAuthoringMetrics} reads. */
@@ -69,7 +87,10 @@ export function emptyAuthoringMetrics(): AuthoringMetrics {
     cachedTokens: 0,
     validationCalls: 0,
     validationFailures: 0,
-    exampleSearches: 0
+    exampleSearches: 0,
+    discoveryCalls: 0,
+    findModelCalls: 0,
+    skillCalls: 0
   };
 }
 
@@ -88,6 +109,11 @@ export class AuthoringMetricsRecorder {
    * as a refusal.
    */
   private readonly validations: (boolean | null)[] = [];
+  /**
+   * The code of the last `execute_code` action: the program that built and
+   * finished the graph, which the suites type-check against the DSL pack.
+   */
+  lastActionCode: string | undefined;
 
   constructor(private readonly provider: BaseProvider) {
     this.usageBefore = readUsage(provider);
@@ -95,7 +121,17 @@ export class AuthoringMetricsRecorder {
 
   observe(message: ProcessingMessage): void {
     if (message.type === "tool_call_update") {
-      if (message.name === "search_examples") this.metrics.exampleSearches += 1;
+      const name = String(message.name ?? "");
+      if (name === "search_examples") this.metrics.exampleSearches += 1;
+      if (DISCOVERY_TOOLS.has(name)) this.metrics.discoveryCalls += 1;
+      if (name === "find_model") this.metrics.findModelCalls += 1;
+      if (SKILL_TOOLS.has(name)) this.metrics.skillCalls += 1;
+      if (name === EXECUTE_CODE_TOOL) {
+        const code = isObjectLike(message.args)
+          ? (message.args as Record<string, unknown>)["code"]
+          : undefined;
+        if (isString(code)) this.lastActionCode = code;
+      }
       if (message.name === VALIDATE_WORKFLOW_TOOL) this.validations.push(null);
       return;
     }
@@ -170,6 +206,8 @@ export function summarizeAuthoringMetrics(
   const successes = ran.filter((c) => c.success);
   const mean = (pick: (c: AuthoringCaseLike) => number): number =>
     ran.length > 0 ? ran.reduce((a, c) => a + pick(c), 0) / ran.length : 0;
+  const share = (test: (c: AuthoringCaseLike) => boolean): number =>
+    ran.length > 0 ? ran.filter(test).length / ran.length : 0;
   const inputTokens = ran.reduce((a, c) => a + c.metrics.inputTokens, 0);
   const outputTokens = ran.reduce((a, c) => a + c.metrics.outputTokens, 0);
   const totalCostUsd = ran.reduce((a, c) => a + c.costUsd, 0);
@@ -196,7 +234,11 @@ export function summarizeAuthoringMetrics(
         : null,
     totalCostUsd,
     costPerSuccessUsd:
-      successes.length > 0 ? totalCostUsd / successes.length : null
+      successes.length > 0 ? totalCostUsd / successes.length : null,
+    avgDiscoveryCalls: mean((c) => c.metrics.discoveryCalls),
+    discoveryRate: share((c) => c.metrics.discoveryCalls > 0),
+    exampleSearchRate: share((c) => c.metrics.exampleSearches > 0),
+    skillRate: share((c) => c.metrics.skillCalls > 0)
   };
 }
 
@@ -212,7 +254,11 @@ export function formatAuthoringMetricsLine(s: AuthoringMetricsSummary): string {
     `  tokens/success ${s.tokensPerSuccess === null ? "-" : formatTokens(s.tokensPerSuccess)}` +
     (s.costPerSuccessUsd === null || s.totalCostUsd === 0
       ? ""
-      : `  cost/success $${s.costPerSuccessUsd.toFixed(4)}`)
+      : `  cost/success $${s.costPerSuccessUsd.toFixed(4)}`) +
+    `\nlookups: node lookups in ${(s.discoveryRate * 100).toFixed(0)}% of cases` +
+    ` (avg ${s.avgDiscoveryCalls.toFixed(1)})` +
+    `  example search ${(s.exampleSearchRate * 100).toFixed(0)}%` +
+    `  skills ${(s.skillRate * 100).toFixed(0)}%`
   );
 }
 

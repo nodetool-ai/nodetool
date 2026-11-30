@@ -335,6 +335,15 @@ export class ExecutionSession {
       if (!resolveExecutor) {
         throw new Error("ExecutionSession: no executor resolver available");
       }
+      // Subgraph and Group nodes run their inner graph through the context's
+      // resolver. A host that set none (the CLI, the eval runner) used to fail
+      // every such node with "Subgraph requires a resolveExecutor"; the outer
+      // graph's own resolver serves the inner one the same way.
+      if (!context.resolveExecutor) {
+        context.setResolveExecutor((node) =>
+          resolveExecutor(node as Parameters<typeof resolveExecutor>[0])
+        );
+      }
 
       const runnerOptions: ConstructorParameters<typeof WorkflowRunner>[1] = {
         resolveExecutor,
