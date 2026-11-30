@@ -392,7 +392,7 @@ private slots:
         const auto undoBase = model.undoStack()->count();
         click("instrument-menu-m");
         QTRY_VERIFY(item("instrument-item-m-list") && item("instrument-item-m-list")->isVisible());
-        QCOMPARE(menuSections(item("instrument-item-m-list")), QStringList({"Built-in", "Plug-ins"}));
+        QCOMPARE(menuSections(item("instrument-item-m-list")), QStringList({"Built-in", "Synths", "Plug-ins"}));
         for (const auto* type : {"drum", "bass", "wavetable", "sampler", "modal", "subtractive"}) {
             QTRY_VERIFY2(item("instrument-item-m-" + QString::fromLatin1(type)), type);
         }
@@ -413,11 +413,16 @@ private slots:
             if (row.value("kind") == "vst") { vstKey = row.value("key").toString(); break; }
         }
         QVERIFY(!vstKey.isEmpty());
+        // The plug-in group follows the synths, below the visible rows.
+        QVERIFY(QMetaObject::invokeMethod(item("instrument-item-m-list"), "positionViewAtEnd"));
+        QTRY_VERIFY(item("instrument-item-m-" + vstKey) && item("instrument-item-m-" + vstKey)->isVisible());
         click("instrument-item-m-" + vstKey);
         QTRY_COMPARE(instrument().value("type").toString(), QString("vst"));
         QCOMPARE(model.undoStack()->count(), undoBase + 2);
         click("instrument-menu-m");
-        QTRY_VERIFY(item("instrument-item-m-drum"));
+        QTRY_VERIFY(item("instrument-item-m-list") && item("instrument-item-m-list")->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(item("instrument-item-m-list"), "positionViewAtBeginning"));
+        QTRY_VERIFY(item("instrument-item-m-drum") && item("instrument-item-m-drum")->isVisible());
         click("instrument-item-m-drum");
         QTRY_COMPARE(instrument().value("type").toString(), QString("drum"));
         QTRY_VERIFY(item("drumKitPanel") && item("drumKitPanel")->isVisible());

@@ -175,12 +175,8 @@ void AssetBrowser::reconcileLinkedAudio() {
     if (!m_timeline || m_reconciling || m_settlements.isEmpty()) { return; }
     const QScopedValueRollback guard(m_reconciling, true);
     for (auto it = m_settlements.begin(); it != m_settlements.end();) {
-        const auto clips = m_timeline->clipsJson();
-        const auto audio = std::find_if(clips.begin(), clips.end(), [&it](const QJsonValue& value) {
-            return value.toObject().value("id").toString() == it.key();
-        });
         // Keep an untracked deletion at the current history cursor deleted.
-        if (audio == clips.end() && m_timeline->undoStack()->index() == m_timeline->undoStack()->count()) {
+        if (!m_timeline->findClip(it.key()) && m_timeline->undoStack()->index() == m_timeline->undoStack()->count()) {
             ++it;
             continue;
         }
@@ -663,7 +659,7 @@ bool AssetBrowser::applyDrop(const QJsonObject& payload, const QString& editName
     if (!model) { return false; }
     const auto generation = model->documentGeneration();
     QSet<QString> existing;
-    for (const auto& value : model->clipsJson()) { existing.insert(value.toObject().value("id").toString()); }
+    for (const auto& row : model->timeline().clips) { existing.insert(row.node.get().idOr()); }
     QSet<QString> existingTracks;
     for (const auto& track : model->root()->tracks) {
         existingTracks.insert(track.get().idOr());
@@ -671,14 +667,13 @@ bool AssetBrowser::applyDrop(const QJsonObject& payload, const QString& editName
     const auto token = model->applyEdit(editName, payload);
     if (!token) { return false; }
     const auto capturedResult = model->documentObject();  // json-boundary: queueLinkedAudio takes a JSON document
-    const auto clips = model->clipsJson();
-    for (const auto& value : clips) {
-        const auto clip = value.toObject();
-        const auto id = clip.value("id").toString();
-        if (!existing.contains(id)) { queueMedia(payload.value("asset").toObject(), clip, model, generation); }
-        if (!existing.contains(id) && clip.value("mediaType").toString() == "audio" &&
-            clip.value("status").toString() == "generating") {
-            const auto trackId = clip.value("trackId").toString();
+    for (const auto& row : model->timeline().clips) {
+        const auto& node = row.node.get();
+        const auto id = node.idOr();
+        if (existing.contains(id)) { continue; }
+        queueMedia(payload.value("asset").toObject(), model->clipObject(row) /* json-boundary: queueMedia stores the clip JSON in a media request */, model, generation);
+        if (node.mediaTypeOr() == u"audio" && node.statusOr() == u"generating") {
+            const auto trackId = node.trackIdOr();
             queueLinkedAudio(payload.value("asset").toObject(), id, model, generation, token,
                 capturedResult, existingTracks.contains(trackId) ? QString{} : trackId);
         }
@@ -688,12 +683,9 @@ bool AssetBrowser::applyDrop(const QJsonObject& payload, const QString& editName
 
 void AssetBrowser::resolveClipMedia(const QVariantMap& asset, const QString& clipId) {
     if (!m_timeline) { return; }
-    for (const auto& value : m_timeline->clipsJson()) {
-        const auto clip = value.toObject();
-        if (clip.value("id").toString() == clipId) {
-            queueMedia(QJsonObject::fromVariantMap(asset), clip, m_timeline, m_timeline->documentGeneration());
-            return;
-        }
+    if (const nt::Clip* clip = m_timeline->findClip(clipId)) {
+        queueMedia(QJsonObject::fromVariantMap(asset), m_timeline->clipObject(*clip) /* json-boundary: queueMedia stores the clip JSON in a media request */,
+                   m_timeline, m_timeline->documentGeneration());
     }
 }
 

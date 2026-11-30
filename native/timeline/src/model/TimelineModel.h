@@ -247,6 +247,8 @@ public:
     quint64 applyEdit(const QString& label, const QJsonObject& payload, const nt::app::Edit& edit);
 
     bool readOnly() const { return m_readOnly; }
+    // False before the first document and after close(): there is nothing to save.
+    bool hasDocument() const { return m_hasDocument; }
     void setReadOnly(bool readOnly);
 
     // Settlement (typed-document.md): binds to the last undo entry matching `token`.
@@ -349,6 +351,8 @@ private:
     TrackListModel* m_tracks;
     QUndoStack* m_undo;
     bool m_readOnly = false;
+    bool m_hasDocument = false;
+    bool m_closing = false;  // close() installs an empty document that is no document
     quint64 m_generation = 0;
     // D13: resolved runtime media paths keyed by mediaKey(schema::TimelineClip) and matte assetId.
     QHash<QString, nt::app::ResolvedMediaPaths> m_media;

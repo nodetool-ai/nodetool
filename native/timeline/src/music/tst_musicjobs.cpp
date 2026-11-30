@@ -99,19 +99,18 @@ std::unique_ptr<TimelineModel> model(const QJsonObject& document) {
 }
 
 QJsonObject clipById(const TimelineModel& timeline, const QString& id) {
-    for (const auto& value : timeline.clipsJson()) {
-        if (value.toObject().value("id").toString() == id) return value.toObject();
-    }
-    return {};
+    const nt::Clip* clip = timeline.findClip(id);
+    return clip ? timeline.clipObject(*clip) : QJsonObject{};  // json-boundary: the tests compare whole clip JSON
 }
 
 // Removes clip `id` in one undo step.
 void deleteClip(TimelineModel& timeline, const QString& id) {
+    const QJsonArray before = timeline.clipsJson();  // json-boundary: commitEdit takes the clip arrays
     QJsonArray after;
-    for (const auto& value : timeline.clipsJson()) {
-        if (value.toObject().value("id").toString() != id) after.append(value);
+    for (std::size_t i = 0; i < timeline.timeline().clips.size(); ++i) {
+        if (timeline.timeline().clips[i].node.get().idOr() != id) after.append(before[qsizetype(i)]);
     }
-    timeline.commitEdit("delete", timeline.clipsJson(), after);
+    timeline.commitEdit("delete", before, after);
 }
 
 // A generated clip on `trackId` over [start, start + length) whose takes are
@@ -1007,7 +1006,7 @@ private slots:
         take.insert("musicGeneration", replayRecord);
         edited.replace(edited.size() - 1, take);
         clip.insert("versions", edited);
-        timeline->commitEdit("fixture", timeline->clipsJson(), QJsonArray{clip});
+        timeline->commitEdit("fixture", timeline->clipsJson() /* json-boundary: commitEdit */, QJsonArray{clip});
         QVERIFY(!jobs.regenerate("gen", take.value("id").toString(), true).isEmpty());
         QTRY_COMPARE(server.all("generate_media").size(), 3);
         expect(request(server).value("data").toObject().value("music").toObject(), 2);
@@ -1017,7 +1016,7 @@ private slots:
         take.insert("musicGeneration", broken);
         edited.replace(edited.size() - 1, take);
         clip.insert("versions", edited);
-        timeline->commitEdit("fixture", timeline->clipsJson(), QJsonArray{clip});
+        timeline->commitEdit("fixture", timeline->clipsJson() /* json-boundary: commitEdit */, QJsonArray{clip});
         QVERIFY(jobs.regenerate("gen", take.value("id").toString(), true).isEmpty());
     }
 

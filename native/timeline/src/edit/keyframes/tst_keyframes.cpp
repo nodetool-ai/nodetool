@@ -83,8 +83,8 @@ class TestKeyframes : public QObject {
         auto doc = fixture();
         auto clips = docJson(doc).value("clips").toArray();
         auto clip = clips[0].toObject();
-        clip.insert("notes", QJsonArray{QJsonObject{{"pitch", 60}}});
-        clip.insert("controllers", QJsonArray{QJsonObject{{"value", 0.5}}});
+        clip.insert("notes", QJsonArray{QJsonObject{{"id", "n"}, {"pitch", 60}, {"velocity", 100}, {"startTick", 0}, {"durationTick", 480}}});
+        clip.insert("controllers", QJsonArray{QJsonObject{{"kind", "cc"}, {"cc", 1}, {"points", QJsonArray{}}}});
         clip.insert("versions", QJsonArray{QJsonObject{{"id", "take"}}});
         clips[0] = clip;
         auto settled = docJson(doc);

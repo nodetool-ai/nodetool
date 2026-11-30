@@ -684,7 +684,8 @@ private slots:
         QVERIFY(controller.listContextResources("storyboards", true)); QTRY_VERIFY(!controller.busy());
         QCOMPARE(called, QString("storyboards.list")); QCOMPARE(payload, (QJsonObject{{"projectId", projectId}}));
         QVERIFY(!controller.listContextResources("assets", true));
-        auto local = timeline(); { auto json = DocumentJsonView().document(local.root); json.remove("projectId"); local.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(json)); }  // json-boundary: drop a schema field through JSON model.setTimeline(local);
+        auto local = timeline(); { auto json = DocumentJsonView().document(local.root); json.remove("projectId"); local.root = std::make_shared<const nt::schema::Document>(nt::app::parseAndNormalizeDocument(json)); }  // json-boundary: drop a schema field through JSON
+        model.setTimeline(local);
         QVERIFY(!controller.listContextResources("storyboards", false));
         QVERIFY(controller.error().contains("project timeline"));
     }

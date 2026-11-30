@@ -472,7 +472,7 @@ QVariant LaneClipModel::data(const QModelIndex& index, int role) const {
         const auto order = m_stackingIndices.find(c.id);
         return order == m_stackingIndices.end() ? 0 : order->second;
     }
-    case TakeBadgeRole: return nt::takes::takeBadge(m_timeline->clipObject(c));  // json-boundary: takeBadge takes a JSON clip
+    case TakeBadgeRole: return nt::takes::takeBadge(node);
     case ActiveTakeLabelRole: { const auto* take = activeTake(); return take ? take->labelOr() : QString(); }
     case HasActiveTakeRole: return activeTake() != nullptr;
     case ActiveTakeDriftingRole: {

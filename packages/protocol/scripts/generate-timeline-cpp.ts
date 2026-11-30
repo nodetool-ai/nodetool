@@ -1538,7 +1538,10 @@ function emitJsonTypePredicate(varName: string, t: TypeIR): string {
     case "enum":
       return `${varName}.isString()`;
     case "number":
-      return `${varName}.isDouble()`;
+      // A fractional value for an integer field stays in extras, so it round-trips unchanged.
+      return t.isInt
+        ? `(${varName}.isDouble() && ${varName}.toDouble() == static_cast<double>(${varName}.toInteger()))`
+        : `${varName}.isDouble()`;
     case "boolean":
       return `${varName}.isBool()`;
     case "struct":

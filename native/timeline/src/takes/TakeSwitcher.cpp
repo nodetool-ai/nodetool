@@ -297,5 +297,5 @@ TakeSwitcher* TakeInfo::switcherFor(TimelineModel* timeline) const {
 
 QString TakeInfo::badge(TimelineModel* timeline, const QString& clipId) const {
     const auto* clip = timeline ? timeline->findClip(clipId) : nullptr;
-    return clip ? takeBadge(timeline->clipObject(*clip)) : QString{};  // json-boundary: takeBadge reads a JSON clip
+    return clip ? takeBadge(clip->node.get()) : QString{};
 }

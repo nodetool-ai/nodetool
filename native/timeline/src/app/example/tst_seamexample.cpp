@@ -53,7 +53,7 @@ private slots:
         // Builtin registration before or after the override cannot replace it.
         QVERIFY(nt::app::overrideEdit("example.lateBuiltin", override));
         QVERIFY(nt::app::registerEdit("example.lateBuiltin", [](QJsonObject raw, const QJsonObject&) { return raw; }));
-        QCOMPARE(nt::app::findEdit("example.lateBuiltin")({}, {}).value("name").toString(), QString("Overridden ripple delete"));
+        QCOMPARE(nt::app::findEdit("example.lateBuiltin")(QJsonObject{}, QJsonObject{}).value("name").toString(), QString("Overridden ripple delete"));
         TimelineModel model;
         auto parsed = nt::parseTimelineJson(R"({"name":"Before","width":640,"height":360,"fps":30,"durationMs":1000,"tracks":[],"clips":[]})");
         QVERIFY(parsed.timeline);

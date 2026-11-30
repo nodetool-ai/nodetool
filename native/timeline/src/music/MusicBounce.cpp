@@ -112,7 +112,9 @@ Timeline bounceTimeline(const Timeline& source, BounceKind kind, const std::stri
             }
             schema::TimelineMasterChannel master = doc.master ? **doc.master : schema::TimelineMasterChannel{};
             master.effects.reset();
+            constexpr std::size_t kVolumeDbBit = 0;  // absent, as the old `master.remove("volumeDb")`
             master.volumeDb = 0.0;
+            master.omittedFields_.set(kVolumeDbBit);
             dropFields(master, {"effects", "volumeDb"});
             // Dry context must preserve asset PCM, including peaks above the master ceiling.
             master.limiter = false;

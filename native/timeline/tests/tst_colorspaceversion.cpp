@@ -65,7 +65,11 @@ private slots:
         QCOMPARE(parsed.timeline.has_value(), supported);
         QCOMPARE(parsed.unsupportedColorSpaceVersion, !supported);
         if (supported) {
-            QCOMPARE(parsed.timeline->document().toJson(), raw);  // json-boundary: whole-document JSON equals the expected JSON
+            // Parsing normalizes clip sourceType and status, so compare the version field only.
+            const auto& document = parsed.timeline->document();
+            QCOMPARE(document.workingColorSpaceVersion.has_value(), !version.isUndefined());
+            if (document.workingColorSpaceVersion) { QCOMPARE(*document.workingColorSpaceVersion, static_cast<int64_t>(version.toInteger())); }
+            QVERIFY(!document.extras.contains(u"workingColorSpaceVersion"));
             QVERIFY(!nt::server::auditTimelineFields(raw).value("fields").toObject()
                          .contains("sequence.workingColorSpaceVersion"));
         } else {
@@ -86,6 +90,7 @@ private slots:
         nt::server::AutosaveController save(nt::server::AssetCacheRoot(target.backupDir), target, &undo, [&draft] { return nt::server::rootFromJson(draft); }, "u0");
         save.setExternalSync(false);
         save.setAutosave(true);
+        save.setDebounceMs(0);
         draft.insert("markers", QJsonArray{QJsonObject{{"id", "edit"}, {"timeMs", 0}}});
         // native-rules #2: naked new handed to QUndoStack::push, a raw pointer that the stack owns
         undo.push(new QUndoCommand("edit"));

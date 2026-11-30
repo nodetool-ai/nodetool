@@ -152,7 +152,11 @@ const Compiled& compiledFor(const Clip& clip, QSize size) {
     compiled.size = size;
     const auto animations = preview::animationsJson(clip.node.get());  // json-boundary: style tracks edit text and shape styles by dotted path (see requests/5.md)
     compiled.unit = unitOf(animations);
-    compiled.count = unitCount(compiled.unit, scene::parseTextStyle(preview::textStyleJson(clip.node.get())), size);  // json-boundary: style tracks edit text and shape styles by dotted path (see requests/5.md)
+    const auto& textNode = clip.node.get();
+    compiled.count = unitCount(compiled.unit,
+                               textNode.textStyle ? scene::parseTextStyle(textNode.textStyle->get())
+                                                  : scene::parseTextStyle(textNode.extras.value(u"textStyle").toObject()),
+                               size);
     compiled.animations =
         scene::compileAnimations(scene::parseAnimations(animations), clip.durationMs,
                                  {static_cast<double>(size.width()), static_cast<double>(size.height()), compiled.count,

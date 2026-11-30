@@ -13,6 +13,7 @@
 #include "assets/AssetWav.h"
 #include "audio/AudioEngine.h"
 #include "audio/MasterLimiter.h"
+#include "audio/Mixer.h"
 #include "model/DocumentFields.h"
 #include "music/MusicBounce.h"
 #include "music/MusicTime.h"
@@ -228,6 +229,16 @@ private slots:
         QVERIFY(!(*dry.document().master)->effects.has_value());
         QCOMPARE(dry.clips[0].inPointMs, 500.0);
         QVERIFY(!(*dry.document().master)->limiterOr(true));
+        // The master values reach the mix plan: the source has a master insert, a
+        // -1.5 dB fader and the limiter; the dry copy has none of them.
+        const auto sourcePlan = audio::buildMixPlan(tl);
+        QVERIFY(!sourcePlan.processors.empty());
+        QVERIFY(sourcePlan.masterLimiterEnabled);
+        QVERIFY(std::abs(double(sourcePlan.masterGain) - 1.0) > 0.01);
+        const auto dryPlan = audio::buildMixPlan(dry);
+        QVERIFY(dryPlan.processors.empty());
+        QVERIFY(!dryPlan.masterLimiterEnabled);
+        QCOMPARE(double(dryPlan.masterGain), 1.0);
         const auto mix = bounceTimeline(tl, BounceKind::Mix, "b");
         QCOMPARE(mix.tracks.size(), std::size_t(3));
         QVERIFY(mix.tracks[1].muted);

@@ -157,7 +157,7 @@ private slots:
         MusicSequenceState state;
         state.setTimeline(&timeline);
         QVERIFY(state.tempoLocked());
-        QVERIFY(timeline.commitEdit("Delete audio", timeline.clipsJson(), QJsonArray{}));
+        QVERIFY(timeline.commitEdit("Delete audio", timeline.clipsJson() /* json-boundary: commitEdit */, QJsonArray{}));
         QVERIFY(!state.tempoLocked());
         timeline.undoStack()->undo();
         QVERIFY(state.tempoLocked());
@@ -571,7 +571,11 @@ private slots:
         QCOMPARE(geometry[0].toMap().value("x").toDouble(), 0.0);
         QCOMPARE(geometry[1].toMap().value("x").toDouble(), 500.0);
         QCOMPARE(geometry[0].toMap().value("y"), geometry[1].toMap().value("y"));
-        QCOMPARE(model.clipsJson()[0].toObject().value("notes").toArray(), notes);
+        QJsonArray stored;
+        if (const auto& typed = model.timeline().clips[0].node.get().notes) {
+            for (const auto& note : *typed) { stored.append(note.toJson()); }
+        }
+        QCOMPARE(stored, notes);
     }
     void midiRegionControlsKeepStoredNotesAndShowBadges() {
         auto raw = musicDocument(false);
@@ -676,11 +680,11 @@ private slots:
         QTest::mouseClick(view.get(), Qt::RightButton, {}, lanePoint("b", 5000));
         QTRY_VERIFY(item("clipMenu-joinClips"));
         click("clipMenu-joinClips");
-        QTRY_COMPARE(model.clipsJson().size(), 3);
+        QTRY_COMPARE(int(model.timeline().clips.size()), 3);
         QCOMPARE(clip("b1").value("durationMs").toDouble(), 8000.0);
         QCOMPARE(model.undoStack()->count(), 1);
         model.undoStack()->undo();
-        QCOMPARE(model.clipsJson().size(), 4);
+        QCOMPARE(int(model.timeline().clips.size()), 4);
     }
     void musicOpsAreCallableAssistantCommands_data() {
         QTest::addColumn<QString>("operation");
@@ -1016,17 +1020,17 @@ private slots:
         const int before = model.undoStack()->count();
         click("menu-item-pattern");
         QCOMPARE(model.undoStack()->count(), before + 1);
-        QJsonObject created;
-        for (const auto& value : model.clipsJson()) {
-            const auto c = value.toObject();
-            if (c.value("trackId").toString() == "c") created = c;
+        const nt::schema::TimelineClip* created = nullptr;
+        for (const auto& row : model.timeline().clips) {
+            if (row.node.get().trackIdOr() == u"c") created = &row.node.get();
         }
-        QVERIFY(created.value("pattern").isObject());
-        QCOMPARE(created.value("startMs").toDouble(), barMs(2));
-        QCOMPARE(created.value("durationMs").toDouble(), barMs(6) - barMs(2));
-        QCOMPARE(gestures()->selection(), QStringList{created.value("id").toString()});
+        QVERIFY(created);
+        QVERIFY(created->pattern.has_value());
+        QCOMPARE(created->startMsOr(), barMs(2));
+        QCOMPARE(created->durationMsOr(), barMs(6) - barMs(2));
+        QCOMPARE(gestures()->selection(), QStringList{created->idOr()});
         model.undoStack()->undo();
-        for (const auto& value : model.clipsJson()) QVERIFY(value.toObject().value("trackId").toString() != "c");
+        for (const auto& row : model.timeline().clips) QVERIFY(row.node.get().trackIdOr() != u"c");
     }
 
     void fxBadgeShowsOnlyOnAClipWithEffects() {
@@ -1073,12 +1077,12 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(count, "selectAll"));
         QTest::keyClick(view.get(), Qt::Key_3);
         click("musicRepeatApply");
-        QTRY_COMPARE(model.clipsJson().size(), 7);
+        QTRY_COMPARE(int(model.timeline().clips.size()), 7);
         QCOMPARE(model.undoStack()->count(), 1);
         QList<double> starts;
-        for (const auto& value : model.clipsJson()) {
-            const auto c = value.toObject();
-            if (c.value("trackId") == QJsonValue("b")) { starts.append(c.value("startMs").toDouble()); }
+        for (const auto& row : model.timeline().clips) {
+            const auto& c = row.node.get();
+            if (c.trackIdOr() == u"b") { starts.append(c.startMsOr()); }
         }
         std::sort(starts.begin(), starts.end());
         QCOMPARE(starts, QList<double>({4000, 8000, 8000, 12000, 16000}));
@@ -1151,9 +1155,9 @@ private slots:
             return;
         }
         QVERIFY(model.applyEdit(operation, payload));
-        const auto added = model.clipsJson().last().toObject();
-        QCOMPARE(added.value("startMs").toDouble(), bpm == 120 ? 4500.0 : 4390.243902439024);
-        QCOMPARE(added.value("durationMs").toDouble(), 1000.0);
+        const auto& added = model.timeline().clips.back().node.get();
+        QCOMPARE(added.startMsOr(), bpm == 120 ? 4500.0 : 4390.243902439024);
+        QCOMPARE(added.durationMsOr(), 1000.0);
         QCOMPARE(model.undoStack()->count(), 1);
     }
 
@@ -1198,13 +1202,13 @@ private slots:
         QCOMPARE(model.undoStack()->count(), 1);
         QCOMPARE(clip("d1").value("startMs").toDouble(), 24000.0);
         bool copied = false;
-        for (const auto& value : model.clipsJson()) {
-            const auto c = value.toObject();
-            if (c.value("trackId") == QJsonValue("a") && c.value("startMs").toDouble() == 10000 && c.value("durationMs").toDouble() == 8000) { copied = true; }
+        for (const auto& row : model.timeline().clips) {
+            const auto& c = row.node.get();
+            if (c.trackIdOr() == u"a" && c.startMsOr() == 10000 && c.durationMsOr() == 8000) { copied = true; }
         }
         QVERIFY(copied);
         model.undoStack()->undo();
-        QCOMPARE(model.clipsJson().size(), 4);
+        QCOMPARE(int(model.timeline().clips.size()), 4);
     }
     void cornerLoopDrag_data() {
         QTest::addColumn<bool>("cancel");
@@ -1249,8 +1253,8 @@ private slots:
         QCOMPARE(snapshot->clips.size(), size_t(1));
         const auto plan = nt::audio::buildMixPlan(*snapshot);
         QCOMPARE(plan.voices.size(), size_t(3));
-        QCOMPARE(model.clipsJson().size(), 1);
-        QCOMPARE(model.clipsJson()[0].toObject().value("loopLengthMs").toDouble(), 2000.0);
+        QCOMPARE(int(model.timeline().clips.size()), 1);
+        QCOMPARE(model.timeline().clips[0].node.get().loopLengthMsOr(), 2000.0);
         QCOMPARE(model.undoStack()->count(), 0);
         for (size_t i = 0; i < plan.voices.size(); ++i) {
             QCOMPARE(plan.voices[i].startMs, double(i) * 2000);

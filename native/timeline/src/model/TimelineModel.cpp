@@ -445,6 +445,7 @@ bool TimelineModel::rebaseHistory(const HistoryRebase& rebase) {
 }
 
 void TimelineModel::installTimeline(nt::Timeline timeline, const HistoryRebase* rebase) {
+    m_hasDocument = !m_closing;
     clearMixerOverrides();
     timeline.matteClipId.clear();
     timeline.matteEffectId.clear();
@@ -1004,7 +1005,9 @@ void TimelineModel::close() {
     empty.fps = m_timeline->fps;
     empty.width = m_timeline->width;
     empty.height = m_timeline->height;
-    setTimeline(std::move(empty));
+    // The documentReplaced listeners already see no document.
+    const QScopedValueRollback closing(m_closing, true);
+    installTimeline(std::move(empty), nullptr);
 }
 
 void TimelineModel::setReadOnly(bool readOnly) {

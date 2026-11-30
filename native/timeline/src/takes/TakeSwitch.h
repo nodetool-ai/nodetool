@@ -3,6 +3,7 @@
 #pragma once
 
 #include "edit/EditActions.h"
+#include "model/generated/TimelineSchema.h"
 
 #include <QJsonObject>
 #include <QString>
@@ -18,6 +19,8 @@ int activeTakeIndex(const QJsonObject& clip);
 QString takeName(const QJsonObject& take, int number);
 // "2/4" for a clip with more than one take, otherwise empty.
 QString takeBadge(const QJsonObject& clip);
+// The same badge read from the typed clip, with no JSON encode.
+QString takeBadge(const schema::TimelineClip& clip);
 // The source time a take shows at timeline time `timeMs` on this clip.
 double takeSourceMs(const QJsonObject& clip, const QString& takeId, double timeMs);
 

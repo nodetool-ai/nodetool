@@ -1,4 +1,5 @@
 #include "bench/BenchReport.h"
+#include "model/DocumentEdit.h"
 #include "model/TimelineJson.h"
 #include "model/TimelineModel.h"
 #include "playback/PlaybackClock.h"
@@ -206,6 +207,45 @@ private slots:
             edit(key, value);
             QCOMPARE(compositor.visualEditCount(), ++expected);
         }
+    }
+    // The typed track and document-header comparisons see a visual field change
+    // and ignore the mix-only, name and header-only fields.
+    void visualComparisonCoversTrackAndHeaderKeys() {
+        using nt::schema::Document;
+        using nt::schema::TimelineTrack;
+        TimelineModel model;
+        model.setTimeline(picture());
+        PreviewCompositor compositor;
+        compositor.setTimeline(&model);
+        const auto track = [&](std::function<TimelineTrack(TimelineTrack)> fn) {
+            QVERIFY(model.applyEdit("Track", {}, [fn](const nt::schema::Root& root, const QJsonObject&) {
+                return nt::app::EditResult{nt::app::updateTrack(root, QStringLiteral("v"), fn), {}};
+            }));
+        };
+        const auto header = [&](std::function<Document(Document)> fn) {
+            QVERIFY(model.applyEdit("Header", {}, [fn](const nt::schema::Root& root, const QJsonObject&) {
+                return nt::app::EditResult{nt::app::updateRoot(root, fn), {}};
+            }));
+        };
+        const int base = compositor.visualEditCount();
+        track([](TimelineTrack t) { t.volumeDb = -6.0; return t; });
+        track([](TimelineTrack t) { t.muted = true; return t; });
+        track([](TimelineTrack t) { return t.withName(QStringLiteral("renamed")); });
+        track([](TimelineTrack t) { t.heightPx = 80.0; return t; });
+        track([](TimelineTrack t) { t.extras.insert(QStringLiteral("instrument"), 3); return t; });
+        header([](Document d) { return d.withName(QStringLiteral("renamed")); });
+        header([](Document d) { return d.withDurationMs(20000.0); });
+        header([](Document d) { d.extras.insert(QStringLiteral("tempo"), 3); return d; });
+        QCOMPARE(compositor.visualEditCount(), base);
+
+        track([](TimelineTrack t) { return t.withVisible(false); });
+        QCOMPARE(compositor.visualEditCount(), base + 1);
+        track([](TimelineTrack t) { t.extras.insert(QStringLiteral("futureField"), 7); return t; });
+        QCOMPARE(compositor.visualEditCount(), base + 2);
+        header([](Document d) { d.extras.insert(QStringLiteral("futureHeader"), 7); return d; });
+        QCOMPARE(compositor.visualEditCount(), base + 3);
+        header([](Document d) { d.dropFrame = true; return d; });
+        QCOMPARE(compositor.visualEditCount(), base + 4);
     }
     void defaultPresentationBaseline() {
         Monitor monitor;

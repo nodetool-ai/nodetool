@@ -3456,7 +3456,7 @@ SamplerZone SamplerZone::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("rootNote")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.rootNote = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(3);
             } else {
@@ -3464,7 +3464,7 @@ SamplerZone SamplerZone::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("lowNote")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.lowNote = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(4);
             } else {
@@ -3472,7 +3472,7 @@ SamplerZone SamplerZone::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("highNote")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.highNote = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(5);
             } else {
@@ -3480,14 +3480,14 @@ SamplerZone SamplerZone::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("lowVelocity")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.lowVelocity = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("highVelocity")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.highVelocity = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -3712,7 +3712,7 @@ SamplerMidiInstrument SamplerMidiInstrument::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("voiceLimit")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.voiceLimit = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -4018,7 +4018,7 @@ ModalMidiInstrument ModalMidiInstrument::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("aPartials")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.aPartials = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -4155,7 +4155,7 @@ ModalMidiInstrument ModalMidiInstrument::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("bPartials")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.bPartials = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -4306,7 +4306,7 @@ ModalMidiInstrument ModalMidiInstrument::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("pitchBendRange")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.pitchBendRange = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -4320,7 +4320,7 @@ ModalMidiInstrument ModalMidiInstrument::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("polyphony")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.polyphony = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -4812,7 +4812,7 @@ MidiInstrumentWavetableLfo MidiInstrumentWavetableLfo::fromJson(const QJsonObjec
             }
         }
         else if (key == QStringLiteral("syncDiv")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.syncDiv = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -4916,7 +4916,7 @@ WavetableOscillator WavetableOscillator::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("octave")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.octave = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -4988,7 +4988,7 @@ WavetableOscillator WavetableOscillator::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("unison")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.unison = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(5);
             } else {
@@ -5268,7 +5268,7 @@ MidiInstrumentWavetable MidiInstrumentWavetable::fromJson(const QJsonObject& obj
             }
         }
         else if (key == QStringLiteral("subOctave")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.subOctave = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(4);
             } else {
@@ -5610,7 +5610,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("subOctave")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.subOctave = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(5);
             } else {
@@ -5710,7 +5710,7 @@ MidiInstrumentBass MidiInstrumentBass::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("accentVelocity")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.accentVelocity = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(17);
             } else {
@@ -5950,14 +5950,14 @@ DrumPad DrumPad::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("chokeGroup")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.chokeGroup = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("choke")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.choke = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -6223,7 +6223,7 @@ MidiInstrumentDrum MidiInstrumentDrum::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("voiceLimit")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.voiceLimit = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -6233,7 +6233,7 @@ MidiInstrumentDrum MidiInstrumentDrum::fromJson(const QJsonObject& obj) {
             out.fableParams = val;
         }
         else if (key == QStringLiteral("baseNote")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.baseNote = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(1);
             } else {
@@ -6376,7 +6376,7 @@ TimelineChord TimelineChord::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("startTick")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.startTick = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(1);
             } else {
@@ -6384,7 +6384,7 @@ TimelineChord TimelineChord::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("durationTick")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.durationTick = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(2);
             } else {
@@ -6392,7 +6392,7 @@ TimelineChord TimelineChord::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("root")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.root = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(3);
             } else {
@@ -6412,7 +6412,7 @@ TimelineChord TimelineChord::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("inversion")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.inversion = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(5);
             } else {
@@ -6734,7 +6734,7 @@ StepKey StepKey::fromJson(const QJsonObject& obj) {
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("tonic")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.tonic = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -6786,7 +6786,7 @@ StepRowAssignmentNote StepRowAssignmentNote::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("pitch")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.pitch = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(1);
             } else {
@@ -6826,7 +6826,7 @@ StepRowAssignmentMelodic StepRowAssignmentMelodic::fromJson(const QJsonObject& o
             }
         }
         else if (key == QStringLiteral("pitch")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.pitch = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(1);
             } else {
@@ -6866,7 +6866,7 @@ StepRowAssignmentKit StepRowAssignmentKit::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("pad")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.pad = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(1);
             } else {
@@ -6918,7 +6918,7 @@ StepRowAssignmentDegree StepRowAssignmentDegree::fromJson(const QJsonObject& obj
             }
         }
         else if (key == QStringLiteral("octave")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.octave = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(2);
             } else {
@@ -6961,7 +6961,7 @@ StepAutomationTargetCc StepAutomationTargetCc::fromJson(const QJsonObject& obj) 
             }
         }
         else if (key == QStringLiteral("cc")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.cc = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(1);
             } else {
@@ -7265,7 +7265,7 @@ StepConditionRecurrence StepConditionRecurrence::fromJson(const QJsonObject& obj
             }
         }
         else if (key == QStringLiteral("iteration")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.iteration = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(1);
             } else {
@@ -7273,7 +7273,7 @@ StepConditionRecurrence StepConditionRecurrence::fromJson(const QJsonObject& obj
             }
         }
         else if (key == QStringLiteral("cycles")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.cycles = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(2);
             } else {
@@ -7414,14 +7414,14 @@ StepCell StepCell::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("velocity")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.velocity = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("gate")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.gate = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -7435,35 +7435,35 @@ StepCell StepCell::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("note")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.note = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("octave")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.octave = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("repeat")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.repeat = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("chance")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.chance = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("offset")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.offset = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -7498,35 +7498,35 @@ StepCell StepCell::fromJson(const QJsonObject& obj) {
             out.condition = Box<StepCondition>(fromJson_StepCondition(val));
         }
         else if (key == QStringLiteral("midiChannel")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.midiChannel = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("articulation")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.articulation = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("velocityRamp")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.velocityRamp = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("velocityCurve")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.velocityCurve = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("distribution")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.distribution = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -7647,7 +7647,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("lengthSteps")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.lengthSteps = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(4);
             } else {
@@ -7655,7 +7655,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("loopStart")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.loopStart = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(5);
             } else {
@@ -7663,7 +7663,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("loopEnd")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.loopEnd = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(6);
             } else {
@@ -7695,7 +7695,7 @@ StepRow StepRow::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("midiChannel")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.midiChannel = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(9);
             } else {
@@ -7804,7 +7804,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("version")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.version = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -7812,7 +7812,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("seed")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.seed = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(1);
             } else {
@@ -7820,7 +7820,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("lengthSteps")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.lengthSteps = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(2);
             } else {
@@ -7860,7 +7860,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("swing")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.swing = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(6);
             } else {
@@ -7927,7 +7927,7 @@ StepPattern StepPattern::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("midiChannel")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.midiChannel = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(12);
             } else {
@@ -8085,7 +8085,7 @@ TimelineTrack TimelineTrack::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("index")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.index = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(3);
             } else {
@@ -8697,7 +8697,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("schemaVersion")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.schemaVersion = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -8737,7 +8737,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
             }
         }
         else if (key == QStringLiteral("variationIndex")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.variationIndex = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(5);
             } else {
@@ -8786,7 +8786,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
             }
         }
         else if (key == QStringLiteral("targetVersion")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.targetVersion = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -8899,7 +8899,7 @@ ProductionGenerationSnapshot ProductionGenerationSnapshot::fromJson(const QJsonO
             }
         }
         else if (key == QStringLiteral("requestedDurationMs")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.requestedDurationMs = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -9243,7 +9243,7 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("schemaVersion")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.schemaVersion = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -9333,14 +9333,14 @@ ClipVersionGenerationRecipe ClipVersionGenerationRecipe::fromJson(const QJsonObj
             }
         }
         else if (key == QStringLiteral("numInferenceSteps")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.numInferenceSteps = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("seed")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.seed = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -10030,7 +10030,7 @@ MusicGenerationRecordSplice MusicGenerationRecordSplice::fromJson(const QJsonObj
             }
         }
         else if (key == QStringLiteral("startFrame")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.startFrame = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(1);
             } else {
@@ -10038,7 +10038,7 @@ MusicGenerationRecordSplice MusicGenerationRecordSplice::fromJson(const QJsonObj
             }
         }
         else if (key == QStringLiteral("endFrame")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.endFrame = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(2);
             } else {
@@ -10046,7 +10046,7 @@ MusicGenerationRecordSplice MusicGenerationRecordSplice::fromJson(const QJsonObj
             }
         }
         else if (key == QStringLiteral("crossfadeFrames")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.crossfadeFrames = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(3);
             } else {
@@ -10094,7 +10094,7 @@ MusicGenerationRecordAlignment MusicGenerationRecordAlignment::fromJson(const QJ
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("offsetFrames")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.offsetFrames = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -10204,7 +10204,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("steps")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.steps = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(2);
             } else {
@@ -10245,7 +10245,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("beatsPerBar")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.beatsPerBar = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(4);
             } else {
@@ -10253,7 +10253,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("beatUnit")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.beatUnit = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(5);
             } else {
@@ -10261,7 +10261,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("seed")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.seed = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(6);
             } else {
@@ -10276,7 +10276,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("candidateIndex")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.candidateIndex = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(7);
             } else {
@@ -10284,7 +10284,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("segmentIndex")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.segmentIndex = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(8);
             } else {
@@ -10292,7 +10292,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("targetStartFrame")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.targetStartFrame = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(9);
             } else {
@@ -10300,7 +10300,7 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("targetEndFrame")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.targetEndFrame = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(10);
             } else {
@@ -10315,21 +10315,21 @@ MusicGenerationRecord MusicGenerationRecord::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("contextStartFrame")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.contextStartFrame = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("contextEndFrame")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.contextEndFrame = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("requestFrames")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.requestFrames = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(11);
             } else {
@@ -10611,7 +10611,7 @@ ClipVersion ClipVersion::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("variationIndex")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.variationIndex = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -12075,7 +12075,7 @@ ClipRepeater ClipRepeater::fromJson(const QJsonObject& obj) {
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("count")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.count = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -12091,7 +12091,7 @@ ClipRepeater ClipRepeater::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("columns")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.columns = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -12156,7 +12156,7 @@ TimelineClipMotionBlur TimelineClipMotionBlur::fromJson(const QJsonObject& obj) 
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("samplesPerFrame")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.samplesPerFrame = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -12225,7 +12225,7 @@ TimelineClipTemporalEcho TimelineClipTemporalEcho::fromJson(const QJsonObject& o
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("copies")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.copies = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -12383,7 +12383,7 @@ ClipDenoiseEffect ClipDenoiseEffect::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("radius")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.radius = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -12542,7 +12542,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("version")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.version = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -12598,7 +12598,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("width")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.width = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(7);
             } else {
@@ -12606,7 +12606,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("height")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.height = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(8);
             } else {
@@ -12622,7 +12622,7 @@ ClipStabilizeAnalysis ClipStabilizeAnalysis::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("trackedFrames")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.trackedFrames = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(10);
             } else {
@@ -12863,7 +12863,7 @@ ClipDeflickerAnalysis ClipDeflickerAnalysis::fromJson(const QJsonObject& obj) {
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("version")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.version = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -13091,7 +13091,7 @@ ClipDebandEffect ClipDebandEffect::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("range")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.range = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -18328,7 +18328,7 @@ ClipAnimationBeat ClipAnimationBeat::fromJson(const QJsonObject& obj) {
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("index")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.index = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -18754,14 +18754,14 @@ ClipAnimationTextAnimatorOption0 ClipAnimationTextAnimatorOption0::fromJson(cons
             }
         }
         else if (key == QStringLiteral("decimals")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.decimals = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("padTo")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.padTo = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -20326,7 +20326,7 @@ MidiExpressionPoint MidiExpressionPoint::fromJson(const QJsonObject& obj) {
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("tick")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.tick = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -20431,7 +20431,7 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("pitch")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.pitch = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(1);
             } else {
@@ -20439,7 +20439,7 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("velocity")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.velocity = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(2);
             } else {
@@ -20447,7 +20447,7 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("startTick")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.startTick = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(3);
             } else {
@@ -20455,7 +20455,7 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("durationTick")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.durationTick = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(4);
             } else {
@@ -20470,14 +20470,14 @@ MidiNote MidiNote::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("channel")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.channel = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("releaseVelocity")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.releaseVelocity = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -20544,7 +20544,7 @@ MidiControllerPoint MidiControllerPoint::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("tick")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.tick = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(1);
             } else {
@@ -20552,7 +20552,7 @@ MidiControllerPoint MidiControllerPoint::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("value")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.value = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(2);
             } else {
@@ -20607,21 +20607,21 @@ MidiControllerLane MidiControllerLane::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("cc")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.cc = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("pitch")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.pitch = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("channel")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.channel = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -20717,7 +20717,7 @@ ClipHarmony ClipHarmony::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("octave")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.octave = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -20742,7 +20742,7 @@ ClipHarmony ClipHarmony::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("octaves")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.octaves = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -20770,7 +20770,7 @@ ClipHarmony ClipHarmony::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("seed")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.seed = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -20842,7 +20842,7 @@ ClipHarmony ClipHarmony::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("scaleKey")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.scaleKey = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -20924,7 +20924,7 @@ TimelineClipPatternRowCyclesValue TimelineClipPatternRowCyclesValue::fromJson(co
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("cycleOffset")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.cycleOffset = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -20932,14 +20932,14 @@ TimelineClipPatternRowCyclesValue TimelineClipPatternRowCyclesValue::fromJson(co
             }
         }
         else if (key == QStringLiteral("lastCycle")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.lastCycle = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("wanderPos")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.wanderPos = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -21034,14 +21034,14 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("transpose")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.transpose = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("velocityOffset")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.velocityOffset = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -21700,7 +21700,7 @@ TimelineClip TimelineClip::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("patternPhaseTicks")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.patternPhaseTicks = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -22242,7 +22242,7 @@ TimelineTempoTimeSignature TimelineTempoTimeSignature::fromJson(const QJsonObjec
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("beatsPerBar")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.beatsPerBar = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -22250,7 +22250,7 @@ TimelineTempoTimeSignature TimelineTempoTimeSignature::fromJson(const QJsonObjec
             }
         }
         else if (key == QStringLiteral("beatUnit")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.beatUnit = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(1);
             } else {
@@ -22557,7 +22557,7 @@ CreativeContext CreativeContext::fromJson(const QJsonObject& obj) {
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("schema_version")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.schema_version = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -22839,7 +22839,7 @@ TimelineSetupPreparedGenerationRequestsItem TimelineSetupPreparedGenerationReque
             }
         }
         else if (key == QStringLiteral("variation_index")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.variation_index = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -23223,7 +23223,7 @@ Production Production::fromJson(const QJsonObject& obj) {
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("schema_version")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.schema_version = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(0);
             } else {
@@ -23304,14 +23304,14 @@ Production Production::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("duration_ms")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.duration_ms = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
             }
         }
         else if (key == QStringLiteral("speech_duration_ms")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.speech_duration_ms = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -23325,7 +23325,7 @@ Production Production::fromJson(const QJsonObject& obj) {
             }
         }
         else if (key == QStringLiteral("requested_take_count")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.requested_take_count = static_cast<int64_t>(val.toInteger());
                 out.omittedFields_.reset(2);
             } else {
@@ -24302,7 +24302,7 @@ TimelineDocument TimelineDocument::fromJson(const QJsonObject& obj) {
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("workingColorSpaceVersion")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.workingColorSpaceVersion = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -24571,7 +24571,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
         const QString& key = it.key();
         const QJsonValue& val = it.value();
         if (key == QStringLiteral("workingColorSpaceVersion")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.workingColorSpaceVersion = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);
@@ -24784,7 +24784,7 @@ TimelineSequenceResponse TimelineSequenceResponse::fromJson(const QJsonObject& o
             }
         }
         else if (key == QStringLiteral("schemaVersion")) {
-            if (val.isDouble()) {
+            if ((val.isDouble() && val.toDouble() == static_cast<double>(val.toInteger()))) {
                 out.schemaVersion = static_cast<int64_t>(val.toInteger());
             } else {
                 out.extras.insert(key, val);

@@ -989,7 +989,16 @@ for line in sys.stdin:
         QVERIFY(!model.applyEdit("setTrackInstrumentState", {{"trackId", "m1"}, {"state", "AAAA"}}));
 
         model.undoStack()->undo();
-        QVERIFY(nt::audio::nodejson::vstInstrument(model.timeline().findTrack("m1")->node.get()).state.isEmpty());
+        {
+            // The state is an explicit null: present (omitted bit clear) with no value, not absent or "".
+            constexpr std::size_t kStateBit = 2;
+            const auto& track = model.timeline().findTrack("m1")->node.get();
+            QVERIFY(track.instrument);
+            const auto* vst = std::get_if<nt::schema::VstMidiInstrument>(&track.instrument->get());
+            QVERIFY(vst);
+            QVERIFY(!vst->state.has_value());
+            QVERIFY(!vst->omittedFields_.test(kStateBit));
+        }
     }
 
     void extractsMidiNoteEventsInClipWindow() {

@@ -395,23 +395,59 @@ void PreviewCompositor::timelineReplaced() {
 }
 
 namespace {
-// Keys that only the mix reads. A difference in any other key counts as visual, so an unknown
-// field costs one repaint and never a stale frame.
-bool sameIgnoring(const QJsonObject& a, const QJsonObject& b, std::initializer_list<const char*> keys) {
-    if (a == b) { return true; }
-    QJsonObject x = a, y = b;
-    for (const char* key : keys) { x.remove(QLatin1String(key)); y.remove(QLatin1String(key)); }
-    return x == y;
+// Each `visual*` copy clears the fields that only the mix, the header or the
+// track list reads, both as a member and as an `extras` key (a value that
+// failed to decode). Equal copies paint the same frame. A difference in any
+// other field counts as visual, so an unknown field costs one repaint and never
+// a stale frame. The copies share their lists and boxes, so no JSON is encoded.
+void dropExtras(QJsonObject& extras, std::initializer_list<const char*> keys) {
+    if (extras.isEmpty()) { return; }
+    for (const char* key : keys) { extras.remove(QLatin1String(key)); }
 }
-// The document header as JSON, without the clip and track rows.
-QJsonObject headerJson(const nt::schema::Document& doc) {  // json-boundary: key-ignoring document comparison on whole objects
-    constexpr std::size_t kTracksBit = 7, kClipsBit = 8;  // the omitted bits of `tracks` and `clips`
-    auto header = doc;
-    header.tracks = {};
-    header.clips = {};
-    header.omittedFields_.set(kTracksBit);
-    header.omittedFields_.set(kClipsBit);
-    return header.toJson();  // json-boundary: key-ignoring document comparison on whole objects
+nt::schema::Document visualHeader(nt::schema::Document d) {
+    constexpr std::size_t kNameBit = 2, kDurationBit = 6, kTracksBit = 7, kClipsBit = 8, kMarkersBit = 9;
+    d.tracks = {};
+    d.clips = {};
+    d.markers = {};
+    d.name = {};
+    d.durationMs = 0;
+    d.omittedFields_.set(kNameBit).set(kDurationBit).set(kTracksBit).set(kClipsBit).set(kMarkersBit);
+    d.master.reset();
+    d.tempo.reset();
+    dropExtras(d.extras, {"clips", "tracks", "markers", "master", "tempo", "name", "durationMs"});
+    return d;
+}
+nt::schema::TimelineTrack visualTrack(nt::schema::TimelineTrack t, bool sound) {
+    constexpr std::size_t kNameBit = 1, kLockedBit = 5;
+    t.name = {};
+    t.locked = false;
+    t.omittedFields_.set(kNameBit).set(kLockedBit);
+    t.muted.reset();
+    t.solo.reset();
+    t.volumeDb.reset();
+    t.pan.reset();
+    t.heightPx.reset();
+    t.instrument.reset();
+    t.chords.reset();
+    dropExtras(t.extras, {"muted", "solo", "volumeDb", "pan", "locked", "name", "heightPx", "instrument", "chords"});
+    if (sound) {
+        t.automation.reset();
+        t.automationMode.reset();
+        dropExtras(t.extras, {"automation", "automationMode"});
+    }
+    return t;
+}
+nt::schema::TimelineClip visualClip(nt::schema::TimelineClip c) {
+    constexpr std::size_t kNameBit = 2;
+    c.name = {};
+    c.omittedFields_.set(kNameBit);
+    c.volumeDb.reset();
+    c.muted.reset();
+    c.linkId.reset();
+    c.audioEffects.reset();
+    c.audioRole.reset();
+    dropExtras(c.extras, {"volumeDb", "muted", "name", "audioPath", "linkId", "audioEffects", "audioRole"});
+    return c;
 }
 bool audioOnlyClip(const nt::Timeline& t, const nt::Clip& c) {
     if (c.mediaType == nt::MediaType::Audio || c.mediaType == nt::MediaType::Midi) { return true; }
@@ -423,19 +459,14 @@ bool audioOnlyClip(const nt::Timeline& t, const nt::Clip& c) {
 bool sameVisualContent(const nt::Timeline& a, const nt::Timeline& b) {
     if (a.width != b.width || a.height != b.height || a.fps != b.fps || a.matteClipId != b.matteClipId ||
         a.matteEffectId != b.matteEffectId || a.tracks.size() != b.tracks.size()) { return false; }
-    if (!sameIgnoring(headerJson(a.document()), headerJson(b.document()), {"clips", "tracks", "markers", "master", "tempo", "name", "durationMs"})) { return false; }  // json-boundary: key-ignoring document comparison on whole objects
+    if (a.root != b.root && visualHeader(a.document()) != visualHeader(b.document())) { return false; }
     for (std::size_t i = 0; i < a.tracks.size(); ++i) {
+        if (a.tracks[i].id != b.tracks[i].id) { return false; }
+        const auto& x = a.tracks[i].node.get();
+        const auto& y = b.tracks[i].node.get();
+        if (&x == &y) { continue; }
         const bool sound=a.tracks[i].type==nt::TrackType::Audio || a.tracks[i].type==nt::TrackType::Midi || a.tracks[i].type==nt::TrackType::Chord;
-        auto oldTrack=a.tracks[i].node.get().toJson(), newTrack=b.tracks[i].node.get().toJson();  // json-boundary: key-ignoring document comparison on whole objects
-        if (sound) {
-            oldTrack.remove("automation"); newTrack.remove("automation");
-            oldTrack.remove("automationMode"); newTrack.remove("automationMode");
-        }
-        if (a.tracks[i].id != b.tracks[i].id ||
-            !sameIgnoring(oldTrack, newTrack,
-                          {"muted", "solo", "volumeDb", "pan", "locked", "name", "heightPx", "instrument", "chords"})) {
-            return false;
-        }
+        if (visualTrack(x, sound) != visualTrack(y, sound)) { return false; }
     }
     std::size_t i = 0, j = 0;
     for (;;) {
@@ -444,7 +475,7 @@ bool sameVisualContent(const nt::Timeline& a, const nt::Timeline& b) {
         if (i == a.clips.size() || j == b.clips.size()) { return i == a.clips.size() && j == b.clips.size(); }
         const nt::Clip& x = a.clips[i++];
         const nt::Clip& y = b.clips[j++];
-        if (x.id != y.id || (&x.node.get() != &y.node.get() && !sameIgnoring(x.node.get().toJson(), y.node.get().toJson(), {"volumeDb", "muted", "name", "audioPath", "linkId", "audioEffects", "audioRole"}))) {  // json-boundary: key-ignoring document comparison on whole objects
+        if (x.id != y.id || (&x.node.get() != &y.node.get() && visualClip(x.node.get()) != visualClip(y.node.get()))) {
             return false;
         }
     }

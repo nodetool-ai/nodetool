@@ -439,11 +439,11 @@ private slots:
         QCOMPARE(music.value("segments").toArray(),
                  (QJsonArray{QJsonObject{{"start_frame", 4 * kBar}, {"end_frame", 8 * kBar}, {"index", 1}}}));
         // The result lands on the same clip as a new take; no placeholder.
-        const auto clipsBefore = model.clipsJson().size();
+        const auto clipsBefore = model.timeline().clips.size();
         const auto id = sent.value("request_id").toString();
         server.result(id, "generate_media", server.takes(sent, 0x700));
         QTRY_COMPARE(jobs()->job(id).value("state").toString(), QStringLiteral("done"));
-        QCOMPARE(model.clipsJson().size(), clipsBefore);
+        QCOMPARE(model.timeline().clips.size(), clipsBefore);
         QCOMPARE(clip("keys").value("versions").toArray().size(), 3);
 
         // A refused submission reports the planner's message, not its code.
@@ -476,9 +476,12 @@ private slots:
         take.insert("musicGeneration", record);
         versions.replace(0, take);
         repaint.insert("versions", versions);
+        const QJsonArray before = model.clipsJson();  // json-boundary: commitEdit takes the clip arrays
         QJsonArray clips;
-        for (const auto& value : model.clipsJson()) clips.append(value.toObject().value("id") == "keys" ? QJsonValue(repaint) : value);
-        model.commitEdit("fixture", model.clipsJson(), clips);
+        for (std::size_t i = 0; i < model.timeline().clips.size(); ++i) {
+            clips.append(model.timeline().clips[i].node.get().idOr() == u"keys" ? QJsonValue(repaint) : before[qsizetype(i)]);
+        }
+        model.commitEdit("fixture", before, clips);
         QVERIFY(!jobs()->regenerate("keys", "t0", true).isEmpty());
         QTRY_COMPARE(server.all("generate_media").size(), 3);
         music = server.last("generate_media").value("data").toObject().value("music").toObject();
@@ -534,7 +537,7 @@ private slots:
         QJsonArray clips{QJsonObject{{"id", "beat"}, {"trackId", "a"}, {"name", "beat"}, {"mediaType", "audio"},
                                      {"startMs", barMs(9)}, {"durationMs", barMs(5)}, {"currentAssetId", assetId(8)},
                                      {"status", "generated"}, {"locked", false}, {"versions", QJsonArray{}}}};
-        model.commitEdit("fixture", model.clipsJson(), clips);
+        model.commitEdit("fixture", model.clipsJson() /* json-boundary: commitEdit */, clips);
         selection()->set("b", barFrame(9), barFrame(13));
         QTRY_COMPARE(panel()->property("operation").toString(), QStringLiteral("lego"));
         QTRY_VERIFY(inPanel("musicSetupView")->isVisible());

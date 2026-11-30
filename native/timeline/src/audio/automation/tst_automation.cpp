@@ -224,10 +224,14 @@ private slots:
         const auto parsed=nt::parseTimeline(raw);
         QCOMPARE(parsed.timeline.has_value(),valid);
         if (valid) {
-            QCOMPARE(QJsonValue(requireValue(parsed.timeline).tracks[0].node.get().automationModeOr()),mode);
+            // The stored value, undefined when absent (a getter fallback would read "").
+            const auto storedMode=[](const nt::schema::TimelineTrack& t) {
+                return t.automationMode ? QJsonValue(nt::schema::toJsonString(*t.automationMode)) : t.extras.value(u"automationMode");
+            };
+            QCOMPARE(storedMode(requireValue(parsed.timeline).tracks[0].node.get()),mode);
             const auto saved=nt::parseTimelineJson(QJsonDocument(nt::audio::nodejson::documentJson(requireValue(parsed.timeline))).toJson());  // json-boundary: the test saves the document as JSON text
             QVERIFY(saved.timeline);
-            QCOMPARE(QJsonValue(requireValue(saved.timeline).tracks[0].node.get().automationModeOr()),mode);
+            QCOMPARE(storedMode(requireValue(saved.timeline).tracks[0].node.get()),mode);
         } else {
             QVERIFY(parsed.error.contains("automationMode"));
         }

@@ -1046,6 +1046,7 @@ int main(int argc, char* argv[]) try {
         sendMouse(QPointF(viewSize.width() / 2.0, viewSize.height() / 3.0), Qt::NoButton, Qt::NoButton, QEvent::MouseMove);
         QCoreApplication::processEvents();
     }
+    if (qEnvironmentVariableIsSet("NT_PERF_LISTENERS")) { model.dumpObjectInfo(); }  // TEMP-DIAG
     model.listenersCalled = 0;
     const double tWall0 = nowMs();
 

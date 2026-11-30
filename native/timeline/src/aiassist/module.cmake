@@ -202,4 +202,6 @@ function(nt_assistantcommands_tests)
 endfunction()
 nt_tests(nt_assistantcommands_tests)
 
-nt_sources(app src/midi/JuceInstrumentEdits.h src/midi/JuceInstrumentEdits.cpp)
+# The assistant command table (a QML source) calls the JUCE instrument edits, so
+# every QML host links them from the timeline_qml archive.
+nt_qml_sources(src/midi/JuceInstrumentEdits.h src/midi/JuceInstrumentEdits.cpp)

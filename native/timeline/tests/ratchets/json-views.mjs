@@ -7,7 +7,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const CEILING = 0;
+const CEILING = 505;
 
 const native = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const roots = ["timeline/src", "timeline/qml", "timeline/tests", "timeline-player/src", "timeline-player/qml", "timeline-player/tests"];

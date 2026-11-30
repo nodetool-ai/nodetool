@@ -241,6 +241,14 @@ private slots:
         QVERIFY(d2.toJson().value(QStringLiteral("templateId")).isNull());
     }
 
+    void keepsFractionalValuesOfIntegerFields() {
+        // A keyframed integer parameter samples between whole values.
+        const auto fractional = nt::schema::ClipDenoiseEffect::fromJson({{"id", "e"}, {"type", "denoise"}, {"radius", 1.9}});
+        QVERIFY(!fractional.radius.has_value());
+        QCOMPARE(fractional.toJson().value(QStringLiteral("radius")).toDouble(), 1.9);
+        const auto whole = nt::schema::ClipDenoiseEffect::fromJson({{"id", "e"}, {"type", "denoise"}, {"radius", 3}});
+        QCOMPARE(whole.radiusOr(), int64_t(3));
+    }
     void roundTripsRawWhitespaceInTrimmedFields() {
         // Fixture 1: ProductionGenerationSnapshotReferencesItem with leading/trailing whitespace
         // in Zod .trim() fields (descriptor, assetId, entityId, revision).

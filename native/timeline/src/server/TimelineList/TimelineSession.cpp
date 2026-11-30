@@ -41,7 +41,7 @@ TimelineSession::~TimelineSession() {
 }
 
 bool TimelineSession::canSave() const {
-    return m_model.timeline().root != nullptr && !m_model.readOnly() && !m_switching && (m_autosave || m_flushLocal);
+    return m_model.hasDocument() && !m_model.readOnly() && !m_switching && (m_autosave || m_flushLocal);
 }
 
 SaveDocumentResult TimelineSession::saveDocument() {
