@@ -7,6 +7,7 @@ performance measurement workflow, and parallel-agent build protocol for
 Related docs:
 
 - [Native Game Engine Architecture](ARCHITECTURE.md)
+- [Component System Specification](COMPONENT_SYSTEM.md)
 - [Rendering and Animation Design](RENDERING_DESIGN.md)
 - [Native Game Contributor Rules](../AGENTS.md)
 
@@ -19,40 +20,41 @@ steps, offline audio mixing, and **no wall-clock sleeps as synchronization**.
 flowchart TB
     L6["6. Parity Fixtures\nBLACKSITE, Relay Yard, Kindle, Sunrush Kart, Signal Forge"]
     L5["5. End-to-End Integration\nWorker MsgPack RPC, Editor IPC/QML, Browser WASM, Standalone Export"]
-    L4["4. All-in-One Feature Scene (TestProject — Target)\nEvery component + 100% of script commands & hooks exercised"]
-    L3["3. Multi-Backend Golden Images (Target — #8081)\nReference captures across Metal / Vulkan / OpenGL / WebGPU + probes"]
-    L2["2. Headless GPU & Validation Gate (Target — #8080)\nEvery render pass on headless device; any graphics validation error fails"]
-    L1["1. Unit, Fuzz, Sanitizer, & Allocation/Perf Suites\nCore, Document, Physics (Jolt/2D), Scripts, Audio, Particles, Hierarchy, Benchmarks"]
+    L4["4. All-in-One Feature Scene (TestProject, Target)\nEvery component + 100% of script commands & hooks exercised"]
+    L3["3. Multi-Backend Golden Images (Target, #8081)\nReference captures across Metal / Vulkan / OpenGL / WebGPU + probes"]
+    L2["2. Headless GPU & Validation Gate (Target, #8080)\nEvery render pass on headless device; any graphics validation error fails"]
+    L1["1. Unit, Sanitizer, Allocation/Perf, & Fuzz (Target) Suites\nCore, Document, Physics (Jolt/2D), Scripts, Audio, Particles, Hierarchy, Benchmarks"]
 
     L6 --> L5 --> L4 --> L3 --> L2 --> L1
 ```
 
 ## 2. Coverage Meta-Guards ("Tests That Keep Tests Complete")
 
-Regression tests catch broken behavior; coverage meta-guards prevent silent
-drift when new components, commands, RPC methods, or docs are added.
+Regression tests catch broken behavior, while coverage meta-guards prevent
+silent drift when new components, commands, RPC methods, or docs are added.
 
 | Guard | Status | What It Enforces | Command |
 |---|---|---|---|
 | **Boundary-only JSON** | Active | Zero `<nlohmann/json.hpp>`, `nlohmann::json`, or codec headers in any non-allowlisted `src/` or `generated/` file. | `node native/game/scripts/check-no-internal-json.mjs` (CTest `native-game-no-internal-json`) |
-| **C++ codegen drift** | Active | Checked-in `NativeGameTypes.{h,cpp}`, `NativeGameJsonCodec.h`, `NativeGameReflection.h`, and `skipped-refinements.json` match Zod schemas. | `npm --workspace @nodetool-ai/protocol run check:native-game-cpp` |
+| **C++ codegen drift** | Active | Checked-in `NativeGameTypes.{h,cpp}`, `NativeGameJsonCodec.h`, `NativeGameReflection.h`, (target `NativeGameComponents.h`), and `skipped-refinements.json` match Zod schemas. | `npm --workspace @nodetool-ai/protocol run check:native-game-cpp` |
 | **JSON schema drift** | Active | Checked-in `generated/*.schema.json` and `script-contract*.d.ts` match Zod schemas. | `npm --workspace @nodetool-ai/protocol run check:native-game-schema` |
 | **Agent docs reachability** | Active | Every `AGENTS.md` has a sibling `CLAUDE.md`, valid relative links, and valid system-skill symlinks. | `npm run check:agents-docs` |
-| **Dependency notices** | Active | Pinned QuickJS, Jolt, and nlohmann/json licenses are staged in the build output. | CTest `native-game-dependency-notices`, `native-game-json-notice` |
-| **All-in-one feature & script API guard** | Target (`#8082`) | One 3D + one 2D feature scene instantiates every reflected component from `NativeGameReflection.h` and runs a script exercising every `NativeGameScriptCommand` / `NativeGame2dScriptCommand` variant; fails listing any uncovered component or command. | Planned CTest `native-game-feature-coverage` |
-| **RPC coverage guard** | Target (`#8082`) | Verifies every operation accepted by `Dispatcher` and `EditorController::dispatch` has a handler and a test case. | Planned CTest `native-game-rpc-coverage` |
-| **Skill & docs command verifier** | Target | Scans `packages/system-skills/native-game*/SKILL.md` and verifies every referenced CLI subcommand, flag, schema field, and repo path exists. | Planned `scripts/check-native-game-skills.mjs` |
-| **Headless GPU validation gate** | Target (`#8080`) | Runs every render pass under Vulkan validation layers / Metal validation; any validation error or warning fails the test. | Planned CI GPU job |
+| **Dependency notices** | Active | Pinned QuickJS, Jolt, nlohmann/json, and (target) EnTT licenses are staged in the build output. | CTest `native-game-dependency-notices`, `native-game-json-notice` |
+| **All-in-one feature, component, & script API guard** | Target (`#8082` / `#8095`) | Unified `TestProject` suite (3D + 2D) instantiates every component in `NativeGameComponents.h` / `NativeGameReflection.h` (including `StructMeta` and `VariantMeta` branches), verifies edit-mode round-trips and reverse-order teardown, and exercises every `NativeGameScriptCommand` / `NativeGame2dScriptCommand` variant, failing with a list of any uncovered item. | Planned CTest `native-game-feature-coverage` |
+| **RPC coverage guard** | Target (`#8082` / `#8095`) | Verifies every operation accepted by `Dispatcher` and `EditorController::dispatch` has a handler and a test case. | Planned CTest `native-game-rpc-coverage` |
+| **Skill & docs command verifier** | Target (`#8095`) | Scans `packages/system-skills/native-game*/SKILL.md` and verifies every referenced CLI subcommand, flag, schema field, and repo path exists. | Planned `scripts/check-native-game-skills.mjs` |
+| **Headless GPU validation gate** | Target (`#8080`) | Runs every render pass under Vulkan validation layers / Metal validation, failing the test on any validation error or warning. | Planned CI GPU job |
 | **Multi-backend golden images** | Target (`#8081`) | Compares rendered probe frames against committed golden references across backends with bounded perceptual/pixel tolerances. | Planned CTest `native-game-golden-images` |
-| **Formatting & static analysis** | Target | Enforces `.clang-format` parity via CTest and `clang-tidy` / ASan / UBSan / TSan on changed TUs. | `npm run lint:native -- --build native/game/build` |
+| **Static analysis (`clang-tidy`, `clazy`)** | Active (requires `CMAKE_EXPORT_COMPILE_COMMANDS=ON`) | Runs `clang-tidy` and `clazy-standalone` across native C++ targets using the build's `compile_commands.json`. | `npm run lint:native -- --build native/game/build` |
+| **Sanitizers & `.clang-format` CTest** | ASan/UBSan Active, TSan + `.clang-format` Target (`#8095`) | `-DGAME_SANITIZERS=ON` runs ASan and UBSan. Target: add TSan preset and `.clang-format --dry-run --Werror` CTest guard. | `cmake -DGAME_SANITIZERS=ON ...` and planned CTest `native-game-clang-format` |
 
 ## 3. Performance Budgets and Measurement
 
 Never record temporary point-in-time timings in docs. Measure against live
 binaries using the repository benchmark commands:
 
-- **Simulation & transaction benchmarks (4 scenarios: `course`, `hierarchy`,
-  `queries`, `churn`):**
+- **Simulation & transaction benchmarks (`course`, `hierarchy`, `queries`,
+  `churn`):**
   ```bash
   node native/game/scripts/benchmark-suite.mjs native/game/build --enforce
   ```
@@ -63,13 +65,14 @@ binaries using the repository benchmark commands:
   ./native/game/build/game-session-checkpoint-perf-tests
   ```
   Verifies both legacy `step(Json)` and typed `stepTyped(TickInput)` stay
-  within fixed per-tick byte budgets independent of entity count.
+  within fixed per-tick byte budgets independent of inactive scene size (with
+  active-entity scaling checks planned).
 - **Target reference budgets (scaling goals):**
   - 1,000 dynamic Jolt bodies: **< 1.5 ms** physics step
   - 1,000 scripted entities: **< 2.0 ms** script phase (after direct `JSValue` bridge)
   - 1,000 animated 24-joint characters: **< 0.5 ms** pose evaluation (after `AnimationSystem` + GPU skinning)
   - 10,000-entity play-mode clone: **< 10 ms**
-  - Procedural sky first bake: **< 1.0 ms**; incremental sun update: **< 0.2 ms**
+  - Procedural sky first bake: **< 1.0 ms**, incremental sun update: **< 0.2 ms**
 
 ## 4. Parallel-Agent Build and Worktree Protocol
 

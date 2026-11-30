@@ -6,6 +6,7 @@ native C++ game engine under `native/game/`.
 
 Related design specs:
 
+- [Component System Specification](COMPONENT_SYSTEM.md)
 - [Rendering and Animation Design](RENDERING_DESIGN.md)
 - [Quality, Testing, and Verification](QUALITY_AND_TESTING.md)
 - [Native Game Contributor Rules](../AGENTS.md)
@@ -22,7 +23,8 @@ Related design specs:
    save, and frame contracts live in TypeScript Zod v4 schemas under
    [packages/protocol/src/native-game.ts](../../../packages/protocol/src/native-game.ts).
    C++ types (`NativeGameTypes.h`), reflection metadata
-   (`NativeGameReflection.h`), and JSON codecs (`NativeGameJsonCodec.h`) are
+   (`NativeGameReflection.h`), component descriptors (target
+   `NativeGameComponents.h`), and JSON codecs (`NativeGameJsonCodec.h`) are
    generated directly from those schemas.
 3. **Boundary-only JSON.** Internal engine modules exchange typed C++20 structs
    from `NativeGameTypes.h` and `src/core/RuntimeTypes.h`. JSON exists only at
@@ -34,7 +36,7 @@ Related design specs:
    link against higher layers. Every new dependency must follow the layer DAG
    below.
 5. **Explicit ownership and thread affinity.** Every heap allocation uses RAII
-   (`std::unique_ptr` by default; `std::shared_ptr` only with documented shared
+   (`std::unique_ptr` by default, `std::shared_ptr` only with documented shared
    ownership). Every class declares its owning thread. Cross-thread state moves
    only through explicit immutable handoffs or lock-free/mutex-guarded queues.
 6. **Atomic tick transactions and explicit failure.** A failed script, invalid
@@ -51,24 +53,26 @@ depend on each other.
 flowchart TB
     Hosts["Hosts: game-player, game-editor, game-worker, game-bench, browser WASM"]
     Render["Render (QRhi, Qt Quick): Scene3D, Scene2D, Sky3D, PostFX3D, Effects3D, Decals3D, Hud3D, GameViewport"]
-    Service["Boundary & Service: Dispatcher, Bridge, Model, RuntimeJsonCodec, NativeGameJsonCodec"]
+    Service["Boundary & Service: Dispatcher, Bridge, Model, RuntimeJsonCodec, ComponentJsonCodec, NativeGameJsonCodec"]
     Runtime["Runtime: Session (tick loop, rollback, snapshots, hierarchy teardown)"]
     Scripting["Scripting: ScriptHost (QuickJS sandbox, watchdog, direct JSValue bridge)"]
     Physics["Physics: SpatialWorld, PhysicsWorld (Jolt 3D), World2D"]
     Audio["Audio: AudioMixer, AudioDevice (miniaudio), PlayerAudio"]
     Animation["Animation & Presentation: AnimationSystem (target), Particles3D, VisualHierarchy3D"]
     DocAssets["Document & Assets: Document, Schema (ingress), PreparedAssets (glTF/PNG/WAV/fonts)"]
-    Core["Core & Types: Error, RuntimeTypes, NativeGameTypes, NativeGameReflection, WorkerPool (target)"]
+    Scene["Scene (Target, EnTT): SceneRegistry, ComponentRegistry"]
+    Core["Core & Types: Error, RuntimeTypes, NativeGameTypes, NativeGameReflection, NativeGameComponents, WorkerPool (target)"]
 
     Hosts --> Render & Service
     Render --> Animation & DocAssets & Core
-    Service --> Runtime & DocAssets & Core
-    Runtime --> Scripting & Physics & Audio & Animation & DocAssets & Core
+    Service --> Runtime & DocAssets & Scene & Core
+    Runtime --> Scripting & Physics & Audio & Animation & DocAssets & Scene & Core
     Scripting --> Core
-    Physics --> Core
-    Audio --> Core
-    Animation --> DocAssets & Core
-    DocAssets --> Core
+    Physics --> Scene & Core
+    Audio --> DocAssets & Core
+    Animation --> DocAssets & Scene & Core
+    DocAssets --> Scene & Core
+    Scene --> Core
 ```
 
 ### Target CMake Library Separation
@@ -76,16 +80,18 @@ flowchart TB
 | Layer | CMake Target | Allowed Dependencies | Must Not Depend On |
 |---|---|---|---|
 | Core & generated POD types | `game_types` (target split from `game_document`) | STL only | `nlohmann_json`, Qt, Jolt, QuickJS |
-| Boundary JSON codecs & schema ingress | `game_boundary_json` (target split) | `game_types`, `nlohmann_json` (`PRIVATE`) | Qt, Jolt, QuickJS, `game_core` |
-| Document & prefabs | `game_document` | `game_types`, `game_boundary_json` (ingress only) | Qt, Jolt, QuickJS, physics, render |
+| Scene ECS & component registry | `game_scene` (target, [COMPONENT_SYSTEM.md](COMPONENT_SYSTEM.md)) | `game_types`, `EnTT::EnTT` | `nlohmann_json`, Qt, Jolt, QuickJS |
+| Boundary JSON codecs & schema ingress | `game_boundary_json` (target split) | `game_types`, `game_scene`, `nlohmann_json` (`PRIVATE`) | Qt, Jolt, QuickJS, `game_core` |
+| Document & prefabs | `game_document` | `game_types`, `game_scene`, `game_boundary_json` (ingress only) | Qt, Jolt, QuickJS, physics, render |
 | Assets | `game_assets` | `game_types`, `nlohmann_json` (`PRIVATE` for glTF) | Qt, Jolt, QuickJS, `game_core` |
-| Audio | `game_audio`, `game_player_audio` | `game_types`, `game_assets`, miniaudio | `nlohmann_json`, Qt, Jolt, QuickJS |
-| Physics & hierarchy | `game_physics` (target split from `game_document`/`game_core`) | `game_types`, Jolt | Qt, QuickJS, `game_render` |
-| Animation & presentation | `game_presentation` (target split) | `game_types`, `game_assets` | Qt, Jolt, QuickJS |
+| Headless audio mixer | `game_audio` | `game_types`, miniaudio | `nlohmann_json`, `game_assets`, Qt, Jolt, QuickJS |
+| Player audio host | `game_player_audio` | `game_audio`, `game_assets` | `nlohmann_json`, Qt, Jolt, QuickJS |
+| Physics & hierarchy | `game_physics` (target split from `game_document`/`game_core`) | `game_types`, `game_scene` (RTTI adapter only), Jolt (`-fno-rtti` `World.cpp`) | Qt, QuickJS, `game_render` |
+| Animation & presentation | `game_presentation` (target split) | `game_types`, `game_scene`, `game_assets` | Qt, Jolt, QuickJS |
 | Scripting | `game_scripts` | `game_types`, QuickJS, `game_boundary_json` (`PRIVATE`) | Qt, Jolt, `game_core` |
-| Simulation runtime | `game_core` | `game_document`, `game_physics`, `game_presentation`, `game_scripts`, `game_assets` | Qt, `game_render` |
+| Simulation runtime | `game_core` | `game_scene`, `game_document`, `game_physics`, `game_presentation`, `game_scripts`, `game_assets` | Qt, `game_render` |
 | Service & browser bridge | `game_service`, `game_browser_bridge` | `game_core`, `game_boundary_json` | Qt, `game_render` |
-| Desktop render & editor | `game_render`, `game_editor_model` | `game_types`, `game_assets`, Qt6 (`Core`/`Gui`/`Quick`/`Qml`), `game_core` (editor only) | `nlohmann_json` in `game_render` |
+| Desktop render & editor | `game_render`, `game_editor_model` | `game_types`, `game_assets`, Qt6 (`Core`/`Gui`/`Quick`/`Qml`), plus `game_core`/`game_scene`/`game_boundary_json` in editor only | `nlohmann_json` in `game_render` |
 
 ### Known Layer Cleanups Still Open
 
@@ -94,10 +100,23 @@ flowchart TB
   visual hierarchies and 2D physics layouts. Target state: move both into
   `game_physics` / `game_presentation` and inject admission validators or link
   them cleanly above `game_types` (tracked in GitHub issue `#8078`).
-- `game_document` currently links `nlohmann_json::nlohmann_json` `PUBLIC`.
-  Target state: split `game_types` (zero JSON) from `game_boundary_json`
-  (`PRIVATE` JSON) so internal targets fail to compile if they include JSON
-  headers.
+- `game_document` (`Portable.cmake`) and `game_assets` (`Assets.cmake`)
+  currently link `nlohmann_json::nlohmann_json` `PUBLIC`, `game_scripts`
+  (`Scripts.cmake`) links `PUBLIC game_document`, and `game_render`
+  (`Player.cmake`) links `PUBLIC game_document` and `game_assets`, exposing
+  JSON headers transitively to internal targets. Target state: split
+  `game_types` (zero JSON) from `game_boundary_json` (`PRIVATE` JSON) and make
+  `game_assets`'s glTF JSON dependency `PRIVATE` so internal targets fail to
+  compile if they include JSON headers.
+- `Scene2D.cpp` currently includes `document/Document.h` and calls
+  `resolvePrefabsTyped` for edit-mode previews. Target state: resolve scene
+  entities upstream in the host/editor before handing typed `NativeFrame2D`
+  data to `Scene2D`.
+- `document/Schema.cpp` still declares two namespace-scope `thread_local`
+  variables (`#8091`), and several existing headers (`Session.h`,
+  `GameViewport.h`, `SpatialWorld.h`, `Sky3D.h`, `EditorController.h`,
+  `JsonSaveHost.h`, `Dispatcher.cpp`) still need explicit class-level
+  thread-affinity comments.
 
 ## 3. Schema, Codegen, and Boundary-Only JSON
 
@@ -107,19 +126,26 @@ flowchart TB
 2. **Generated artifacts:**
    - `npm --workspace @nodetool-ai/protocol run generate:native-game-schema`
      updates embedded JSON schemas (`document.schema.json`,
-     `commands*.schema.json`, `transaction*.schema.json`, `frame.schema.json`)
-     and TypeScript script declarations (`script-contract*.d.ts`).
+     `commands.schema.json`, `commands2d.schema.json`,
+     `transaction.schema.json`, `transaction2d.schema.json`,
+     `frame.schema.json`, `runtimeRequest.schema.json`,
+     `runtimeResponse.schema.json`, `saveRequest.schema.json`) and TypeScript
+     script declarations (`script-contract*.d.ts`).
    - `npm --workspace @nodetool-ai/protocol run generate:native-game-cpp`
      runs `packages/protocol/scripts/generate-native-game-cpp.ts` via the shared
      Zod v4 IR (`zod-cpp-ir.ts`) and portable emitter
      (`zod-cpp-portable-emitter.ts`) to emit:
-     - `native/game/generated/NativeGameTypes.h` — pure C++20 POD structs,
+     - `native/game/generated/NativeGameTypes.h`: pure C++20 POD structs,
        enums, and variants with `operator==` and zero `<nlohmann/json.hpp>`.
-     - `native/game/generated/NativeGameReflection.h` — header-only `constexpr`
-       struct/field/enum descriptors with numeric/length/pattern constraints.
-     - `native/game/generated/NativeGameJsonCodec.h` and `NativeGameTypes.cpp`
-       — boundary-only `fromJson_*` / `toJson` implementations.
-     - `native/game/generated/skipped-refinements.json` — explicit audit trail
+     - `native/game/generated/NativeGameReflection.h`: header-only `constexpr`
+       struct, field, enum, and (target) variant descriptors with
+       numeric/length/pattern constraints.
+     - `native/game/generated/NativeGameComponents.h` (target,
+       [COMPONENT_SYSTEM.md](COMPONENT_SYSTEM.md)): generated `ComponentId`,
+       `ComponentFlags`, and `ComponentDescriptor` table.
+     - `native/game/generated/NativeGameJsonCodec.h` and `NativeGameTypes.cpp`:
+       boundary-only `fromJson_*` / `toJson` implementations.
+     - `native/game/generated/skipped-refinements.json`: explicit audit trail
        of Zod `.refine()`/`.superRefine()` rules enforced by `Schema.cpp` at
        ingress.
 3. **Opaque guest payloads:** Open script-authored values (`behavior.props`,
@@ -150,7 +176,7 @@ flowchart LR
     P5 --> P6["6. onLateUpdate (Target)"]
     P6 --> P7["7. Two-Phase Flush (<=16 rounds)"]
     P7 --> P8["8. Particles & Audio Mix"]
-    P8 --> P9["9. FrameMailbox & Scene Switch"]
+    P8 --> P9["9. Frame Output & Scene Control"]
 ```
 
 ### Phase Contract
@@ -158,14 +184,14 @@ flowchart LR
 | Phase | Current Status | Contract |
 |---|---|---|
 | 1. Input & Save Validation | Implemented | Validate `TickInput` (`move`, `jump`, `look`, `actions`, `loaded` saves) before mutating any state. Input validation failures throw `validation_error` with exact `path` and do not fault the session. |
-| 2. Camera Aim & Script Update | Implemented | Update first-person yaw/pitch from `input.look`, resolve script camera aim, then invoke each entity's behaviors in deterministic `(entityId, behaviorId)` order: `onStart`, `onSceneEnter`, `onTriggerEnter`/`onTriggerExit`/`onContact`, `onEvent`, due timers, `onFixedUpdate`/`onUpdate`. |
-| 3. Command Validation & Staging | Implemented | Validate all emitted commands (UI targets, visual constraints, transition targets, spawn IDs/prefabs/parents) before mutating physics or entities. Capture a lazy rollback checkpoint only when post-validation mutations can still throw (`transition`, imperative physics commands, or flush `onDestroy`). |
-| 4. Fixed Physics Step & Contacts | Implemented | Commit staged non-physics edits and imperative physics commands, run `SpatialWorld::stepTyped(intents)` (Jolt 3D or `World2D`), sync `transform`/`velocity`/`grounded`/`touching` back into `RuntimeEntity`, classify `enter`/`stay`/`exit` contacts, execute spatial queries, and evaluate `lifetimeTicks` and `collectible` triggers. |
-| 5. Animation & Pose Evaluation | Target (`#8077` / GPU skinning) | Advance 3D skeletal clip time and cross-fades on `WorkerPool` (with offscreen culling) so post-physics, post-animation joint poses exist before late scripts run. |
+| 2. Camera Aim & Script Update | Implemented (behavior sort: Target) | Update first-person yaw/pitch from `input.look`, resolve script camera aim, then invoke each entity's behaviors (currently in `(entityId, authored behavior order)`, with deterministic `behaviorId` sort as target): `onStart`, `onSceneEnter`, `onTriggerEnter`/`onTriggerExit`/`onContact`, `onEvent`, due timers, `onFixedUpdate`/`onUpdate`. Outgoing-scene `onDestroy` hooks also run before scene transition teardown. |
+| 3. Command Validation & Staging | Implemented (pre-commit physics check: Target) | Validate UI targets, visual constraints, transition targets, and spawn IDs/prefabs/parents before committing non-physics edits. Imperative physics commands (`setPosition`, `setVelocity`, `applyImpulse`) currently stage here and validate inside `SpatialWorld::commandTyped` under lazy rollback (target: validate targets before any tick mutation). Capture a lazy rollback checkpoint only when post-validation mutations can still throw (`transition`, imperative physics commands, or flush `onDestroy`). |
+| 4. Fixed Physics Step & Contacts | Implemented | Commit staged non-physics edits and imperative physics commands, run `SpatialWorld::stepTyped(intents)` (Jolt 3D or `World2D`), sync `transform`/`velocity`/`grounded`/`touching` back into entities, classify `enter`/`stay`/`exit` contacts, execute spatial queries, and evaluate `lifetimeTicks` and `collectible` triggers. |
+| 5. Animation & Pose Evaluation | Target (`#8093`) | Advance 3D skeletal clip time and cross-fades on `WorkerPool` (with offscreen culling) so post-physics, post-animation joint poses exist before late scripts run. |
 | 6. `onLateUpdate` | Target (`#8077`) | Run `onLateUpdate` hooks after physics and animation so cameras, weapon rigs, and attachments read final frame transforms and joint sockets without 1-frame lag. |
-| 7. Bounded Two-Phase Flush | Implemented (`#8076`) | Resolve all `despawn` roots (explicit, `lifetimeTicks`, `collectible`) across up to 16 rounds per tick. See Entity Lifecycle Rules below. Insert validated `spawn` entities, sort by `id`, and call `SpatialWorld::reconcileTyped`. |
+| 7. Bounded Two-Phase Flush | Implemented (`#8076`) | Resolve all `despawn` roots (explicit, `lifetimeTicks`, `collectible`) across up to 16 rounds per tick. See Entity Lifecycle Rules below. Insert validated `spawn` entities, sort by `id` (target: `SceneRegistry::sortDirtyPools`), and call `SpatialWorld::reconcileTyped`. |
 | 8. Particles & Audio | Implemented | Step `ParticlePresentation3D::stepTyped` with the committed `NativeFrame3D` and emitted presentation events. Audio host consumes committed frame events and mixes exact fixed-step samples (`dt × sampleRate`, e.g. 800 frames at 48 kHz / 60 Hz) offline or to the lock-free ring buffer. |
-| 9. Frame Output & Deferred Scene Control | Implemented | Build immutable `schema::NativeFrame`, publish to `FrameMailbox::publishTyped` (single-slot atomic swap, never blocking simulation). Execute deferred `transition` (`openScene`), `reload`, or `quit` after the tick commits, never re-entrantly inside a script call. |
+| 9. Frame Output & Scene Control | Implemented (post-commit `transition` + `reload`/`quit`: Target) | `Session::stepTyped` currently executes a requested `transition` (`openScene`) before advancing `tick_`, building `schema::NativeFrame`, and stepping particles. Hosts (`game-player`, `EditorController`) publish the returned frame via `FrameMailbox::publishTyped` (single-slot atomic swap, never blocking simulation). Target: defer `transition`, `reload`, and `quit` requests until after the tick commits, never re-entrantly inside a script call. |
 
 ### Rollback and Snapshot Rules
 
@@ -202,17 +228,19 @@ flowchart LR
    entity (not already destroyed by an outgoing scene transition) runs
    `onDestroy` in child-before-parent order. Nested `despawn` commands emitted
    inside `onDestroy` enqueue into the next flush round.
-3. **Phase 2 (Reverse teardown):** Entities are erased from `entities_` children
-   before parents, their `states_`, `timers_`, and `started_` entries are
-   removed, and their IDs remain permanently in `usedIds_`.
+3. **Phase 2 (Reverse teardown):** Entities are erased children before parents
+   (and under EnTT, components detach in reverse `teardownOrder` per
+   [COMPONENT_SYSTEM.md §4](COMPONENT_SYSTEM.md#reverse-order-teardown-guarantee)),
+   their `states_`, `timers_`, and `started_` entries are removed, and their IDs
+   remain permanently in `usedIds_`.
 4. **Round cap:** The flush loop repeats while Phase 1 emits new despawns, up to
    **16 rounds per tick**. Exceeding 16 rounds throws `resource_limit` and rolls
    back the entire tick atomically.
 
 ### Rules for C++ Systems Across Script Calls
 
-1. Never mutate `entities_` (push, erase, sort) while a `ScriptWorld` view or
-   iterator over `entities_` is live. Collect emitted commands first, then apply
+1. Never mutate `entities_` (or a `SceneRegistry` pool) while a `ScriptWorld`
+   view or EnTT iterator is live. Collect emitted commands first, then apply
    structural edits after the script loop finishes.
 2. Never hold raw pointers or references to entities or components across a
    `ScriptHost::invokeTyped` call.
@@ -230,13 +258,13 @@ This module inherits all memory, RAII, and thread rules from
 
 | Thread | Exclusive Owners | Cross-Thread Handoff |
 |---|---|---|
-| **Simulation thread** (`game-player`, `EditorController` playback) | `Session`, `SpatialWorld`, `ScriptHost`, `ParticlePresentation3D`, `PlayerAudio` (`AudioMixer`) | Reads `InputState` under mutex; publishes immutable `std::shared_ptr<const schema::NativeFrame>` to `FrameMailbox`; submits `NativeSaveRequest` to `JsonSaveWorker`; submits mixed PCM to `AudioDevice` ring buffer. |
-| **Qt GUI thread** | `GameViewport` (`QQuickRhiItem`), `EditorController` (`QObject`), `Document`, `QLocalServer`, `RenderFonts` preparation | Receives keyboard/pointer input; drives `Document` transactions; calls `GameViewport::setDocumentTyped`; signals QML via Qt signals. |
-| **Qt RHI Render thread** | `GameViewportRenderer`, `Scene3D`, `Scene2D`, `Sky3D`, `PostFX3D`, `Effects3D`, `Decals3D`, all `QRhi*` GPU resources | Reads `FrameMailbox::latestTyped()` in `synchronize()`; updates typed `RenderReport`; owns and destroys all GPU buffers/textures/pipelines exclusively on the render thread. |
-| **Audio Device callback thread** (OS realtime thread) | `AudioDevice` miniaudio callback | Lock-free SPSC ring buffer read only. Zero heap allocations, zero locks, zero file/JSON I/O. |
+| **Simulation thread** (`game-player`, `EditorController` playback) | `Session`, `SceneRegistry` (target), `SpatialWorld`, `ScriptHost`, `ParticlePresentation3D`, `PlayerAudio` (`AudioMixer`) | Reads `InputState` under mutex, publishes immutable `std::shared_ptr<const schema::NativeFrame>` to `FrameMailbox`, submits `NativeSaveRequest` to `JsonSaveWorker`, and submits mixed PCM to the `AudioDevice` ring buffer. |
+| **Qt GUI thread** | `GameViewport` (`QQuickRhiItem`), `EditorController` (`QObject`), `Document`, `QLocalServer`, `RenderFonts` preparation | Receives keyboard/pointer input, drives `Document` transactions, calls `GameViewport::setDocumentTyped`, and signals QML via Qt signals. |
+| **Qt RHI Render thread** | `GameViewportRenderer`, `Scene3D`, `Scene2D`, `Sky3D`, `PostFX3D`, `Effects3D`, `Decals3D`, all `QRhi*` GPU resources | Reads `FrameMailbox::latestTyped()` in `synchronize()`, updates typed `RenderReport`, and owns and destroys all GPU buffers, textures, and pipelines exclusively on the render thread. |
+| **Audio Device callback thread** (OS realtime thread) | `AudioDevice` miniaudio callback | Lock-free SPSC ring buffer read only. Zero heap allocations, zero locks, zero file or JSON I/O. |
 | **Save Worker thread** | `JsonSaveWorker` (`JsonSaveHost.h`) | Mutex + condition variable queue for bounded save/load file I/O (`progress` / `settings` scopes, <= 16 KiB per slot). |
-| **WorkerPool** (target) | Stateless parallel jobs (skeletal pose evaluation chunks, offline baking) | Fork-join per phase; jobs read immutable inputs and write disjoint output slices; never call into Qt or QuickJS. |
-| **Worker RPC threads** (`game-worker`) | Main thread owns stdin MsgPack framing; processor thread exclusively owns `Dispatcher` | Mutex-guarded request queue + `std::shared_ptr<std::atomic_bool>` per-request cancellation flags. |
+| **WorkerPool** (target) | Stateless parallel jobs (skeletal pose evaluation chunks, offline baking) | Fork-join per phase. Jobs read immutable inputs, write disjoint output slices, and never call into Qt or QuickJS. |
+| **Worker RPC threads** (`game-worker`) | Main thread owns stdin MsgPack framing, processor thread exclusively owns `Dispatcher` | Mutex-guarded request queue plus `std::shared_ptr<std::atomic_bool>` per-request cancellation flags. |
 
 ### Portability and Error Discipline
 
@@ -244,34 +272,39 @@ This module inherits all memory, RAII, and thread rules from
   `thread_local` variables (MSVC constructs them on every thread including GPU
   driver threads, causing Windows Debug leak-check failures). Wrap thread-local
   state inside function-local `static thread_local` accessors.
-- **No silent failure:** Every error path either returns an explicit status /
-  throws structured `Error(code, message, path)` at bounded C++ boundaries, and
-  assertions are reserved for programmer invariants — never user documents,
+- **No silent failure:** Every error path either returns an explicit status or
+  throws structured `Error(code, message, path)` at bounded C++ boundaries.
+  Assertions are reserved for programmer invariants, never user documents,
   assets, or script input.
 - **Pinned dependencies:** Third-party C/C++ archives (`quickjs`, `jolt`,
-  `nlohmann/json`) are pinned with SHA-256 hashes in
-  [dependencies.json](../dependencies.json) and verified by license notice tests.
+  `nlohmann/json`, and target `entt`) are pinned with SHA-256 hashes in
+  [dependencies.json](../dependencies.json) and verified by
+  `native-game-dependency-notices`.
 
 ## 7. Scripting and Determinism Contract
 
 ### Current Sandbox Invariants (`ScriptHost`)
 
-- One hardened QuickJS realm per unique script source; all reachable globals and
-  prototypes are frozen before guest code executes.
+- One hardened QuickJS `JSContext` per unique script source, with all reachable
+  globals and prototypes frozen before guest code executes.
 - `Date`, `Promise`, `WeakRef`, `FinalizationRegistry`, `eval`, and `Function`
   are removed. `Math.random` binds to the session's deterministic LCG
   (`rng = (imul(1664525, rng) + 1013904223) >>> 0`).
 - Resource limits enforced per invocation and per tick:
   - Stack limit: 256 KiB (`JS_SetMaxStackSize`)
-  - Guest heap limit: 16 MiB above realm baseline (`JS_SetMemoryLimit`)
-  - Per-behavior time limit: `maxTickMs` (default 20 ms, clamped to 100 ms) via
-    QuickJS interrupt handler; total tick script budget: 200 ms
+  - Guest heap limit: 16 MiB above `JSContext` baseline (`JS_SetMemoryLimit`)
+  - Per-behavior time limit: authored `maxTickMs` defaults to 20 ms and caps at
+    20 ms in the document schema (internal `ScriptHost::validateSource` clamps
+    to 100 ms), enforced via the QuickJS interrupt handler, with a 200 ms total
+    tick script budget
   - State budget: `maxStateBytes` (default 64 KiB, max 1 MiB)
   - Command budget: `maxCommands` per behavior (default 128), 4,096 per tick
-  - Timer budget: 32 timers per behavior, ticks in `[1, 1000000]`
+  - Timer budget: `maxTimers` defaults to 32 per behavior (schema max 128),
+    ticks in `[1, 1000000]`
   - Log budget: 64 lines per call, 256 lines per tick, 4 KiB per line
-- Guest exceptions discard only the offending realm; runtime faults (limits,
-  cancellation, OOM, queued jobs) destroy and recreate the QuickJS runtime.
+- Guest exceptions discard only the offending `JSContext`. Runtime faults
+  (limits, cancellation, OOM, queued jobs) destroy and recreate the QuickJS
+  runtime.
 
 ### Target Scripting Upgrade (Direct `JSValue` Bridge)
 
@@ -280,14 +313,14 @@ QuickJS, stringifies the result in QuickJS, parses it back into `nlohmann::json`
 and runs JSON-Schema validation on every entity call (~250 µs/script on the
 `queries` benchmark).
 
-Target architecture:
+Target architecture (`#8092`):
 
 1. **Direct `JSValue` marshaling:** Populate the hook argument (`tick`, `entityId`,
    `camera`, `input`, `events`, `contacts`, `queryResults`) using direct QuickJS
    C API constructors (`JS_NewObject`, `JS_NewFloat64`, `JS_NewAtomString`) and
    decode `state` only when modified.
-2. **Direct native command sink:** Replace JS-array command buffering +
-   `JSON.stringify` + JSON-Schema validation with a native C function
+2. **Direct native command sink:** Replace JS-array command buffering,
+   `JSON.stringify`, and JSON-Schema validation with a native C function
    `__nativeCommand(kind, payload)` that validates arguments directly into typed
    `schema::NativeGameScriptCommand` / `NativeGame2dScriptCommand` structs.
 3. **Precompiled bytecode / cached hook dispatch:** Compile each script source

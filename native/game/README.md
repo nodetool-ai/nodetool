@@ -1,6 +1,7 @@
 # Native game runtime
 
 See [Architecture Specification](docs/ARCHITECTURE.md),
+[Component System Specification](docs/COMPONENT_SYSTEM.md),
 [Rendering and Animation Design](docs/RENDERING_DESIGN.md),
 [Quality, Testing, and Verification](docs/QUALITY_AND_TESTING.md), and
 [Agent Rules](AGENTS.md) for the desired architecture, contributor rules, and
@@ -68,7 +69,8 @@ read the source checkout. Reconfigure after regenerating schemas.
 
 The canonical contract is
 [protocol/native-game.ts](../../packages/protocol/src/native-game.ts). Documents
-use engine `native-cpp-1`, schema version 4, and dimension `3d`. Validation applies
+use engine `native-cpp-1`, with schema version 4 for dimension `3d` and schema
+version 5 for dimension `2d`. Validation applies
 defaults, rejects unknown fields, checks references and hierarchy/prefab cycles,
 and requires normalized quaternions and workspace-relative asset paths.
 
@@ -98,7 +100,8 @@ Frames are limited to 16 MiB. Stdout contains framed responses only. Stderr cont
 diagnostics. Requests use protocol version 1 and a bounded request ID.
 
 Supported operations are `hello`, `validate`, `open`, `inspect`, `transaction`,
-`undo`, `redo`, `close`, and `cancel`. `open` takes a document and session ID.
+`undo`, `redo`, `close`, `cancel`, `start`, `step`, `frame`, `snapshot`,
+`restore`, and `reload`. `open` takes a document and session ID.
 `transaction` takes session ID, expected revision, and operations. `undo` and
 `redo` take session ID and expected revision. `cancel` takes `targetRequestId`.
 Mutation requests execute serially while the input reader accepts cancellation.
@@ -110,9 +113,11 @@ Responses contain `protocolVersion`, `requestId`, and either `status: "ok"` with
 `currentRevision`. `hello` advertises engine identity, schema version, frame budget,
 and supported capabilities. Gameplay operations require `start` before stepping or reading simulation state.
 
-Successful requests and document operation failures are deduplicated by request ID
-and exact request payload within a worker cache bounded to 64 entries and 16 MiB. The host must resolve durable retries through its
-revision record rather than relying on this transient cache.
+Successful requests and post-open session or document operation failures are
+deduplicated by request ID and exact request payload within a worker cache
+bounded to 64 entries and 16 MiB (`validate` and `open` errors are not cached).
+The host must resolve durable retries through its revision record rather than
+relying on this transient cache.
 
 ## Verification coverage
 
@@ -155,7 +160,7 @@ originating live session.
 
 QuickJS behaviors use explicit JSON state. Commands, timers, and seeded randomness
 commit with the tick. A failed behavior does not publish its staged commands.
-Each distinct source keeps one realm for the session, and the source expression is
+Each distinct source keeps one `JSContext` for the session, and the source expression is
 evaluated again on every call. The global object and all builtins are frozen, so
 global writes and prototype changes do not persist between calls. In sloppy mode,
 an assignment to an undeclared name is ignored. Instances can still override inherited
@@ -195,7 +200,7 @@ draw implementation. A software Vulkan adapter can establish rendering correctne
 but does not establish a hardware frame-time budget.
 
 The `native-game-player` harness is marked expensive because it needs Qt and a
-graphics device. Run the gate with `--expensive` to include it. The dedicated
+graphics device. Run `nodetool harness gate --expensive` to include it. The dedicated
 [Native game workflow](../../.github/workflows/native-game.yml) provisions Qt,
 Mesa Vulkan, and Xvfb and runs the player check for changes to native game code.
 
