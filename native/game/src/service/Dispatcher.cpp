@@ -1,7 +1,13 @@
 #include "Dispatcher.h"
+#include "NativeGameJsonCodec.h"
+#include "boundary/RuntimeJsonCodec.h"
+#include "core/JsonSave.h"
 #include "core/Session.h"
+#include <algorithm>
+#include <cmath>
 #include <deque>
 #include <map>
+#include <type_traits>
 namespace nodetool::game {
 Json failure(const std::string &requestId, const std::string &code,
              const std::string &message, const std::string &path) {
@@ -11,12 +17,136 @@ Json failure(const std::string &requestId, const std::string &code,
       {"status", "error"},
       {"error", {{"code", code}, {"message", message}, {"path", path}}}};
 }
-void compileScripts(const Json &document) {
+namespace {
+bool is2DDocument(const schema::NativeGameDocument &document) noexcept {
+  return std::holds_alternative<schema::NativeGame2dDocument>(document);
+}
+
+std::uint64_t documentRevision(const schema::NativeGameDocument &document) {
+  if (const auto *doc3d =
+          std::get_if<schema::NativeGame3dDocument>(&document)) {
+    return static_cast<std::uint64_t>(doc3d->revision);
+  }
+  if (const auto *doc2d =
+          std::get_if<schema::NativeGame2dDocument>(&document)) {
+    return static_cast<std::uint64_t>(doc2d->revision);
+  }
+  throw Error("validation_error", "Unsupported document dimension");
+}
+
+void compileScripts(const schema::NativeGameDocument &document) {
   nodetool::game::ScriptHost scripts;
-  for (const auto &source : document.at("scripts")) {
-    scripts.validateSource(source.at("source"), source.at("id"));
+  std::visit(
+      [&scripts](const auto &doc) {
+        using T = std::decay_t<decltype(doc)>;
+        if constexpr (std::is_same_v<T, schema::NativeGame3dDocument> ||
+                      std::is_same_v<T, schema::NativeGame2dDocument>) {
+          for (const auto &source : doc.scripts) {
+            scripts.validateSource(source.source, source.id);
+          }
+        }
+      },
+      document);
+}
+
+void finiteTree(const Json &value, std::size_t depth = 0) {
+  if (depth > 64) {
+    throw Error("snapshot_error", "Snapshot nesting exceeds limit");
+  }
+  if (value.is_number_float() && !std::isfinite(value.get<double>())) {
+    throw Error("snapshot_error", "Nonfinite snapshot value");
+  }
+  if (value.is_structured()) {
+    for (const auto &item : value) {
+      finiteTree(item, depth + 1);
+    }
   }
 }
+
+TickInput decodeTickInput(const Json &input, bool is2D) {
+  if (!input.is_object() || (!input.empty() && input.dump().size() > 65536)) {
+    throw Error("validation_error", "Input must be bounded object");
+  }
+  if (input.empty()) {
+    return TickInput{};
+  }
+  const auto validNumber = [](const Json &value) {
+    return value.is_number() && std::isfinite(value.get<double>()) &&
+           std::abs(value.get<double>()) <= 1000000.;
+  };
+  if (input.contains("move")) {
+    const auto &move = input.at("move");
+    const bool valid =
+        is2D ? move.is_object() && move.size() == 2 && move.contains("x") &&
+                   move.contains("y") && validNumber(move.at("x")) &&
+                   validNumber(move.at("y"))
+             : move.is_array() && move.size() == 3 &&
+                   std::all_of(move.begin(), move.end(), validNumber);
+    if (!valid) {
+      throw Error(
+          "validation_error",
+          is2D
+              ? "2D input.move must be an {x,y} object with finite bounded numbers"
+              : "3D input.move must be a three-number tuple with finite bounded numbers",
+          "input.move");
+    }
+  }
+  if (input.contains("jump") && !input.at("jump").is_boolean()) {
+    throw Error("validation_error", "input.jump must be boolean", "input.jump");
+  }
+  if (input.contains("look")) {
+    const auto &look = input.at("look");
+    if (!look.is_object() || look.size() != 2 || !look.contains("x") ||
+        !look.contains("y")) {
+      throw Error("validation_error", "input.look must be an {x,y} object",
+                  "input.look");
+    }
+    for (const auto &value : look) {
+      if (!validNumber(value)) {
+        throw Error("validation_error",
+                    "input.look must contain finite bounded numbers",
+                    "input.look");
+      }
+    }
+  }
+  finiteTree(input);
+  if (input.contains("loaded")) {
+    validateLoadedSaves(input.at("loaded"));
+  }
+  return boundary::tickInputFromJson(input);
+}
+
+TypedTransaction decodeTransaction(const Json &rawTransaction, bool is2D) {
+  const auto normalized =
+      normalizeSchema(transactionSchema(is2D ? "2d" : "3d"), rawTransaction);
+  if (is2D) {
+    return schema::fromJson_NativeGame2dTransaction(normalized);
+  }
+  return schema::fromJson_NativeGameTransaction(normalized);
+}
+
+Json encodeOperations(const TypedOperations &operations) {
+  Json encoded = Json::array();
+  std::visit(
+      [&encoded](const auto &ops) {
+        for (const auto &op : ops) {
+          encoded.push_back(schema::toJson(op));
+        }
+      },
+      operations);
+  return encoded;
+}
+
+Json encodeTransactionResult(const DocumentTransactionResult &txResult) {
+  return Json{{"document", schema::toJson(txResult.document)},
+              {"revision", txResult.revision},
+              {"operations", encodeOperations(txResult.operations)},
+              {"inverseOperations",
+               encodeOperations(txResult.inverseOperations)}};
+}
+} // namespace
+
+// Thread affinity: single service/worker thread only (not thread-safe).
 class Dispatcher::Impl {
   std::map<std::string, Document> sessions_;
   std::map<std::string, std::unique_ptr<nodetool::game::Session>> games_;
@@ -43,7 +173,7 @@ public:
     const auto operation = request.at("operation").get<std::string>();
     if (operation == "hello") {
       result = {{"engine", "native-cpp-1"},
-                {"build",std::string(nodetool::game::Session::buildIdentity())},
+                {"build", std::string(nodetool::game::Session::buildIdentity())},
                 {"schemaVersion", 4},
                 {"schemaVersions", {4, 5}},
                 {"dimensions", {"3d", "2d"}},
@@ -52,12 +182,13 @@ public:
                 {"maxFrameBytes", MaxRequestBytes},
                 {"capabilities",
                  {"validate", "open", "inspect", "transaction", "undo", "redo",
-                  "close", "start", "step", "snapshot", "restore",
-                  "frame", "reload"}}};
+                  "close", "start", "step", "snapshot", "restore", "frame",
+                  "reload"}}};
     } else if (operation == "validate") {
-      auto document = nodetool::game::validateDocument(request.at("document"));
+      const auto document =
+          nodetool::game::validateDocumentTyped(request.at("document"));
       compileScripts(document);
-      result = {{"document", document}};
+      result = {{"document", schema::toJson(document)}};
     } else {
       const auto sessionId = request.at("sessionId").get<std::string>();
       if (sessionId.empty() || sessionId.size() > 128) {
@@ -71,13 +202,13 @@ public:
           throw Error("resource_limit", "Session limit reached");
         }
         auto normalized =
-            nodetool::game::validateDocument(request.at("document"));
+            nodetool::game::validateDocumentTyped(request.at("document"));
         compileScripts(normalized);
         auto [session, inserted] =
-            sessions_.emplace(sessionId, Document(normalized));
+            sessions_.emplace(sessionId, Document(std::move(normalized)));
         (void)inserted;
-        result = {{"document", session->second.inspect()},
-                  {"revision", session->second.inspect().at("revision")}};
+        result = {{"document", schema::toJson(session->second.typed())},
+                  {"revision", documentRevision(session->second.typed())}};
       } else {
         auto session = sessions_.find(sessionId);
         if (session == sessions_.end()) {
@@ -86,8 +217,8 @@ public:
         try {
           if (operation == "start") {
             games_[sessionId] = std::make_unique<nodetool::game::Session>(
-                session->second.inspect(), request.value("seed", 1U));
-            result = games_.at(sessionId)->frame();
+                session->second.typed(), request.value("seed", 1U));
+            result = schema::toJson(games_.at(sessionId)->frameTyped());
           } else if (operation == "step" || operation == "snapshot" ||
                      operation == "restore" || operation == "frame" ||
                      operation == "reload") {
@@ -97,66 +228,78 @@ public:
                           "Start simulation before gameplay operations");
             }
             if (operation == "step") {
-              result =
-                  game->second->step(request.value("input", Json::object()));
+              const TickInput tickInput =
+                  request.contains("input")
+                      ? decodeTickInput(request.at("input"),
+                                        is2DDocument(session->second.typed()))
+                      : TickInput{};
+              result = schema::toJson(game->second->stepTyped(tickInput));
             } else if (operation == "snapshot") {
               result = game->second->snapshot();
             } else if (operation == "restore") {
               game->second->restore(request.at("snapshot"));
-              result = game->second->frame();
+              result = schema::toJson(game->second->frameTyped());
             } else if (operation == "reload") {
               Document candidate = session->second;
               if (request.contains("document")) {
-                candidate.transact(
-                    {{"requestId", requestId},
-                     {"expectedRevision",
-                      session->second.inspect().at("revision")},
-                     {"operations",
-                      Json::array({{{"kind", "replaceDocument"},
-                                    {"document", request.at("document")}}})}});
+                const auto typedTx = decodeTransaction(
+                    Json{{"requestId", requestId},
+                         {"expectedRevision",
+                          documentRevision(session->second.typed())},
+                         {"operations",
+                          Json::array(
+                              {{{"kind", "replaceDocument"},
+                                {"document", request.at("document")}}})}},
+                    is2DDocument(session->second.typed()));
+                candidate.transactTyped(typedTx);
               }
-              game->second->reload(candidate.inspect());
+              game->second->reloadTyped(candidate.typed());
               session->second = std::move(candidate);
-              result = game->second->frame();
+              result = schema::toJson(game->second->frameTyped());
             } else {
-              result = game->second->frame();
+              result = schema::toJson(game->second->frameTyped());
             }
           } else if (operation == "inspect") {
-            result = {{"document", session->second.inspect()},
-                      {"revision", session->second.inspect().at("revision")}};
+            result = {{"document", schema::toJson(session->second.typed())},
+                      {"revision", documentRevision(session->second.typed())}};
           } else if (operation == "transaction") {
             Document candidate = session->second;
-            result = candidate.transact(
-                {{"requestId", requestId},
-                 {"expectedRevision", request.at("expectedRevision")},
-                 {"operations", request.at("operations")}});
-            compileScripts(candidate.inspect());
+            const auto typedTx = decodeTransaction(
+                Json{{"requestId", requestId},
+                     {"expectedRevision", request.at("expectedRevision")},
+                     {"operations", request.at("operations")}},
+                is2DDocument(session->second.typed()));
+            const auto txResult = candidate.transactTyped(typedTx);
+            compileScripts(candidate.typed());
             nodetool::game::checkCancellation();
             if (games_.contains(sessionId)) {
-              games_.at(sessionId)->reload(candidate.inspect());
+              games_.at(sessionId)->reloadTyped(candidate.typed());
             }
             session->second = std::move(candidate);
+            result = encodeTransactionResult(txResult);
             result["sessionRestarted"] = games_.contains(sessionId);
           } else if (operation == "undo") {
             Document candidate = session->second;
-            result = candidate.undo(
+            const auto txResult = candidate.undoTyped(
                 request.at("expectedRevision").get<std::uint64_t>());
-            compileScripts(candidate.inspect());
+            compileScripts(candidate.typed());
             nodetool::game::checkCancellation();
             if (games_.contains(sessionId)) {
-              games_.at(sessionId)->reload(candidate.inspect());
+              games_.at(sessionId)->reloadTyped(candidate.typed());
             }
             session->second = std::move(candidate);
+            result = encodeTransactionResult(txResult);
           } else if (operation == "redo") {
             Document candidate = session->second;
-            result = candidate.redo(
+            const auto txResult = candidate.redoTyped(
                 request.at("expectedRevision").get<std::uint64_t>());
-            compileScripts(candidate.inspect());
+            compileScripts(candidate.typed());
             nodetool::game::checkCancellation();
             if (games_.contains(sessionId)) {
-              games_.at(sessionId)->reload(candidate.inspect());
+              games_.at(sessionId)->reloadTyped(candidate.typed());
             }
             session->second = std::move(candidate);
+            result = encodeTransactionResult(txResult);
           } else if (operation == "close") {
             games_.erase(sessionId);
             sessions_.erase(session);
@@ -167,7 +310,8 @@ public:
           }
         } catch (const Error &error) {
           const auto game = games_.find(sessionId);
-          const bool evicted = game != games_.end() && game->second->irrecoverable();
+          const bool evicted =
+              game != games_.end() && game->second->irrecoverable();
           if (evicted) {
             games_.erase(game);
             sessions_.erase(session);
@@ -179,7 +323,7 @@ public:
           }
           if (error.code == "conflict" && !evicted) {
             response["error"]["currentRevision"] =
-                session->second.inspect().at("revision");
+                documentRevision(session->second.typed());
           }
           remember(requestId, request, response);
           return response;
@@ -210,6 +354,8 @@ public:
 
 Dispatcher::Dispatcher() : impl_(std::make_unique<Impl>()) {}
 Dispatcher::~Dispatcher() = default;
-Json Dispatcher::dispatch(const Json &request) { return impl_->dispatch(request); }
-
+Json Dispatcher::dispatch(const Json &request) {
+  return impl_->dispatch(request);
 }
+
+} // namespace nodetool::game

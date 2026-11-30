@@ -1,53 +1,51 @@
-#include "document/Document.h"
-#include "core/Session.h"
+#include "core/Error.h"
 #include "service/Dispatcher.h"
 #include <array>
 #include <atomic>
-#include <memory>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
+#include <vector>
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
 #endif
-using nodetool::game::Document;
 using nodetool::game::Error;
 using nodetool::game::Json;
+using nodetool::game::MaxRequestBytes;
 using nodetool::game::failure;
-namespace {
-constexpr std::uint32_t MaxFrame = 16 * 1024 * 1024;
-std::mutex outputMutex;
-void write(const Json &value) {
-  const auto bytes = Json::to_msgpack(value);
-  if (bytes.size() > MaxFrame) {
-    throw Error("resource_limit", "Response exceeds frame budget");
-  }
-  const auto size = static_cast<std::uint32_t>(bytes.size());
-  const std::array<char, 4> header{
-      static_cast<char>(size >> 24), static_cast<char>(size >> 16),
-      static_cast<char>(size >> 8), static_cast<char>(size)};
-  std::scoped_lock lock(outputMutex);
-  std::cout.write(header.data(), header.size());
-  std::cout.write(reinterpret_cast<const char *>(bytes.data()),
-                  static_cast<std::streamsize>(bytes.size()));
-  std::cout.flush();
-}
-} // namespace
 int main() {
 #ifdef _WIN32
   _setmode(_fileno(stdin), _O_BINARY);
   _setmode(_fileno(stdout), _O_BINARY);
 #endif
+  std::mutex outputMutex; // Guards length-prefixed MsgPack writes to stdout.
+  auto write = [&outputMutex](const Json &value) {
+    const auto bytes = Json::to_msgpack(value);
+    if (bytes.size() > MaxRequestBytes) {
+      throw Error("resource_limit", "Response exceeds frame budget");
+    }
+    const auto size = static_cast<std::uint32_t>(bytes.size());
+    const std::array<char, 4> header{
+        static_cast<char>(size >> 24), static_cast<char>(size >> 16),
+        static_cast<char>(size >> 8), static_cast<char>(size)};
+    std::scoped_lock lock(outputMutex);
+    std::cout.write(header.data(), header.size());
+    std::cout.write(reinterpret_cast<const char *>(bytes.data()),
+                    static_cast<std::streamsize>(bytes.size()));
+    std::cout.flush();
+  };
   struct Task {
     Json request;
+    // Shared between reader thread (cancel lookup) and processor thread (active flag).
     std::shared_ptr<std::atomic_bool> cancelled;
   };
-  std::mutex queueMutex;
+  std::mutex queueMutex; // Guards queue, active, and finished.
   std::condition_variable ready;
   std::deque<Task> queue;
   std::map<std::string, std::shared_ptr<std::atomic_bool>> active;
@@ -113,14 +111,14 @@ int main() {
     const std::uint32_t size = (std::uint32_t(header[0]) << 24) |
                                (std::uint32_t(header[1]) << 16) |
                                (std::uint32_t(header[2]) << 8) | header[3];
-    if (size == 0 || size > MaxFrame) {
+    if (size == 0 || size > MaxRequestBytes) {
       std::cerr << "Invalid frame length\n";
       exitCode = 2;
       break;
     }
     std::vector<std::uint8_t> bytes(size);
     std::cin.read(reinterpret_cast<char *>(bytes.data()), size);
-    if (std::cin.gcount() != size) {
+    if (std::cin.gcount() != static_cast<std::streamsize>(size)) {
       std::cerr << "Truncated frame payload\n";
       exitCode = 2;
       break;

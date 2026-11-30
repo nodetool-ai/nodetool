@@ -1,3 +1,4 @@
+#include "NativeGameJsonCodec.h"
 #include "core/Session.h"
 #include <algorithm>
 #include <chrono>
@@ -6,6 +7,7 @@
 #include <iostream>
 #include <map>
 #include <numeric>
+#include <type_traits>
 #ifdef _WIN32
 #include <psapi.h>
 #include <windows.h>
@@ -19,6 +21,36 @@ using Clock = std::chrono::steady_clock;
 double elapsed(Clock::time_point start) {
   return std::chrono::duration<double, std::milli>(Clock::now() - start)
       .count();
+}
+std::int64_t documentRevision(const schema::NativeGameDocument &document) {
+  if (const auto *doc3d =
+          std::get_if<schema::NativeGame3dDocument>(&document)) {
+    return doc3d->revision;
+  }
+  if (const auto *doc2d =
+          std::get_if<schema::NativeGame2dDocument>(&document)) {
+    return doc2d->revision;
+  }
+  throw Error("validation_error", "Unsupported document dimension");
+}
+void clearFrameGeneration(schema::NativeFrame &frame) noexcept {
+  if (auto *frame3d = std::get_if<schema::NativeFrame3D>(&frame)) {
+    frame3d->generation = 0;
+  } else if (auto *frame2d = std::get_if<schema::NativeFrame2D>(&frame)) {
+    frame2d->generation = 0;
+  }
+}
+std::size_t frameEntityCount(const schema::NativeFrame &frame) noexcept {
+  return std::visit(
+      [](const auto &value) -> std::size_t {
+        using T = std::decay_t<decltype(value)>;
+        if constexpr (std::is_same_v<T, schema::NativeFrame3D> ||
+                      std::is_same_v<T, schema::NativeFrame2D>) {
+          return value.entities.size();
+        }
+        return 0;
+      },
+      frame);
 }
 Json stats(std::vector<double> values) {
   std::sort(values.begin(), values.end());
@@ -61,61 +93,78 @@ int main(int argc, char **argv) {
       throw Error("argument", "Benchmark limits exceeded");
     }
     std::ifstream input(argv[1]);
-    Json document;
-    input >> document;
-    Document authored(document);
+    Json rawDocument;
+    input >> rawDocument;
+    const auto typedDocument = validateDocumentTyped(rawDocument);
+    const bool is2D =
+        std::holds_alternative<schema::NativeGame2dDocument>(typedDocument);
+    Document authored(typedDocument);
     std::vector<double> transactions;
+    transactions.reserve(12);
     for (std::size_t i = 0; i < 12; ++i) {
-      const auto revision = authored.inspect().at("revision");
+      const auto revision = documentRevision(authored.typed());
+      schema::NativeGameOperationSetTitle op;
+      op.kind = "setTitle";
+      op.title = "Benchmark " + std::to_string(i);
+      TypedTransaction tx = [&]() -> TypedTransaction {
+        if (is2D) {
+          schema::NativeGame2dTransaction t;
+          t.requestId = "bench-" + std::to_string(i);
+          t.expectedRevision = revision;
+          t.operations.push_back(std::move(op));
+          return t;
+        }
+        schema::NativeGameTransaction t;
+        t.requestId = "bench-" + std::to_string(i);
+        t.expectedRevision = revision;
+        t.operations.push_back(std::move(op));
+        return t;
+      }();
       const auto start = Clock::now();
-      authored.transact(
-          {{"requestId", "bench-" + std::to_string(i)},
-           {"expectedRevision", revision},
-           {"operations",
-            Json::array({{{"kind", "setTitle"},
-                          {"title", "Benchmark " + std::to_string(i)}}})}});
+      authored.transactTyped(tx);
       transactions.push_back(elapsed(start));
     }
     const auto openStart = Clock::now();
-    Session session(document);
+    Session session(typedDocument);
     const double openMs = elapsed(openStart);
     session.recordTimings(true);
+    const TickInput emptyInput{};
     for (std::size_t i = 0; i < warmup; ++i) {
-      session.step();
+      session.stepTyped(emptyInput);
     }
     std::map<std::string, std::vector<double>> samples;
     std::vector<double> serialization;
+    serialization.reserve(ticks);
     for (std::size_t i = 0; i < ticks; ++i) {
-      const auto frame = session.step();
+      const auto frame = session.stepTyped(emptyInput);
       for (const auto &[key, value] : session.timings().items()) {
         samples[key].push_back(value.get<double>());
       }
       const auto start = Clock::now();
-      const auto bytes = Json::to_msgpack(frame);
+      const auto bytes = Json::to_msgpack(schema::toJson(frame));
       serialization.push_back(elapsed(start));
       if (bytes.size() > 16 * 1024 * 1024) {
         throw Error("resource_limit", "Presentation exceeds transport budget");
       }
     }
-    const auto checkpoint = session.snapshot();
-    const auto expected = session.step();
+    const auto checkpoint = session.snapshotTyped();
+    auto original = session.stepTyped(emptyInput);
     const auto restoreStart = Clock::now();
-    session.restore(checkpoint);
+    session.restoreTyped(checkpoint);
     const double restoreMs = elapsed(restoreStart);
-    auto resumed = session.step();
-    auto original = expected;
-    resumed.erase("generation");
-    original.erase("generation");
+    auto resumed = session.stepTyped(emptyInput);
+    clearFrameGeneration(resumed);
+    clearFrameGeneration(original);
     if (resumed != original) {
       throw Error("replay_error", "Benchmark snapshot continuation differs");
     }
     const auto lifecycleStart = Clock::now();
     for (int cycle = 0; cycle < 20; ++cycle) {
-      session.reload(document);
-      const auto saved = session.snapshot();
-      session.step();
-      session.restore(saved);
-      session.step();
+      session.reloadTyped(typedDocument);
+      const auto saved = session.snapshotTyped();
+      session.stepTyped(emptyInput);
+      session.restoreTyped(saved);
+      session.stepTyped(emptyInput);
     }
     const double lifecycleMs = elapsed(lifecycleStart);
     Json measured = Json::object();
@@ -131,8 +180,8 @@ int main(int argc, char **argv) {
                    {"tickRate", 60},
                    {"clock", "steady_clock wall milliseconds"},
                    {"sampling", "serial fixed input ticks, p95 nearest rank"},
-                   {"build", checkpoint.at("build")},
-                   {"entities", session.frame().at("entities").size()},
+                   {"build", std::string(Session::buildIdentity())},
+                   {"entities", frameEntityCount(session.frameTyped())},
                    {"openMs", openMs},
                    {"restoreMs", restoreMs},
                    {"reloadRestoreCycles", 20},
